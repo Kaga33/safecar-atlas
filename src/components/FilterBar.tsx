@@ -1,0 +1,344 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  BODY_LABELS,
+  ENERGY_LABELS,
+  SAFETY_TAG_LABELS,
+  type BodyType,
+  type EnergyType,
+  type FilterState,
+  type PriceRangeId,
+  type SafetyTagId,
+  type SortOption,
+} from '../types/car';
+import { countActiveFilters, PRICE_RANGES } from '../utils/carFilters';
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  FilterIcon,
+  ResetIcon,
+  SearchIcon,
+} from './Icons';
+
+interface FilterBarProps {
+  filters: FilterState;
+  resultCount: number;
+  totalCount: number;
+  onChange: (next: FilterState) => void;
+  onReset: () => void;
+}
+
+const ENERGY_OPTIONS: EnergyType[] = ['ice', 'hybrid', 'ev'];
+const BODY_OPTIONS: BodyType[] = ['sedan', 'suv', 'mpv'];
+const SAFETY_TAG_OPTIONS: SafetyTagId[] = [
+  'ciasi-core-all-g',
+  'ciasi-all-g-plus',
+  'safety-parity',
+  'rear-pretensioner',
+  'high-strength-steel-80',
+  'standard-curtain-airbag',
+  'standard-center-airbag',
+  'standard-aeb',
+];
+
+const SORT_OPTIONS: { value: SortOption; label: string }[] = [
+  { value: 'default', label: '默认推荐序' },
+  { value: 'price-asc', label: '指导价从低到高' },
+  { value: 'price-desc', label: '指导价从高到低' },
+  { value: 'verified-desc', label: '最新核验日期' },
+];
+
+function toggleItem<T>(list: T[], item: T): T[] {
+  return list.includes(item) ? list.filter((i) => i !== item) : [...list, item];
+}
+
+export function FilterBar({
+  filters,
+  resultCount,
+  totalCount,
+  onChange,
+  onReset,
+}: FilterBarProps) {
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortMenuRef = useRef<HTMLDivElement>(null);
+  const activeCount = countActiveFilters(filters);
+
+  const currentSortLabel =
+    SORT_OPTIONS.find((opt) => opt.value === filters.sortBy)?.label ?? '默认推荐序';
+
+  useEffect(() => {
+    if (!sortOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSortOpen(false);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+        setSortOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [sortOpen]);
+
+  const chipClass = (active: boolean) =>
+    `min-h-[34px] px-2.5 sm:px-3 py-1 rounded-[2px] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+      active
+        ? 'bg-[var(--accent)] text-white'
+        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[#E2E6EC] hover:text-[var(--text-primary)]'
+    }`;
+
+  return (
+    <section
+      aria-label="车型检索与筛选"
+      className="bg-[var(--bg-surface)] border-b border-[var(--border-default)]"
+    >
+      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-2.5 sm:py-3 space-y-2.5">
+        {/* 第一行：搜索框 + 自定义排序菜单 + 移动端筛选开关 */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <SearchIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={filters.query}
+              onChange={(e) => onChange({ ...filters, query: e.target.value })}
+              placeholder="搜车型、机构或安全配置关键词"
+              aria-label="搜索车型或安全关键词"
+              className="w-full h-11 pl-9 pr-10 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-canvas)] focus:bg-[var(--bg-surface)] focus:border-[var(--accent)] text-base md:text-sm text-[var(--text-primary)] transition-colors"
+            />
+            {filters.query && (
+              <button
+                type="button"
+                onClick={() => onChange({ ...filters, query: '' })}
+                aria-label="清空搜索关键词"
+                className="w-9 h-9 absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="relative flex-1 sm:flex-initial" ref={sortMenuRef}>
+              <button
+                type="button"
+                data-testid="sort-menu-button"
+                aria-haspopup="listbox"
+                aria-expanded={sortOpen}
+                onClick={() => setSortOpen((v) => !v)}
+                className="w-full sm:w-auto h-11 px-3 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] inline-flex items-center justify-between gap-2.5 cursor-pointer transition-colors"
+              >
+                <span className="truncate">排序：{currentSortLabel}</span>
+                <ChevronDownIcon
+                  className={`w-4 h-4 text-[var(--text-muted)] shrink-0 transition-transform duration-150 ${
+                    sortOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {sortOpen && (
+                <ul
+                  role="listbox"
+                  aria-label="选择排序方式"
+                  className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+4px)] w-full sm:w-48 z-30 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] shadow-[0_10px_28px_rgba(17,20,24,0.14)] py-1"
+                >
+                  {SORT_OPTIONS.map((opt) => {
+                    const selected = filters.sortBy === opt.value;
+                    return (
+                      <li key={opt.value} role="option" aria-selected={selected}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onChange({ ...filters, sortBy: opt.value });
+                            setSortOpen(false);
+                          }}
+                          className={`w-full min-h-[40px] px-3 py-2 text-left text-sm inline-flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            selected
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                              : 'text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {selected && <CheckIcon className="w-4 h-4 shrink-0" />}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <button
+              type="button"
+              data-testid="toggle-mobile-filters"
+              onClick={() => setMobileExpanded((v) => !v)}
+              aria-expanded={mobileExpanded}
+              className={`md:hidden h-11 px-3.5 rounded-[2px] border inline-flex items-center gap-1.5 text-sm font-medium shrink-0 cursor-pointer transition-colors ${
+                mobileExpanded || activeCount > 0
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+              }`}
+            >
+              <FilterIcon className="w-4 h-4" />
+              <span>筛选</span>
+              {activeCount > 0 && (
+                <span className="font-mono-num text-xs font-bold">
+                  ({activeCount})
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* 多维快捷筛选区：统一左锚线对齐 */}
+        <div className={`${mobileExpanded ? 'block' : 'hidden'} md:block space-y-2.5 pt-1`}>
+          {/* 预算 + 能源 + 车身 */}
+          <div className="flex flex-col md:flex-row md:flex-wrap md:items-center gap-2.5 md:gap-x-5">
+            <div className="flex flex-col md:flex-row md:items-center gap-1.5">
+              <span className="text-xs font-semibold text-[var(--text-muted)] shrink-0">
+                预算
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {PRICE_RANGES.map((range) => (
+                  <button
+                    key={range.id}
+                    type="button"
+                    onClick={() =>
+                      onChange({
+                        ...filters,
+                        priceRange: range.id as PriceRangeId,
+                      })
+                    }
+                    className={chipClass(filters.priceRange === range.id)}
+                  >
+                    {range.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:flex md:items-center gap-2.5 md:gap-5">
+              <div className="flex flex-col md:flex-row md:items-center gap-1.5">
+                <span className="text-xs font-semibold text-[var(--text-muted)] shrink-0">
+                  能源
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {ENERGY_OPTIONS.map((energy) => (
+                    <button
+                      key={energy}
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          ...filters,
+                          energyTypes: toggleItem(filters.energyTypes, energy),
+                        })
+                      }
+                      className={chipClass(filters.energyTypes.includes(energy))}
+                    >
+                      {ENERGY_LABELS[energy]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-col md:flex-row md:items-center gap-1.5">
+                <span className="text-xs font-semibold text-[var(--text-muted)] shrink-0">
+                  车身
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {BODY_OPTIONS.map((body) => (
+                    <button
+                      key={body}
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          ...filters,
+                          bodyTypes: toggleItem(filters.bodyTypes, body),
+                        })
+                      }
+                      className={chipClass(filters.bodyTypes.includes(body))}
+                    >
+                      {BODY_LABELS[body]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 客观硬核标签 + 命中计数与收起/重置 */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex flex-col md:flex-row md:items-center gap-1.5">
+              <span className="text-xs font-semibold text-[var(--text-muted)] shrink-0">
+                硬核门槛
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {SAFETY_TAG_OPTIONS.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() =>
+                      onChange({
+                        ...filters,
+                        safetyTags: toggleItem(filters.safetyTags, tag),
+                      })
+                    }
+                    className={chipClass(filters.safetyTags.includes(tag))}
+                  >
+                    {SAFETY_TAG_LABELS[tag]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between md:justify-end gap-3 pt-1 md:pt-0 shrink-0">
+              <span className="font-mono-num text-xs text-[var(--text-muted)] whitespace-nowrap">
+                显示 <strong className="text-[var(--text-primary)]">{resultCount}</strong> / {totalCount} 台
+              </span>
+              <div className="flex items-center gap-2">
+                {activeCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onReset}
+                    className="min-h-[36px] px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    <ResetIcon className="w-3.5 h-3.5" />
+                    <span>重置</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMobileExpanded(false)}
+                  className="md:hidden min-h-[36px] px-3 rounded-[2px] bg-[#111418] text-white text-xs font-medium cursor-pointer"
+                >
+                  查看 {resultCount} 台结果
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 移动端收起状态下的精简状态条 */}
+        {!mobileExpanded && activeCount > 0 && (
+          <div className="md:hidden flex items-center justify-between text-xs pt-1 border-t border-[var(--border-subtle)]">
+            <span className="font-mono-num text-[var(--text-muted)]">
+              已筛出 <strong className="text-[var(--text-primary)]">{resultCount}</strong> / {totalCount} 台
+            </span>
+            <button
+              type="button"
+              onClick={onReset}
+              className="min-h-[32px] inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] cursor-pointer"
+            >
+              <ResetIcon className="w-3.5 h-3.5" />
+              <span>重置</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

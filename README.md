@@ -1,0 +1,42 @@
+# 车安图鉴（safecar-atlas）
+
+面向汽车安全交流群的纯静态车型碰撞测试查分、硬件规格拆解、群内共识避坑与多车横向 PK 工具。
+
+## 核心能力（第二阶段）
+
+- **去主观打分**：用四级「群内共识徽章」（安全标杆 / 稳妥推荐 / 慎选低配 / 避坑预警）与客观硬核标签替代主观打分。
+- **来源印记与未测车型支持**：区分「权威实测」「同系配置推演」「群友共创 · 暂无实测」，未测车型自动切换为硬件参数聚焦态。
+- **多机构切换与海外差异警示**：支持 `C-IASI`、`C-NCAP`、`IIHS`、`Euro-NCAP` 多机构报告 Tab 切换；`IIHS` / `Euro-NCAP` 自动叠加海外版国产差异警示。
+- **约束安全带独立模块**：详情抽屉与多车 PK 矩阵均严格按「前排 / 后排」分开对比约束类型与 `DLT` 动态锁舌。
+- **实车图正片叠底与工程蓝图兜底**：`public/images/cars/` 白底左前 45° 官图自动融入冷灰工程方格底纹，缺图时降级为正交车身蓝图线稿。
+- **行情线索、核验日期与共创入口**：展示 `verifiedAt` 核验日期、可折叠群内匿名行情线索、多溯源按钮组及顶栏「提交车型 / 纠错」外链入口。
+
+## 项目规范文档
+
+- 视觉与组件规范：[DESIGN.md](./DESIGN.md)
+- 代码架构与日常录入指南：[DEVELOPMENT.md](./DEVELOPMENT.md)
+
+## 本地开发与构建
+
+```bash
+npm install
+npm run dev     # 本地预览（Windows PowerShell 使用 npm.cmd）
+npm run build   # TypeScript 严格校验并生成 dist/ 纯静态产物
+```
+
+## 日常维护与数据录入
+
+- **增删车型数据**：编辑 [src/data/cars.json](./src/data/cars.json)，数据结构严格受 [src/types/car.ts](./src/types/car.ts) 约束；详细字段说明与 3 套可直接复制的 JSON 模板见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
+- **实车白底官图**：将左前 45° 纯白底图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），填 `null` 或加载失败时自动降级为工程蓝图。
+- **提交/纠错表单外链**：统一在 [src/config/links.ts](./src/config/links.ts) 中修改 `SUBMISSION_FORM_URL`。
+
+## 群内分享直达链接
+
+- 单车详情直达：`?car=<车型id>`（例如 `?car=li-auto-l6-2024`）
+- 多车 PK 矩阵直达：`?compare=<id1>,<id2>,<id3>`（例如 `?compare=li-auto-l6-2024,volvo-xc60-2024,leapmotor-c16-2024`）
+- 详情抽屉与 PK 弹窗底栏均提供一键复制分享链接按钮。
+
+## 静态部署
+
+- **Cloudflare Pages**：构建命令 `npm run build`，输出目录 `dist`（已内置 `public/_headers` 缓存策略）。
+- **Vercel**：直接导入仓库即可自动识别 Vite，已内置 `vercel.json` 路由与缓存配置。

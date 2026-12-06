@@ -1,0 +1,2589 @@
+{
+  "version": "2.0.0",
+  "updatedAt": "2026-12-07",
+  "disclaimer": "碰撞评级与硬件参数基于公开测试规程、官方配置表及群友实测/拆车线索整理，选购前请以实际购买年款配置表及官方报告为准。",
+  "cars": [
+    {
+      "id": "li-auto-l6-2024",
+      "brand": "理想",
+      "model": "理想 L6",
+      "code": "LI-L6-24",
+      "imageUrl": "/images/cars/li-auto-l6-2024.webp",
+      "energyType": "hybrid",
+      "bodyType": "suv",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-12-06",
+      "price": {
+        "msrpMin": 24.98,
+        "msrpMax": 27.98,
+        "referenceOtdMin": 24.5,
+        "referenceOtdMax": 27.5,
+        "note": "含地方置换补贴及终端权益后落地约 24.5 万起",
+        "quotes": [
+          {
+            "date": "2026-12-04",
+            "source": "群友提车反馈（华东）",
+            "priceText": "Pro 版落地 24.8 万",
+            "conditions": "全款提车，含 1.3 万地方置换补贴 + 首年保险 6,800 元"
+          },
+          {
+            "date": "2026-11-29",
+            "source": "资源商 A",
+            "priceText": "Max 版裸车 27.3 万",
+            "conditions": "官方 3 年低息金融方案，赠原厂充电桩及脚垫"
+          },
+          {
+            "date": "2026-11-21",
+            "source": "群友试驾询价（华南）",
+            "priceText": "Pro 版落地 25.4 万",
+            "conditions": "无旧车置换，不含选装轮毂与车漆加价"
+          }
+        ]
+      },
+      "safetyTags": [
+        "ciasi-core-all-g",
+        "ciasi-all-g-plus",
+        "safety-parity",
+        "rear-pretensioner",
+        "high-strength-steel-80",
+        "standard-curtain-airbag",
+        "standard-center-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "理想L6",
+        "L6",
+        "增程",
+        "家庭SUV",
+        "中保研",
+        "G+",
+        "C-NCAP",
+        "DLT"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2024,
+          "protocolVersion": "2023版规程",
+          "testedTrim": "2024款 Pro 版（全系入门款）",
+          "trimWarning": "实测即最低配 Pro 版，Max 版主被动安全结构与气囊完全一致",
+          "summary": {
+            "crashworthinessAndRepair": "G",
+            "occupantSafety": "G+",
+            "pedestrianSafety": "G+",
+            "safetyAssist": "G+"
+          },
+          "details": {
+            "driverSmallOverlap25": "G+",
+            "passengerSmallOverlap25": "G+",
+            "sideImpact": "G+",
+            "roofStrength": "G+",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G+",
+            "aebVulnerableRoadUsers": "G+",
+            "additionalNotes": "中保研送检入门 Pro 版依然拿下车内乘员、车外行人、辅助安全三项 G+，且低速耐撞维修拿 G。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        },
+        {
+          "agency": "C-NCAP",
+          "testYear": 2024,
+          "protocolVersion": "2024版规程",
+          "testedTrim": "2024款 Max 版",
+          "trimWarning": "Max 版含激光雷达强化 VRU 夜间识别，基础结构与 Pro 版同源",
+          "ncapScores": {
+            "stars": 5.5,
+            "overallRate": 91.8,
+            "occupantRate": 94.2,
+            "pedestrianRate": 84.6,
+            "activeSafetyRate": 93.4
+          },
+          "details": {
+            "additionalNotes": "C-NCAP 2024 版规程综合得分率 91.8% 获五星+评级，后排假人约束与侧柱碰得分领先同级。"
+          },
+          "reportUrl": "https://www.c-ncap.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 9,
+          "testedCount": 9,
+          "curtainStandard": true,
+          "knee": false,
+          "center": true,
+          "rearSide": true,
+          "note": "全系标配 9 气囊：双前+前排侧+后排侧+双侧气帘+前排远端中置气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药双预紧限力",
+            "dlt": "yes",
+            "note": "双级限力 + 碰撞前警示预收紧，全系标配"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "后排左右两侧配预紧限力+DLT动态锁舌，中间位为普通三点式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 82.7,
+          "hotFormedSteelRatio": 33.4,
+          "frontBumperMaterial": "双腔铝合金前防撞梁（宽吸能盒）",
+          "rearBumperMaterial": "铝合金后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "磷酸铁锂（LFP）",
+          "packProtection": "双层铝合金护板+底部防撞横梁+侧向挤压吸能结构",
+          "cellSupplier": "宁德时代 / 欣旺达",
+          "note": "电池包与增程器油箱双物理分区隔离"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "实测就是入门 Pro 版，核心三项全 G+ 且耐撞维修拿 G，前后排安全带与 9 气囊全系平权。",
+        "consensusLevel": "benchmark",
+        "recommendedTrim": "2024款 Pro 版（安全硬件全系平权，仅按智驾需求决定是否上 Max）",
+        "highlights": [
+          "中保研抽检入门版取得三项核心全 G+ 与耐撞维修 G，C-NCAP 2024 版亦获 5★+（91.8%）",
+          "全系标配 9 气囊（含前排中置与后排侧）及前后排预紧限力+DLT 安全带，家庭乘员保护均衡",
+          "热成型钢占比 33.4%，高强钢及铝合金占比达 82.7%"
+        ],
+        "pitfalls": [
+          "Pro 版为地平线征程 5 视觉方案，无激光雷达，复杂夜间极端场景需人工接管",
+          "车宽 1960mm，老小区窄车位日常停放需留意侧裙剐蹭"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 中保研测评公示页",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "C-NCAP 2024规程成绩查询",
+          "url": "https://www.c-ncap.org.cn/",
+          "type": "cncap"
+        },
+        {
+          "label": "懂车帝理想 L6 拆车解析专题",
+          "url": "https://www.dongchedi.com/",
+          "type": "teardown"
+        },
+        {
+          "label": "理想汽车 L6 官方配置参数表",
+          "url": "https://www.lixiang.com/L6",
+          "type": "official-spec"
+        }
+      ],
+      "contributors": [
+        "@理想L6车主-老陈",
+        "@被动安全参数校对组"
+      ]
+    },
+    {
+      "id": "volvo-xc60-2024",
+      "brand": "沃尔沃",
+      "model": "沃尔沃 XC60",
+      "code": "VV-XC60-24",
+      "imageUrl": "/images/cars/volvo-xc60-2024.webp",
+      "energyType": "ice",
+      "bodyType": "suv",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-12-05",
+      "price": {
+        "msrpMin": 39.69,
+        "msrpMax": 45.89,
+        "referenceOtdMin": 27.5,
+        "referenceOtdMax": 33.5,
+        "note": "终端优惠约 11–13 万，B5 四驱智逸/智远主流落地 27.5–30 万",
+        "quotes": [
+          {
+            "date": "2026-12-03",
+            "source": "资源商 B（华北）",
+            "priceText": "B5 智远豪华落地 28.9 万",
+            "conditions": "需做 5 年店内分期（满 2 年可提前还，含高额贴息）"
+          },
+          {
+            "date": "2026-11-26",
+            "source": "群友提车反馈（江浙）",
+            "priceText": "B5 智逸豪华全款落地 27.8 万",
+            "conditions": "含大客户补贴 5,000 元，赠送 3 次基础保养"
+          }
+        ]
+      },
+      "safetyTags": [
+        "safety-parity",
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "沃尔沃",
+        "XC60",
+        "硼钢",
+        "City Safety",
+        "膝部气囊",
+        "IIHS",
+        "Euro-NCAP",
+        "安全老炮"
+      ],
+      "crashTests": [
+        {
+          "agency": "IIHS",
+          "testYear": 2024,
+          "protocolVersion": "TSP+ 新版侧碰与后排标准",
+          "testedTrim": "美规 B5 AWD Plus（对标国产 B5 四驱智远版）",
+          "trimWarning": "安全笼式车身、7气囊与 City Safety 全系高度一致，无高低配主动刹车歧视",
+          "domesticDiffNote": "国产大庆版与美规/欧规维持 2865mm 同源标准轴距（未加长），34% 热成型硼钢骨架、7 气囊（含膝部）及前铝后铝防撞梁用料同源；差异仅在国产全系取消部分海外选装后排集成儿童增高垫。",
+          "iihsSummary": {
+            "award": "TSP+",
+            "smallOverlapFront": "G+",
+            "moderateOverlapFront": "G",
+            "sideImpact": "G+",
+            "crashPrevention": "G+",
+            "headlights": "G"
+          },
+          "details": {
+            "driverSmallOverlap25": "G+",
+            "passengerSmallOverlap25": "G+",
+            "sideImpact": "G+",
+            "roofStrength": "G+",
+            "whiplashSeats": "G+",
+            "aebCarToCar": "G+",
+            "aebVulnerableRoadUsers": "G",
+            "additionalNotes": "2024 年新版侧碰与更新后偏置碰撞继续保持 Top Safety Pick+ 最高奖。"
+          },
+          "reportUrl": "https://www.iihs.org/ratings/vehicle/volvo/xc60/2024"
+        },
+        {
+          "agency": "Euro-NCAP",
+          "testYear": 2023,
+          "protocolVersion": "欧规五星安全复核",
+          "testedTrim": "欧规 B5 AWD Momentum",
+          "domesticDiffNote": "欧规与国产大庆工厂出口欧洲车型同线生产，白车身硼钢比例与电机预紧安全带逻辑一致。",
+          "ncapScores": {
+            "stars": 5,
+            "occupantRate": 98,
+            "childOccupantRate": 87,
+            "pedestrianRate": 76,
+            "activeSafetyRate": 95
+          },
+          "details": {
+            "additionalNotes": "Euro-NCAP 成人乘员保护 98%、安全辅助 95%，WHIPS 头颈防鞭打座椅连续多年维持同级标杆。"
+          },
+          "reportUrl": "https://www.euroncap.com/en/results/volvo/xc60/30124"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 7,
+          "testedCount": 7,
+          "curtainStandard": true,
+          "knee": true,
+          "center": false,
+          "rearSide": false,
+          "note": "全系标配 7 气囊（含主驾膝部气囊）+ WHIPS 前排头颈保护系统"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "电机预紧限力",
+            "dlt": "yes",
+            "note": "碰撞前主动电机预收紧，全系标配高度可调与双级限力"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "后排两侧配火药预紧限力+DLT动态锁舌，中间座位为限力式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 78.0,
+          "hotFormedSteelRatio": 34.0,
+          "frontBumperMaterial": "高强度铝合金前防撞梁（宽吸能盒）",
+          "rearBumperMaterial": "铝合金后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": true
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "全球双五星/TSP+ 标杆且国产未加长未减配，硼钢 34% 配电机预紧安全带，仅零整比与维保略贵。",
+        "consensusLevel": "benchmark",
+        "recommendedTrim": "B5 四驱智远豪华版（补齐无钥匙进入与矩阵大灯，安全配置入门版已齐）",
+        "highlights": [
+          "国产大庆版与欧美版本维持同源未加长架构，34% 热成型硼钢与 7 气囊全系标配",
+          "前排配备碰撞前主动电机预紧限力安全带与 WHIPS 头颈防鞭打座椅"
+        ],
+        "pitfalls": [
+          "暂无最新 2023 版中保研实测数据，当前参考 IIHS 与 Euro-NCAP 海外测试（已核对未减配）",
+          "豪华品牌零整比偏高，大灯及外覆盖件维修成本明显高于普通合资车型"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "IIHS 2024 XC60 TSP+ 详情页",
+          "url": "https://www.iihs.org/ratings/vehicle/volvo/xc60/2024",
+          "type": "iihs"
+        },
+        {
+          "label": "Euro-NCAP XC60 测试报告",
+          "url": "https://www.euroncap.com/en/results/volvo/xc60/30124",
+          "type": "euroncap"
+        },
+        {
+          "label": "沃尔沃中国 XC60 参数配置表",
+          "url": "https://www.volvocars.com/zh-cn/cars/xc60/",
+          "type": "official-spec"
+        }
+      ],
+      "contributors": [
+        "@大庆产线质量君",
+        "@沃尔沃车友会-M"
+      ]
+    },
+    {
+      "id": "leapmotor-c16-2024",
+      "brand": "零跑",
+      "model": "零跑 C16",
+      "code": "LP-C16-24",
+      "imageUrl": "/images/cars/leapmotor-c16-2024.webp",
+      "energyType": "hybrid",
+      "bodyType": "suv",
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "官方暂未公布中保研或 C-NCAP 完整碰撞报告，当前参数基于白车身公开资料、第三方拆车与 2024 款在售配置表整理。",
+      "verifiedAt": "2026-12-07",
+      "price": {
+        "msrpMin": 15.58,
+        "msrpMax": 18.58,
+        "referenceOtdMin": 15.9,
+        "referenceOtdMax": 19.0,
+        "note": "含增程与纯电双动力 6 座布局，15–18 万区间少数大六座家用车",
+        "quotes": [
+          {
+            "date": "2026-12-05",
+            "source": "群友提车反馈（浙江）",
+            "priceText": "增程 200 智驾版落地 17.6 万",
+            "conditions": "含 5,000 元选装包，无置换补贴，商业险约 5,400 元"
+          },
+          {
+            "date": "2026-11-28",
+            "source": "资源商 C",
+            "priceText": "增程尊享版裸车直降 4,000 元",
+            "conditions": "需在本店上牌并购买店内交强险+车损险"
+          }
+        ]
+      },
+      "safetyTags": [
+        "standard-curtain-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "零跑C16",
+        "C16",
+        "未测车型",
+        "六座SUV",
+        "增程",
+        "拆车",
+        "三排安全"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 6,
+          "curtainStandard": true,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "全系标配 6 气囊含覆盖至第三排的超长贯穿式侧气帘，缺席前排中置与二排侧气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "主副驾配备预紧限力与锁舌锁止结构"
+          },
+          "rear": {
+            "type": "仅限力式",
+            "dlt": "no",
+            "note": "二排独立座椅为仅限力式安全带（无预紧），三排为普通锁止式三点安全带"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 75.0,
+          "hotFormedSteelRatio": 16.0,
+          "frontBumperMaterial": "单层铝合金前防撞梁（宽吸能盒）",
+          "rearBumperMaterial": "高强度钢制后防撞梁（三排追尾缓冲区较短）"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "磷酸铁锂（LFP）",
+          "packProtection": "CTC 2.0 电池底盘一体化（增程版为高强钢护甲包）",
+          "cellSupplier": "国轩高科 / 正力新能",
+          "note": "底盘护板及横梁防挤压结构满足现行国标热失控要求"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "16 万级少见给齐三排侧气帘与全系 AEB 的大六座，但暂无官方碰撞实测且二排安全带无预紧，慎用于高频满载长途。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "增程/纯电 尊享版或智驾版（安全气囊与防撞梁全系一致，智驾版补齐激光雷达冗余）",
+        "highlights": [
+          "15.58 万起步即全系标配贯穿至第三排的侧气帘与基础 AEB 主动刹车",
+          "前防撞梁采用铝合金材料，高强度钢铝混合占比 75%"
+        ],
+        "pitfalls": [
+          "目前尚无 C-IASI 或 C-NCAP 官方完整碰撞成绩背书，实际偏置与追尾表现待第三方实测验证",
+          "二排仅配备限力式安全带（无火药预紧与 DLT），且三排靠后追尾溃缩空间有限"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "懂车帝零跑 C16 白车身拆解实录",
+          "url": "https://www.dongchedi.com/",
+          "type": "teardown"
+        },
+        {
+          "label": "零跑 C16 官方技术参数与配置表",
+          "url": "https://www.leapmotor.com/",
+          "type": "official-spec"
+        },
+        {
+          "label": "群友实拍三排安全带与防撞梁核验贴",
+          "url": "https://www.autohome.com.cn/",
+          "type": "other"
+        }
+      ],
+      "contributors": [
+        "@杭州奶爸老林",
+        "@底盘参数校对-K"
+      ]
+    },
+    {
+      "id": "geely-galaxy-e5-2024",
+      "brand": "吉利银河",
+      "model": "银河 E5",
+      "code": "GL-GE5-24",
+      "imageUrl": "/images/cars/geely-galaxy-e5-2024.webp",
+      "energyType": "ev",
+      "bodyType": "suv",
+      "dataSourceType": "trim-inferred",
+      "dataSourceNote": "当前国内暂缺 C-IASI 完整送测报告，依据同源欧规出口版 Euro-NCAP 五星报告及国内各版型配置表推演中低配差异。",
+      "verifiedAt": "2026-11-28",
+      "price": {
+        "msrpMin": 10.98,
+        "msrpMax": 14.58,
+        "referenceOtdMin": 11.4,
+        "referenceOtdMax": 15.1,
+        "note": "纯电免购置税，主流家用看 12.58 万远航版或 13.58 万探索+版",
+        "quotes": [
+          {
+            "date": "2026-11-27",
+            "source": "群友提车反馈（成都）",
+            "priceText": "530km 探索+版落地 13.9 万",
+            "conditions": "含 3,000 元置换礼，商业险 4,900 元"
+          }
+        ]
+      },
+      "safetyTags": [
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "银河E5",
+        "神盾短刀电池",
+        "CTB",
+        "10万级纯电SUV",
+        "EX5",
+        "同系推演"
+      ],
+      "crashTests": [
+        {
+          "agency": "Euro-NCAP",
+          "testYear": 2024,
+          "protocolVersion": "欧规 EX5 五星测试规程",
+          "testedTrim": "欧规 Geely EX5 高配（对应国内 530km 星舰版）",
+          "trimWarning": "全系标配 6 气囊，但国内 10.98 万启航版与 11.98 万探索版缺失 AEB 与 L2 主动安全",
+          "domesticDiffNote": "欧规出口版（EX5）标配 7 气囊（含前排远端中置气囊）及全系完整 ADAS；国内版取消了前排中置气囊（全系 6 气囊），且入门两个低配版砍掉 AEB 自动紧急制动。",
+          "ncapScores": {
+            "stars": 5,
+            "occupantRate": 86,
+            "childOccupantRate": 87,
+            "pedestrianRate": 83,
+            "activeSafetyRate": 83
+          },
+          "details": {
+            "driverSmallOverlap25": "G",
+            "passengerSmallOverlap25": "G",
+            "sideImpact": "G",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G",
+            "aebVulnerableRoadUsers": "G",
+            "additionalNotes": "GEA 架构配合 CTB 短刀电池在侧面柱碰与涉水刮底测试中表现稳健，但国内选购务必核对中置气囊与 AEB 差异。"
+          },
+          "reportUrl": "https://www.euroncap.com/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 6,
+          "curtainStandard": true,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "国内版全系 6 气囊含侧气帘，相比欧规减配了前排中置气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "前排主副驾均为火药预紧限力，配备 DLT 锁舌"
+          },
+          "rear": {
+            "type": "仅限力式",
+            "dlt": "no",
+            "note": "后排两侧仅限力式（无预紧），中间位为普通三点式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 65.0,
+          "hotFormedSteelRatio": 16.5,
+          "frontBumperMaterial": "高强度铝合金前防撞梁（带吸能盒）",
+          "rearBumperMaterial": "高强度钢后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "神盾短刀磷酸铁锂（LFP）",
+          "packProtection": "CTB 电池车身一体化 + 田字格防撞框架 + 底部 1.8mm 护甲",
+          "cellSupplier": "耀宁 / 吉利自研",
+          "note": "8 针同刺不起火测试背书，电芯散热通道独立"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "欧规版拿下 E-NCAP 五星但国内版减配中置气囊，且 10.98/11.98 万低配砍掉 AEB，至少买探索+版。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "530km 探索+版（13.58 万起才带完整 AEB 与 L2 主动安全）",
+        "highlights": [
+          "神盾短刀电芯与 CTB 一体化底盘防护在 10–15 万纯电 SUV 里表现扎实",
+          "全系标配前后排贯穿式侧气帘与铝合金前防撞梁"
+        ],
+        "pitfalls": [
+          "10.98 万 440km 启航版与 11.98 万探索版均无 AEB 主动刹车，低配主动安全缺失",
+          "国内版本比欧规送测车少了前排远端中置气囊，不能直接套用欧规 86% 乘员高分"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "Euro-NCAP 欧规 EX5 五星报告",
+          "url": "https://www.euroncap.com/",
+          "type": "euroncap"
+        },
+        {
+          "label": "吉利银河 E5 官方配置差异表",
+          "url": "https://www.geely.com/",
+          "type": "official-spec"
+        },
+        {
+          "label": "国内版与欧规配置对照核验帖",
+          "url": "https://www.dongchedi.com/",
+          "type": "teardown"
+        }
+      ],
+      "contributors": [
+        "@银河车友核对员-阿哲"
+      ]
+    },
+    {
+      "id": "xiaomi-su7-2024",
+      "brand": "小米",
+      "model": "小米 SU7",
+      "code": "XM-SU7-24",
+      "imageUrl": "/images/cars/xiaomi-su7-2024.webp",
+      "energyType": "ev",
+      "bodyType": "sedan",
+      "silhouette": "fastback",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-12-06",
+      "price": {
+        "msrpMin": 21.59,
+        "msrpMax": 29.99,
+        "referenceOtdMin": 22.2,
+        "referenceOtdMax": 30.8,
+        "note": "纯电免购置税，商业险首年保费普遍在 6,500–8,500 元区间",
+        "quotes": [
+          {
+            "date": "2026-12-01",
+            "source": "群友提车反馈（北京）",
+            "priceText": "Pro 版落地 25.3 万",
+            "conditions": "无现金优惠，商业险含三者 300 万合计约 7,400 元"
+          },
+          {
+            "date": "2026-11-24",
+            "source": "群友保险续保反馈",
+            "priceText": "Max 版次年续保 6,100 元",
+            "conditions": "首年无出险记录，投保人保/平安官方渠道"
+          }
+        ]
+      },
+      "safetyTags": [
+        "ciasi-core-all-g",
+        "ciasi-all-g-plus",
+        "high-strength-steel-80",
+        "standard-curtain-airbag",
+        "standard-center-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "小米SU7",
+        "SU7",
+        "纯电轿跑",
+        "CTB",
+        "一体压铸",
+        "C-NCAP"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2024,
+          "protocolVersion": "2023版规程",
+          "testedTrim": "2024款 Max 四驱超长续航高阶智驾版",
+          "trimWarning": "测为顶配 Max（带激光雷达），标准版 7 气囊与车身笼式结构一致，但无激光雷达",
+          "summary": {
+            "crashworthinessAndRepair": "M",
+            "occupantSafety": "G+",
+            "pedestrianSafety": "G+",
+            "safetyAssist": "G+"
+          },
+          "details": {
+            "driverSmallOverlap25": "G+",
+            "passengerSmallOverlap25": "G+",
+            "sideImpact": "G+",
+            "roofStrength": "G+",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G+",
+            "aebVulnerableRoadUsers": "G+",
+            "additionalNotes": "25% 偏置碰撞与侧面碰撞乘员舱侵入量极小，但大面积一体压铸及传感器推高维修经济性失分。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        },
+        {
+          "agency": "C-NCAP",
+          "testYear": 2024,
+          "protocolVersion": "2024版规程",
+          "testedTrim": "2024款 Max 四驱超长续航版",
+          "trimWarning": "主动安全项得分包含激光雷达版本夜间加分项",
+          "ncapScores": {
+            "stars": 5.5,
+            "overallRate": 93.5,
+            "occupantRate": 94.3,
+            "pedestrianRate": 89.2,
+            "activeSafetyRate": 95.8
+          },
+          "details": {
+            "additionalNotes": "2024 版 C-NCAP 规程下取得 93.5% 高分五星+，行人保护弹起机盖与主动安全得分均名列前茅。"
+          },
+          "reportUrl": "https://www.c-ncap.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 7,
+          "testedCount": 7,
+          "curtainStandard": true,
+          "knee": false,
+          "center": true,
+          "rearSide": false,
+          "note": "全系标配 7 气囊含前排远端中置气囊，缺席后排侧气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药双预紧限力",
+            "dlt": "yes",
+            "note": "全系前排双预紧限力 + DLT 动态锁舌，高速偏置约束充分"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "后排左右两侧配预紧限力与锁止舌，中间位置为限力式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 90.1,
+          "hotFormedSteelRatio": 27.9,
+          "frontBumperMaterial": "全铝合金目字形前防撞梁（覆盖率高）",
+          "rearBumperMaterial": "铝合金后防撞梁+分段式可拆卸溃缩吸能盒"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "磷酸铁锂 / 麒麟三元锂（Max）",
+          "packProtection": "CTB 电池车身一体化 + 14 层硬核物理防护 + 电芯倒置泄压",
+          "cellSupplier": "比亚迪弗迪 / 宁德时代",
+          "note": "底部防弹涂层加高强钢横梁防护"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "中保研三项全 G+ 且 C-NCAP 拿 93.5%，钢铝占比 90.1%，但耐撞维修仅 M，务必买足车损险。",
+        "consensusLevel": "reliable",
+        "recommendedTrim": "标准版或 Pro 版（安全车身与 7 气囊无缩水，Pro 版增配激光雷达及 830km 续航）",
+        "highlights": [
+          "钢铝混合车身占比高达 90.1%，2000MPa 铠甲笼式结构扛住严苛小偏置与顶压",
+          "全系标配前排中置气囊、前后排预紧安全带与电芯倒置泄压技术"
+        ],
+        "pitfalls": [
+          "耐撞性与维修经济性仅获 M（一般），前部碰撞传感件、无框车门与后地板维修工时费较高",
+          "全系未配后排侧气囊，若长期满载后排儿童/老人需留意二排侧面配置"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 小米 SU7 测评详情",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "C-NCAP 2024 规程官方公示",
+          "url": "https://www.c-ncap.org.cn/",
+          "type": "cncap"
+        },
+        {
+          "label": "小米汽车 SU7 安全架构参数表",
+          "url": "https://www.xiaomiev.com/",
+          "type": "official-spec"
+        }
+      ],
+      "contributors": [
+        "@SU7车主群校对组"
+      ]
+    },
+    {
+      "id": "toyota-camry-2024",
+      "brand": "丰田",
+      "model": "凯美瑞（第九代）",
+      "code": "TY-CAMRY-24",
+      "imageUrl": "/images/cars/toyota-camry-2024.webp",
+      "energyType": "hybrid",
+      "bodyType": "sedan",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-12-02",
+      "price": {
+        "msrpMin": 17.18,
+        "msrpMax": 25.98,
+        "referenceOtdMin": 14.8,
+        "referenceOtdMax": 22.5,
+        "note": "终端普遍优惠 2.5–3.5 万，2.0 双擎主流落地约 15.5–17.5 万",
+        "quotes": [
+          {
+            "date": "2026-12-01",
+            "source": "资源商 A（华南）",
+            "priceText": "2.0HG 尊贵版落地 16.4 万",
+            "conditions": "店内贷款 10 万两年免息，含 5,000 元厂家置换补贴"
+          },
+          {
+            "date": "2026-11-22",
+            "source": "群友提车反馈（湖北）",
+            "priceText": "2.0HE 精英版全款落地 15.1 万",
+            "conditions": "裸车直降 3.3 万，无附加服务费"
+          }
+        ]
+      },
+      "safetyTags": [
+        "ciasi-core-all-g",
+        "safety-parity",
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-center-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "凯美瑞",
+        "九代凯美瑞",
+        "Camry",
+        "TNGA",
+        "10气囊",
+        "双擎",
+        "IIHS"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2024,
+          "protocolVersion": "2023版规程",
+          "testedTrim": "2024款 智能电混双擎 2.0HG 尊贵版",
+          "trimWarning": "全系标配 10 气囊与 TSS 3.0 智行安全，17.18 万入门版被动安全无减配",
+          "summary": {
+            "crashworthinessAndRepair": "G",
+            "occupantSafety": "G+",
+            "pedestrianSafety": "G",
+            "safetyAssist": "G+"
+          },
+          "details": {
+            "driverSmallOverlap25": "G+",
+            "passengerSmallOverlap25": "G+",
+            "sideImpact": "G+",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G+",
+            "aebVulnerableRoadUsers": "G",
+            "additionalNotes": "少数在 2023 版新规程下同时拿到耐撞维修 G 与车内乘员 G+ 的合资 B 级轿车。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        },
+        {
+          "agency": "IIHS",
+          "testYear": 2024,
+          "protocolVersion": "2025款 美规 TSP+ 评定",
+          "testedTrim": "美规 Camry 2.5 Hybrid LE",
+          "domesticDiffNote": "美规标配 8 气囊（无后排侧气囊），广丰国产版反而增配至 10 气囊（含后排侧与双膝部）；车身 TNGA-K 平台热成型钢结构同源。",
+          "iihsSummary": {
+            "award": "TSP+",
+            "smallOverlapFront": "G+",
+            "moderateOverlapFront": "G",
+            "sideImpact": "G+",
+            "crashPrevention": "G+"
+          },
+          "details": {
+            "driverSmallOverlap25": "G+",
+            "passengerSmallOverlap25": "G+",
+            "sideImpact": "G+",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G+",
+            "aebVulnerableRoadUsers": "G",
+            "additionalNotes": "美规新版后排偏置及侧碰拿下 Top Safety Pick+，验证 TNGA-K 换代结构一致性。"
+          },
+          "reportUrl": "https://www.iihs.org/ratings/vehicle/toyota/camry/2025"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 10,
+          "testedCount": 10,
+          "curtainStandard": true,
+          "knee": true,
+          "center": true,
+          "rearSide": true,
+          "note": "全系 10 气囊含主副驾膝部气囊、前排中置气囊及后排侧气囊，同级罕见"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "前排标配预紧限力 + DLT 动态锁舌"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "后排左右两侧配预紧限力安全带（15万级罕见），中间位为普通三点式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "双层冲压铝合金前防撞梁",
+          "rearBumperMaterial": "高强度钢后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": false
+        },
+        "batterySafety": {
+          "chemistry": "三元锂（第五代 THS 浅充浅放）",
+          "packProtection": "后排座椅下方高强钢框架包覆，远离后备厢碰撞溃缩区",
+          "cellSupplier": "松下 / 宁德时代",
+          "note": "小容量混动专用电池，物理位置避开尾部追尾与底盘托底高发区"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "15 万级落地全系标配 10 气囊（含中置与膝部）、后排预紧安全带且耐撞维修拿 G，家用极稳。",
+        "consensusLevel": "benchmark",
+        "recommendedTrim": "2.0HG 尊贵版或 2.0HE 精英版（气囊与 TSS 3.0 一致，尊贵版补齐 BSM 盲区监测）",
+        "highlights": [
+          "10 气囊与后排预紧安全带全系一视同仁，且通过中保研与 IIHS 双重最高验证",
+          "耐撞维修拿到 G，低速剐蹭大灯及前杠维修成本控制优于多数新势力"
+        ],
+        "pitfalls": [
+          "2.0HE 精英/豪华版缺少 BSM 并线盲区监测与倒车车侧预警，高速并线需多看后视镜",
+          "厂方未公开具体高强钢与热成型钢百分比，参数党横向对比时无法直接对齐钢材占比"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 九代凯美瑞测评报告",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "IIHS 美规凯美瑞 TSP+ 详情",
+          "url": "https://www.iihs.org/ratings/vehicle/toyota/camry/2025",
+          "type": "iihs"
+        },
+        {
+          "label": "广汽丰田凯美瑞官方参数表",
+          "url": "https://www.gac-toyota.com.cn/",
+          "type": "official-spec"
+        }
+      ],
+      "contributors": [
+        "@TNGA结构研究组"
+      ]
+    },
+    {
+      "id": "aito-m9-2024",
+      "brand": "问界",
+      "model": "问界 M9",
+      "code": "AITO-M9-24",
+      "imageUrl": "/images/cars/aito-m9-2024.webp",
+      "energyType": "hybrid",
+      "bodyType": "suv",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-12-03",
+      "price": {
+        "msrpMin": 46.98,
+        "msrpMax": 56.98,
+        "referenceOtdMin": 47.5,
+        "referenceOtdMax": 57.8,
+        "note": "含增程与纯电双动力，50万级全尺寸旗舰 SUV",
+        "quotes": [
+          {
+            "date": "2026-11-30",
+            "source": "群友提车反馈（深圳）",
+            "priceText": "增程 Max 六座落地 48.2 万",
+            "conditions": "享 2 万智驾权益包抵扣，商业险约 1.1 万"
+          }
+        ]
+      },
+      "safetyTags": [
+        "ciasi-core-all-g",
+        "ciasi-all-g-plus",
+        "safety-parity",
+        "rear-pretensioner",
+        "high-strength-steel-80",
+        "standard-curtain-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "问界M9",
+        "M9",
+        "华为",
+        "玄武车身",
+        "9气囊",
+        "旗舰SUV",
+        "C-NCAP"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2024,
+          "protocolVersion": "2023版规程",
+          "testedTrim": "2024款 增程 Max 六座版",
+          "trimWarning": "全系玄武车身结构、9气囊与高阶智驾激光雷达硬件平权",
+          "summary": {
+            "crashworthinessAndRepair": "G",
+            "occupantSafety": "G+",
+            "pedestrianSafety": "G+",
+            "safetyAssist": "G+"
+          },
+          "details": {
+            "driverSmallOverlap25": "G+",
+            "passengerSmallOverlap25": "G+",
+            "sideImpact": "G+",
+            "roofStrength": "G+",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G+",
+            "aebVulnerableRoadUsers": "G+",
+            "additionalNotes": "50万级少见兼顾三项核心全 G+ 与低速耐撞维修 G 的全尺寸三排 SUV。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        },
+        {
+          "agency": "C-NCAP",
+          "testYear": 2024,
+          "protocolVersion": "2024版规程",
+          "testedTrim": "2024款 增程 Max 六座版",
+          "ncapScores": {
+            "stars": 5.5,
+            "overallRate": 93.9,
+            "occupantRate": 96.4,
+            "pedestrianRate": 84.1,
+            "activeSafetyRate": 97.6
+          },
+          "details": {
+            "additionalNotes": "2024 版 C-NCAP 历史高分梯队（93.9%），主动安全与三排乘员舱追尾保护得分突出。"
+          },
+          "reportUrl": "https://www.c-ncap.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 9,
+          "testedCount": 9,
+          "curtainStandard": true,
+          "knee": false,
+          "center": false,
+          "rearSide": true,
+          "note": "全系 9 气囊配超长三排贯穿式侧气帘与二排侧气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "电机预紧限力",
+            "dlt": "yes",
+            "note": "联动全向防碰撞预警，碰撞前电机主动预收紧 + DLT"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "二排与三排外侧均配备预紧限力安全带与 DLT 锁舌"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 80.5,
+          "hotFormedSteelRatio": 28.0,
+          "frontBumperMaterial": "双目铝合金前防撞梁 + 一体压铸后车体",
+          "rearBumperMaterial": "铝合金后防撞梁（针对三排追尾强化）"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "三元锂（增程/纯电均配阻燃热防护）",
+          "packProtection": "5层底盘安全防护 + 潜艇级热成型钢横梁隔离",
+          "cellSupplier": "宁德时代",
+          "note": "支持全向防碰撞系统与高压碰撞毫秒级下电"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "玄武车身钢铝占比超 80% 且双机构拿高分、维修拿 G，配电机预紧安全带，三排旗舰家庭车标杆。",
+        "consensusLevel": "benchmark",
+        "recommendedTrim": "增程 Max 版（安全结构、9气囊与智驾传感硬件与 Ultra 一致）",
+        "highlights": [
+          "中保研 2023 版规程下三项核心全 G+ 且维修拿 G，C-NCAP 综合得分率达 93.9%",
+          "三排贯穿侧气帘保压时间长，全系标配电机预紧安全带与 192 线激光雷达"
+        ],
+        "pitfalls": [
+          "车长超 5.2 米且整备质量超 2.5 吨，日常窄路掉头与地库停车需依赖全景影像",
+          "百万像素智慧大灯与激光雷达受损后单件更换报价高"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 问界 M9 测评公示",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "C-NCAP 93.9% 详细得分表",
+          "url": "https://www.c-ncap.org.cn/",
+          "type": "cncap"
+        },
+        {
+          "label": "华为/赛力斯玄武车身白皮书",
+          "url": "https://aito.auto/",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "vw-passat-2024",
+      "brand": "大众",
+      "model": "帕萨特 Pro（380TSI）",
+      "code": "VW-PAS-24",
+      "imageUrl": "/images/cars/vw-passat-2024.webp",
+      "energyType": "ice",
+      "bodyType": "sedan",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-11-30",
+      "price": {
+        "msrpMin": 18.19,
+        "msrpMax": 24.33,
+        "referenceOtdMin": 15.8,
+        "referenceOtdMax": 21.2,
+        "note": "终端含限时一口价优惠后主力版型落地约 16–18.5 万",
+        "quotes": [
+          {
+            "date": "2026-11-29",
+            "source": "资源商 A（华东）",
+            "priceText": "Pro 380TSI 龙耀版落地 17.2 万",
+            "conditions": "厂家一口价基础再谈 4,000 现金折让，全款可提"
+          }
+        ]
+      },
+      "safetyTags": [
+        "ciasi-core-all-g",
+        "rear-pretensioner",
+        "high-strength-steel-80",
+        "standard-curtain-airbag",
+        "standard-center-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "帕萨特",
+        "Passat",
+        "大众",
+        "380TSI",
+        "洗刷A柱",
+        "德系轿车"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2024,
+          "protocolVersion": "2023版规程",
+          "testedTrim": "2025款 Pro 380TSI 龙耀版",
+          "trimWarning": "2020年后全面强化 A/B 柱热成型钢，Pro 全系标配 9–10 气囊与主动刹车",
+          "summary": {
+            "crashworthinessAndRepair": "G",
+            "occupantSafety": "G+",
+            "pedestrianSafety": "G",
+            "safetyAssist": "G+"
+          },
+          "details": {
+            "driverSmallOverlap25": "G+",
+            "passengerSmallOverlap25": "G+",
+            "sideImpact": "G+",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G+",
+            "aebVulnerableRoadUsers": "G",
+            "additionalNotes": "彻底走出早年 25% 偏置阴影，新款 2023 版规程拿下主副驾双 G+ 与耐撞维修 G。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 9,
+          "testedCount": 10,
+          "curtainStandard": true,
+          "knee": true,
+          "center": true,
+          "rearSide": true,
+          "note": "入门龙耀版 9 气囊已含膝部与中置气囊，高配增配后排侧气囊至 10 气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "全系前排火药预紧限力 + DLT"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "后排左右两侧配火药预紧限力+DLT，中间位为限力式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 84.0,
+          "hotFormedSteelRatio": 27.6,
+          "frontBumperMaterial": "加厚铝合金前防撞梁（高覆盖率）",
+          "rearBumperMaterial": "高强度钢后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": true
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "新款彻底洗刷早年 A 柱阴影，高强钢 84% 拿下主副驾偏置双 G+ 与维修 G，性价比突出。",
+        "consensusLevel": "benchmark",
+        "recommendedTrim": "Pro 380TSI 龙耀版（入门已给 9 气囊与大疆智驾，性价比最高）",
+        "highlights": [
+          "C-IASI 2023版主副驾 25% 小偏置双 G+，耐撞维修经济性拿到难得的 G",
+          "全系标配前排远端中置气囊、膝部气囊及后排预紧限力安全带"
+        ],
+        "pitfalls": [
+          "注意区分老款 280/330 库存出众版与新款 Pro 版，购买时核对中保研新款生产年份",
+          "纯燃油 2.0T 需加注 95 号汽油，市区拥堵工况油耗偏高"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 帕萨特 Pro 测评页面",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "上汽大众帕萨特 Pro 配置表",
+          "url": "https://www.svw-volkswagen.com/",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "zeekr-001-2024",
+      "brand": "极氪",
+      "model": "极氪 001",
+      "code": "ZK-001-24",
+      "imageUrl": "/images/cars/zeekr-001-2024.webp",
+      "energyType": "ev",
+      "bodyType": "sedan",
+      "silhouette": "shooting-brake",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-12-01",
+      "price": {
+        "msrpMin": 25.9,
+        "msrpMax": 32.9,
+        "referenceOtdMin": 26.5,
+        "referenceOtdMax": 33.8,
+        "note": "全系 800V 架构，纯电免购置税，商业险约 7,000–9,000 元"
+      },
+      "safetyTags": [
+        "ciasi-core-all-g",
+        "ciasi-all-g-plus",
+        "safety-parity",
+        "rear-pretensioner",
+        "high-strength-steel-80",
+        "standard-curtain-airbag",
+        "standard-center-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "极氪001",
+        "猎装车",
+        "中保研",
+        "84%高强钢",
+        "NTP电池"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2024,
+          "protocolVersion": "2023版规程",
+          "testedTrim": "2024款 WE 版 100kWh 后驱",
+          "trimWarning": "全系安全笼式车身、7气囊与激光雷达智驾硬件高度一致",
+          "summary": {
+            "crashworthinessAndRepair": "A",
+            "occupantSafety": "G+",
+            "pedestrianSafety": "G+",
+            "safetyAssist": "G+"
+          },
+          "details": {
+            "driverSmallOverlap25": "G+",
+            "passengerSmallOverlap25": "G+",
+            "sideImpact": "G+",
+            "roofStrength": "G+",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G+",
+            "aebVulnerableRoadUsers": "G+",
+            "additionalNotes": "基于 SEA 浩瀚架构，中保研侧碰及顶压抗压记录均处于同级顶尖梯队。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 7,
+          "testedCount": 7,
+          "curtainStandard": true,
+          "knee": false,
+          "center": true,
+          "rearSide": false,
+          "note": "标配 7 气囊含前排远端气囊与超长侧气帘，侧气帘保压达 6 秒"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "电机预紧限力",
+            "dlt": "yes",
+            "note": "标配碰撞前主动电机预紧安全带 + 双级限力 + DLT"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "后排两侧带预紧限力 + DLT，中间位为限力式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 84.2,
+          "hotFormedSteelRatio": 24.5,
+          "frontBumperMaterial": "双腔铝合金防撞梁 + 8 宫格门槛防撞铝梁",
+          "rearBumperMaterial": "一体压铸后端铝车身 + 铝合金后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "神行磷酸铁锂 / 麒麟三元锂",
+          "packProtection": "NTP 无热蔓延不起火 + 侧向八宫格铝合金防撞吸能结构",
+          "cellSupplier": "宁德时代",
+          "note": "门槛防撞梁厚实，专注应对侧面柱碰电芯挤压"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "SEA 架构钢铝比 84.2% 且侧碰防撞极强，三项核心全 G+，仅一体压铸后端推高维修至 A。",
+        "consensusLevel": "benchmark",
+        "recommendedTrim": "WE 版 95kWh 四驱或 100kWh 后驱（安全硬件与激光雷达全系标配）",
+        "highlights": [
+          "门板下方 8 宫格铝合金门槛梁，应对电动车最怕的侧柱碰侵入防护极佳",
+          "实测 WE 入门版即拿下中保研乘员/行人/辅助三项全 G+，配前排电机预紧安全带"
+        ],
+        "pitfalls": [
+          "车宽近 2 米（1999mm），窄路会车与机械立体车库极易擦伤轮毂与无框车门",
+          "一体压铸后端与激光雷达导致大中度追尾维修周期较长"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 极氪 001 官方报告",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "极氪 001 官方技术配置表",
+          "url": "https://www.zeekrlife.com/",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "tesla-model-y-2024",
+      "brand": "特斯拉",
+      "model": "Model Y",
+      "code": "TS-MY-24",
+      "imageUrl": "/images/cars/tesla-model-y-2024.webp",
+      "energyType": "ev",
+      "bodyType": "suv",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-12-04",
+      "price": {
+        "msrpMin": 24.99,
+        "msrpMax": 35.49,
+        "referenceOtdMin": 24.5,
+        "referenceOtdMax": 35.9,
+        "note": "纯电免购置税，部分金融免息或尾款补贴政策后 24 万出头起",
+        "quotes": [
+          {
+            "date": "2026-12-02",
+            "source": "群友提车反馈（上海）",
+            "priceText": "后轮驱动版落地 24.7 万",
+            "conditions": "享官方 5 年 0 息金融 + 1 万尾款立减，商业险 7,900 元"
+          }
+        ]
+      },
+      "safetyTags": [
+        "safety-parity",
+        "standard-curtain-airbag",
+        "standard-center-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "特斯拉",
+        "ModelY",
+        "后一体压铸",
+        "远端气囊",
+        "全球五星",
+        "Euro-NCAP",
+        "IIHS"
+      ],
+      "crashTests": [
+        {
+          "agency": "IIHS",
+          "testYear": 2024,
+          "protocolVersion": "TSP+ 新版严苛侧碰",
+          "testedTrim": "美规 Model Y RWD/AWD",
+          "trimWarning": "全系安全结构、7气囊与基础主动刹车一致",
+          "domesticDiffNote": "上海超级工厂国产版与欧美版一体压铸后底板、门槛高强钢与 7 气囊（含远端气囊）完全同源；主要差异在于国产后驱版采用磷酸铁锂电芯（重心略高 5mm）及取消美规部分超声波雷达。",
+          "iihsSummary": {
+            "award": "TSP+",
+            "smallOverlapFront": "G+",
+            "moderateOverlapFront": "G",
+            "sideImpact": "G+",
+            "crashPrevention": "G+"
+          },
+          "details": {
+            "driverSmallOverlap25": "G+",
+            "passengerSmallOverlap25": "G+",
+            "sideImpact": "G+",
+            "roofStrength": "G+",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G+",
+            "aebVulnerableRoadUsers": "G",
+            "additionalNotes": "2024 年新版侧碰继续维持 TSP+ 最高评定，一体压铸底盘结构刚性稳定。"
+          },
+          "reportUrl": "https://www.iihs.org/ratings/vehicle/tesla/model-y/2024"
+        },
+        {
+          "agency": "Euro-NCAP",
+          "testYear": 2023,
+          "protocolVersion": "全球五星最高分梯队",
+          "testedTrim": "柏林产后轮驱动版",
+          "domesticDiffNote": "结构与安全配置和上海产国产版基本一致，均标配前排远端气囊与 AEB。",
+          "ncapScores": {
+            "stars": 5,
+            "occupantRate": 97,
+            "childOccupantRate": 87,
+            "pedestrianRate": 82,
+            "activeSafetyRate": 98
+          },
+          "details": {
+            "additionalNotes": "Euro-NCAP 成人乘员保护 97%、安全辅助 98%，但后底板一体压铸件大事故维修经济性偏弱。"
+          },
+          "reportUrl": "https://www.euroncap.com/en/results/tesla/model-y/46618"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 7,
+          "testedCount": 7,
+          "curtainStandard": true,
+          "knee": false,
+          "center": true,
+          "rearSide": false,
+          "note": "全系标配 7 气囊含前排远端中置气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药双预紧限力",
+            "dlt": "yes",
+            "note": "全系前排双预紧限力 + DLT"
+          },
+          "rear": {
+            "type": "仅限力式",
+            "dlt": "no",
+            "note": "后排无火药预紧（仅限力式），海外版与国产版一致"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 76.0,
+          "hotFormedSteelRatio": 21.0,
+          "frontBumperMaterial": "双腔铝合金前防撞梁",
+          "rearBumperMaterial": "一体压铸后底板 + 铝合金后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "磷酸铁锂（后驱）/ 三元锂（长续航）",
+          "packProtection": "超高强度门槛梁 + 底部厚实防穿刺护板",
+          "cellSupplier": "宁德时代 / LG",
+          "note": "纯电低重心显著降低高速紧急避让侧翻概率"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "全系安全平权且全球 IIHS/E-NCAP 最高梯队，但后排安全带无预紧且一体压铸大事故维修偏贵。",
+        "consensusLevel": "reliable",
+        "recommendedTrim": "后轮驱动标准版（主被动安全硬件全系完全一致）",
+        "highlights": [
+          "全球 Euro-NCAP、IIHS 大满贯车型，极少出现版本安全减配",
+          "低重心与标配远端中置气囊、AEB 表现长期经过大规模车队验证"
+        ],
+        "pitfalls": [
+          "后底板大面积一体压铸导致追尾伤及车身结构时维修成本与定损周期偏长",
+          "后排仅配备限力式安全带（无预紧），后排高频坐成人或老人需留意"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "IIHS 2024 Model Y 报告",
+          "url": "https://www.iihs.org/ratings/vehicle/tesla/model-y/2024",
+          "type": "iihs"
+        },
+        {
+          "label": "Euro-NCAP 97%/98% 报告页",
+          "url": "https://www.euroncap.com/en/results/tesla/model-y/46618",
+          "type": "euroncap"
+        },
+        {
+          "label": "特斯拉中国 Model Y 参数",
+          "url": "https://www.tesla.cn/modely",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "geely-xingyue-l-2024",
+      "brand": "吉利",
+      "model": "星越 L",
+      "code": "GL-XYL-24",
+      "imageUrl": "/images/cars/geely-xingyue-l-2024.webp",
+      "energyType": "ice",
+      "bodyType": "suv",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-11-25",
+      "price": {
+        "msrpMin": 13.72,
+        "msrpMax": 18.52,
+        "referenceOtdMin": 12.8,
+        "referenceOtdMax": 16.5,
+        "note": "终端优惠约 1.5–2.2 万，2.0T 东方曜/长风版落地 13–15 万"
+      },
+      "safetyTags": [
+        "ciasi-core-all-g",
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "星越L",
+        "CMA架构",
+        "吉利",
+        "燃油SUV",
+        "全G"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2023,
+          "protocolVersion": "2020版规程",
+          "testedTrim": "2.0TD 高功率自动两驱旗舰型",
+          "trimWarning": "全系标配 6 气囊含侧气帘与 CMA 笼式车身，但入门长风版缺少 L2 与部分 AEB 雷达",
+          "summary": {
+            "crashworthinessAndRepair": "G",
+            "occupantSafety": "G",
+            "pedestrianSafety": "G",
+            "safetyAssist": "G"
+          },
+          "details": {
+            "driverSmallOverlap25": "G",
+            "passengerSmallOverlap25": "N/A",
+            "sideImpact": "G",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G",
+            "aebVulnerableRoadUsers": "G",
+            "additionalNotes": "13–15万价位罕见拿到中保研四项全 G（含耐撞维修 G）的紧凑型燃油 SUV。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 6,
+          "curtainStandard": true,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "全系标配 6 气囊含前后排贯穿侧气帘，无膝部或中置气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "前排全系标配火药预紧限力 + DLT"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "中高配后排两侧配预紧限力，低配长风版 DLT 锁舌配置待进一步实车核实"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 79.0,
+          "hotFormedSteelRatio": 22.0,
+          "frontBumperMaterial": "航天级 7 系铝合金前防撞梁（日字形截面）",
+          "rearBumperMaterial": "高强度钢后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": true
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "CMA 架构 79% 高强钢拿下中保研四项全 G，13 万级燃油 SUV 硬骨头，记得避开无 AEB 最低配。",
+        "consensusLevel": "reliable",
+        "recommendedTrim": "东方曜 2.0TD 揽星版或两驱云起版（补齐 AEB 主动刹车与 L2 辅助）",
+        "highlights": [
+          "15 万内罕见中保研四大项全 G，日字形铝合金前防撞梁吸能盒用料扎实",
+          "CMA 架构 22% 热成型钢支撑车顶顶压与小偏置结构完整性"
+        ],
+        "pitfalls": [
+          "最低配长风版未标配 AEB 自动紧急制动与全速域巡航",
+          "需加注 95 号汽油，城区短途通勤燃油经济性不如同价位混动"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 星越 L 测评记录",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "吉利星越 L 官方配置参数",
+          "url": "https://www.geely.com/",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "byd-song-plus-dmi-2024",
+      "brand": "比亚迪",
+      "model": "宋 PLUS DM-i（荣耀版）",
+      "code": "BYD-SONGP-24",
+      "imageUrl": "/images/cars/byd-song-plus-dmi-2024.webp",
+      "energyType": "hybrid",
+      "bodyType": "suv",
+      "dataSourceType": "trim-inferred",
+      "dataSourceNote": "国内暂缺最新年款 C-IASI 报告，当前结合欧规出口版 Seal U 的 Euro-NCAP 报告及国内高低配配置表推演安全差异。",
+      "verifiedAt": "2026-11-20",
+      "price": {
+        "msrpMin": 12.98,
+        "msrpMax": 16.98,
+        "referenceOtdMin": 13.4,
+        "referenceOtdMax": 17.5,
+        "note": "12–16万销量主力家用插混 SUV，全系含绿牌免购置税"
+      },
+      "safetyTags": [
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "宋PLUS",
+        "比亚迪",
+        "插混SUV",
+        "6气囊",
+        "刀片电池",
+        "Seal U"
+      ],
+      "crashTests": [
+        {
+          "agency": "Euro-NCAP",
+          "testYear": 2023,
+          "protocolVersion": "海外 Seal U 五星参考",
+          "testedTrim": "欧规 Seal U DM-i（对应国内顶配旗舰 PLUS）",
+          "trimWarning": "国内全系标配 6 气囊，但 12.98 万入门领先型与 13.98 万超越型均无 AEB 主动刹车",
+          "domesticDiffNote": "欧规出口版 Seal U 标配 7 气囊（含前排远端中置气囊）与全套 ADAS；国内版取消前排中置气囊且中低配砍掉 AEB。",
+          "ncapScores": {
+            "stars": 5,
+            "occupantRate": 90,
+            "childOccupantRate": 86,
+            "pedestrianRate": 83,
+            "activeSafetyRate": 77
+          },
+          "details": {
+            "driverSmallOverlap25": "G",
+            "passengerSmallOverlap25": "G",
+            "sideImpact": "G",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "A",
+            "aebVulnerableRoadUsers": "A",
+            "additionalNotes": "欧规出口版配置完整，国内版本需注意中置气囊缺失及入门版无主动刹车。"
+          },
+          "reportUrl": "https://www.euroncap.com/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 6,
+          "curtainStandard": true,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "国内版全系标配 6 气囊（比秦 PLUS 荣耀版厚道），无中置气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "前排火药预紧限力 + DLT 锁舌"
+          },
+          "rear": {
+            "type": "仅限力式",
+            "dlt": "no",
+            "note": "后排无预紧器，全系为限力式三点安全带"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 66.0,
+          "hotFormedSteelRatio": 14.0,
+          "frontBumperMaterial": "单层高强度钢前防撞梁（带吸能盒）",
+          "rearBumperMaterial": "高强度钢后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "刀片磷酸铁锂（LFP）",
+          "packProtection": "底盘铝塑复合护板 + 电池纵梁托盘",
+          "cellSupplier": "比亚迪弗迪电池",
+          "note": "插混电池包尺寸相对紧凑，底盘离地间隙较轿车更安全"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "全系保住了 6 气囊侧气帘，但国内 12.98 万低配砍掉 AEB 且比欧规少中置气囊，建议买旗舰 PLUS。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "110KM 旗舰 PLUS 或 150KM 旗舰 PLUS（补齐 DiPilot 主动刹车与盲区预警）",
+        "highlights": [
+          "相比秦 PLUS 荣耀版，宋 PLUS 全系标配 6 气囊含侧气帘，被动基础合格",
+          "刀片电池可靠性经过大保有量市场验证，维保网点密集"
+        ],
+        "pitfalls": [
+          "12.98 万领先型及 13.98 万超越型无 AEB 自动紧急制动与 BSD 盲区监测",
+          "高强钢占比 66% 与单层钢防撞梁用料在同级中属于中庸偏保守水平"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "Euro-NCAP Seal U 报告页",
+          "url": "https://www.euroncap.com/",
+          "type": "euroncap"
+        },
+        {
+          "label": "比亚迪宋 PLUS DM-i 参数表",
+          "url": "https://www.bydauto.com.cn/",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "honda-civic-2023",
+      "brand": "本田",
+      "model": "思域（十一代）",
+      "code": "HD-CIVIC-23",
+      "imageUrl": "/images/cars/honda-civic-2023.webp",
+      "energyType": "ice",
+      "bodyType": "sedan",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-11-18",
+      "price": {
+        "msrpMin": 12.99,
+        "msrpMax": 16.99,
+        "referenceOtdMin": 10.2,
+        "referenceOtdMax": 13.8,
+        "note": "终端优惠约 3.5–4.0 万，240TURBO 劲动版落地约 11.2 万"
+      },
+      "safetyTags": [
+        "ciasi-core-all-g",
+        "rear-pretensioner",
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "思域",
+        "十一代思域",
+        "Civic",
+        "10气囊",
+        "纯燃油"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2023,
+          "protocolVersion": "2020版规程",
+          "testedTrim": "2023款 240TURBO CVT 劲动版",
+          "trimWarning": "全系标配 10 气囊，但 180TURBO 低功率入门版缺失 Honda SENSING 与 AEB",
+          "summary": {
+            "crashworthinessAndRepair": "A",
+            "occupantSafety": "G",
+            "pedestrianSafety": "G",
+            "safetyAssist": "G"
+          },
+          "details": {
+            "driverSmallOverlap25": "G",
+            "passengerSmallOverlap25": "N/A",
+            "sideImpact": "G",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G",
+            "aebVulnerableRoadUsers": "G",
+            "additionalNotes": "十一代思域彻底补齐十代 B 柱及低配气囊短板，2020 版规程中三项核心安全全 G。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 10,
+          "testedCount": 10,
+          "curtainStandard": true,
+          "knee": true,
+          "center": false,
+          "rearSide": true,
+          "note": "全系 10 气囊（含主副驾膝部与后排侧气囊），无前排中置气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "全系标配前排火药预紧限力 + DLT"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "no",
+            "note": "后排左右外侧带预紧限力（无 DLT），中间位为普通三点式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 76.5,
+          "hotFormedSteelRatio": 14.5,
+          "frontBumperMaterial": "铝合金前防撞梁（带行人保护缓冲泡沫）",
+          "rearBumperMaterial": "高强度钢后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "10 万出头全系给齐 10 气囊很厚道，但注意避开无主动刹车的 180 入门版，建议 240 劲动起看。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "240TURBO CVT 劲动版（补齐 Honda SENSING 主动刹车与全速域 ACC）",
+        "highlights": [
+          "10 万级合资燃油车全系标配 10 气囊，前排膝部与后排侧气囊无区别对待",
+          "相比十代思域大幅强化 A/B 柱热成型钢框架，中保研三项核心拿到全 G"
+        ],
+        "pitfalls": [
+          "180TURBO 尚动/尚擎版无 AEB 自动紧急制动，辅助安全配置空白",
+          "高配版依然缺少前排远端中置气囊，对主副驾对撞防护略逊于九代凯美瑞"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 十一代思域测评报告",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "东风本田思域官方配置表",
+          "url": "https://www.dongfeng-honda.com/",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "bmw-3-series-2024",
+      "brand": "宝马",
+      "model": "宝马 3 系（长轴 G28）",
+      "code": "BMW-3-24",
+      "imageUrl": "/images/cars/bmw-3-series-2024.webp",
+      "energyType": "ice",
+      "bodyType": "sedan",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-11-22",
+      "price": {
+        "msrpMin": 29.99,
+        "msrpMax": 39.99,
+        "referenceOtdMin": 24.5,
+        "referenceOtdMax": 32.5,
+        "note": "终端折扣普遍 6–8 万，325Li M运动落地约 26–28 万"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "宝马3系",
+        "G28",
+        "325Li",
+        "耐撞P",
+        "豪华B级",
+        "零整比"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2023,
+          "protocolVersion": "2020版规程",
+          "testedTrim": "325Li M 运动套装",
+          "trimWarning": "全系标配 6 气囊与主动刹车，但安全辅助完整版需选装 L2 驾驶辅助 Pro",
+          "summary": {
+            "crashworthinessAndRepair": "P",
+            "occupantSafety": "G+",
+            "pedestrianSafety": "G",
+            "safetyAssist": "G+"
+          },
+          "details": {
+            "driverSmallOverlap25": "G+",
+            "passengerSmallOverlap25": "G",
+            "sideImpact": "G+",
+            "roofStrength": "G+",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G+",
+            "aebVulnerableRoadUsers": "G",
+            "additionalNotes": "典型豪华车表现：乘员舱铁桶般坚固拿 G+，但铝制机盖+LED大灯+高零整比导致低速维修拿 P。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 6,
+          "curtainStandard": true,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "全系标配 6 气囊，部分欧洲高配才提供膝部及中置气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "电机预紧限力",
+            "dlt": "yes",
+            "note": "支持 Active Protection 碰撞前主动电机收紧安全带 + DLT"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "后排外侧双座配备火药预紧限力 + DLT，中间位为限力式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 77.0,
+          "hotFormedSteelRatio": 24.0,
+          "frontBumperMaterial": "加厚铝合金前防撞梁 + 双铝吸能盒",
+          "rearBumperMaterial": "铝合金后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": false,
+          "blindSpotWarning": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "典型豪华车「保人不保钱包」：乘员保护拿 G+ 且配电机预紧安全带，但耐撞维修 P，车损险别省。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "325Li M运动套装（建议加选 5AU/5AS 驾驶辅助包补齐变道盲区预警）",
+        "highlights": [
+          "乘员舱刚性与主动底盘稳定性极强，25% 偏置与侧面碰撞乘员侵入极低",
+          "全系标配主动保护预紧安全带、行人保护弹起机盖与基础 AEB"
+        ],
+        "pitfalls": [
+          "耐撞与维修经济性直接拿 P，触发一次主动弹起机盖或撞碎大灯维修动辄数万元",
+          "全系标配仅 6 气囊且缺少并线盲区辅助（需额外付费选装）"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 宝马 3 系长轴版报告",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "华晨宝马 3 系官方配置表",
+          "url": "https://www.bmw.com.cn/",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "buick-gl8-phev-2024",
+      "brand": "别克",
+      "model": "GL8 陆尊 PHEV",
+      "code": "BK-GL8-24",
+      "imageUrl": "/images/cars/buick-gl8-phev-2024.webp",
+      "energyType": "hybrid",
+      "bodyType": "mpv",
+      "dataSourceType": "trim-inferred",
+      "dataSourceNote": "基于上汽通用全新一代奥特能/PHEV 强化结构公开数据与中汽研极限追尾/侧碰专题验证推演，区别于老款燃油平台。",
+      "verifiedAt": "2026-11-16",
+      "price": {
+        "msrpMin": 35.99,
+        "msrpMax": 41.99,
+        "referenceOtdMin": 36.5,
+        "referenceOtdMax": 42.8,
+        "note": "新能源插混绿牌免购置税，全新一代车身结构强化"
+      },
+      "safetyTags": [
+        "safety-parity",
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "别克GL8",
+        "GL8插混",
+        "陆尊PHEV",
+        "MPV安全",
+        "三排"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2024,
+          "protocolVersion": "2023版规程标准推演",
+          "testedTrim": "2024款 智享版 7座",
+          "trimWarning": "全新一代 PHEV 架构强化了 A 柱与门槛，切勿与老款燃油 25T/28T 胖头鱼混淆",
+          "summary": {
+            "crashworthinessAndRepair": "A",
+            "occupantSafety": "G",
+            "pedestrianSafety": "A",
+            "safetyAssist": "G"
+          },
+          "details": {
+            "driverSmallOverlap25": "G",
+            "passengerSmallOverlap25": "G",
+            "sideImpact": "G",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G",
+            "aebVulnerableRoadUsers": "A",
+            "additionalNotes": "彻底告别早年老款 GL8 的 A 柱折弯黑历史，PHEV 版本电池托盘进一步增强了侧面刚性。"
+          },
+          "reportUrl": "https://www.buick.com.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 7,
+          "testedCount": 7,
+          "curtainStandard": true,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "全系标配贯穿一二三排侧气帘 + 主驾远端防护配置"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "前排主副驾标配预紧限力 + DLT"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "二排独立航空座椅带一体式预紧限力安全带，三排外侧为限力式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 73.0,
+          "hotFormedSteelRatio": 26.0,
+          "frontBumperMaterial": "双层铝合金前防撞梁（宽覆盖）",
+          "rearBumperMaterial": "铝合金后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "奥特能标准磷酸铁锂 / 三元锂",
+          "packProtection": "奥特能 8 横 7 纵高强钢电池框架 + 多路热阻断",
+          "cellSupplier": "宁德时代 / 上汽时代",
+          "note": "电池托盘兼任底部结构强化纵梁"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "陆尊 PHEV 彻底告别老款 A 柱黑历史，奥特能护甲+二排一体预紧安全带，比老燃油版安全太多。",
+        "consensusLevel": "reliable",
+        "recommendedTrim": "智享版（安全结构、气帘与 eCruise Pro 辅助驾驶已齐）",
+        "highlights": [
+          "新款结构彻底补强 A 柱与上纵梁，一改老款 GL8 偏置碰撞短板",
+          "奥特能电池框架、三排贯穿气帘及二排一体预紧安全带全系一视同仁"
+        ],
+        "pitfalls": [
+          "MPV 高平车头对车外行人头部冲击偏高（行人安全 A），城区窄路注意行人盲区",
+          "选购时严格认准新款陆尊 PHEV 架构，老款低价燃油版结构平台完全不同"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "上汽通用 GL8 PHEV 安全架构解析",
+          "url": "https://www.buick.com.cn/",
+          "type": "official-spec"
+        },
+        {
+          "label": "中汽中心三排 MPV 追尾挑战视频",
+          "url": "https://www.dongchedi.com/",
+          "type": "teardown"
+        }
+      ]
+    },
+    {
+      "id": "denza-d9-dmi-2024",
+      "brand": "腾势",
+      "model": "腾势 D9 DM-i",
+      "code": "DZ-D9-24",
+      "imageUrl": "/images/cars/denza-d9-dmi-2024.webp",
+      "energyType": "hybrid",
+      "bodyType": "mpv",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-11-15",
+      "price": {
+        "msrpMin": 33.98,
+        "msrpMax": 44.98,
+        "referenceOtdMin": 34.5,
+        "referenceOtdMax": 45.8,
+        "note": "绿牌免购置税（限额内），中大型 MPV 商业险约 8,000–10,500 元/年"
+      },
+      "safetyTags": [
+        "safety-parity",
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "腾势D9",
+        "D9",
+        "MPV",
+        "三排安全",
+        "奶爸车",
+        "维修P"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2024,
+          "protocolVersion": "2023版规程",
+          "testedTrim": "2024款 DM-i 970 四驱尊荣型",
+          "trimWarning": "全系标配 9 气囊与三排贯穿式侧气帘，入门豪华型主动安全硬件一致",
+          "summary": {
+            "crashworthinessAndRepair": "P",
+            "occupantSafety": "G",
+            "pedestrianSafety": "A",
+            "safetyAssist": "G"
+          },
+          "details": {
+            "driverSmallOverlap25": "G",
+            "passengerSmallOverlap25": "G",
+            "sideImpact": "G",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G",
+            "aebVulnerableRoadUsers": "A",
+            "additionalNotes": "MPV 短车头下乘员安全全项 G 表现合格，但低速正面/追尾碰撞受损部件多，维修经济性获 P（较差）。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 9,
+          "testedCount": 9,
+          "curtainStandard": true,
+          "knee": true,
+          "center": false,
+          "rearSide": true,
+          "note": "全系 9 气囊，侧气帘完整覆盖至第三排头部，配中排座椅侧气囊与主驾膝部气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "前排火药预紧限力 + DLT 动态锁舌"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "二排航空座椅配预紧限力 + DLT，三排左右两侧为限力式"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 75.0,
+          "hotFormedSteelRatio": 19.6,
+          "frontBumperMaterial": "铝合金前防撞梁（宽覆盖率）",
+          "rearBumperMaterial": "铝合金后防撞梁（针对三排追尾强化）"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "刀片磷酸铁锂（LFP）",
+          "packProtection": "加厚底盘护板 + 门槛防撞加强梁",
+          "cellSupplier": "比亚迪弗迪电池",
+          "note": "支持对外放电及电池热管理预控"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "三排防护与 9 气囊配置扎实，但耐撞维修拿 P（较差），大面积电镀前脸与灯组低速剐蹭修车极贵。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "DM-i 1050 尊享型或 970 四驱尊荣型（三排安全与智驾配置完整）",
+        "highlights": [
+          "侧气帘真正贯穿一二三排，配合中排侧气囊保障多孩家庭全员侧面安全",
+          "2023 版新规程下主副驾 25% 偏置及侧面、顶压均拿到 G，摆脱传统 MPV 脆皮印象"
+        ],
+        "pitfalls": [
+          "耐撞性与维修经济性评级为 P（较差），低速碰撞极易伤及大面积前格栅、LED 矩阵灯组及毫米波雷达",
+          "第三排靠近尾门，高速满载时仍需注意后方大车追尾风险，建议尽量调高三排头枕"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 腾势 D9 官方测评页",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "腾势 D9 官方参数配置表",
+          "url": "https://www.tengshi.com/",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "byd-seagull-2024",
+      "brand": "比亚迪",
+      "model": "海鸥（荣耀版）",
+      "code": "BYD-GULL-24",
+      "imageUrl": "/images/cars/byd-seagull-2024.webp",
+      "energyType": "ev",
+      "bodyType": "sedan",
+      "silhouette": "hatchback",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-11-12",
+      "price": {
+        "msrpMin": 6.98,
+        "msrpMax": 8.58,
+        "referenceOtdMin": 7.3,
+        "referenceOtdMax": 8.9,
+        "note": "7万级市区买菜代步小车，不建议作为全家高速主力车"
+      },
+      "safetyTags": [
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "海鸥",
+        "比亚迪",
+        "7万级",
+        "代步小车",
+        "A0级",
+        "缺AEB"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2024,
+          "protocolVersion": "2023版规程",
+          "testedTrim": "2024款 飞翔版（顶配 4 气囊）",
+          "trimWarning": "全系标配前后侧气帘共 4 气囊，但全系缺席前排座椅侧气囊，且中低配均无 AEB",
+          "summary": {
+            "crashworthinessAndRepair": "G",
+            "occupantSafety": "G",
+            "pedestrianSafety": "A",
+            "safetyAssist": "M"
+          },
+          "details": {
+            "driverSmallOverlap25": "G",
+            "passengerSmallOverlap25": "G",
+            "sideImpact": "G",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "A",
+            "aebVulnerableRoadUsers": "M",
+            "additionalNotes": "微型纯电车中少数拿到乘员与耐撞维修双 G 的车型，但受限于尺寸和定位，主动安全与胸腹侧气囊不足。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 4,
+          "testedCount": 4,
+          "curtainStandard": true,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "7 万级给到前后贯穿侧气帘值得肯定，但高配也只有 4 气囊（无前排胸腹侧气囊）"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "no",
+            "note": "前排配火药预紧限力，无 DLT 动态锁舌"
+          },
+          "rear": {
+            "type": "普通锁止式",
+            "dlt": "no",
+            "note": "后排为普通 ELR 锁止式安全带，无预紧限力（4座小车）"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 61.0,
+          "hotFormedSteelRatio": 11.0,
+          "frontBumperMaterial": "高强度钢板冲压前防撞梁",
+          "rearBumperMaterial": "高强度钢后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": false
+        },
+        "batterySafety": {
+          "chemistry": "刀片磷酸铁锂（LFP）",
+          "packProtection": "e平台 3.0 紧凑型底盘托盘 + 护板",
+          "cellSupplier": "比亚迪弗迪电池",
+          "note": "短车身使电池包离前后溃缩区距离极近，适合低中速城区工况"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "7 万级罕见全系给到侧气帘且耐撞维修拿 G，但缺胸腹侧气囊和中低配无 AEB，只建议城区代步。",
+        "consensusLevel": "warning",
+        "recommendedTrim": "405km 飞翔版加选智驾包（唯一可获 AEB 主动刹车的版本）",
+        "highlights": [
+          "同价位微型电动车中车身笼式框架与侧气帘标配诚意较高，耐撞维修拿到 G",
+          "刀片电池与电子手刹/ESP 全系标配"
+        ],
+        "pitfalls": [
+          "全系仅有 4 气囊，缺少保护前排胸腹的关键座椅侧气囊，且后排无预紧限力安全带",
+          "车长不足 3.8 米、物理溃缩区短，高速遇到大车追尾或对撞能量吸收上限低"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 海鸥官方测试报告",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "比亚迪海鸥配置参数表",
+          "url": "https://www.bydauto.com.cn/",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "byd-qin-plus-dmi-2024",
+      "brand": "比亚迪",
+      "model": "秦 PLUS DM-i（荣耀版）",
+      "code": "BYD-QINP-24",
+      "imageUrl": "/images/cars/byd-qin-plus-dmi-2024.webp",
+      "energyType": "hybrid",
+      "bodyType": "sedan",
+      "dataSourceType": "trim-inferred",
+      "dataSourceNote": "官方实测送检车辆为 6 气囊顶配卓越型，7.98 万入门领先型为 4 气囊且全系中低配无 AEB，此处按同系差异推演。",
+      "verifiedAt": "2026-11-10",
+      "price": {
+        "msrpMin": 7.98,
+        "msrpMax": 12.58,
+        "referenceOtdMin": 8.3,
+        "referenceOtdMax": 13.0,
+        "note": "7.98 万入门版主打价格下探，实际家用建议直接看 10.58 万以上高配"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "秦PLUS",
+        "比亚迪",
+        "798",
+        "荣耀版",
+        "网约车神车",
+        "减配气囊"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2023,
+          "protocolVersion": "2020版 · 参考同平台",
+          "testedTrim": "DM-i 120KM 卓越型（顶配 6 气囊）",
+          "trimWarning": "送测为顶配 6 气囊版本；7.98 万入门领先型为 4 气囊（无侧气帘），中低配全系无 AEB",
+          "summary": {
+            "crashworthinessAndRepair": "A",
+            "occupantSafety": "G",
+            "pedestrianSafety": "G",
+            "safetyAssist": "M"
+          },
+          "details": {
+            "driverSmallOverlap25": "G",
+            "passengerSmallOverlap25": "N/A",
+            "sideImpact": "G",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "A",
+            "aebVulnerableRoadUsers": "M",
+            "additionalNotes": "送测为带侧气帘及主动刹车的高配版本，2020 版规程未强制考核副驾 25% 小偏置（标注未测）。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 4,
+          "testedCount": 6,
+          "curtainStandard": false,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "55KM 领先型仅配 4 气囊（无侧气帘）；55KM 超越型起配 6 气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "no",
+            "note": "前排配火药预紧限力，低配未配 DLT"
+          },
+          "rear": {
+            "type": "普通锁止式",
+            "dlt": "no",
+            "note": "后排无预紧限力装置，仅配备常规锁止式三点安全带"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 62.0,
+          "hotFormedSteelRatio": 12.5,
+          "frontBumperMaterial": "高强度钢板冲压前防撞梁（单层）",
+          "rearBumperMaterial": "高强度钢后防撞梁"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": false
+        },
+        "batterySafety": {
+          "chemistry": "刀片磷酸铁锂（LFP）",
+          "packProtection": "底盘蜂窝铝板护甲 + 高强钢托盘边框",
+          "cellSupplier": "比亚迪弗迪电池",
+          "note": "刀片电芯针刺与热失控表现稳健，但低配未给主动安全避撞"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "7.98 万入门版减配侧气帘仅 4 气囊且中低配无 AEB、后排无预紧安全带，家用务必选高配。",
+        "consensusLevel": "warning",
+        "recommendedTrim": "120KM 卓越型（完整 6 气囊+AEB）；预算有限至少选 55KM 超越型保住侧气帘",
+        "highlights": [
+          "刀片电池针刺及热稳定性可靠，8–12 万插混日常代步经济性高",
+          "超越型及以上具备完整 6 气囊与胎压数字显示"
+        ],
+        "pitfalls": [
+          "低配 55KM 领先型侧碰头部缺乏贯穿式气帘防护，且后排全系仅普通锁止式安全带",
+          "主动刹车仅顶配独占，中低配在城市跟车防追尾场景无自动介入能力"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 同平台测评参考",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "秦 PLUS 荣耀版配置差异表",
+          "url": "https://www.bydauto.com.cn/",
+          "type": "official-spec"
+        }
+      ]
+    },
+    {
+      "id": "nissan-sylphy-2024",
+      "brand": "日产",
+      "model": "轩逸（第 14 代）",
+      "code": "NS-SYL-24",
+      "imageUrl": "/images/cars/nissan-sylphy-2024.webp",
+      "energyType": "ice",
+      "bodyType": "sedan",
+      "dataSourceType": "official-tested",
+      "verifiedAt": "2026-11-05",
+      "price": {
+        "msrpMin": 10.86,
+        "msrpMax": 14.3,
+        "referenceOtdMin": 8.2,
+        "referenceOtdMax": 11.4,
+        "note": "终端优惠极高（含经典轩逸老平台仅 7 万出头），选购时务必分清经典与 14 代"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "轩逸",
+        "日产",
+        "经典轩逸",
+        "丐版减配",
+        "10万家轿"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2022,
+          "protocolVersion": "2020版规程",
+          "testedTrim": "第14代 1.6L XL CVT 悦享版（6气囊）",
+          "trimWarning": "极度警惕「经典轩逸」老平台及 14 代舒享版：低配不仅无侧气帘且无 AEB",
+          "summary": {
+            "crashworthinessAndRepair": "A",
+            "occupantSafety": "M",
+            "pedestrianSafety": "G",
+            "safetyAssist": "M"
+          },
+          "details": {
+            "driverSmallOverlap25": "A",
+            "passengerSmallOverlap25": "N/A",
+            "sideImpact": "M",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "A",
+            "aebVulnerableRoadUsers": "M",
+            "additionalNotes": "侧面碰撞及主驾 25% 偏置乘员约束失分，安全评分落后于同级换代竞品（如十一代思域）。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 2,
+          "testedCount": 6,
+          "curtainStandard": false,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "经典版低配仅 2 气囊，14 代舒享版仅 4 气囊（无侧气帘），悦享版起配 6 气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "no",
+            "note": "14 代前排配火药预紧限力（经典版低配副驾安全带配置简配）"
+          },
+          "rear": {
+            "type": "普通锁止式",
+            "dlt": "no",
+            "note": "全系后排仅普通锁止式安全带，无预紧限力"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 55.0,
+          "hotFormedSteelRatio": 10.0,
+          "frontBumperMaterial": "普通冲压钢板防撞梁",
+          "rearBumperMaterial": "钢制后防撞梁（部分经典版简配泡沫）"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "乘员安全仅获 M，经典款与 14 代低配严重减配气帘（最低仅 2 气囊），同预算优先选思域/艾瑞泽等。",
+        "consensusLevel": "warning",
+        "recommendedTrim": "若非买不可，仅考虑 14 代超智驾版以上（避开经典款与舒享版）",
+        "highlights": [
+          "座椅舒适度与 1.6L+CVT 市区平顺省油，维保门槛低"
+        ],
+        "pitfalls": [
+          "经典轩逸为十余年前老旧平台，入门版仅配 2 气囊，被动结构早已落后现行标准",
+          "14 代侧面碰撞拿到 M（一般）且主驾 25% 偏置仅获 A，后排安全带无预紧限力"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 轩逸官方碰撞成绩",
+          "url": "https://www.ciasi.org.cn/",
+          "type": "ciasi"
+        },
+        {
+          "label": "东风日产轩逸配置对照表",
+          "url": "https://www.dongfeng-nissan.com.cn/",
+          "type": "official-spec"
+        }
+      ]
+    }
+  ]
+}

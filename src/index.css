@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+:root {
+  /* 表面与线框 */
+  --bg-canvas: #F4F5F7;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #ECEFF3;
+  --border-default: #D8DDE4;
+  --border-subtle: #E6E9EF;
+  --border-strong: #94A3B8;
+
+  /* 文字与工程蓝强调 */
+  --text-primary: #111418;
+  --text-secondary: #4B5563;
+  --text-muted: #525B66;
+  --accent: #1D4ED8;
+  --accent-soft: #DBEAFE;
+
+  /* 碰撞评级色块（全部满足 WCAG AA >= 4.5:1） */
+  --grade-g-plus-bg: #064E3B;
+  --grade-g-plus-border: #D4AF37;
+  --grade-g-plus-fg: #FEF3C7;
+  --grade-g-bg: #15803D;
+  --grade-g-fg: #FFFFFF;
+  --grade-a-bg: #F59E0B;
+  --grade-a-fg: #18181B;
+  --grade-m-bg: #C2410C;
+  --grade-m-fg: #FFFFFF;
+  --grade-p-bg: #B91C1C;
+  --grade-p-fg: #FFFFFF;
+  --grade-na-bg: #E5E7EB;
+  --grade-na-border: #CBD5E1;
+  --grade-na-fg: #4B5563;
+
+  /* 群内共识分级色条与徽章（全部满足 WCAG AA >= 4.5:1） */
+  --consensus-benchmark-bar: #15803D;
+  --consensus-benchmark-bg: #F0FDF4;
+  --consensus-benchmark-fg: #14532D;
+  --consensus-benchmark-pill-bg: #DCFCE7;
+
+  --consensus-reliable-bar: #1D4ED8;
+  --consensus-reliable-bg: #EFF6FF;
+  --consensus-reliable-fg: #1E3A8A;
+  --consensus-reliable-pill-bg: #DBEAFE;
+
+  --consensus-caution-bar: #D97706;
+  --consensus-caution-bg: #FFFBEB;
+  --consensus-caution-fg: #78350F;
+  --consensus-caution-pill-bg: #FEF3C7;
+
+  --consensus-warning-bar: #B91C1C;
+  --consensus-warning-bg: #FEF2F2;
+  --consensus-warning-fg: #7F1D1D;
+  --consensus-warning-pill-bg: #FEE2E2;
+
+  /* 数据来源印记徽章 */
+  --source-official-bg: #DCFCE7;
+  --source-official-fg: #14532D;
+  --source-inferred-bg: #DBEAFE;
+  --source-inferred-fg: #1E3A8A;
+  --source-untested-bg: #EDE9FE;
+  --source-untested-fg: #5B21B6;
+
+  /* 海外差异警示与未测中性警示 */
+  --overseas-warn-bar: #D97706;
+  --overseas-warn-bg: #FFF7ED;
+  --overseas-warn-fg: #9A3412;
+  --untested-bar: #64748B;
+  --untested-bg: #ECEFF3;
+  --untested-fg: #334155;
+
+  /* 字体栈 */
+  --font-sans: "MiSans", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "DIN Alternate", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  input::placeholder {
+    color: var(--text-muted);
+    opacity: 1;
+  }
+
+  input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 冷灰精密工程方格底纹（用于无图降级车身轮廓框与白底实车图正片叠底融合底色） */
+.engineering-grid-bg {
+  background-color: #EDF0F4;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* 抽屉与底部栏平滑过渡 */
+@keyframes slideUpPanel {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideLeftDrawer {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-up {
+  animation: slideUpPanel 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-slide-left {
+  animation: slideLeftDrawer 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

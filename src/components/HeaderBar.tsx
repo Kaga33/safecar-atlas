@@ -1,0 +1,140 @@
+import { useEffect, useRef, useState } from 'react';
+import { SUBMISSION_FORM_URL } from '../config/links';
+import { GRADE_LABELS, type SafetyGrade } from '../types/car';
+import { GradeBadge } from './GradeBadge';
+import { CloseIcon, InfoIcon, PlusSquareIcon, ShieldIcon } from './Icons';
+
+interface HeaderBarProps {
+  totalCount: number;
+  updatedAt: string;
+}
+
+const LEGEND_ITEMS: { grade: SafetyGrade; note: string }[] = [
+  { grade: 'G+', note: '2023版新增最高等级，代表极高安全冗余' },
+  { grade: 'G', note: '优秀，达到中保研最高核心安全标准' },
+  { grade: 'A', note: '良好，满足基础防护但存在局部失分' },
+  { grade: 'M', note: '一般，存在明显短板或维修成本偏高' },
+  { grade: 'P', note: '较差，防护或维修经济性存在硬伤' },
+  { grade: 'N/A', note: '该规程年份未测试此细分项目' },
+];
+
+export function HeaderBar({ totalCount, updatedAt }: HeaderBarProps) {
+  const [legendOpen, setLegendOpen] = useState(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!legendOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLegendOpen(false);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setLegendOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [legendOpen]);
+
+  return (
+    <header className="bg-[var(--bg-surface)] border-b border-[var(--border-default)]">
+      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-3">
+        <a
+          href="#top"
+          className="flex items-center gap-2 min-w-0 text-[var(--text-primary)] no-underline"
+        >
+          <span className="w-8 h-8 rounded-[2px] bg-[#111418] text-white flex items-center justify-center shrink-0">
+            <ShieldIcon className="w-4 h-4" />
+          </span>
+          <span className="flex items-baseline gap-2 min-w-0">
+            <span className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap">
+              车安图鉴
+            </span>
+            <span className="hidden sm:inline font-mono-num text-xs font-semibold tracking-wider text-[var(--text-muted)] whitespace-nowrap">
+              SAFECAR ATLAS
+            </span>
+          </span>
+        </a>
+
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 relative" ref={popoverRef}>
+          <span className="hidden lg:inline font-mono-num text-xs text-[var(--text-muted)] mr-1">
+            已收录 <strong className="text-[var(--text-primary)]">{totalCount}</strong> 台 · 更新 {updatedAt}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => setLegendOpen((v) => !v)}
+            aria-expanded={legendOpen}
+            className="min-h-[44px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-xs sm:text-sm font-medium text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <InfoIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            <span className="sm:hidden">评级</span>
+            <span className="hidden sm:inline">评级说明</span>
+          </button>
+
+          <a
+            href={SUBMISSION_FORM_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="submit-car-link"
+            className="min-h-[44px] px-2.5 sm:px-3.5 inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--accent)] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-semibold no-underline transition-colors whitespace-nowrap"
+          >
+            <PlusSquareIcon className="w-4 h-4 shrink-0" />
+            <span className="sm:hidden">提交/纠错</span>
+            <span className="hidden sm:inline">提交车型 / 纠错</span>
+          </a>
+
+          {legendOpen && (
+            <div
+              role="dialog"
+              aria-label="碰撞评级色块与来源说明"
+              className="absolute right-0 top-[calc(100%+8px)] w-[min(92vw,380px)] z-40 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] shadow-[0_12px_32px_rgba(17,20,24,0.14)] p-4"
+            >
+              <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--border-subtle)]">
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                  碰撞评级与数据来源说明
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setLegendOpen(false)}
+                  aria-label="关闭评级说明"
+                  className="w-8 h-8 -mr-1.5 inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <CloseIcon className="w-4 h-4" />
+                </button>
+              </div>
+              <ul className="space-y-2">
+                {LEGEND_ITEMS.map((item) => (
+                  <li key={item.grade} className="flex items-start gap-2.5 text-xs leading-relaxed">
+                    <GradeBadge grade={item.grade} size="sm" />
+                    <div className="min-w-0">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {GRADE_LABELS[item.grade]}：
+                      </span>
+                      <span className="text-[var(--text-secondary)]">{item.note}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] space-y-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+                <div>
+                  <strong className="text-[var(--text-primary)]">C-NCAP / E-NCAP：</strong>
+                  采用五星评级与各分项得分率（%）；<strong className="text-[var(--text-primary)]">IIHS：</strong>
+                  TSP+ / TSP 年度最高奖及分项评定。
+                </div>
+                <div>
+                  <strong className="text-[var(--text-primary)]">来源印记：</strong>
+                  绿标为权威完整实测，蓝标为同系配置推演，紫标为暂无官方实测的群友硬件共创。
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}
