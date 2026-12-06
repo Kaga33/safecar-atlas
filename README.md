@@ -40,3 +40,7 @@ npm run build   # TypeScript 严格校验并生成 dist/ 纯静态产物
 
 - **Cloudflare Pages**：构建命令 `npm run build`，输出目录 `dist`（已内置 `public/_headers` 缓存策略）。
 - **Vercel**：直接导入仓库即可自动识别 Vite，已内置 `vercel.json` 路由与缓存配置。
+
+## 开源协议
+
+本项目基于 [GNU AGPL-3.0](./LICENSE) 协议开源。
