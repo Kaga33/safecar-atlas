@@ -31,7 +31,7 @@
 | `src/components/CompareDock.tsx` | 底部悬浮已选对比栏（1–3 台） |
 | `src/components/CompareModal.tsx` | 多车横向 PK 弹窗（含群内共识、前/后排安全带对比、移动端 3 车双向横滑） |
 | `public/images/cars/` | 本地实车左前 45° 白底官图存放目录（WebP / PNG） |
-| `scripts/fetch_car_images.py` | 实车官图批量抓取与 800px 宽白底 WebP 转换脚本 |
+| `scripts/fetch_car_images.py` | 实车官图增量抓取脚本（有驾主源 + Bing 备用，自动铺白底并转 800px 宽 WebP） |
 
 ---
 
@@ -44,7 +44,7 @@
 | `brand` | `string` | 是 | 品牌中文名（如 `理想`） |
 | `model` | `string` | 是 | 展示车名（如 `理想 L6`） |
 | `code` | `string` | 是 | 工程卡片左上角短代号（如 `LI-L6-24`） |
-| `imageUrl` | `string \| null` | 是 | 实车图路径（如 `"/images/cars/li-auto-l6-2024.png"`），暂无填 `null` |
+| `imageUrl` | `string \| null` | 是 | 实车图路径（如 `"/images/cars/li-auto-l6-2024.webp"`），暂无填 `null` |
 | `energyType` | `EnergyType` | 是 | `'ice'`（燃油）\| `'hybrid'`（混动）\| `'ev'`（纯电） |
 | `bodyType` | `BodyType` | 是 | `'sedan'`（轿车）\| `'suv'`（SUV）\| `'mpv'`（MPV） |
 | `silhouette` | `SilhouetteVariant` | 否 | 蓝图精细轮廓：`'sedan'` \| `'fastback'` \| `'shooting-brake'` \| `'hatchback'` \| `'suv'` \| `'mpv'` |
@@ -213,6 +213,15 @@
 1. **存放与命名**：将图片放入 `public/images/cars/`，建议按 `<car-id>.webp`（或 `.png`）命名，在 `cars.json` 中填写 `"/images/cars/<filename>"`（如 `"/images/cars/li-auto-l6-2024.webp"`）。也可使用仓库内置的 `scripts/fetch_car_images.py` 辅助整理为 800px 宽白底 WebP。
 2. **画面要求**：统一采用**左前 45° 官图视角**、**纯平白底（`#FFFFFF`）**、车身四周留白充足且无水印与地面深灰渐变阴影。
 3. **前端融合与降级机制**：`CarSilhouette.tsx` 在 `.engineering-grid-bg`（`#EDF0F4` 工程方格底色）上对 `<img>` 应用 `mix-blend-multiply`（正片叠底），使纯白背景自动透明融入方格图纸；当 `imageUrl` 为 `null` 或加载失败（`onError`）时，自动无缝降级为对应车身的工程蓝图 SVG 线稿。
+4. **自动化抓取脚本（`scripts/fetch_car_images.py`）**：
+   - **运行环境**：Python 3.10+，依赖 `httpx` 与 `pillow`（脚本头部已声明 PEP 723 依赖）。
+   - **抓取策略**：优先访问有驾搜索页 SSR（`https://www.yoojia.com/search?query=...` 解析 `window.__INITIAL_STATE__.search.aladdin` 中的透明底 45° 车系官图）；若未匹配或下载校验未通过，自动降级至 Bing CN 备用源。
+   - **防风控与容错**：复用 `httpx.Client` 会话并预热有驾首页 Cookie，携带桌面浏览器请求头；单车抓取间隔 `2.0–4.5s` 随机延时；遇 `403`/`429`/`5xx`/网络超时按指数退避最多重试 2 次，单车失败仅跳过并打印原因，不中断整体流程。
+   - **图片处理与回写**：过滤动图、竖图、过小图（`< 400×220`）及异常宽高比（非 `1.1–2.6`），通过 `alpha_composite` 铺纯白底 `(255, 255, 255)`、最大宽度 `800px` 等比缩放后存为 `quality=85` 的 `.webp`，并保留外层结构自动回写 `src/data/cars.json`。
+   - **常用命令**：
+     - `python scripts/fetch_car_images.py`：默认增量抓取（跳过 `imageUrl` 非空且本地 `.webp` 已存在的车型）
+     - `python scripts/fetch_car_images.py --limit 3`：仅抓取前 3 台待更新车型（用于冒烟测试）
+     - `python scripts/fetch_car_images.py --force`：强制重新抓取全部车型官图
 
 ---
 

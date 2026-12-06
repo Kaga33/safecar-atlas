@@ -27,7 +27,7 @@ npm run build   # TypeScript 严格校验并生成 dist/ 纯静态产物
 ## 日常维护与数据录入
 
 - **增删车型数据**：编辑 [src/data/cars.json](./src/data/cars.json)，数据结构严格受 [src/types/car.ts](./src/types/car.ts) 约束；详细字段说明与 3 套可直接复制的 JSON 模板见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
-- **实车白底官图**：将左前 45° 纯白底图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），填 `null` 或加载失败时自动降级为工程蓝图。
+- **实车白底官图**：将左前 45° 纯白底图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），填 `null` 或加载失败时自动降级为工程蓝图；也可直接运行 `python scripts/fetch_car_images.py` 从有驾（备用 Bing）增量抓取并转为白底 WebP（支持 `--limit N` 与 `--force`）。
 - **提交/纠错表单外链**：统一在 [src/config/links.ts](./src/config/links.ts) 中修改 `SUBMISSION_FORM_URL`。
 
 ## 群内分享直达链接
