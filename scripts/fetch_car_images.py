@@ -393,6 +393,18 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="最多处理 N 台需要抓取的车型（用于小批量测试）",
     )
+    parser.add_argument(
+        "--delay-min",
+        type=float,
+        default=2.0,
+        help="单台车型之间最小随机延时（秒，默认 2.0）",
+    )
+    parser.add_argument(
+        "--delay-max",
+        type=float,
+        default=4.5,
+        help="单台车型之间最大随机延时（秒，默认 4.5）",
+    )
     return parser.parse_args()
 
 
@@ -499,12 +511,20 @@ def main() -> None:
                 car[img_key] = f"/images/cars/{car_id}.webp"
                 updated += 1
                 print(f"  -> [{source_label}] 已保存: {car[img_key]} ({detail})")
+                if updated % 15 == 0:
+                    CARS_JSON.write_text(
+                        json.dumps(raw_data, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8",
+                    )
+                    print(f"  [检查点] 已累计保存 {updated} 台并阶段性回写 cars.json")
             else:
                 failed += 1
                 print(f"  -> [失败] 跳过 {name}: {detail}")
 
             if idx < total - 1:
-                delay = random.uniform(2.0, 4.5)
+                delay_min = max(0.0, args.delay_min)
+                delay_max = max(delay_min, args.delay_max)
+                delay = random.uniform(delay_min, delay_max)
                 print(f"  [延时] 等待 {delay:.2f}s 后继续...")
                 time.sleep(delay)
 

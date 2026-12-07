@@ -10,6 +10,7 @@ import {
   type CarModel,
   type CrashTestRecord,
   type FilterState,
+  type PriceInfo,
   type PriceRangeId,
   type SafetyGrade,
   type SeatbeltRowSpec,
@@ -84,8 +85,23 @@ export function formatVerifiedAt(isoDate: string): string {
   return `${match[1]}.${match[2]} 核验`;
 }
 
+/** 格式化官方指导价（兼容单价与待补充价格） */
+export function formatMsrp(price: PriceInfo): { rangeText: string; hasUnit: boolean } {
+  if (price.msrpMin <= 0 && price.msrpMax <= 0) {
+    return { rangeText: '待补充', hasUnit: false };
+  }
+  if (Math.abs(price.msrpMin - price.msrpMax) < 0.005) {
+    return { rangeText: price.msrpMin.toFixed(2), hasUnit: true };
+  }
+  return {
+    rangeText: `${price.msrpMin.toFixed(2)}–${price.msrpMax.toFixed(2)}`,
+    hasUnit: true,
+  };
+}
+
 function matchesPriceRange(car: CarModel, range: PriceRangeId): boolean {
   const min = car.price.msrpMin;
+  if (min <= 0) return range === 'all';
   switch (range) {
     case 'all':
       return true;
@@ -122,9 +138,11 @@ function normalizeSearchToken(token: string): string {
   return result;
 }
 
-function matchesQuery(car: CarModel, rawQuery: string): boolean {
-  const q = rawQuery.trim().toLowerCase();
-  if (!q) return true;
+const searchHaystackCache = new WeakMap<CarModel, string>();
+
+function getSearchHaystack(car: CarModel): string {
+  const cached = searchHaystackCache.get(car);
+  if (cached !== undefined) return cached;
   const haystack = [
     car.brand,
     car.model,
@@ -136,8 +154,8 @@ function matchesQuery(car: CarModel, rawQuery: string): boolean {
     car.dataSourceNote ?? '',
     car.groupAdvice.oneLiner,
     car.hardware.airbags.note ?? '',
-    `${car.hardware.airbags.baseCount}气囊`,
-    `${car.hardware.airbags.testedCount}气囊`,
+    car.hardware.airbags.baseCount > 0 ? `${car.hardware.airbags.baseCount}气囊` : '',
+    car.hardware.airbags.testedCount > 0 ? `${car.hardware.airbags.testedCount}气囊` : '',
     car.hardware.seatbelts.front.type,
     car.hardware.seatbelts.front.dlt === 'yes' ? DLT_LABELS.yes : '',
     car.hardware.seatbelts.front.note ?? '',
@@ -158,6 +176,14 @@ function matchesQuery(car: CarModel, rawQuery: string): boolean {
   ]
     .join(' ')
     .toLowerCase();
+  searchHaystackCache.set(car, haystack);
+  return haystack;
+}
+
+function matchesQuery(car: CarModel, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const haystack = getSearchHaystack(car);
 
   return q
     .split(/\s+/)
@@ -192,10 +218,16 @@ export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarMo
     switch (filters.sortBy) {
       case 'default':
         return idxA - idxB;
-      case 'price-asc':
-        return a.price.msrpMin - b.price.msrpMin || idxA - idxB;
-      case 'price-desc':
-        return b.price.msrpMin - a.price.msrpMin || idxA - idxB;
+      case 'price-asc': {
+        const aMissing = a.price.msrpMin <= 0 ? 1 : 0;
+        const bMissing = b.price.msrpMin <= 0 ? 1 : 0;
+        return aMissing - bMissing || a.price.msrpMin - b.price.msrpMin || idxA - idxB;
+      }
+      case 'price-desc': {
+        const aMissing = a.price.msrpMin <= 0 ? 1 : 0;
+        const bMissing = b.price.msrpMin <= 0 ? 1 : 0;
+        return aMissing - bMissing || b.price.msrpMin - a.price.msrpMin || idxA - idxB;
+      }
       case 'verified-desc':
         return b.verifiedAt.localeCompare(a.verifiedAt) || idxA - idxB;
     }

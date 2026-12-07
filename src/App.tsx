@@ -19,6 +19,7 @@ import { ResetIcon } from './components/Icons';
 const catalog = rawCatalog as CarCatalogData;
 const validCarIds = new Set(catalog.cars.map((c) => c.id));
 const carMap = new Map(catalog.cars.map((c) => [c.id, c]));
+const PAGE_SIZE = 24;
 
 export function App() {
   const [initialUrl] = useState(() => parseUrlState(validCarIds));
@@ -32,7 +33,13 @@ export function App() {
       : loadSavedCompareIds(validCarIds),
   );
   const [compareModalOpen, setCompareModalOpen] = useState(initialUrl.compareOpen);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const hasPushedOverlayRef = useRef(false);
+
+  // 筛选条件或排序变更时重置分页窗口，确保首屏响应流畅
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [filters]);
 
   // 持久化已选对比车型，刷新页面不丢失
   useEffect(() => {
@@ -60,6 +67,12 @@ export function App() {
     () => filterAndSortCars(catalog.cars, filters),
     [filters],
   );
+
+  const visibleCars = useMemo(
+    () => filteredCars.slice(0, visibleCount),
+    [filteredCars, visibleCount],
+  );
+  const remainingCount = Math.max(0, filteredCars.length - visibleCars.length);
 
   const selectedCars = useMemo(
     () =>
@@ -142,19 +155,59 @@ export function App() {
         }`}
       >
         {filteredCars.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {filteredCars.map((car) => (
-              <Fragment key={car.id}>
-                <CarCard
-                  car={car}
-                  isCompared={compareIds.includes(car.id)}
-                  compareFull={compareIds.length >= 3}
-                  onToggleCompare={handleToggleCompare}
-                  onOpenDetail={handleOpenDetail}
-                />
-              </Fragment>
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {visibleCars.map((car) => (
+                <Fragment key={car.id}>
+                  <CarCard
+                    car={car}
+                    isCompared={compareIds.includes(car.id)}
+                    compareFull={compareIds.length >= 3}
+                    onToggleCompare={handleToggleCompare}
+                    onOpenDetail={handleOpenDetail}
+                  />
+                </Fragment>
+              ))}
+            </div>
+
+            {filteredCars.length > PAGE_SIZE && (
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[2px] mt-5 px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <span className="font-mono-num text-xs text-[var(--text-secondary)]">
+                  已显示 <strong className="text-[var(--text-primary)]">{visibleCars.length}</strong> /{' '}
+                  {filteredCars.length} 台车型
+                </span>
+                <div className="flex flex-wrap items-center justify-center gap-2 w-full sm:w-auto">
+                  {remainingCount > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="load-more-cars"
+                        onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+                        className="flex-1 sm:flex-initial min-h-[44px] px-4 rounded-[2px] bg-[#111418] hover:bg-[#272D35] text-white text-sm font-medium cursor-pointer transition-colors"
+                      >
+                        加载更多（剩余 {remainingCount} 台）
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="show-all-cars"
+                        onClick={() => setVisibleCount(filteredCars.length)}
+                        className="min-h-[44px] px-3.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
+                      >
+                        展开全部
+                      </button>
+                    </>
+                  ) : (
+                    <a
+                      href="#top"
+                      className="min-h-[44px] px-3.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] inline-flex items-center no-underline transition-colors"
+                    >
+                      回到顶部
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
         ) : (
           <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] py-14 px-6 text-center max-w-lg mx-auto my-6">
             <h2 className="text-base font-bold text-[var(--text-primary)]">

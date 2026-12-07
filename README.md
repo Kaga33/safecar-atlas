@@ -4,9 +4,10 @@
 
 - **在线访问**：https://www.safecar.dpdns.org
 
-## 核心能力（第二阶段）
+## 核心能力
 
 - **去主观打分**：用四级「群内共识徽章」（安全标杆 / 稳妥推荐 / 慎选低配 / 避坑预警）与客观硬核标签替代主观打分。
+- **四大机构全量覆盖与大列表优化**：内置 190 台乘用车实测/硬件档案（覆盖 `C-IASI` 2020/2023 版、`C-NCAP` 2021/2024 版及 2023–2026 年国内在售车型的 `IIHS` / `Euro-NCAP`），支持 24 台/页渐进加载与全量展开。
 - **来源印记与未测车型支持**：区分「权威实测」「同系配置推演」「群友共创 · 暂无实测」，未测车型自动切换为硬件参数聚焦态。
 - **多机构切换与海外差异警示**：支持 `C-IASI`、`C-NCAP`、`IIHS`、`Euro-NCAP` 多机构报告 Tab 切换；`IIHS` / `Euro-NCAP` 自动叠加海外版国产差异警示。
 - **约束安全带独立模块**：详情抽屉与多车 PK 矩阵均严格按「前排 / 后排」分开对比约束类型与 `DLT` 动态锁舌。
@@ -28,8 +29,8 @@ npm run build   # TypeScript 严格校验并生成 dist/ 纯静态产物
 
 ## 日常维护与数据录入
 
-- **增删车型数据**：编辑 [src/data/cars.json](./src/data/cars.json)，数据结构严格受 [src/types/car.ts](./src/types/car.ts) 约束；详细字段说明与 3 套可直接复制的 JSON 模板见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
-- **实车白底官图**：将左前 45° 纯白底图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），填 `null` 或加载失败时自动降级为工程蓝图；也可直接运行 `python scripts/fetch_car_images.py` 从有驾（备用 Bing）增量抓取并转为白底 WebP（支持 `--limit N` 与 `--force`）。
+- **增删与批量同步数据**：编辑 [src/data/cars.json](./src/data/cars.json)，数据结构严格受 [src/types/car.ts](./src/types/car.ts) 约束；批量同步官方测评数据可运行 `python scripts/sync_ciasi.py`、`python scripts/sync_cncap.py`、`python scripts/sync_overseas.py`（完整字段模板与防幻觉规则见 [DEVELOPMENT.md](./DEVELOPMENT.md)）。
+- **实车白底官图**：将左前 45° 纯白底图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），填 `null` 或加载失败时自动降级为工程蓝图；也可直接运行 `python scripts/fetch_car_images.py` 从有驾（备用 Bing）增量抓取并转为白底 WebP（支持 `--limit N`、`--delay-min`/`--delay-max` 与 `--force`）。
 - **提交/纠错表单外链**：统一在 [src/config/links.ts](./src/config/links.ts) 中修改 `SUBMISSION_FORM_URL`。
 
 ## 群内分享直达链接

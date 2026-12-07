@@ -6,6 +6,7 @@ import {
   type CrashTestRecord,
 } from '../types/car';
 import {
+  formatMsrp,
   formatVerifiedAt,
   getPrimaryCrashTest,
   isOverseasAgency,
@@ -18,6 +19,7 @@ import {
   ConsensusBadge,
   DltBadge,
   formatNcapStars,
+  getNcapStarStyle,
 } from './SafetyMetaBadges';
 
 interface CarCardProps {
@@ -98,13 +100,21 @@ function renderCrashMatrix(test: CrashTestRecord) {
 
   if (test.ncapScores) {
     const { stars, occupantRate, pedestrianRate, activeSafetyRate } = test.ncapScores;
+    const starStyle = getNcapStarStyle(stars);
     return (
       <div className="grid grid-cols-4 gap-1.5 text-center">
         <div className="bg-[var(--bg-canvas)] rounded-[2px] py-1.5 px-1 flex flex-col items-center gap-1">
           <span className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
             星级评定
           </span>
-          <span className="h-6 min-w-[38px] px-1.5 rounded-[2px] bg-[#15803D] text-white font-mono-num text-xs font-bold inline-flex items-center justify-center">
+          <span
+            className="h-6 min-w-[38px] px-1.5 rounded-[2px] font-mono-num text-xs font-bold inline-flex items-center justify-center"
+            style={{
+              backgroundColor: starStyle.bg,
+              color: starStyle.fg,
+              border: starStyle.border ? `1px solid ${starStyle.border}` : undefined,
+            }}
+          >
             {formatNcapStars(stars)}
           </span>
         </div>
@@ -151,13 +161,17 @@ export function CarCard({
   const extraAgencyCount = Math.max(0, car.crashTests.length - 1);
   const { airbags, seatbelts, bodyStructure } = car.hardware;
   const compareDisabled = !isCompared && compareFull;
-  const hasAirbagCut = airbags.baseCount < airbags.testedCount || !airbags.curtainStandard;
+  const hasAirbagCut =
+    airbags.testedCount > 0 && (airbags.baseCount < airbags.testedCount || !airbags.curtainStandard);
   const overseasPrimary = primaryTest ? isOverseasAgency(primaryTest.agency) : false;
+  const msrp = formatMsrp(car.price);
 
   const airbagDisplay =
-    airbags.baseCount === airbags.testedCount
-      ? `${airbags.baseCount} 个全系标配`
-      : `${airbags.baseCount}→${airbags.testedCount} 个（低配减配）`;
+    airbags.testedCount <= 0
+      ? '未知'
+      : airbags.baseCount === airbags.testedCount
+        ? `${airbags.baseCount} 个全系标配`
+        : `${airbags.baseCount}→${airbags.testedCount} 个（低配减配）`;
 
   const visibleTags = car.safetyTags.slice(0, 3);
   const extraTagCount = Math.max(0, car.safetyTags.length - 3);
@@ -208,8 +222,8 @@ export function CarCard({
           </div>
           <div className="text-right shrink-0">
             <div className="font-mono-num text-[15px] font-bold text-[var(--text-primary)] whitespace-nowrap">
-              {car.price.msrpMin.toFixed(2)}–{car.price.msrpMax.toFixed(2)}{' '}
-              <span className="font-sans text-xs font-semibold">万</span>
+              {msrp.rangeText}
+              {msrp.hasUnit && <span className="font-sans text-xs font-semibold"> 万</span>}
             </div>
             {car.price.referenceOtdMin !== undefined &&
               car.price.referenceOtdMax !== undefined && (
@@ -296,9 +310,11 @@ export function CarCard({
                 <div className="min-w-0">
                   <div className="text-[var(--text-muted)]">全系气囊</div>
                   <div className="font-mono-num font-semibold text-[var(--text-primary)] truncate">
-                    {airbags.baseCount === airbags.testedCount
-                      ? `${airbags.baseCount} 个`
-                      : `${airbags.baseCount}→${airbags.testedCount} 个`}
+                    {airbags.testedCount <= 0
+                      ? '未知'
+                      : airbags.baseCount === airbags.testedCount
+                        ? `${airbags.baseCount} 个`
+                        : `${airbags.baseCount}→${airbags.testedCount} 个`}
                   </div>
                 </div>
                 <div className="min-w-0">
@@ -344,7 +360,7 @@ export function CarCard({
                 <div className="min-w-0">
                   <div className="text-[var(--text-muted)]">全系气囊</div>
                   <div className="font-mono-num font-bold text-[var(--text-primary)]">
-                    {airbags.baseCount} 个
+                    {airbags.baseCount > 0 ? `${airbags.baseCount} 个` : '未知'}
                   </div>
                 </div>
                 <div className="min-w-0">

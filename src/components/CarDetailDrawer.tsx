@@ -9,6 +9,7 @@ import {
   type SafetyGrade,
 } from '../types/car';
 import {
+  formatMsrp,
   formatVerifiedAt,
   getSortedCrashTests,
   isOverseasAgency,
@@ -32,6 +33,7 @@ import {
   DataSourceBadge,
   DltBadge,
   formatNcapStars,
+  getNcapStarStyle,
 } from './SafetyMetaBadges';
 
 interface CarDetailDrawerProps {
@@ -115,6 +117,7 @@ function renderActiveTestOverview(test: CrashTestRecord) {
 
   if (test.ncapScores) {
     const ncap = test.ncapScores;
+    const starStyle = getNcapStarStyle(ncap.stars);
     const rateCards = [
       { label: '成人/乘员保护', value: ncap.occupantRate },
       ncap.childOccupantRate !== undefined
@@ -131,7 +134,14 @@ function renderActiveTestOverview(test: CrashTestRecord) {
             {test.agency} 星级评定与分项得分率
           </h3>
           <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded-[2px] bg-[#15803D] text-white font-mono-num text-xs font-bold">
+            <span
+              className="px-2 py-0.5 rounded-[2px] font-mono-num text-xs font-bold"
+              style={{
+                backgroundColor: starStyle.bg,
+                color: starStyle.fg,
+                border: starStyle.border ? `1px solid ${starStyle.border}` : undefined,
+              }}
+            >
               {formatNcapStars(ncap.stars)}
             </span>
             {ncap.overallRate !== undefined && (
@@ -142,23 +152,34 @@ function renderActiveTestOverview(test: CrashTestRecord) {
           </div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {rateCards.map((card) => (
-            <div
-              key={card.label}
-              className="bg-[var(--bg-canvas)] rounded-[2px] p-2.5 space-y-1.5"
-            >
-              <div className="text-xs text-[var(--text-secondary)]">{card.label}</div>
-              <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
-                {card.value}%
+          {rateCards.map((card) => {
+            const barColor =
+              card.value >= 80
+                ? 'var(--grade-g-bg)'
+                : card.value >= 60
+                  ? 'var(--grade-a-bg)'
+                  : 'var(--grade-p-bg)';
+            return (
+              <div
+                key={card.label}
+                className="bg-[var(--bg-canvas)] rounded-[2px] p-2.5 space-y-1.5"
+              >
+                <div className="text-xs text-[var(--text-secondary)]">{card.label}</div>
+                <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                  {card.value}%
+                </div>
+                <div className="h-1.5 w-full bg-[var(--border-subtle)] rounded-[1px] overflow-hidden">
+                  <div
+                    className="h-full"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, card.value))}%`,
+                      backgroundColor: barColor,
+                    }}
+                  />
+                </div>
               </div>
-              <div className="h-1.5 w-full bg-[var(--border-subtle)] rounded-[1px] overflow-hidden">
-                <div
-                  className="h-full bg-[#15803D]"
-                  style={{ width: `${Math.min(100, Math.max(0, card.value))}%` }}
-                />
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
@@ -207,6 +228,7 @@ export function CarDetailDrawer({
   const consensus = CONSENSUS_META[groupAdvice.consensusLevel];
   const compareDisabled = !isCompared && compareFull;
   const quotes = car.price.quotes ?? [];
+  const msrp = formatMsrp(car.price);
 
   const detailRows: { label: string; grade: SafetyGrade }[] = activeTest?.details
     ? (
@@ -266,7 +288,8 @@ export function CarDetailDrawer({
             </h2>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono-num text-xs text-[var(--text-secondary)] mt-0.5">
               <span>
-                指导价 {car.price.msrpMin.toFixed(2)}–{car.price.msrpMax.toFixed(2)} 万
+                指导价 {msrp.rangeText}
+                {msrp.hasUnit ? ' 万' : ''}
               </span>
               {car.price.referenceOtdMin !== undefined &&
                 car.price.referenceOtdMax !== undefined && (
@@ -577,7 +600,9 @@ export function CarDetailDrawer({
                   安全气囊配置
                 </span>
                 <span className="font-mono-num text-xs font-semibold text-[var(--text-primary)]">
-                  入门版 {hardware.airbags.baseCount} 个 / 送测版 {hardware.airbags.testedCount} 个
+                  {hardware.airbags.testedCount > 0
+                    ? `入门版 ${hardware.airbags.baseCount} 个 / 送测版 ${hardware.airbags.testedCount} 个`
+                    : '未知（待核实）'}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">

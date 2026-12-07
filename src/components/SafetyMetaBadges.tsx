@@ -156,3 +156,27 @@ export function DltBadge({ status }: { status: DltStatus }) {
 export function formatNcapStars(stars: number): string {
   return stars > 5 ? '5★+' : `${stars}★`;
 }
+
+export function getNcapStarStyle(stars: number): {
+  bg: string;
+  fg: string;
+  border?: string;
+} {
+  if (stars > 5) {
+    return {
+      bg: 'var(--grade-g-plus-bg)',
+      fg: 'var(--grade-g-plus-fg)',
+      border: 'var(--grade-g-plus-border)',
+    };
+  }
+  if (stars >= 5) {
+    return { bg: 'var(--grade-g-bg)', fg: 'var(--grade-g-fg)' };
+  }
+  if (stars >= 4) {
+    return { bg: 'var(--grade-a-bg)', fg: 'var(--grade-a-fg)' };
+  }
+  if (stars >= 3) {
+    return { bg: 'var(--grade-m-bg)', fg: 'var(--grade-m-fg)' };
+  }
+  return { bg: 'var(--grade-p-bg)', fg: 'var(--grade-p-fg)' };
+}

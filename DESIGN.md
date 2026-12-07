@@ -28,7 +28,7 @@
 - `src/config/links.ts`：外链配置常量（`SUBMISSION_FORM_URL` 提交车型/纠错表单入口）
 - `src/components/Icons.tsx`：全站统一 1.5px 直角几何 SVG 图标集
 - `src/components/GradeBadge.tsx`：六级碰撞语义评级徽章
-- `src/components/SafetyMetaBadges.tsx`：群内共识分级徽章、数据来源印记徽章、DLT 动态锁舌徽章与星级格式化工具
+- `src/components/SafetyMetaBadges.tsx`：群内共识分级徽章、数据来源印记徽章、DLT 动态锁舌徽章、星级格式化与 NCAP 星级语义配色
 - `src/components/CarSilhouette.tsx`：白底实车图 `mix-blend-multiply` 融合与无图工程蓝图降级组件（含右上角数据来源印记）
 - `src/components/HeaderBar.tsx`：单行顶栏、碰撞评级与来源说明浮层、提交车型/纠错外链入口
 - `src/components/FilterBar.tsx`：搜索、排序（默认序/价格/最新核验日期）与多维筛选控制条
@@ -36,11 +36,11 @@
 - `src/components/CarDetailDrawer.tsx`：多机构碰撞 Tab 切换、海外国产差异警示、行情线索列表、前/后排约束安全带独立模块与多溯源链接按钮组
 - `src/components/CompareDock.tsx`：底部悬浮已选对比栏（1–3 台）
 - `src/components/CompareModal.tsx`：多车横向 PK 对比矩阵弹窗（含群内共识、多机构速览、前/后排安全带对比与优胜项高亮）
-- `src/utils/carFilters.ts`：关键词同义词检索、多维过滤、排序、机构优先级与优胜项计算
+- `src/utils/carFilters.ts`：关键词同义词检索、价格格式化、多维过滤、排序、机构优先级与优胜项计算
 - `src/utils/urlState.ts`：URL 直达参数解析、历史栈返回关闭与对比车单持久化
 
 ## 样板页面
-- `src/App.tsx`：车安图鉴主目录、筛选、详情抽屉与多车安全 PK 完整流程样板页面，数据源独立绑定 `src/data/cars.json` 与 `src/types/car.ts`
+- `src/App.tsx`：车安图鉴主目录（24 台/页渐进加载与展开全部）、筛选、详情抽屉与多车安全 PK 完整流程样板页面，数据源独立绑定 `src/data/cars.json` 与 `src/types/car.ts`
 
 ## 用户取舍
 - 2026-12-07：移除 0–100 主观推荐度数字，改用四级群内共识徽章（`安全标杆`/`稳妥推荐`/`慎选低配`/`避坑预警`）+ 客观硬核标签，排序保留默认推荐序、指导价升降序与最新核验日期（用户确认）
@@ -48,6 +48,7 @@
 - 2026-12-07：支持多机构碰撞成绩（`C-IASI`、`C-NCAP`、`IIHS`、`Euro-NCAP`）Tab 切换，海外成绩强制显示「海外版成绩 · 请核对国产版差异」警示条与 `domesticDiffNote`（用户确认）
 - 2026-12-07：硬件区与多车 PK 新增前/后排分开的「约束安全带配置」（约束类型、`DLT 动态锁舌` 与备注）（用户确认）
 - 2026-12-07：顶栏右侧新增集中外链入口「提交车型 / 纠错」，搜索框屏蔽浏览器原生清除图标仅保留自定义清除按钮且 390px 占位文案不截断（用户确认）
+- 2026-12-07：全库批量扩展至四大机构实测 190 台车型，采用 24 台/页渐进分页条（1px 线框、`rounded-[2px]`、`tabular-nums`，无渐变）并将 C-NCAP/Euro-NCAP 星级与 IIHS 奖项徽章纳入统一语义色体系（用户确认）
 
 ## 不要做
 - 禁止使用 0–100 主观推荐度数字打分，统一使用群内共识分级与客观硬核标签（用户确认）

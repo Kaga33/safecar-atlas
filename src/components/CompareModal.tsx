@@ -8,6 +8,7 @@ import {
   type SeatbeltRowSpec,
 } from '../types/car';
 import {
+  formatMsrp,
   formatVerifiedAt,
   getBestBooleanIds,
   getBestGradeIds,
@@ -25,6 +26,7 @@ import {
   DataSourceBadge,
   DltBadge,
   formatNcapStars,
+  getNcapStarStyle,
 } from './SafetyMetaBadges';
 
 interface CompareModalProps {
@@ -121,18 +123,21 @@ export function CompareModal({
       key: 'msrp',
       group: '基础与群内共识',
       label: '官方指导价',
-      bestIds: getBestNumberIds(cars, (c) => c.price.msrpMin, 'min'),
-      render: (car) => (
-        <div className="space-y-0.5">
-          <div className="font-mono-num text-[13px] sm:text-[14px] font-bold text-[var(--text-primary)] whitespace-nowrap">
-            {car.price.msrpMin.toFixed(2)}–{car.price.msrpMax.toFixed(2)}{' '}
-            <span className="font-sans text-xs font-semibold">万</span>
+      bestIds: getBestNumberIds(cars, (c) => (c.price.msrpMin > 0 ? c.price.msrpMin : null), 'min'),
+      render: (car) => {
+        const msrp = formatMsrp(car.price);
+        return (
+          <div className="space-y-0.5">
+            <div className="font-mono-num text-[13px] sm:text-[14px] font-bold text-[var(--text-primary)] whitespace-nowrap">
+              {msrp.rangeText}
+              {msrp.hasUnit && <span className="font-sans text-xs font-semibold"> 万</span>}
+            </div>
+            <div className="font-mono-num text-xs text-[var(--text-muted)]">
+              {formatVerifiedAt(car.verifiedAt)}
+            </div>
           </div>
-          <div className="font-mono-num text-xs text-[var(--text-muted)]">
-            {formatVerifiedAt(car.verifiedAt)}
-          </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: 'consensus',
@@ -210,9 +215,18 @@ export function CompareModal({
           );
         }
         if (primary.iihsSummary) {
+          const awardColor =
+            primary.iihsSummary.award === 'TSP+'
+              ? { bg: '#064E3B', fg: '#FEF3C7' }
+              : primary.iihsSummary.award === 'TSP'
+                ? { bg: '#15803D', fg: '#FFFFFF' }
+                : { bg: '#E5E7EB', fg: '#4B5563' };
           return (
             <div className="text-xs space-y-1">
-              <span className="inline-flex px-1.5 py-0.5 rounded-[2px] bg-[#064E3B] text-[#FEF3C7] font-mono-num font-bold">
+              <span
+                className="inline-flex px-1.5 py-0.5 rounded-[2px] font-mono-num font-bold"
+                style={{ backgroundColor: awardColor.bg, color: awardColor.fg }}
+              >
                 IIHS {primary.iihsSummary.award}
               </span>
               {isOverseasAgency(primary.agency) && (
@@ -222,13 +236,25 @@ export function CompareModal({
           );
         }
         if (primary.ncapScores) {
+          const starStyle = getNcapStarStyle(primary.ncapScores.stars);
           return (
-            <div className="text-xs space-y-0.5">
-              <div className="font-mono-num font-bold text-[#15803D]">
-                {formatNcapStars(primary.ncapScores.stars)}
-                {primary.ncapScores.overallRate !== undefined
-                  ? ` · 综合 ${primary.ncapScores.overallRate}%`
-                  : ''}
+            <div className="text-xs space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className="inline-flex px-1.5 py-0.5 rounded-[2px] font-mono-num font-bold"
+                  style={{
+                    backgroundColor: starStyle.bg,
+                    color: starStyle.fg,
+                    border: starStyle.border ? `1px solid ${starStyle.border}` : undefined,
+                  }}
+                >
+                  {formatNcapStars(primary.ncapScores.stars)}
+                </span>
+                {primary.ncapScores.overallRate !== undefined && (
+                  <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                    综合 {primary.ncapScores.overallRate}%
+                  </span>
+                )}
               </div>
               <div className="font-mono-num text-[var(--text-secondary)]">
                 乘员 {primary.ncapScores.occupantRate}% / 辅助 {primary.ncapScores.activeSafetyRate}%
@@ -387,14 +413,24 @@ export function CompareModal({
       key: 'baseAirbags',
       group: '核心主被动安全硬件',
       label: '全系最低配气囊',
-      bestIds: getBestNumberIds(cars, (c) => c.hardware.airbags.baseCount, 'max'),
+      bestIds: getBestNumberIds(
+        cars,
+        (c) => (c.hardware.airbags.baseCount > 0 ? c.hardware.airbags.baseCount : null),
+        'max',
+      ),
       render: (car) => (
         <span className="font-mono-num text-sm font-semibold">
-          {car.hardware.airbags.baseCount} 个
-          {car.hardware.airbags.baseCount < car.hardware.airbags.testedCount && (
-            <span className="font-sans text-xs text-[#B91C1C] ml-1">
-              (高配{car.hardware.airbags.testedCount}个)
-            </span>
+          {car.hardware.airbags.testedCount <= 0 ? (
+            '未知'
+          ) : (
+            <>
+              {car.hardware.airbags.baseCount} 个
+              {car.hardware.airbags.baseCount < car.hardware.airbags.testedCount && (
+                <span className="font-sans text-xs text-[#B91C1C] ml-1">
+                  (高配{car.hardware.airbags.testedCount}个)
+                </span>
+              )}
+            </>
           )}
         </span>
       ),

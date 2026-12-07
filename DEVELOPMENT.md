@@ -19,19 +19,22 @@
 | `src/data/cars.json` | 唯一车型数据源（当前 `version: "2.0.0"`，数组顺序即默认推荐序） |
 | `src/config/links.ts` | 外部协作链接集中配置（`SUBMISSION_FORM_URL`：顶栏「提交车型 / 纠错」表单链接） |
 | `src/index.css` | CSS 设计变量（语义色、评级色块、共识色条、来源印记、警示色）与 `.engineering-grid-bg` 网格底纹 |
-| `src/utils/carFilters.ts` | 机构优先级排序、同义词检索、多维过滤、列表排序与 PK 优胜项计算 |
+| `src/utils/carFilters.ts` | 机构优先级排序、同义词检索（`WeakMap` 缓存）、价格格式化（`formatMsrp`）、多维过滤、列表排序与 PK 优胜项计算 |
 | `src/utils/urlState.ts` | URL 直达解析（`?car=` / `?compare=`）、历史栈返回键关闭与 `localStorage` 持久化 |
 | `src/components/HeaderBar.tsx` | 单行顶栏、碰撞评级与来源说明浮层、「提交车型 / 纠错」按钮 |
 | `src/components/FilterBar.tsx` | 搜索框、排序菜单、多维芯片筛选及移动端折叠抽屉 |
 | `src/components/CarSilhouette.tsx` | 白底实车图 `mix-blend-multiply` 正片叠底融合与无图工程蓝图降级、右上角来源印记 |
-| `src/components/SafetyMetaBadges.tsx` | 群内共识徽章、数据来源印记徽章、DLT 动态锁舌徽章与星级格式化 |
+| `src/components/SafetyMetaBadges.tsx` | 群内共识徽章、数据来源印记徽章、DLT 动态锁舌徽章、星级格式化与语义配色（`getNcapStarStyle`） |
 | `src/components/GradeBadge.tsx` | 六级碰撞评级徽章（`G+`/`G`/`A`/`M`/`P`/`N/A`） |
 | `src/components/CarCard.tsx` | 车型主卡片（实测/海外警示/未测硬件聚焦态、客观标签、核验日期、共识总结） |
 | `src/components/CarDetailDrawer.tsx` | 详情抽屉（多机构 Tab、海外差异警示、行情线索折叠、安全带模块、多溯源按钮组、贡献者致谢） |
 | `src/components/CompareDock.tsx` | 底部悬浮已选对比栏（1–3 台） |
 | `src/components/CompareModal.tsx` | 多车横向 PK 弹窗（含群内共识、前/后排安全带对比、移动端 3 车双向横滑） |
 | `public/images/cars/` | 本地实车左前 45° 白底官图存放目录（WebP / PNG） |
-| `scripts/fetch_car_images.py` | 实车官图增量抓取脚本（有驾主源 + Bing 备用，自动铺白底并转 800px 宽 WebP） |
+| `scripts/sync_ciasi.py` | C-IASI 中保研 2020/2023 版规程自动化采集、去重合并与精准报告链接校验脚本 |
+| `scripts/sync_cncap.py` | C-NCAP 2021/2024 版规程自动化采集与多机构合并脚本 |
+| `scripts/sync_overseas.py` | Euro-NCAP 与 IIHS（2023–2026 年国内在售车型）海外实测采集与国产差异警示合并脚本 |
+| `scripts/fetch_car_images.py` | 实车官图增量抓取脚本（有驾主源 + Bing 备用，支持 `--delay-min`/`--delay-max` 与每 15 台检查点回写） |
 | `edgeone.json` | EdgeOne Pages 构建命令、输出目录 `dist`、SPA 回退重写与缓存/安全响应头配置 |
 
 ---
@@ -190,12 +193,25 @@
     "pitfalls": ["避坑提醒1"]
   },
   "referenceLinks": [
-    { "label": "C-IASI 官方测评页面", "url": "https://www.ciasi.org.cn/", "type": "ciasi" },
+    { "label": "C-IASI 官方测评页面", "url": "https://www.ciasi.org.cn/products/show-<id>.html", "type": "ciasi" },
     { "label": "官方参数配置表", "url": "https://example.com", "type": "official-spec" }
   ],
   "contributors": ["@贡献者昵称"]
 }
 ```
+
+### 3.1 防幻觉与多机构自动化同步规范
+- **收录规程与时间边界**：
+  - `C-IASI`：优先收录 `2023版规程` 及 `2020版规程` 已公示成绩的乘用车（跳过皮卡/货车）。
+  - `C-NCAP`：优先收录 `2024版规程` 及 `2021版规程` 已公示成绩的乘用车。
+  - `IIHS` / `Euro-NCAP`：仅收录 `2023–2026 年` 且国内在售（含国产/进口）的同系车型，**强制填写 `domesticDiffNote`** 提示轴距、气囊与主动安全差异。
+- **零幻觉铁律与精修保护**：
+  - 严禁填机构首页 URL，所有 `reportUrl` 与 `referenceLinks` 必须为具体车型直达报告页（如 C-IASI `/products/show-<id>.html`、C-NCAP `/evaluation/<id>`、IIHS `/ratings/vehicle/...`、Euro-NCAP `/assessments/...`）。
+  - 官网报告未披露的硬件/价格字段必须标记为 `"待核实"` / `"unknown"` / `"未知（待群友补充）"` / `null` / `0`，严禁模型猜测补全；脚本合入既有车型时仅更新对应机构 `crashTests[]` 与 `referenceLinks[]`，完整保留原有精修硬件、行情线索与避坑指南。
+- **常用同步命令**（均支持 `--dry-run` 演练与 `--limit N` 冒烟）：
+  - `python scripts/sync_ciasi.py`
+  - `python scripts/sync_cncap.py`
+  - `python scripts/sync_overseas.py`
 
 ### 模板 B：仅海外测试车型（需补全 `domesticDiffNote`）
 将 `crashTests` 设为 `IIHS` 或 `Euro-NCAP` 记录，**必须**提供 `domesticDiffNote`（对照国内版轴距、气囊数、防撞梁、主动刹车差异）。若国内中低配存在减配推演，将 `dataSourceType` 设为 `"trim-inferred"` 并填写 `dataSourceNote`。
@@ -217,11 +233,12 @@
 4. **自动化抓取脚本（`scripts/fetch_car_images.py`）**：
    - **运行环境**：Python 3.10+，依赖 `httpx` 与 `pillow`（脚本头部已声明 PEP 723 依赖）。
    - **抓取策略**：优先访问有驾搜索页 SSR（`https://www.yoojia.com/search?query=...` 解析 `window.__INITIAL_STATE__.search.aladdin` 中的透明底 45° 车系官图）；若未匹配或下载校验未通过，自动降级至 Bing CN 备用源。
-   - **防风控与容错**：复用 `httpx.Client` 会话并预热有驾首页 Cookie，携带桌面浏览器请求头；单车抓取间隔 `2.0–4.5s` 随机延时；遇 `403`/`429`/`5xx`/网络超时按指数退避最多重试 2 次，单车失败仅跳过并打印原因，不中断整体流程。
+   - **防风控与容错**：复用 `httpx.Client` 会话并预热有驾首页 Cookie，携带桌面浏览器请求头；默认单车间隔 `2.0–4.5s` 随机延时（支持 `--delay-min` / `--delay-max` 调参）；每保存 `15` 台自动阶段性回写 `src/data/cars.json` 检查点；遇 `403`/`429`/`5xx`/网络超时按指数退避最多重试 2 次，单车失败仅跳过并打印原因，不中断整体流程。
    - **图片处理与回写**：过滤动图、竖图、过小图（`< 400×220`）及异常宽高比（非 `1.1–2.6`），通过 `alpha_composite` 铺纯白底 `(255, 255, 255)`、最大宽度 `800px` 等比缩放后存为 `quality=85` 的 `.webp`，并保留外层结构自动回写 `src/data/cars.json`。
    - **常用命令**：
      - `python scripts/fetch_car_images.py`：默认增量抓取（跳过 `imageUrl` 非空且本地 `.webp` 已存在的车型）
      - `python scripts/fetch_car_images.py --limit 3`：仅抓取前 3 台待更新车型（用于冒烟测试）
+     - `python scripts/fetch_car_images.py --delay-min 0.8 --delay-max 1.5`：批量补图时自定义随机延时区间
      - `python scripts/fetch_car_images.py --force`：强制重新抓取全部车型官图
 
 ---
@@ -236,6 +253,9 @@
    - 横向 PK 直达：`?compare=<id1>,<id2>,<id3>`
    - 已选对比车单持久化在 `localStorage`（键名 `safecar_atlas_compare_ids_v1`）。
 5. **全局搜索框清除按钮**：`src/index.css` 已禁用 WebKit 原生 `input[type="search"]::-webkit-search-cancel-button`，统一由 `FilterBar.tsx` 渲染单一工程清除按钮。
+6. **渐进分页与检索缓存**：`src/App.tsx` 按 `PAGE_SIZE = 24`（1/2/3 列公倍数）渐进加载卡片并在筛选/排序变化时重置窗口；`carFilters.ts` 使用 `WeakMap` 缓存单车搜索文本，保障百台级目录实时检索流畅。
+7. **未知价格与未知气囊兼容**：`formatMsrp` 兼容单一指导价与 `0`（展示为 `待补充`，缺价车型不命中预算段且在升降序排序中置底）；`airbags.testedCount <= 0` 时展示 `未知`，避免误触发低配减配红字警示或 PK 优胜标。
+8. **NCAP 星级与 IIHS 奖项语义色**：`getNcapStarStyle` 与 IIHS 奖项徽章按评级分色（`5★+`/`TSP+` 深绿金框、`5★`/`TSP` 绿标、`4★` 琥珀黄、`3★` 橙、`1★/2★` 红、`None` 中性灰），严禁写死单一绿色。
 
 ---
 
