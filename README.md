@@ -38,6 +38,7 @@ npm run build   # TypeScript 严格校验并生成 dist/ 纯静态产物
 
 ## 静态部署
 
+- **EdgeOne Pages**：已内置 `edgeone.json` 构建、SPA 回退与缓存配置；可在控制台导入仓库或通过 `edgeone` CLI 直接部署 `dist` 目录。
 - **Cloudflare Pages**：构建命令 `npm run build`，输出目录 `dist`（已内置 `public/_headers` 缓存策略）。
 - **Vercel**：直接导入仓库即可自动识别 Vite，已内置 `vercel.json` 路由与缓存配置。
 

@@ -2,3 +2,8 @@ node_modules
 dist
 .oil-ui
 *.local
+
+# Tencent Cloud EdgeOne
+.env
+.edgeone/
+.tef_dist/
