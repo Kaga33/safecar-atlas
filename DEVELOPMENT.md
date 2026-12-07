@@ -35,7 +35,7 @@
 | `scripts/sync_ciasi.py` | C-IASI 中保研 2020/2023 版规程自动化采集、去重合并与精准报告链接校验脚本 |
 | `scripts/sync_cncap.py` | C-NCAP 2021/2024 版规程自动化采集与多机构合并脚本 |
 | `scripts/sync_overseas.py` | Euro-NCAP 与 IIHS（2023–2026 年国内在售车型）海外实测采集与国产差异警示合并脚本 |
-| `scripts/fetch_car_images.py` | 实车官图增量抓取脚本（有驾主源 + Bing 备用，支持 `--delay-min`/`--delay-max` 与每 15 台检查点回写） |
+| `scripts/fetch_car_images.py` | 实车官图增量抓取脚本（有驾主源含品牌全称别名与子车系车款下钻 + 汽车之家透明图备用 + 标题校验 Bing 兜底，支持 `--id` 定向重抓与 `--source` 选源） |
 | `scripts/discontinued_blacklist.json` | 国内已停售/品牌退市/换代淘汰旧款黑名单，同步与验收脚本自动跳过 |
 | `scripts/import_survey_csv.py` | 腾讯问卷原始导出 CSV 解析、同人/同车合并去重、`=Hyperlink` 提取与歧义提醒脚本 |
 | `scripts/validate_cars.py` | 全库四组硬性验收脚本（`npm.cmd run validate`） |
@@ -247,16 +247,21 @@
 
 ## 4. 实车白底官图规范
 
-1. **存放与命名**：将图片放入 `public/images/cars/`，建议按 `<car-id>.webp`（或 `.png`）命名，在 `cars.json` 中填写 `"/images/cars/<filename>"`（如 `"/images/cars/li-auto-l6-2024.webp"`）。也可使用仓库内置的 `scripts/fetch_car_images.py` 辅助整理为 800px 宽白底 WebP。
-2. **画面要求**：统一采用**左前 45° 官图视角**、**纯平白底（`#FFFFFF`）**、车身四周留白充足且无水印与地面深灰渐变阴影。
+1. **存放与命名**：将图片放入 `public/images/cars/`，建议按 `<car-id>.webp`（或 `.png`）命名，在 `cars.json` 中填写 `"/images/cars/<filename>"`（如 `"/images/cars/li-auto-l6-2024.webp"`）。也可使用仓库内置的 `scripts/fetch_car_images.py` 辅助整理为白底 WebP（标准画幅 `600×400`）。
+2. **画面与纯白底硬性要求**：统一采用**左前 45° 官图视角**、**纯平白底（`#FFFFFF`，四角像素必须为纯白）**、车身四周留白充足且无水印与地面深灰渐变阴影。**严禁将带室外/展厅实景背景的原图直接写入 `public/images/cars/`**；当子车系仅能抓到车款实拍图或群友提供实拍图时，必须先做主体抠图（例如使用 `uv run --python 3.12 --with rembg --with onnxruntime --with pillow --with numpy` 分离主体并去除邻车/背景杂物）、裁除水印并铺纯白 `#FFFFFF` 底，居中规整为 `600×400` WebP 后再入库，同时核查无重复错配官图。
 3. **前端融合与降级机制**：`CarSilhouette.tsx` 在 `.engineering-grid-bg`（`#EDF0F4` 工程方格底色）上对 `<img>` 应用 `mix-blend-multiply`（正片叠底），使纯白背景自动透明融入方格图纸；当 `imageUrl` 为 `null` 或加载失败（`onError`）时，自动无缝降级为对应车身的工程蓝图 SVG 线稿。
 4. **自动化抓取脚本（`scripts/fetch_car_images.py`）**：
    - **运行环境**：Python 3.10+，依赖 `httpx` 与 `pillow`（脚本头部已声明 PEP 723 依赖）。
-   - **抓取策略**：优先访问有驾搜索页 SSR（`https://www.yoojia.com/search?query=...` 解析 `window.__INITIAL_STATE__.search.aladdin` 中的透明底 45° 车系官图）；若未匹配或下载校验未通过，自动降级至 Bing CN 备用源。
-   - **防风控与容错**：复用 `httpx.Client` 会话并预热有驾首页 Cookie，携带桌面浏览器请求头；默认单车间隔 `2.0–4.5s` 随机延时（支持 `--delay-min` / `--delay-max` 调参）；每保存 `15` 台自动阶段性回写 `src/data/cars.json` 检查点；遇 `403`/`429`/`5xx`/网络超时按指数退避最多重试 2 次，单车失败仅跳过并打印原因，不中断整体流程。
-   - **图片处理与回写**：过滤动图、竖图、过小图（`< 400×220`）及异常宽高比（非 `1.1–2.6`），通过 `alpha_composite` 铺纯白底 `(255, 255, 255)`、最大宽度 `800px` 等比缩放后存为 `quality=85` 的 `.webp`，并保留外层结构自动回写 `src/data/cars.json`。
+   - **抓取策略（三源分级 + 子车系校验）**：
+     - **有驾主源**：预热会话 Cookie 后搜索 SSR 页面 `window.__INITIAL_STATE__.search.aladdin`，自动展开 `BRAND_SEARCH_ALIASES` 品牌全称别名（如 `昊铂` → `广汽昊铂`、`大通` → `上汽大通MAXUS`）；并通过 `_aladdin_title_matches` 校验命中卡标题是否真正包含目标子车系，若父车系覆盖子车系（如 `朗逸新锐` 命中 `大众朗逸`）则拒绝误用父系官图，自动下钻 `/pic/s-<series_id>` 与 `/m-<mid>` 检索在售最新车款无水印原图。
+     - **汽车之家透明图备用**：通过 `AjaxIndexCarFind` 精确匹配完整车系/子车系（不回退父车系，跳过 `96x96` 品牌标）并自动将 4:3 透明图居中裁切规整为 `600×400` 白底 WebP。
+     - **Bing CN 兜底**：过滤图库水印/无关域名并校验结果 `t` 标题关键词相关性。
+   - **防风控与容错**：复用 `httpx.Client` 会话，默认单车间隔 `2.0–4.5s` 随机延时（支持 `--delay-min` / `--delay-max` 调参）；每保存 `15` 台自动阶段性回写 `src/data/cars.json` 检查点；遇 `403`/`429`/`5xx`/网络超时按指数退避最多重试 2 次，单车失败仅跳过并打印原因，不中断整体流程。
+   - **图片处理与非白底提醒**：过滤动图、竖图、过小图（`< 400×220`）及异常宽高比（非 `1.1–2.6`），通过 `alpha_composite` 铺纯白底 `(255, 255, 255)`、最大宽度 `800px` 等比缩放存为 `quality=85` 的 `.webp`；若保存后四角存在非纯白像素（`min(rgb) < 245`，常见于车款实拍兜底），输出提示提醒先抠图铺纯白底再提交。
    - **常用命令**：
      - `python scripts/fetch_car_images.py`：默认增量抓取（跳过 `imageUrl` 非空且本地 `.webp` 已存在的车型）
+     - `python scripts/fetch_car_images.py --id vw-lavida-xr-2023`：仅定向重抓指定 `car.id`（自动覆盖本地已有文件）
+     - `python scripts/fetch_car_images.py --id maxus-g90-2024 --source autohome`：指定单一数据源定向重抓
      - `python scripts/fetch_car_images.py --limit 3`：仅抓取前 3 台待更新车型（用于冒烟测试）
      - `python scripts/fetch_car_images.py --delay-min 0.8 --delay-max 1.5`：批量补图时自定义随机延时区间
      - `python scripts/fetch_car_images.py --force`：强制重新抓取全部车型官图

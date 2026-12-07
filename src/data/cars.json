@@ -8925,12 +8925,16 @@
         "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
       },
       "safetyTags": [
-        "ciasi-core-all-g"
+        "ciasi-core-all-g",
+        "rear-pretensioner"
       ],
       "keywords": [
         "大众",
         "朗逸新锐",
         "大众朗逸新锐",
+        "朗逸XR",
+        "Lavida XR",
+        "2026款朗逸新锐",
         "SVW71527CD",
         "上汽大众汽车有限公司",
         "C-IASI",
@@ -8971,14 +8975,14 @@
         },
         "seatbelts": {
           "front": {
-            "type": "待核实",
-            "dlt": "unknown",
-            "note": "待群友补充"
+            "type": "火药预紧限力",
+            "dlt": "no",
+            "note": "2026 款全系减配为 2+2 火药预紧（前排单预紧、无 DLT）；中保研 2023 送测版及 2025 款原为 4+2（前排双预紧、无 DLT）"
           },
           "rear": {
-            "type": "待核实",
-            "dlt": "unknown",
-            "note": "待群友补充"
+            "type": "火药预紧限力",
+            "dlt": "no",
+            "note": "2026 款保留后排两侧火药预紧限力（无 DLT），与前排合计 2+2 火药预紧"
           }
         },
         "bodyStructure": {
@@ -8994,16 +8998,16 @@
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "中保研 2023 测（2020版规程）取得核心三项全 G 及以上（耐撞维修 G、乘员 G、行人 G、辅助 G）（标注*为高配车型结果，注意核对低配差异）；其余安全带与车身钢材参数待群友补充。",
-        "consensusLevel": "pending-review",
-        "recommendedTrim": "参考中保研送测版本：SVW71527CD（2023款 1.5L 手动 新逸版）（全系低配差异及推荐配置待群友补充）",
+        "oneLiner": "中保研 2023 测四项全 G（含*高配选测），但车友核实 2026 款全系将前排双预紧（4+2）减配为前排单预紧（2+2，前后均无 DLT）；购车前需重点核对年款及低配气帘/AEB 差异。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "优先核对 2025 款库存车（保留 4+2 预紧）；若选 2026 款需接受前排降级为单预紧，并确认侧气帘与 AEB 配置（全系指导价区间待补充）",
         "highlights": [
           "中保研 2023 实测：耐撞维修 G、乘员 G、行人 G、辅助 G",
-          "核心成绩来源于 C-IASI 官方公示报告（可点击下方溯源链接核验）"
+          "2026 款仍保留后排两侧火药预紧限力安全带（全系 2+2 预紧）"
         ],
         "pitfalls": [
-          "中保研官方标注高配选测（*），购买中低配务必核对主动安全与气囊是否同源",
-          "前后排安全带预紧/DLT、白车身钢材占比、防撞梁材质及终端行情价暂为「未知 / 待群友补充」"
+          "跨年款减配：车友实拍核实 2026 款全系由 4+2 减配为 2+2 火药预紧（取消前排下锚点第二级预紧），且前后排均无 DLT 动态锁舌",
+          "中保研官方标注高配选测（*），购买中低配务必核对侧气帘覆盖与 AEB 主动安全是否一致；全系指导价区间与防撞梁/钢材占比待补充"
         ]
       },
       "referenceLinks": [
@@ -9013,9 +9017,34 @@
           "type": "ciasi"
         }
       ],
-      "verificationStatus": "unverified",
-      "verificationSource": "script-sync",
-      "syncedAt": "2026-12-07"
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": "2026-12-07",
+      "contributors": [
+        {
+          "name": "@耄耋",
+          "items": [
+            "26款跨年款安全带减配核验",
+            "实拍对比图"
+          ],
+          "date": "2026-12-07"
+        }
+      ],
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/vw-lavida-xr-2023/01-2025-front-dual-pretensioner.webp",
+          "caption": "2025 款 / 中保研送测版实拍：前排 B 柱下端带黑色波纹拉锚预紧结构（4+2 火药预紧，无 DLT）",
+          "category": "seatbelt",
+          "source": "@耄耋 提交"
+        },
+        {
+          "url": "/images/evidence/vw-lavida-xr-2023/02-2026-front-single-pretensioner.webp",
+          "caption": "2026 款实拍对比：前排下锚点预紧结构已取消，全系减配为 2+2 火药预紧（无 DLT）",
+          "category": "seatbelt",
+          "source": "@耄耋 提交"
+        }
+      ]
     },
     {
       "id": "audi-q4-e-tron-2023",
