@@ -123,7 +123,7 @@ function renderActiveTestOverview(test: CrashTestRecord) {
     const starStyle = getNcapStarStyle(ncap.stars);
     const rateCards = [
       { label: '成人/乘员保护', value: ncap.occupantRate },
-      ncap.childOccupantRate !== undefined
+      typeof ncap.childOccupantRate === 'number'
         ? { label: '儿童乘员保护', value: ncap.childOccupantRate }
         : { label: '综合得分率', value: ncap.overallRate ?? ncap.occupantRate },
       { label: '车外行人/VRU', value: ncap.pedestrianRate },
@@ -147,7 +147,7 @@ function renderActiveTestOverview(test: CrashTestRecord) {
             >
               {formatNcapStars(ncap.stars)}
             </span>
-            {ncap.overallRate !== undefined && (
+            {typeof ncap.overallRate === 'number' && (
               <span className="font-mono-num text-xs font-bold text-[var(--text-primary)]">
                 综合 {ncap.overallRate}%
               </span>
@@ -252,7 +252,9 @@ export function CarDetailDrawer({
   const activeTest =
     sortedTests[Math.min(activeAgencyIndex, Math.max(0, sortedTests.length - 1))] ?? null;
   const { hardware, groupAdvice } = car;
-  const consensus = CONSENSUS_META[groupAdvice.consensusLevel];
+  const consensus = CONSENSUS_META[groupAdvice.consensusLevel] ?? CONSENSUS_META['pending-review'];
+  const baseAirbags = typeof hardware.airbags.baseCount === 'number' ? hardware.airbags.baseCount : 0;
+  const testedAirbags = typeof hardware.airbags.testedCount === 'number' ? hardware.airbags.testedCount : 0;
   const compareDisabled = !isCompared && compareFull;
   const quotes = car.price.quotes ?? [];
   const msrp = formatMsrp(car.price);
@@ -318,8 +320,8 @@ export function CarDetailDrawer({
                 指导价 {msrp.rangeText}
                 {msrp.hasUnit ? ' 万' : ''}
               </span>
-              {car.price.referenceOtdMin !== undefined &&
-                car.price.referenceOtdMax !== undefined && (
+              {typeof car.price.referenceOtdMin === 'number' &&
+                typeof car.price.referenceOtdMax === 'number' && (
                   <span>
                     落地约 {car.price.referenceOtdMin.toFixed(1)}–{car.price.referenceOtdMax.toFixed(1)} 万
                   </span>
@@ -509,7 +511,7 @@ export function CarDetailDrawer({
                   {activeTest.agency} · {activeTest.testYear}测 · {activeTest.protocolVersion}
                 </div>
                 <div className="font-semibold text-[var(--text-primary)]">
-                  实测版本：{activeTest.testedTrim}
+                  实测版本：{activeTest.testedTrim || '未知（待群友补充）'}
                 </div>
                 {activeTest.trimWarning && (
                   <p className="text-[#9A3412] flex items-start gap-1.5">
@@ -615,7 +617,7 @@ export function CarDetailDrawer({
             <div className="text-xs leading-relaxed bg-white/85 px-3 py-2 rounded-[2px]">
               <span className="font-bold text-[var(--text-primary)]">推荐起买版本：</span>
               <span className="text-[var(--text-secondary)]">
-                {groupAdvice.recommendedTrim}
+                {groupAdvice.recommendedTrim || '待群友补充'}
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs leading-relaxed">
@@ -651,13 +653,17 @@ export function CarDetailDrawer({
                   安全气囊配置
                 </span>
                 <span className="font-mono-num text-xs font-semibold text-[var(--text-primary)]">
-                  {hardware.airbags.testedCount > 0
-                    ? car.crashTests.length === 0
-                      ? hardware.airbags.baseCount === hardware.airbags.testedCount
-                        ? `全系 ${hardware.airbags.baseCount} 个`
-                        : `入门版 ${hardware.airbags.baseCount} 个 / 高配 ${hardware.airbags.testedCount} 个`
-                      : `入门版 ${hardware.airbags.baseCount} 个 / 送测版 ${hardware.airbags.testedCount} 个`
-                    : '未知（待核实）'}
+                  {testedAirbags > 0
+                    ? baseAirbags <= 0
+                      ? `入门版未知 / 高配 ${testedAirbags} 个`
+                      : car.crashTests.length === 0
+                        ? baseAirbags === testedAirbags
+                          ? `全系 ${baseAirbags} 个`
+                          : `入门版 ${baseAirbags} 个 / 高配 ${testedAirbags} 个`
+                        : `入门版 ${baseAirbags} 个 / 送测版 ${testedAirbags} 个`
+                    : baseAirbags > 0
+                      ? `全系 ${baseAirbags} 个`
+                      : '未知（待核实）'}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
@@ -723,7 +729,7 @@ export function CarDetailDrawer({
               <div className="bg-[var(--bg-canvas)] p-3 rounded-[2px]">
                 <div className="text-[var(--text-muted)]">高强度钢（或钢铝）占比</div>
                 <div className="font-mono-num text-base font-bold text-[var(--text-primary)] mt-1">
-                  {hardware.bodyStructure.highStrengthSteelRatio !== null
+                  {typeof hardware.bodyStructure.highStrengthSteelRatio === 'number'
                     ? `${hardware.bodyStructure.highStrengthSteelRatio}%`
                     : '未公布'}
                 </div>
@@ -731,7 +737,7 @@ export function CarDetailDrawer({
               <div className="bg-[var(--bg-canvas)] p-3 rounded-[2px]">
                 <div className="text-[var(--text-muted)]">热成型钢占比</div>
                 <div className="font-mono-num text-base font-bold text-[var(--text-primary)] mt-1">
-                  {hardware.bodyStructure.hotFormedSteelRatio !== null
+                  {typeof hardware.bodyStructure.hotFormedSteelRatio === 'number'
                     ? `${hardware.bodyStructure.hotFormedSteelRatio}%`
                     : '未公布'}
                 </div>
@@ -742,7 +748,7 @@ export function CarDetailDrawer({
               <div>
                 <span className="font-semibold text-[var(--text-primary)]">前防撞梁：</span>
                 <span className="text-[var(--text-secondary)]">
-                  {hardware.bodyStructure.frontBumperMaterial}
+                  {hardware.bodyStructure.frontBumperMaterial || '未知（待群友补充）'}
                 </span>
               </div>
               {hardware.bodyStructure.rearBumperMaterial && (

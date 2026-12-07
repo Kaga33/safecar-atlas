@@ -250,7 +250,7 @@ export function CompareModal({
                 >
                   {formatNcapStars(primary.ncapScores.stars)}
                 </span>
-                {primary.ncapScores.overallRate !== undefined && (
+                {typeof primary.ncapScores.overallRate === 'number' && (
                   <span className="font-mono-num font-semibold text-[var(--text-primary)]">
                     综合 {primary.ncapScores.overallRate}%
                   </span>
@@ -418,22 +418,30 @@ export function CompareModal({
         (c) => (c.hardware.airbags.baseCount > 0 ? c.hardware.airbags.baseCount : null),
         'max',
       ),
-      render: (car) => (
-        <span className="font-mono-num text-sm font-semibold">
-          {car.hardware.airbags.testedCount <= 0 ? (
-            '未知'
-          ) : (
-            <>
-              {car.hardware.airbags.baseCount} 个
-              {car.hardware.airbags.baseCount < car.hardware.airbags.testedCount && (
-                <span className="font-sans text-xs text-[#B91C1C] ml-1">
-                  (高配{car.hardware.airbags.testedCount}个)
-                </span>
-              )}
-            </>
-          )}
-        </span>
-      ),
+      render: (car) => {
+        const base = typeof car.hardware.airbags.baseCount === 'number' ? car.hardware.airbags.baseCount : 0;
+        const tested = typeof car.hardware.airbags.testedCount === 'number' ? car.hardware.airbags.testedCount : 0;
+        if (tested <= 0 && base <= 0) {
+          return <span className="font-mono-num text-sm font-semibold">未知</span>;
+        }
+        if (base <= 0) {
+          return (
+            <span className="font-mono-num text-sm font-semibold">
+              低配未知 <span className="font-sans text-xs text-[var(--text-muted)]">(高配{tested}个)</span>
+            </span>
+          );
+        }
+        return (
+          <span className="font-mono-num text-sm font-semibold">
+            {base} 个
+            {tested > base && (
+              <span className="font-sans text-xs text-[#B91C1C] ml-1">
+                (高配{tested}个)
+              </span>
+            )}
+          </span>
+        );
+      },
     },
     {
       key: 'curtainStandard',
@@ -479,7 +487,7 @@ export function CompareModal({
       ),
       render: (car) => (
         <span className="font-mono-num text-sm font-semibold">
-          {car.hardware.bodyStructure.highStrengthSteelRatio !== null
+          {typeof car.hardware.bodyStructure.highStrengthSteelRatio === 'number'
             ? `${car.hardware.bodyStructure.highStrengthSteelRatio}%`
             : '未公布'}
         </span>
@@ -495,7 +503,7 @@ export function CompareModal({
       ),
       render: (car) => (
         <span className="font-mono-num text-sm font-semibold">
-          {car.hardware.bodyStructure.hotFormedSteelRatio !== null
+          {typeof car.hardware.bodyStructure.hotFormedSteelRatio === 'number'
             ? `${car.hardware.bodyStructure.hotFormedSteelRatio}%`
             : '未公布'}
         </span>
@@ -507,7 +515,7 @@ export function CompareModal({
       bestIds: new Set(),
       render: (car) => (
         <span className="text-xs leading-relaxed text-[var(--text-secondary)]">
-          {car.hardware.bodyStructure.frontBumperMaterial}
+          {car.hardware.bodyStructure.frontBumperMaterial || '未知（待群友补充）'}
         </span>
       ),
     },
@@ -549,7 +557,7 @@ export function CompareModal({
       bestIds: new Set(),
       render: (car) => (
         <span className="text-xs leading-relaxed text-[var(--text-primary)]">
-          {car.groupAdvice.recommendedTrim}
+          {car.groupAdvice.recommendedTrim || '待群友补充'}
         </span>
       ),
     },

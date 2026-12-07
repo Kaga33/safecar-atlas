@@ -93,22 +93,34 @@ export function formatVerifiedAt(isoDate?: string): string {
   return `${match[1]}.${match[2]} 核验`;
 }
 
-/** 格式化官方指导价（兼容单价与待补充价格） */
+function toFiniteNumber(val: unknown): number {
+  return typeof val === 'number' && Number.isFinite(val) ? val : 0;
+}
+
+/** 格式化官方指导价（兼容单价、单边价格与待补充价格） */
 export function formatMsrp(price: PriceInfo): { rangeText: string; hasUnit: boolean } {
-  if (price.msrpMin <= 0 && price.msrpMax <= 0) {
+  const min = toFiniteNumber(price.msrpMin);
+  const max = toFiniteNumber(price.msrpMax);
+  if (min <= 0 && max <= 0) {
     return { rangeText: '待补充', hasUnit: false };
   }
-  if (Math.abs(price.msrpMin - price.msrpMax) < 0.005) {
-    return { rangeText: price.msrpMin.toFixed(2), hasUnit: true };
+  if (min > 0 && max <= 0) {
+    return { rangeText: `${min.toFixed(2)} 万起`, hasUnit: false };
+  }
+  if (min <= 0 && max > 0) {
+    return { rangeText: `最高 ${max.toFixed(2)} 万`, hasUnit: false };
+  }
+  if (Math.abs(min - max) < 0.005) {
+    return { rangeText: min.toFixed(2), hasUnit: true };
   }
   return {
-    rangeText: `${price.msrpMin.toFixed(2)}–${price.msrpMax.toFixed(2)}`,
+    rangeText: `${min.toFixed(2)}–${max.toFixed(2)}`,
     hasUnit: true,
   };
 }
 
 function matchesPriceRange(car: CarModel, range: PriceRangeId): boolean {
-  const min = car.price.msrpMin;
+  const min = toFiniteNumber(car.price.msrpMin);
   if (min <= 0) return range === 'all';
   switch (range) {
     case 'all':
@@ -161,7 +173,7 @@ function getSearchHaystack(car: CarModel): string {
     DATA_SOURCE_LABELS[car.dataSourceType],
     VERIFICATION_LABELS[car.verificationStatus],
     car.dataSourceNote ?? '',
-    car.groupAdvice.oneLiner,
+    car.groupAdvice.oneLiner ?? '',
     car.hardware.airbags.note ?? '',
     car.hardware.airbags.baseCount > 0 ? `${car.hardware.airbags.baseCount}气囊` : '',
     car.hardware.airbags.testedCount > 0 ? `${car.hardware.airbags.testedCount}气囊` : '',
@@ -171,12 +183,12 @@ function getSearchHaystack(car: CarModel): string {
     car.hardware.seatbelts.rear.type,
     car.hardware.seatbelts.rear.dlt === 'yes' ? DLT_LABELS.yes : '',
     car.hardware.seatbelts.rear.note ?? '',
-    car.hardware.bodyStructure.frontBumperMaterial,
+    car.hardware.bodyStructure.frontBumperMaterial ?? '',
     car.hardware.activeSafety.aebStandard ? 'aeb 标配' : 'aeb',
     ...car.safetyTags.map((tag) => SAFETY_TAG_LABELS[tag]),
     ...car.crashTests.flatMap((test) => [
       test.agency,
-      test.testedTrim,
+      test.testedTrim ?? '',
       test.protocolVersion,
       test.domesticDiffNote ?? '',
     ]),
@@ -247,14 +259,18 @@ export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarMo
           idxA - idxB
         );
       case 'price-asc': {
-        const aMissing = a.price.msrpMin <= 0 ? 1 : 0;
-        const bMissing = b.price.msrpMin <= 0 ? 1 : 0;
-        return aMissing - bMissing || a.price.msrpMin - b.price.msrpMin || idxA - idxB;
+        const minA = toFiniteNumber(a.price.msrpMin);
+        const minB = toFiniteNumber(b.price.msrpMin);
+        const aMissing = minA <= 0 ? 1 : 0;
+        const bMissing = minB <= 0 ? 1 : 0;
+        return aMissing - bMissing || minA - minB || idxA - idxB;
       }
       case 'price-desc': {
-        const aMissing = a.price.msrpMin <= 0 ? 1 : 0;
-        const bMissing = b.price.msrpMin <= 0 ? 1 : 0;
-        return aMissing - bMissing || b.price.msrpMin - a.price.msrpMin || idxA - idxB;
+        const minA = toFiniteNumber(a.price.msrpMin);
+        const minB = toFiniteNumber(b.price.msrpMin);
+        const aMissing = minA <= 0 ? 1 : 0;
+        const bMissing = minB <= 0 ? 1 : 0;
+        return aMissing - bMissing || minB - minA || idxA - idxB;
       }
       case 'verified-desc': {
         const aUnverified = isVerifiedCar(a) && a.verifiedAt ? 0 : 1;

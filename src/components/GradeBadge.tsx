@@ -49,9 +49,9 @@ export function GradeBadge({
   size = 'md',
   showLabel = false,
 }: GradeBadgeProps) {
-  const style = GRADE_STYLE[grade];
+  const style = GRADE_STYLE[grade] ?? GRADE_STYLE['N/A'];
   const codeText = grade === 'N/A' ? '未测' : grade;
-  const fullMeaning = GRADE_LABELS[grade];
+  const fullMeaning = GRADE_LABELS[grade] ?? GRADE_LABELS['N/A'];
 
   return (
     <span

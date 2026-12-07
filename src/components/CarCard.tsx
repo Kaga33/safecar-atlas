@@ -156,22 +156,37 @@ export function CarCard({
   onToggleCompare,
   onOpenDetail,
 }: CarCardProps) {
-  const consensus = CONSENSUS_META[car.groupAdvice.consensusLevel];
+  const consensus =
+    CONSENSUS_META[car.groupAdvice.consensusLevel] ?? CONSENSUS_META['pending-review'];
   const primaryTest = getPrimaryCrashTest(car);
   const extraAgencyCount = Math.max(0, car.crashTests.length - 1);
   const { airbags, seatbelts, bodyStructure } = car.hardware;
   const compareDisabled = !isCompared && compareFull;
+  const baseAirbags = typeof airbags.baseCount === 'number' ? airbags.baseCount : 0;
+  const testedAirbags = typeof airbags.testedCount === 'number' ? airbags.testedCount : 0;
   const hasAirbagCut =
-    airbags.testedCount > 0 && (airbags.baseCount < airbags.testedCount || !airbags.curtainStandard);
+    testedAirbags > 0 &&
+    ((baseAirbags > 0 && baseAirbags < testedAirbags) || !airbags.curtainStandard);
   const overseasPrimary = primaryTest ? isOverseasAgency(primaryTest.agency) : false;
   const msrp = formatMsrp(car.price);
 
   const airbagDisplay =
-    airbags.testedCount <= 0
+    testedAirbags <= 0 && baseAirbags <= 0
       ? '未知'
-      : airbags.baseCount === airbags.testedCount
-        ? `${airbags.baseCount} 个全系标配`
-        : `${airbags.baseCount}→${airbags.testedCount} 个（低配减配）`;
+      : baseAirbags <= 0
+        ? `低配未知（高配 ${testedAirbags} 个）`
+        : baseAirbags === testedAirbags
+          ? `${baseAirbags} 个全系标配`
+          : `${baseAirbags}→${testedAirbags} 个（低配减配）`;
+
+  const airbagCompactText =
+    baseAirbags <= 0 && testedAirbags <= 0
+      ? '未知'
+      : baseAirbags <= 0
+        ? `高配 ${testedAirbags} 个`
+        : testedAirbags <= 0 || baseAirbags === testedAirbags
+          ? `${baseAirbags} 个`
+          : `${baseAirbags}→${testedAirbags} 个`;
 
   const visibleTags = car.safetyTags.slice(0, 3);
   const extraTagCount = Math.max(0, car.safetyTags.length - 3);
@@ -225,8 +240,8 @@ export function CarCard({
               {msrp.rangeText}
               {msrp.hasUnit && <span className="font-sans text-xs font-semibold"> 万</span>}
             </div>
-            {car.price.referenceOtdMin !== undefined &&
-              car.price.referenceOtdMax !== undefined && (
+            {typeof car.price.referenceOtdMin === 'number' &&
+              typeof car.price.referenceOtdMax === 'number' && (
                 <div className="font-mono-num text-xs text-[var(--text-muted)] whitespace-nowrap">
                   落地约 {car.price.referenceOtdMin.toFixed(1)}–{car.price.referenceOtdMax.toFixed(1)} 万
                 </div>
@@ -273,7 +288,7 @@ export function CarCard({
                 )}
               </div>
               <div className="font-medium text-[var(--text-primary)] mt-0.5 [text-wrap:pretty]">
-                实测：{primaryTest.testedTrim}
+                实测：{primaryTest.testedTrim || '未知（待群友补充）'}
               </div>
               {hasAirbagCut && (
                 <div className="mt-1 flex items-start gap-1 text-[#B91C1C] font-semibold">
@@ -312,17 +327,13 @@ export function CarCard({
                 <div className="min-w-0">
                   <div className="text-[var(--text-muted)]">全系气囊</div>
                   <div className="font-mono-num font-semibold text-[var(--text-primary)] truncate">
-                    {airbags.testedCount <= 0
-                      ? '未知'
-                      : airbags.baseCount === airbags.testedCount
-                        ? `${airbags.baseCount} 个`
-                        : `${airbags.baseCount}→${airbags.testedCount} 个`}
+                    {airbagCompactText}
                   </div>
                 </div>
                 <div className="min-w-0">
                   <div className="text-[var(--text-muted)]">高强钢铝</div>
                   <div className="font-mono-num font-semibold text-[var(--text-primary)]">
-                    {bodyStructure.highStrengthSteelRatio !== null
+                    {typeof bodyStructure.highStrengthSteelRatio === 'number'
                       ? `${bodyStructure.highStrengthSteelRatio}%`
                       : '未公布'}
                   </div>
@@ -330,7 +341,7 @@ export function CarCard({
                 <div className="min-w-0">
                   <div className="text-[var(--text-muted)]">热成型钢</div>
                   <div className="font-mono-num font-semibold text-[var(--text-primary)]">
-                    {bodyStructure.hotFormedSteelRatio !== null
+                    {typeof bodyStructure.hotFormedSteelRatio === 'number'
                       ? `${bodyStructure.hotFormedSteelRatio}%`
                       : '未公布'}
                   </div>
@@ -362,13 +373,13 @@ export function CarCard({
                 <div className="min-w-0">
                   <div className="text-[var(--text-muted)]">全系气囊</div>
                   <div className="font-mono-num font-bold text-[var(--text-primary)]">
-                    {airbags.baseCount > 0 ? `${airbags.baseCount} 个` : '未知'}
+                    {airbagCompactText}
                   </div>
                 </div>
                 <div className="min-w-0">
                   <div className="text-[var(--text-muted)]">高强钢铝</div>
                   <div className="font-mono-num font-bold text-[var(--text-primary)]">
-                    {bodyStructure.highStrengthSteelRatio !== null
+                    {typeof bodyStructure.highStrengthSteelRatio === 'number'
                       ? `${bodyStructure.highStrengthSteelRatio}%`
                       : '未公布'}
                   </div>
@@ -376,7 +387,7 @@ export function CarCard({
                 <div className="min-w-0">
                   <div className="text-[var(--text-muted)]">热成型钢</div>
                   <div className="font-mono-num font-bold text-[var(--text-primary)]">
-                    {bodyStructure.hotFormedSteelRatio !== null
+                    {typeof bodyStructure.hotFormedSteelRatio === 'number'
                       ? `${bodyStructure.hotFormedSteelRatio}%`
                       : '未公布'}
                   </div>

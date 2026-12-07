@@ -65,6 +65,14 @@ DEMO_PLACEHOLDER_CONTRIBUTORS = {
 }
 
 
+def _is_num(val: object) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool)
+
+
+def _is_int(val: object) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
 def load_blacklist() -> tuple[set[str], set[tuple[str, str]]]:
     if not BLACKLIST_JSON.exists():
         return set(), set()
@@ -162,10 +170,28 @@ def validate() -> tuple[list[str], dict[str, int]]:
         if vsource is not None and vsource not in VALID_VERIFICATION_SOURCE:
             errors.append(f"[Group1] {cid}: invalid verificationSource {vsource}")
 
+        for opt_key in ("silhouette", "verifiedAt", "dataSourceNote", "syncedAt"):
+            if opt_key in c and c[opt_key] is None:
+                errors.append(f"[Group1] {cid}: optional field '{opt_key}' must be omitted instead of null")
+
+        price = c.get("price") or {}
+        for pkey in ("msrpMin", "msrpMax"):
+            pval = price.get(pkey)
+            if not _is_num(pval) or pval < 0:
+                errors.append(f"[Group1] {cid}: price.{pkey} must be number >= 0, got {pval!r}")
+        for pkey in ("referenceOtdMin", "referenceOtdMax"):
+            if pkey in price and not _is_num(price[pkey]):
+                errors.append(f"[Group1] {cid}: price.{pkey} must be number when present, got {price[pkey]!r}")
+        if "note" in price and not isinstance(price["note"], str):
+            errors.append(f"[Group1] {cid}: price.note must be string when present")
+
         advice = c.get("groupAdvice") or {}
         consensus = advice.get("consensusLevel")
         if consensus not in VALID_CONSENSUS:
             errors.append(f"[Group1] {cid}: invalid consensusLevel {consensus}")
+        for akey in ("oneLiner", "recommendedTrim"):
+            if not isinstance(advice.get(akey), str) or not advice[akey].strip():
+                errors.append(f"[Group1] {cid}: groupAdvice.{akey} must be non-empty string")
 
         tags = c.get("safetyTags") or []
         for tag in tags:
@@ -174,6 +200,16 @@ def validate() -> tuple[list[str], dict[str, int]]:
 
         hw = c.get("hardware") or {}
         airbags = hw.get("airbags") or {}
+        for num_key in ("baseCount", "testedCount"):
+            aval = airbags.get(num_key)
+            if not _is_int(aval) or aval < 0:
+                errors.append(f"[Group1] {cid}: hardware.airbags.{num_key} must be int >= 0, got {aval!r}")
+        for bool_key in ("curtainStandard", "knee", "center", "rearSide"):
+            if not isinstance(airbags.get(bool_key), bool):
+                errors.append(f"[Group1] {cid}: hardware.airbags.{bool_key} must be bool, got {airbags.get(bool_key)!r}")
+        if "note" in airbags and not isinstance(airbags["note"], str):
+            errors.append(f"[Group1] {cid}: hardware.airbags.note must be string when present")
+
         sb = hw.get("seatbelts") or {}
         for row_name in ("front", "rear"):
             row = sb.get(row_name) or {}
@@ -181,9 +217,32 @@ def validate() -> tuple[list[str], dict[str, int]]:
                 errors.append(f"[Group1] {cid}: invalid {row_name} seatbelt type {row.get('type')}")
             if row.get("dlt") not in VALID_DLT:
                 errors.append(f"[Group1] {cid}: invalid {row_name} seatbelt dlt {row.get('dlt')}")
+            if "note" in row and not isinstance(row["note"], str):
+                errors.append(f"[Group1] {cid}: seatbelts.{row_name}.note must be string when present")
+
+        body_st = hw.get("bodyStructure") or {}
+        if not isinstance(body_st.get("frontBumperMaterial"), str) or not body_st["frontBumperMaterial"].strip():
+            errors.append(f"[Group1] {cid}: hardware.bodyStructure.frontBumperMaterial must be non-empty string")
+        if "rearBumperMaterial" in body_st and not isinstance(body_st["rearBumperMaterial"], str):
+            errors.append(f"[Group1] {cid}: hardware.bodyStructure.rearBumperMaterial must be string when present")
+        for ratio_key in ("highStrengthSteelRatio", "hotFormedSteelRatio"):
+            rval = body_st.get(ratio_key)
+            if rval is not None and not _is_num(rval):
+                errors.append(f"[Group1] {cid}: hardware.bodyStructure.{ratio_key} must be number or null, got {rval!r}")
+
+        active_sf = hw.get("activeSafety") or {}
+        for bool_key in ("aebStandard", "l2Standard"):
+            if not isinstance(active_sf.get(bool_key), bool):
+                errors.append(f"[Group1] {cid}: hardware.activeSafety.{bool_key} must be bool, got {active_sf.get(bool_key)!r}")
+        if "blindSpotWarning" in active_sf and not isinstance(active_sf["blindSpotWarning"], bool):
+            errors.append(f"[Group1] {cid}: hardware.activeSafety.blindSpotWarning must be bool when present")
 
         crash_tests = c.get("crashTests") or []
         for t in crash_tests:
+            if not _is_int(t.get("testYear")):
+                errors.append(f"[Group1] {cid}: crashTest.testYear must be int, got {t.get('testYear')!r}")
+            if not isinstance(t.get("testedTrim"), str) or not t["testedTrim"].strip():
+                errors.append(f"[Group1] {cid}: crashTest.testedTrim must be non-empty string")
             ag = t.get("agency")
             rurl = str(t.get("reportUrl") or "")
             if rurl:

@@ -10,10 +10,3 @@ __pycache__/
 .env
 .edgeone/
 .tef_dist/
-
-# bili_ingest 采集产物（原文包、音频、模型权重、uv 缓存）
-data/audio/
-data/models/
-data/staging/
-.uv-cache/
-scripts/bili_ingest/.venv/

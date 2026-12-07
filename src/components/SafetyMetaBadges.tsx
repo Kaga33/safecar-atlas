@@ -94,7 +94,7 @@ export function ConsensusBadge({
   level: ConsensusLevel;
   compact?: boolean;
 }) {
-  const meta = CONSENSUS_META[level];
+  const meta = CONSENSUS_META[level] ?? CONSENSUS_META['pending-review'];
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-[2px] font-semibold whitespace-nowrap ${
@@ -122,7 +122,7 @@ export function DataSourceBadge({
   type: DataSourceType;
   compact?: boolean;
 }) {
-  const meta = DATA_SOURCE_META[type];
+  const meta = DATA_SOURCE_META[type] ?? DATA_SOURCE_META['community-untested'];
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-[2px] font-semibold whitespace-nowrap ${
@@ -149,7 +149,7 @@ export function DltBadge({ status }: { status: DltStatus }) {
     no: { bg: '#ECEFF3', fg: '#4B5563', text: DLT_LABELS.no },
     unknown: { bg: '#FEF3C7', fg: '#78350F', text: DLT_LABELS.unknown },
   };
-  const s = styleMap[status];
+  const s = styleMap[status] ?? styleMap.unknown;
   return (
     <span
       className="inline-flex items-center px-1.5 py-0.5 rounded-[2px] font-mono-num text-xs font-semibold whitespace-nowrap"
