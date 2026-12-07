@@ -4,6 +4,150 @@
   "disclaimer": "碰撞评级与硬件参数基于公开测试规程、官方配置表及群友实测/拆车线索整理，选购前请以实际购买年款配置表及官方报告为准。",
   "cars": [
     {
+      "id": "toyota-corolla-2019",
+      "brand": "丰田",
+      "model": "卡罗拉（2019款）",
+      "code": "TY-COROLLA-19",
+      "imageUrl": "/images/cars/toyota-corolla-2019.webp",
+      "energyType": "ice",
+      "bodyType": "sedan",
+      "dataSourceType": "official-tested",
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "verifiedAt": "2026-12-07",
+      "price": {
+        "msrpMin": 11.98,
+        "msrpMax": 11.98,
+        "note": "中保研送测车（2019款 D-4T 先锋版）官方指导价 11.98 万元；全系指导价区间及终端行情待群友补充"
+      },
+      "safetyTags": [
+        "ciasi-core-all-g",
+        "safety-parity",
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "丰田",
+        "卡罗拉",
+        "一汽丰田",
+        "2019款卡罗拉",
+        "卡罗拉双擎",
+        "Corolla",
+        "TV7121N6",
+        "C-IASI",
+        "中保研"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2019,
+          "protocolVersion": "2017版规程",
+          "testedTrim": "TV7121N6（2019款 D-4T 先锋版）",
+          "summary": {
+            "crashworthinessAndRepair": "P",
+            "occupantSafety": "G",
+            "pedestrianSafety": "G",
+            "safetyAssist": "G"
+          },
+          "details": {
+            "driverSmallOverlap25": "G",
+            "sideImpact": "G",
+            "roofStrength": "G",
+            "whiplashSeats": "G",
+            "aebCarToCar": "G",
+            "additionalNotes": "2017版规程实测：低速结构碰撞 P（正面 13.5/30、追尾 14/30、加权 13.67 分）；正面 25% 偏置 G（乘员舱上/下部侵入量均优秀，侧气帘展开前方覆盖充分）；侧碰 G（B 柱距驾驶员座椅中线 16.5cm）；车顶峰值载荷 80293N（载荷质量比 6.04）；行人保护 22.596/30（75%）；FCW/AEB 满分 6/6（单目摄像头+毫米波雷达）。"
+          },
+          "reportUrl": "https://www.ciasi.org.cn/products/show-844.html"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 7,
+          "testedCount": 7,
+          "curtainStandard": true,
+          "knee": true,
+          "center": false,
+          "rearSide": false,
+          "note": "中保研 2019 款入门先锋版实测标配 7 气囊（主/副驾正面+前排侧气囊+完整前后排侧气帘+主驾膝部气囊，非短气帘；一汽丰田官标另含副驾座垫气囊合称 8 气囊）"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "群友核验前排配备预紧限力式安全带，是否为双预紧及 DLT 动态锁舌状态待核实"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "群友核验后排两侧配备预紧限力式安全带，DLT 动态锁舌状态待核实"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "未知（待群友补充）",
+          "rearBumperMaterial": "未知（待群友补充）"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "2019 款入门先锋版实测老中保研 PGGG（核心三项全 G），标配完整贯穿侧气帘、主驾膝部气囊、AEB 与前后排预紧限力安全带；需注意低速碰撞维修经济性偏弱（P）且测试基于 2017 旧规程。",
+        "consensusLevel": "reliable",
+        "recommendedTrim": "2019 款入门先锋版即具备完整气囊、AEB 与前后排预紧限力安全带，安全配置平权度高；选购二手或后续年款时请核实具体年款安全带与气囊是否延续一致",
+        "highlights": [
+          "中保研 2017 版规程入门最低配（2019 款 D-4T 先锋版）直测：车内乘员、车外行人、辅助安全三项全 G，正面 25% 偏置侧气帘前方覆盖充分、B 柱侧碰留存 16.5cm、车顶载荷质量比 6.04",
+          "全系安全平权度高：入门版即标配完整贯穿侧气帘（非短气帘）、主驾膝部气囊、FCW/AEB（满分 6/6）及前后排预紧限力安全带"
+        ],
+        "pitfalls": [
+          "低速碰撞耐撞性与维修经济性指数仅获 P（加权得分 13.67/30），日常低速剐蹭或追尾维修成本相对偏高",
+          "该成绩基于中保研 2017 版早期规程（不含副驾 25% 小偏置与更新版侧碰壁障）；前后排 DLT 动态锁舌、白车身钢材占比及防撞梁材质待群友补充"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-IASI 2019 测评官方报告（TV7121N6）",
+          "url": "https://www.ciasi.org.cn/products/show-844.html",
+          "type": "ciasi"
+        }
+      ],
+      "contributors": [
+        {
+          "name": "@耄耋",
+          "items": [
+            "中保研成绩与截图",
+            "完整侧气帘核验",
+            "前后排安全带"
+          ],
+          "date": "2026-12-07"
+        }
+      ],
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/toyota-corolla-2019/01-ciasi-overview.webp",
+          "caption": "C-IASI 2019 测评总览：2019 款 D-4T 先锋版耐撞维修 P、乘员/行人/辅助三项全 G，标配前后侧气帘、主驾膝部气囊与 FCW/AEB",
+          "category": "spec-sheet",
+          "source": "@耄耋 提交"
+        },
+        {
+          "url": "/images/evidence/toyota-corolla-2019/02-ciasi-small-overlap.webp",
+          "caption": "C-IASI 正面 25% 偏置碰撞细项全 G：乘员舱上下部侵入量优秀，侧气帘展开后前方覆盖范围充分",
+          "category": "airbag",
+          "source": "@耄耋 提交"
+        },
+        {
+          "url": "/images/evidence/toyota-corolla-2019/03-ciasi-side-impact.webp",
+          "caption": "C-IASI 侧面碰撞细项全 G：B 柱与驾驶员座椅中线距离 16.5cm，前后排假人防护均获 G",
+          "category": "body-structure",
+          "source": "@耄耋 提交"
+        }
+      ]
+    },
+    {
       "id": "vw-tharu-xr-2027",
       "brand": "大众",
       "model": "途岳新锐（2027款）",
@@ -2463,7 +2607,8 @@
         "note": "终端优惠极高（含经典轩逸老平台仅 7 万出头），选购时务必分清经典与 14 代"
       },
       "safetyTags": [
-        "ciasi-core-all-g"
+        "ciasi-core-all-g",
+        "rear-pretensioner"
       ],
       "keywords": [
         "轩逸",
@@ -2528,12 +2673,12 @@
           "front": {
             "type": "火药预紧限力",
             "dlt": "no",
-            "note": "14 代前排配火药预紧限力（经典版低配副驾安全带配置简配）"
+            "note": "现款 14 代全系已将老款前排双预紧+DLT 减配为前排单预紧（轩逸家族目前仅第 15 代保留前排双预紧+DLT）"
           },
           "rear": {
-            "type": "普通锁止式",
-            "dlt": "no",
-            "note": "全系后排仅普通锁止式安全带，无预紧限力"
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "老款 14 代为后排单预紧限力；现款 14 代后排是否同步减配暂未知（按老款暂标，待群友实拍进一步核实）"
           }
         },
         "bodyStructure": {
@@ -2550,15 +2695,16 @@
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "14 代中保研核心三项拿 G（耐撞维修 M），但标注高配结果且经典款/低配严重减配气帘，避开低配。",
-        "consensusLevel": "pending-review",
-        "recommendedTrim": "若非买不可，仅考虑 14 代超智驾版以上（避开经典款与舒享版）",
+        "oneLiner": "14 代中保研核心三项拿 G（耐撞维修 M，含*高配选测），但群友实拍核实现款全系已将前排双预紧+DLT 减配为单预紧（目前仅 15 代保留），且经典款与低配气囊/气帘缩水明显。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "购车务必分清 14 代与老平台经典轩逸；若看重前排双预紧+DLT 建议转向第 15 代，选 14 代则避开低配舒享版并核对现款后排安全带",
         "highlights": [
-          "座椅舒适度与 1.6L+CVT 市区平顺省油，维保门槛低"
+          "C-IASI 2022 实测车内乘员、车外行人、辅助安全三项获 G（耐撞维修 M）",
+          "老款 14 代曾配备前排双预紧+DLT 与后排单预紧；日常通勤舒适省油、维保门槛低"
         ],
         "pitfalls": [
-          "经典轩逸为十余年前老旧平台，入门版仅配 2 气囊，被动结构早已落后现行标准",
-          "中保研标注「* 表示高配车型测评结果」，且后排安全带无火药预紧与 DLT 动态锁舌"
+          "跨年款减配：群友实拍核实现款 14 代全系前排由双预紧+DLT 减配为单预紧（轩逸家族目前仅第 15 代保留前排双预紧+DLT）；现款后排是否同步减配待进一步核实",
+          "经典轩逸为老旧平台且入门仅 2 气囊，14 代低配舒享版仅 4 气囊无侧气帘；中保研标注高配选测（*），不可直接照搬美规 IIHS 成绩"
         ]
       },
       "referenceLinks": [
@@ -2573,9 +2719,34 @@
           "type": "iihs"
         }
       ],
-      "verificationStatus": "unverified",
-      "verificationSource": "script-sync",
-      "syncedAt": "2026-12-07"
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": "2026-12-07",
+      "contributors": [
+        {
+          "name": "@耄耋",
+          "items": [
+            "14代跨年款前排安全带减配核验",
+            "实拍对比图"
+          ],
+          "date": "2026-12-07"
+        }
+      ],
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/nissan-sylphy-2024/01-old-14th-front-dual-pretensioner-dlt.webp",
+          "caption": "老款 14 代轩逸实拍：B 柱下锚点带钢丝拉索第二级预紧结构，且锁舌带 DLT 动态锁舌",
+          "category": "seatbelt",
+          "source": "@耄耋 提交"
+        },
+        {
+          "url": "/images/evidence/nissan-sylphy-2024/02-current-14th-front-single-pretensioner.webp",
+          "caption": "现款 14 代轩逸实拍对比：B 柱下锚点已减配为普通固定铁片支架，全系前排双预紧减配为单预紧",
+          "category": "seatbelt",
+          "source": "@耄耋 提交"
+        }
+      ]
     },
     {
       "id": "li-auto-l9-2026",
