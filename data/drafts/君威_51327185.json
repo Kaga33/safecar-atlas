@@ -1,0 +1,147 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/read/cv51327185",
+    "publish_date": "2026-07-10",
+    "verified": false,
+    "reference_images": [
+      "https://i0.hdslb.com/bfs/new_dyn/bd8770c828bb957ce148720b5c688421190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/3b5f531de61b05cc6c3acf9aff2d4d1f190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/02f1c6a89607f28188e6d53be57fbb6c190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/62b354398746fc24bc25cd7aaf1ff6c8190008660.png",
+      "https://i0.hdslb.com/bfs/app/86c7c4c323cf3e563f8abaf55de212308e3661b4.png",
+      "https://i0.hdslb.com/bfs/new_dyn/395e2b9edc02d400f396509f50c41d6d190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/19ae39f209aea25ce693d16df3e38550190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/a81acc2822f06a72ededdf5e0e070b49190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/ef7ee2a97451d86c3f66247ebc8333ab190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/0039ae1cd58d3d4b58feee2fa551f013190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/65b1ba03122e54ae14df0df2fa857c68190008660.png"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "51327185",
+    "source_media_type": "article",
+    "source_title": "为什么不推荐购买君威",
+    "source_author": "我哭得那么真",
+    "collection_id": "1028748",
+    "collection_name": "汽车安全",
+    "transcript_method": null,
+    "ingested_at": "2026-12-07T16:47:34+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "verify_date",
+    "credit_date_note": "contributors[].date 已设为核验日期 2026-12-07（生产库该字段意为「群友贡献数据的日期」）。"
+  },
+  "car": {
+    "id": "buick-regal-2020",
+    "brand": "别克",
+    "model": "君威",
+    "code": "BUICK-REGAL-20",
+    "imageUrl": null,
+    "energyType": "ice",
+    "bodyType": "sedan",
+    "silhouette": null,
+    "dataSourceType": "official-tested",
+    "dataSourceNote": "由 bili_ingest 从《为什么不推荐购买君威》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": null,
+      "msrpMax": null,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文未给出指导价。"
+    },
+    "safetyTags": [],
+    "keywords": [
+      "别克",
+      "君威",
+      "Regal",
+      "中保研"
+    ],
+    "crashTests": [
+      {
+        "agency": "C-IASI",
+        "testYear": 2020,
+        "protocolVersion": "2020版规程",
+        "testedTrim": null,
+        "trimWarning": "原文指出该成绩为 2020 年规程下的结果；若按 2023 版新规重新评价，侧碰表现将明显下降（原文推算仅 M 级）。",
+        "details": {
+          "additionalNotes": "原文：2020 年中保研取得 G 评级；25% 偏置碰撞仅 A 级，A 柱出现明显塑性铰，前门铰链处与下边梁变形严重；侧碰 B 柱与驾驶员座椅中线距离仅 7.5cm。按 2023 版规程（要求 18cm 才得 G、12.5cm 仅得 M），该车结构评级只能得 P。"
+        }
+      }
+    ],
+    "hardware": {
+      "airbags": {
+        "baseCount": null,
+        "testedCount": null,
+        "curtainStandard": null,
+        "knee": null,
+        "center": null,
+        "rearSide": null,
+        "note": null
+      },
+      "seatbelts": {
+        "front": {
+          "type": "待核实",
+          "dlt": "unknown",
+          "note": "原文未描述君威本身的安全带配置，填待核实。"
+        },
+        "rear": {
+          "type": "待核实",
+          "dlt": "unknown",
+          "note": "原文未描述，填待核实。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": null,
+        "rearBumperMaterial": null
+      },
+      "activeSafety": {
+        "aebStandard": null,
+        "l2Standard": null,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文结论：君威 2020 年中保研虽拿 G，但 25% 偏置仅 A 且 A 柱出现塑性铰，侧碰按 2023 新规折算只能拿 M，「不推荐购买」。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": null,
+      "highlights": [
+        "2020 年中保研总体评级为 G"
+      ],
+      "pitfalls": [
+        "25% 偏置碰撞仅 A 级，A 柱出现明显塑性铰",
+        "前门铰链处与下边梁变形严重",
+        "侧碰 B 柱与座椅中线距离仅 7.5cm，按 2023 版规程只能得 P",
+        "原文强调 2023 版规程侧碰台车由 1500kg 增至 1650kg、结构要求由 12.5cm 提高到 18cm，旧成绩不能代表新规表现"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@我哭得那么真",
+        "items": [
+          "原文作者（专栏）· 中保研成绩解读",
+          "碰撞规程差异分析"
+        ],
+        "date": "2026-12-07"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "airbags.baseCount 为 null：原文未给出气囊总数",
+      "seatbelts.front.type 待核实：原文未明确约束类型",
+      "seatbelts.rear.type 待核实：原文未明确约束类型"
+    ],
+    "sourceTextLength": 634,
+    "skippedFields": []
+  }
+}

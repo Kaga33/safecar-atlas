@@ -1,0 +1,140 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/read/cv47193184",
+    "publish_date": "2026-03-26",
+    "verified": false,
+    "reference_images": [
+      "https://i0.hdslb.com/bfs/new_dyn/0315a901b87f6f93b55759a93fc2e0e4190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/51f090d654259248af63715890117749190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/876a69d786f881cddd11abfdf341570b190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/ffe1f11f2b07a669e434d78b28ebbbea190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/daa4ce8548bdb1ec0b4b1358b51ce8de190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/6487d59845bdc1b751c38632fe48ec53190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/a732e7256eab46c464e89dc21c025f86190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/5b514af6b68d75d4b57279aa0252a98a190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/f8cdd2726e56d41a3ca0a97205e788e3190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/458895f66f6922dd46d0a1d3012e0e9f190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/ac314910fb35b0ce23d93618c6a637fc190008660.jpg"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "47193184",
+    "source_media_type": "article",
+    "source_title": "宋ultral和零跑a10简评",
+    "source_author": "我哭得那么真",
+    "collection_id": "1028748",
+    "collection_name": "汽车安全",
+    "transcript_method": null,
+    "ingested_at": "2026-12-07T16:47:34+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "verify_date",
+    "credit_date_note": "contributors[].date 已设为核验日期 2026-12-07（生产库该字段意为「群友贡献数据的日期」）。"
+  },
+  "car": {
+    "id": "leapmotor-a10-2026",
+    "brand": "零跑",
+    "model": "零跑 A10",
+    "code": "LEAPMOTOR-A10-26",
+    "imageUrl": null,
+    "energyType": "ev",
+    "bodyType": "suv",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《宋ultral和零跑a10简评》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": null,
+      "msrpMax": null,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文提及「6万块这个价位」「698版本就配齐6气囊」，为价位与配置名线索。"
+    },
+    "safetyTags": [
+      "standard-curtain-airbag"
+    ],
+    "keywords": [
+      "零跑",
+      "A10",
+      "零跑A10",
+      "Leapmotor A10"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": null,
+        "testedCount": 6,
+        "curtainStandard": true,
+        "knee": null,
+        "center": null,
+        "rearSide": null,
+        "note": "原文：「698版本就配齐6气囊」，即 698 版本起为 6 气囊，但未说明更低配的气囊数，故 baseCount 留 null、testedCount=6。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "仅限力式",
+          "dlt": "unknown",
+          "note": "原文：「全系标配前排限力式安全带」，明确为限力式（无预紧）。"
+        },
+        "rear": {
+          "type": "待核实",
+          "dlt": "unknown",
+          "note": "原文未提及后排安全带配置，填待核实。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": "原文未描述防撞梁；提到上纵梁延长设计，A/B 柱一般有热成型钢。",
+        "rearBumperMaterial": null
+      },
+      "activeSafety": {
+        "aebStandard": null,
+        "l2Standard": null,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文结论：6 万价位能配上纵梁延长与 6 气囊已属不错，但 3.1 倍顶压是明显短板，「2026 年了居然还有新车过不了 4 倍线」。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": "次低配（有主动刹车与 6 气囊，「当个买菜车还是很不错的」）",
+      "highlights": [
+        "6 万价位能有上纵梁延长设计，原文认为相当不错",
+        "A/B 柱一般配备热成型钢，低速正面碰撞可保命",
+        "698 版本即配齐 6 气囊",
+        "次低配就有主动刹车"
+      ],
+      "pitfalls": [
+        "单边顶压仅 3.1 倍，配合 1.36 吨自重换算仅 4.2 吨，原文认为未达 4 倍线",
+        "全系仅前排限力式安全带，无预紧",
+        "电芯抽奖问题依旧"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@我哭得那么真",
+        "items": [
+          "原文作者（专栏）· 安全配置解析",
+          "气囊与安全带配置"
+        ],
+        "date": "2026-12-07"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "airbags.baseCount 为 null：原文未给出气囊总数",
+      "seatbelts.rear.type 待核实：原文未明确约束类型",
+      "crashTests 为空：原文未给出明确机构成绩"
+    ],
+    "sourceTextLength": 643,
+    "skippedFields": []
+  }
+}

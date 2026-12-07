@@ -1,0 +1,143 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/read/cv50533442",
+    "publish_date": "2026-06-14",
+    "verified": false,
+    "reference_images": [
+      "https://i0.hdslb.com/bfs/new_dyn/dfb65194c05de5ae1d6a3e9473a7a4f1190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/7029122bbf71d4174f50dde6a93fcd37190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/de81f9d278d9dce52b4eb34e099e0d40190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/3c840871328de48cccdeedcaf4dbd973190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/96fb4e9df5cd78b116428a38fa3124aa190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/0dc7bc08705cb4d7e3d0315d39c2ccd3190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/19c97590bf8f14a6a7e2dfcc1c59205f190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/3e37398ab6fedb45af8000f8396a3c86190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/e7d0361eb2e391cbae457a69f6124487190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/922e78ce37f335d301fbc43d2c1ecf79190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/45dcbe148cbe6685100292829a718e74190008660.webp"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "50533442",
+    "source_media_type": "article",
+    "source_title": "别克e7(综合评价好)",
+    "source_author": "我哭得那么真",
+    "collection_id": "1028748",
+    "collection_name": "汽车安全",
+    "transcript_method": null,
+    "ingested_at": "2026-12-07T16:47:34+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "verify_date",
+    "credit_date_note": "contributors[].date 已设为核验日期 2026-12-07（生产库该字段意为「群友贡献数据的日期」）。"
+  },
+  "car": {
+    "id": "buick-e7-2026",
+    "brand": "别克",
+    "model": "别克 E7",
+    "code": "BUICK-E7-26",
+    "imageUrl": null,
+    "energyType": "ev",
+    "bodyType": "suv",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《别克e7(综合评价好)》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": 16,
+      "msrpMax": null,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文表述：「对于一个16万起售的车而言」，为起售价口径，上限未知。"
+    },
+    "safetyTags": [
+      "rear-pretensioner",
+      "standard-curtain-airbag"
+    ],
+    "keywords": [
+      "别克",
+      "E7",
+      "别克E7",
+      "Buick E7",
+      "Electra E7"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": 6,
+        "testedCount": 7,
+        "curtainStandard": true,
+        "knee": null,
+        "center": true,
+        "rearSide": null,
+        "note": "原文：「低配以及次低配标配六气囊，最高配加装中央气囊，侧气帘为大气帘」，故 baseCount=6、testedCount=7。原文同时指出「连标配7气囊都做不到还是略显抠搜，中评」。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「全系标配前排预警➕二排左右预警」。机构类型（火药/电机）未说明，属推定。"
+        },
+        "rear": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「二排左右预警」，即后排两侧为预警式，中间位未提及。机构类型未说明，属推定。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": "双层辊压钢板前防撞梁（原文，中评）。",
+        "rearBumperMaterial": "单层钢板后防撞梁（原文，评价为「和比亚迪学坏了？中评」）。"
+      },
+      "activeSafety": {
+        "aebStandard": null,
+        "l2Standard": null,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文结论：白车身前排后防都做得不错，但防撞梁与气囊数量略显抠搜，「底特律老大新出的车型还是不错的」。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": null,
+      "highlights": [
+        "ACE 结构，红色部分为 2000MPa 热成型钢，黄色部分为 1180MPa 超高强钢",
+        "前排防护出色的同时后排防护也不差",
+        "全系标配前排预警 + 二排左右预警安全带",
+        "侧气帘为大气帘"
+      ],
+      "pitfalls": [
+        "低配与次低配仅 6 气囊，最高配才有中央气囊，同价位竞品多已标配 7 气囊",
+        "前防撞梁为双层辊压钢板，后防撞梁为单层钢板",
+        "顶压 87kN（约 8.87 吨），按最低配 1950kg 折算仅 4.54 倍，原文给出中上评"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@我哭得那么真",
+        "items": [
+          "原文作者（专栏）· 安全配置解析",
+          "白车身钢材分布",
+          "防撞梁结构"
+        ],
+        "date": "2026-12-07"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "crashTests 为空：原文未给出明确机构成绩",
+      "seatbelts.front.type（前排安全带） 为推断值（依据：推定），原文未直述，入库前须核对",
+      "seatbelts.rear.type（后排安全带） 为推断值（依据：推定），原文未直述，入库前须核对"
+    ],
+    "sourceTextLength": 546,
+    "skippedFields": []
+  }
+}

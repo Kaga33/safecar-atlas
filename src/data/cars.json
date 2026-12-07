@@ -15575,7 +15575,11 @@
         "msrpMax": 15.98,
         "note": "C-NCAP 送测车型官方指导价（全系区间及终端行情待群友补充）"
       },
-      "safetyTags": [],
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "high-strength-steel-80"
+      ],
       "keywords": [
         "丰田",
         "铂智 3X",
@@ -15583,7 +15587,8 @@
         "铂智3X",
         "GTM64606MGBEV/GTM64606MEBEV",
         "广汽丰田汽车有限公司",
-        "C-NCAP"
+        "C-NCAP",
+        "bz3x"
       ],
       "crashTests": [
         {
@@ -15606,31 +15611,31 @@
       ],
       "hardware": {
         "airbags": {
-          "baseCount": 0,
-          "testedCount": 0,
-          "curtainStandard": false,
+          "baseCount": 6,
+          "testedCount": 7,
+          "curtainStandard": true,
           "knee": false,
-          "center": false,
+          "center": true,
           "rearSide": false,
-          "note": "未知（C-NCAP 公开接口未提供气囊明细，待群友补充）"
+          "note": "原文：「最低配6气囊，次低配开始加装一个中央气囊」，故 baseCount=6、testedCount=7（次低配起含中央气囊）。「该车侧气帘为大气帘」。"
         },
         "seatbelts": {
           "front": {
-            "type": "待核实",
-            "dlt": "unknown",
-            "note": "待群友补充"
+            "type": "火药预紧限力",
+            "dlt": "yes",
+            "note": "原文：「全系标配前后排2+2四预警安全带」「该车前排是有动态锁舌的」。原文只写「预警」，未说明火药式或电机式，机构类型属推定；DLT 动态锁舌为原文明确。"
           },
           "rear": {
-            "type": "待核实",
+            "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "待群友补充"
+            "note": "原文：「全系标配前后排2+2四预警安全带」，后排两侧同样为预警式。机构类型未说明，属推定。"
           }
         },
         "bodyStructure": {
           "highStrengthSteelRatio": null,
-          "hotFormedSteelRatio": null,
-          "frontBumperMaterial": "未知（待群友补充）",
-          "rearBumperMaterial": "未知（待群友补充）"
+          "hotFormedSteelRatio": 30.0,
+          "frontBumperMaterial": "5mm 厚铝合金前防撞梁 + 1.7cm 厚超宽铝合金吸能盒（原文）。",
+          "rearBumperMaterial": "单层钢板 + 双吸能盒（原文，作者认为相比竞品仍有良心）。"
         },
         "activeSafety": {
           "aebStandard": false,
@@ -15665,7 +15670,20 @@
       ],
       "verificationStatus": "unverified",
       "verificationSource": "script-sync",
-      "syncedAt": "2026-12-07"
+      "syncedAt": "2026-12-07",
+      "dataSourceNote": "由 bili_ingest 从《广汽丰田柏智3x（综合评价：神）》抽取，待人工核验",
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "白车身钢材分布",
+            "气囊与安全带配置",
+            "防撞梁结构"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
     },
     {
       "id": "zeekr-mix-2024",
@@ -19033,6 +19051,1635 @@
       "verificationStatus": "unverified",
       "verificationSource": "script-sync",
       "syncedAt": "2026-12-07"
+    },
+    {
+      "id": "buick-e7-2026",
+      "brand": "别克",
+      "model": "别克 E7",
+      "code": "BUICK-E7-26",
+      "imageUrl": null,
+      "energyType": "ev",
+      "bodyType": "suv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《别克e7(综合评价好)》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": 16,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文表述：「对于一个16万起售的车而言」，为起售价口径，上限未知。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "别克",
+        "E7",
+        "别克E7",
+        "Buick E7",
+        "Electra E7"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 7,
+          "curtainStandard": true,
+          "knee": null,
+          "center": true,
+          "rearSide": null,
+          "note": "原文：「低配以及次低配标配六气囊，最高配加装中央气囊，侧气帘为大气帘」，故 baseCount=6、testedCount=7。原文同时指出「连标配7气囊都做不到还是略显抠搜，中评」。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「全系标配前排预警➕二排左右预警」。机构类型（火药/电机）未说明，属推定。"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「二排左右预警」，即后排两侧为预警式，中间位未提及。机构类型未说明，属推定。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "双层辊压钢板前防撞梁（原文，中评）。",
+          "rearBumperMaterial": "单层钢板后防撞梁（原文，评价为「和比亚迪学坏了？中评」）。"
+        },
+        "activeSafety": {
+          "aebStandard": null,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：白车身前排后防都做得不错，但防撞梁与气囊数量略显抠搜，「底特律老大新出的车型还是不错的」。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": null,
+        "highlights": [
+          "ACE 结构，红色部分为 2000MPa 热成型钢，黄色部分为 1180MPa 超高强钢",
+          "前排防护出色的同时后排防护也不差",
+          "全系标配前排预警 + 二排左右预警安全带",
+          "侧气帘为大气帘"
+        ],
+        "pitfalls": [
+          "低配与次低配仅 6 气囊，最高配才有中央气囊，同价位竞品多已标配 7 气囊",
+          "前防撞梁为双层辊压钢板，后防撞梁为单层钢板",
+          "顶压 87kN（约 8.87 吨），按最低配 1950kg 折算仅 4.54 倍，原文给出中上评"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "白车身钢材分布",
+            "防撞梁结构"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "geely-galaxy-m9-2026",
+      "brand": "吉利",
+      "model": "吉利银河 M9",
+      "code": "GEELY-GALAXY-M9-26",
+      "imageUrl": null,
+      "energyType": "hybrid",
+      "bodyType": "suv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《银河m9安全性（综合评价好）》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文仅提及「抢占20万以下市场」，未给出精确指导价。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "吉利",
+        "银河M9",
+        "吉利银河M9",
+        "Galaxy M9"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 8,
+          "testedCount": 9,
+          "curtainStandard": true,
+          "knee": null,
+          "center": null,
+          "rearSide": null,
+          "note": "原文：「最低配标配8气囊，230版本开始标配9气囊」，故 baseCount=8、testedCount=9。但原文明确指出「前半部分是短气帘，而且在碰撞视频中对第三排的保护也比较有限，和宣发图货不对板」，故侧气帘存在但前部偏短、第三排保护有限。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「前两排预警+第三排限力」，前两排为预警式。机构类型（火药/电机）未说明，属推定。"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「前两排预警+第三排限力」。此处指第二排为预警式、第三排为限力式。机构类型未说明，属推定。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文未单独描述防撞梁，仅提及前机舱 ACE 架构、下纵梁热成型钢、上下纵梁间用超高强度钢填充。",
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": null,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：前部用料扎实、有热成型钢门环，但车顶抗压层数不足且侧气帘前部偏短，「按照吉利尿性，这车安全性减配只是时间问题，想买赶紧买」。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": null,
+        "highlights": [
+          "前机舱 ACE 架构，下纵梁为热成型钢，上下纵梁间用超高强度钢填充",
+          "乘员舱用热成型钢门环，A 柱内部另有热成型钢胀气管",
+          "车身后部也用了热成型钢，兼顾防追尾",
+          "吉利碰撞视频中可见沃尔沃同款「丢轮保命」设计",
+          "前两排预警安全带 + 第三排限力，第三排也有配置"
+        ],
+        "pitfalls": [
+          "车顶抗压仅 10 吨（约车重 4.2 倍），原文认为「钢材堆叠层数不足」",
+          "侧气帘前部为短气帘，碰撞视频中对第三排保护有限，与宣发图不符",
+          "原文提示该车为领克下放银河系列抢占 20 万以下市场，改款可能砍安全配置"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "白车身钢材分布",
+            "气囊与安全带配置"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "buick-regal-2020",
+      "brand": "别克",
+      "model": "君威",
+      "code": "BUICK-REGAL-20",
+      "imageUrl": null,
+      "energyType": "ice",
+      "bodyType": "sedan",
+      "silhouette": null,
+      "dataSourceType": "official-tested",
+      "dataSourceNote": "由 bili_ingest 从《为什么不推荐购买君威》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文未给出指导价。"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "别克",
+        "君威",
+        "Regal",
+        "中保研"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-IASI",
+          "testYear": 2020,
+          "protocolVersion": "2020版规程",
+          "testedTrim": null,
+          "trimWarning": "原文指出该成绩为 2020 年规程下的结果；若按 2023 版新规重新评价，侧碰表现将明显下降（原文推算仅 M 级）。",
+          "details": {
+            "additionalNotes": "原文仅给出总体评级 G，未逐项披露四大主项分项等级，故 summary 各项填 N/A。原文：2020 年中保研取得 G 评级；25% 偏置碰撞仅 A 级，A 柱出现明显塑性铰，前门铰链处与下边梁变形严重；侧碰 B 柱与驾驶员座椅中线距离仅 7.5cm。按 2023 版规程（要求 18cm 才得 G、12.5cm 仅得 M），该车结构评级只能得 P。"
+          },
+          "summary": {
+            "crashworthinessAndRepair": "N/A",
+            "occupantSafety": "N/A",
+            "pedestrianSafety": "N/A",
+            "safetyAssist": "N/A"
+          }
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": null,
+          "testedCount": null,
+          "curtainStandard": null,
+          "knee": null,
+          "center": null,
+          "rearSide": null,
+          "note": null
+        },
+        "seatbelts": {
+          "front": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "原文未描述君威本身的安全带配置，填待核实。"
+          },
+          "rear": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "原文未描述，填待核实。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": null,
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": null,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：君威 2020 年中保研虽拿 G，但 25% 偏置仅 A 且 A 柱出现塑性铰，侧碰按 2023 新规折算只能拿 M，「不推荐购买」。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": null,
+        "highlights": [
+          "2020 年中保研总体评级为 G"
+        ],
+        "pitfalls": [
+          "25% 偏置碰撞仅 A 级，A 柱出现明显塑性铰",
+          "前门铰链处与下边梁变形严重",
+          "侧碰 B 柱与座椅中线距离仅 7.5cm，按 2023 版规程只能得 P",
+          "原文强调 2023 版规程侧碰台车由 1500kg 增至 1650kg、结构要求由 12.5cm 提高到 18cm，旧成绩不能代表新规表现"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 中保研成绩解读",
+            "碰撞规程差异分析"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "haval-dargo-2026",
+      "brand": "哈弗",
+      "model": "哈弗大狗",
+      "code": "HAVAL-DARGO-26",
+      "imageUrl": null,
+      "energyType": "ice",
+      "bodyType": "suv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《哈弗大狗，大狗plus五分钟安全性解析》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": 11,
+        "msrpMax": 15,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文表述：「如今11万左右落地的大狗H4」「都花到十四五万了」。为原文落地价口径，非官方指导价，需人工核对。"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "哈弗",
+        "大狗",
+        "哈弗大狗",
+        "Dargo",
+        "BigDog",
+        "H4"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 5,
+          "testedCount": 6,
+          "curtainStandard": false,
+          "knee": null,
+          "center": false,
+          "rearSide": null,
+          "note": "原文：「气囊两者都为6颗，包括前排正面气囊、前排座椅侧气囊、前后贯穿大气帘」「大狗从边牧版本开始配备6气囊」，并明确最低配拉布拉多版「小了测气连（侧气帘）」。故 testedCount=6（边牧版起）、baseCount=5（拉布拉多版按 6 减去侧气帘计），curtainStandard=false 表示侧气帘并非全系标配。baseCount 为原文事实的算术推导值，非原文直接给出，入库前需核对配置表。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药双预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「两者前排都是双预紧」。原文未说明预紧机构为火药式或电机式，此处按 car.ts 枚举中最贴近的「火药双预紧限力」填写，但机构类型属推定，入库前需人工确认。"
+          },
+          "rear": {
+            "type": "仅限力式",
+            "dlt": "unknown",
+            "note": "原文：「后排安全带方面大狗为限力式安全带，大狗Plus则是预警限力式安全带」。大狗后排仅限力，无预紧。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文：「类本田ACE向下重量异体化结构，向重量向下弯曲延长，和主重量通过宽体超高强度钢的防撞梁连接在一起」。",
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": null,
+          "l2Standard": false,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文建议：大狗只推荐 1.5T 边牧和 2.0T 田园版本，最低配拉布拉多版安全配置匮乏完全不推荐购买。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "1.5T 边牧版或 2.0T 田园版；最低配拉布拉多版不建议购买（少一套 L2 辅助驾驶、少侧气帘）",
+        "highlights": [
+          "边牧版本起配备 6 气囊，含前后贯穿式大气帘",
+          "前排为双预紧安全带",
+          "2.0T 版本配博格华纳汉德六代四驱、后桥差速锁，越野能力在同价位较强"
+        ],
+        "pitfalls": [
+          "最低配拉布拉多版缺少 L2 辅助驾驶与侧气帘，25% 及侧面碰撞中对乘员头部保护缺失",
+          "全系仅 6 气囊、无中央气囊，原文认为在 C-NCAP 新规程下会吃亏",
+          "后排为限力式安全带，无预紧，防护弱于大狗 Plus",
+          "2.0T 四驱市区综合油耗约 10L/100km，低速行驶可达 12-13L"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@超能飞天猪",
+          "items": [
+            "原文作者（视频）· 口述安全配置解析",
+            "气囊与安全带配置",
+            "白车身结构与防撞梁",
+            "配置选购建议"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "haval-dargo-plus-2026",
+      "brand": "哈弗",
+      "model": "哈弗大狗 Plus",
+      "code": "HAVAL-DARGOPLUS-26",
+      "imageUrl": null,
+      "energyType": "ice",
+      "bodyType": "suv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《哈弗大狗，大狗plus五分钟安全性解析》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文仅提及与大狗指导价「只错开了六千块钱左右」，实际成交价差约两万元，未给出具体数值。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "哈弗",
+        "大狗Plus",
+        "大狗PLUS",
+        "DargoPlus",
+        "H7"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 6,
+          "curtainStandard": true,
+          "knee": null,
+          "center": false,
+          "rearSide": null,
+          "note": "原文：「气囊两者都为6颗」「大狗Plus也依然只有6颗气囊，比较的不应该，至少把澳洲同款的中央气囊加上组成7气囊」。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药双预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「两者前排都是双预紧」。机构类型（火药式/电机式）原文未明确，属推定填写，需人工确认。"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「大狗Plus则是预警限力式安全带」，为预紧+限力式，但未说明电机式或火药式，此处按火药预紧限力填写并标注待确认。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文：「类本田ACE向下重量异体化结构」，与结构描述同大狗。",
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": null,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文建议：大狗 Plus 反而推荐 2.0T 四驱顶配，车更大更重，1.5T 有小马拉大车的感觉。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "2.0T 四驱顶配",
+        "highlights": [
+          "后排为预警限力式安全带，后排乘员防护优于大狗",
+          "车型更大更重，2.0T 四驱版本日用与自驾游更从容",
+          "原文认为后部结构比大狗有所加强（但作者说明未拿到更详细维修资料）"
+        ],
+        "pitfalls": [
+          "依然只有 6 气囊、无中央气囊，原文认为在 C-NCAP 体系下偏吃亏",
+          "与大狗实际成交价差约两万元",
+          "原文明确指出两款车都没有针对 C-NCAP 2024/2027 规程在气囊方面做优化"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@超能飞天猪",
+          "items": [
+            "原文作者（视频）· 口述安全配置解析",
+            "气囊与安全带配置",
+            "白车身结构与防撞梁",
+            "配置选购建议"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "byd-song-ultra-2026",
+      "brand": "比亚迪",
+      "model": "宋 Ultra",
+      "code": "BYD-SONGULTRA-26",
+      "imageUrl": null,
+      "energyType": "ev",
+      "bodyType": "suv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《宋ultral和零跑a10简评》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": 16.9,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文提及「居然要加价到16万9的配置才有二排侧面预警安全带」，为配置价线索，非完整指导价区间。"
+      },
+      "safetyTags": [
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "比亚迪",
+        "宋Ultra",
+        "宋ultra",
+        "宋ultral",
+        "Song Ultra"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 7,
+          "testedCount": 7,
+          "curtainStandard": true,
+          "knee": null,
+          "center": null,
+          "rearSide": null,
+          "note": "原文：「全系7气囊，好，牌没有问题」。但作者批评「我宋ldmi上的超长侧气帘呢，怎么搁这价格更贵气帘还更短了？」，且「二排侧气帘的下端鼓包和3腔中央气囊也砍没了」，说明该车无中央气囊、侧气帘偏短。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文未单独说明前排，仅提及二排需加价才有侧面预警。前排除非另行核实，按行业常规存疑填写。机构类型未说明，属推定。"
+          },
+          "rear": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "原文：「居然要加价到16万9的配置才有二排侧面预警安全带」，即低配二排无预警。作为对比，同价位海狮 06EV「全系标配四预警」。具体低配后排是限力式还是普通锁止式，原文未说明，填待核实。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": null,
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": null,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：对这款车「没有报太大期待但没想到迪子会拉一坨这么大的」，白车身信息缺失、气囊与安全带相对海狮 06EV 明显退步。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": null,
+        "highlights": [
+          "全系 7 气囊"
+        ],
+        "pitfalls": [
+          "发布会完全未讲车身结构，2026 年新车只讲电池与防爆胎",
+          "侧气帘比价格更低的宋 L DM-i 更短",
+          "二排侧气帘下端鼓包与 3 腔中央气囊均被砍掉",
+          "二排侧面预警安全带需加价到 16.9 万配置才有，同价位海狮 06EV 全系标配四预警",
+          "原文提醒 EZ-60 快去改门把手并做中保研测试，暗示对比之下更推荐竞品"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "气囊与安全带配置"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "jetour-traveler-2026",
+      "brand": "捷途",
+      "model": "捷途旅行者",
+      "code": "JETOUR-TRAVELER-26",
+      "imageUrl": null,
+      "energyType": "ice",
+      "bodyType": "suv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《捷途旅行者(与山海t2共享车身)》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文未给出指导价。"
+      },
+      "safetyTags": [
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "捷途",
+        "旅行者",
+        "捷途旅行者",
+        "Jetour Traveler",
+        "山海T2"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 4,
+          "testedCount": 6,
+          "curtainStandard": true,
+          "knee": null,
+          "center": null,
+          "rearSide": null,
+          "note": "原文：「燃油版插混版最低配标配4气囊，次低配起标配6气囊」，故 baseCount=4、testedCount=6。原文另指出侧面碰撞中侧气帘未弹出（作者讽刺为「考虑维修经济性」）。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「燃油版全系标配前排预紧，插混版未做说明」。故仅燃油版前排为预紧式，插混版未知。机构类型未说明，属推定。"
+          },
+          "rear": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "原文完全未提及后排安全带配置，填待核实。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文未单独描述防撞梁；前纵梁为超高强钢并配 ACE 架构，A/B 柱均为内外双层 1500MPa 热成型钢。",
+          "rearBumperMaterial": "车门防撞梁有两根，下面那根为热成型钢，上面那根原文未说明。"
+        },
+        "activeSafety": {
+          "aebStandard": null,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：前向防护与 A/B 柱用料优秀，但顶压表现一般、侧气帘在侧碰中不弹出，需谨慎看待。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": null,
+        "highlights": [
+          "超高强钢前纵梁配合 ACE 架构，正面碰撞吸能充分",
+          "A/B 柱均为内外双层 1500MPa 热成型钢",
+          "底盘部分与防火墙均使用大量热成型钢",
+          "车门有两根防撞梁，下面一根为热成型钢"
+        ],
+        "pitfalls": [
+          "单边顶压仅 7.2 吨（燃油版车重 1.7 吨、插混版 2.09 吨），表现一般",
+          "最低配仅 4 气囊，次低配才有 6 气囊",
+          "侧面碰撞中侧气帘未弹出，原文对此有讽刺性批评",
+          "插混版安全带配置未做说明，信息缺失",
+          "原文提示奇瑞「超高强钢是从 420MPa 算起的」，宣传口径需注意"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "白车身钢材分布",
+            "气囊配置"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "byd-xia-2026",
+      "brand": "比亚迪",
+      "model": "比亚迪夏",
+      "code": "BYD-XIA-26",
+      "imageUrl": null,
+      "energyType": "hybrid",
+      "bodyType": "mpv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《比亚迪夏（综合评价：中上）》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文未给出指导价，仅提及「218km 超越型」「218 卓越型」等配置名。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "比亚迪",
+        "夏",
+        "比亚迪夏",
+        "BYD Xia",
+        "王朝系列"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 7,
+          "testedCount": 9,
+          "curtainStandard": true,
+          "knee": true,
+          "center": null,
+          "rearSide": true,
+          "note": "原文：「最低配其标配七气囊（主副驾正面气囊，前排侧气囊，侧气帘），218超越版本额外加上二排侧气囊和主驾膝部气囊」，故 baseCount=7、testedCount=9（含二排侧气囊 + 主驾膝部气囊）。侧气帘为长气帘，前排能覆盖到三角窗边缘，第三排有额外的侧气帘设计。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「全系标配前排预警安全带➕二排预警安全带，218km超越型配备前排双预警安全带」。故全系前排为预警式，但「双预警」要到 218 超越型。机构类型未说明，属推定。"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「全系标配…二排预警安全带」「第三排为紧急锁止安全带，第三排不当人也是目前诸多六座车的通病了」。故二排为预警式、第三排为紧急锁止式（无预紧）。机构类型未说明，属推定。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文：前机舱为 ACE 架构且有极其粗大的上纵梁，配超宽吸能盒与热成型钢门环。",
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：就目前在售版本而言，比亚迪夏的安全性甚至可能强于自家大哥腾势 D9；但相比同价位有明确中保研成绩的别克 GL8、丰田赛那仍不推荐。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "218km 超越型（额外获得二排侧气囊、主驾膝部气囊、前排双预警安全带）",
+        "highlights": [
+          "前机舱 ACE 架构，上纵梁粗大，配超宽吸能盒与热成型钢门环",
+          "最低配即标配主动刹车与后碰预警",
+          "二排侧气帘做了接住假人头部的鼓包设计，前排侧气帘覆盖三角窗边缘",
+          "第三排有专门的侧气帘设计，非弃置不管",
+          "做了 50% 双车对撞、正面撞墙、侧面碰撞及 82km/h 追尾测试（侧面碰撞台车升级至 1.7 吨）"
+        ],
+        "pitfalls": [
+          "第三排为紧急锁止安全带（仅前排与二排为预警式），六座车第三排常被如此处理",
+          "原车除顶配 218 卓越型用米其林 ePrimacy 外，其余配置均为佳通 P10，制动距离差异大",
+          "比亚迪未公开碰撞假人伤害数据，无法据此判定成绩",
+          "追尾测试未标注台车重量与规程，且碰撞时车辆斜置，原文认为「有偷鸡嫌疑」",
+          "原文认为 24 版 C-NCAP 有望五星，但仅为推测"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "气囊与安全带配置",
+            "碰撞测试过程解读"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "byd-han-l-dmi-2026",
+      "brand": "比亚迪",
+      "model": "汉 L DM-i",
+      "code": "BYD-HANL-DMI-26",
+      "imageUrl": null,
+      "energyType": "hybrid",
+      "bodyType": "sedan",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《byd 汉ldmi（综合评价好）》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": 19,
+        "msrpMax": 21,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文表述：「汉l的价格已经落漠到19万级别，21万你骂我勾石我不挑你理，19万买一个全热成型钢座舱还是很有性价比的」。为原文提及的价格区间，非官方指导价。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-center-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "比亚迪",
+        "汉LDMi",
+        "汉L DM-i",
+        "汉l",
+        "Han L DM-i"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 10,
+          "testedCount": 10,
+          "curtainStandard": true,
+          "knee": true,
+          "center": true,
+          "rearSide": true,
+          "note": "原文：「标配10气囊，较普通六气囊增配后排侧气囊，中央气囊，主驾膝部气囊」。侧气帘二排为 V 形大气帘，前排侧气帘也为大气帘；中央气囊虽为单腔但面积很大。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「在配置表中只能看到前排双预警安全带」，故前排为双预警。机构类型（火药/电机）未说明，属推定。"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「电路图中是能看到二排侧面预警安全带＋主驾电机安全带」「用恶意猜测的话估计就是二排预警只有顶配四驱版才配备了」。故二排预警并非全系，仅顶配四驱版可能有，此处填预紧但需人工核实是否为全系。原文对隐藏该信息给出差评。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "铝合金防撞梁 + 超宽吸能盒（原文）。",
+          "rearBumperMaterial": "日字形铝合金 + 吸能盒（原文，对比亚迪而言属难得）。"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：19 万价位买一个全热成型钢座舱很有性价比，但二排预警安全带疑似仅顶配才有，「和智己 L6 做一桌」。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": null,
+        "highlights": [
+          "乘员舱大面积使用热成型钢，外侧为热成型钢双门环",
+          "A/B 柱、下边梁、前门铰链、底盘横纵梁与后纵梁均为热成型钢",
+          "B 柱为双层热成型钢 + 2 层其他钢材 + CBS 五层结构",
+          "四门采用 1800MPa 双防撞梁",
+          "标配 10 气囊，含后排侧气囊、中央气囊、主驾膝部气囊",
+          "全系标配全套主动安全"
+        ],
+        "pitfalls": [
+          "二排侧面预警安全带疑似仅顶配四驱版配备，20 万级别仍隐藏该信息，原文差评",
+          "两驱版轮胎为 245 胎宽普利司通泰然者 + 自产卡钳，制动 39 米，表现一般",
+          "主流碰撞测试疑似做过内测但未公布成绩"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "白车身钢材分布",
+            "气囊与安全带配置",
+            "防撞梁结构"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "byd-sealion-06-ev-2026",
+      "brand": "比亚迪",
+      "model": "海豹 06EV",
+      "code": "BYD-SEALION06EV-26",
+      "imageUrl": null,
+      "energyType": "ev",
+      "bodyType": "sedan",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《秦lev/海豹06ev（综合评价：好）》抽取。原文将两车合并评述，二者共用车身结构，故硬件参数一致；但原文未逐项区分两车配置差异，入库前须核对各自配置表。",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文未给出指导价，仅提及「该车价位」与轮胎规格 225/55 R17。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-aeb",
+        "high-strength-steel-80"
+      ],
+      "keywords": [
+        "比亚迪",
+        "海豹06EV",
+        "海豹 06 EV",
+        "海豹06ev",
+        "Sealion 06 EV",
+        "海豹06"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 7,
+          "curtainStandard": true,
+          "knee": null,
+          "center": true,
+          "rearSide": null,
+          "note": "原文：「标配6气囊，次低配开始额外加了一个中央气囊，且该车侧气帘为长气帘」，故 baseCount=6、testedCount=7。原文标题同时覆盖「秦 lev」与「海豹06ev」，两者共用车身，故安全配置一并适用。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「最低配开始标配前排预警安全带」。机构类型（火药/电机）未说明，属推定；DLT 未提及。"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「次低配开始标配前后排预警安全带」。故最低配后排仅为普通安全带，baseCount 口径下后排预警并非全系。机构类型未说明，属推定。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文未描述防撞梁结构，仅提及 ACE 架构与钢材分布。",
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：设计与秦 L EV 同源（共用车身），原文评述该车时认为性价比不错，但需注意最低配与次低配的安全配置差异。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "次低配（含中央气囊、前后排预警安全带与主动刹车）",
+        "highlights": [
+          "A/B 柱内外层、前门铰链、防火墙外侧、后门下转角均用 1800MPa 热成型钢",
+          "底盘部位（若发布会未吹牛）与防火墙下部为 1500MPa 热成型钢，后纵梁同为 1500MPa 热成型钢",
+          "单边顶压 5.34 倍，结合最低配 1670kg 车重换算约 8.91 吨",
+          "次低配起标配中央气囊，侧气帘为长气帘",
+          "主动安全因比亚迪普及智驾而标配"
+        ],
+        "pitfalls": [
+          "后排上边梁为普通高强钢，非热成型钢",
+          "最低配后排除外：前排预警为最低配标配，但前后排预警要到次低配",
+          "原车朝阳轮胎制动表现差，建议换胎",
+          "原文提醒：新款若加大电池容量，是否会砍安全配置未知",
+          "原文为两车合并评述，本卡的硬件参数来自共用车身描述，两车配置差异须另行核对"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "白车身钢材分布",
+            "气囊与安全带配置"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "hyundai-eo-2026",
+      "brand": "现代",
+      "model": "现代 E0（羿欧）",
+      "code": "HYUNDAI-EO-26",
+      "imageUrl": null,
+      "energyType": "ev",
+      "bodyType": "suv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《现代羿欧EO（综合评价：中上）》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文未给出指导价。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "现代",
+        "E0",
+        "羿欧",
+        "现代E0",
+        "Hyundai EO",
+        "Inster"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 8,
+          "curtainStandard": true,
+          "knee": null,
+          "center": true,
+          "rearSide": true,
+          "note": "原文：「最低配标配六气囊，次低配开始加装中央气囊，后排侧气囊」，故 baseCount=6、testedCount=8（中央气囊 + 后排侧气囊）。前后排侧气帘均为大气帘。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「安全带方面全系标配四预警」，即前后排共四个位置为预警式。机构类型（火药/电机）未说明，属推定。"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「全系标配四预警」，后排两侧同样为预警式。机构类型未说明，属推定。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文未单独描述防撞梁；前机舱为 590MPa 高强钢 ACE 架构。",
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：白车身不错，但销量惨淡、现代随时可能退市，「本文目的仅为探讨安全性及车身硬件」，不推荐购买。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": null,
+        "highlights": [
+          "A 柱为两层 1500MPa 热成型钢 + 两层 1000MPa 超高强钢",
+          "B 柱外层 1500MPa 热成型钢，上半部分另有 590MPa 与 1000MPa 加强层，可通过下半部分吸能变形保持结构完整",
+          "下纵梁、前门环内侧、后排上边梁用 1000MPa 超高强钢；A/B 柱、前门铰链、底盘中央纵梁与前横梁用 1500MPa 热成型钢",
+          "做完了 50km/h 双车对撞、64km/h 25% 主驾偏置、32km/h 侧面柱碰三项最难测试，假人伤害量均合格",
+          "最低配标配主动刹车与疲劳监测"
+        ],
+        "pitfalls": [
+          "后纵梁貌似仅 340MPa 钢材，且未宣传追尾测试，原文预估表现不佳",
+          "25% 偏置碰撞中前门变形明显，A 柱出现塑性铰，A 柱与前风挡脱开",
+          "电池包突出车身侧面，虽有 19cm 离地高度，但剐蹭风险高于常规纯电车",
+          "销量惨淡，现代可能对该车做退市决定",
+          "除顶配 255 宽胎制动 36 米外，其余 225 锦湖胎预计超过 39 米"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "白车身钢材分布",
+            "碰撞测试结果解读"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "byd-qin-lev-2026",
+      "brand": "比亚迪",
+      "model": "秦 L EV",
+      "code": "BYD-QINLEV-26",
+      "imageUrl": null,
+      "energyType": "ev",
+      "bodyType": "sedan",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《秦lev/海豹06ev（综合评价：好）》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文未给出指导价，仅提及「该车价位」与轮胎规格 225/55 R17。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-aeb",
+        "high-strength-steel-80"
+      ],
+      "keywords": [
+        "比亚迪",
+        "秦LEV",
+        "秦L EV",
+        "Qin L EV",
+        "秦L"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 7,
+          "curtainStandard": true,
+          "knee": null,
+          "center": true,
+          "rearSide": null,
+          "note": "原文：「标配6气囊，次低配开始额外加了一个中央气囊，且该车侧气帘为长气帘」，故 baseCount=6、testedCount=7。原文标题同时覆盖「秦 lev」与「海豹06ev」，两者共用车身，故安全配置一并适用。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「最低配开始标配前排预警安全带」。机构类型（火药/电机）未说明，属推定；DLT 未提及。"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「次低配开始标配前后排预警安全带」。故最低配后排仅为普通安全带，baseCount 口径下后排预警并非全系。机构类型未说明，属推定。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文未描述防撞梁结构，仅提及 ACE 架构与钢材分布。",
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：性价比不错，但「设计该车时人性的光辉短暂地侵犯了迪子」，对发布会数据持怀疑，建议入手次低配。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "次低配（含中央气囊、前后排预警安全带与主动刹车）",
+        "highlights": [
+          "A/B 柱内外层、前门铰链、防火墙外侧、后门下转角均用 1800MPa 热成型钢",
+          "底盘部位（若发布会未吹牛）与防火墙下部为 1500MPa 热成型钢，后纵梁同为 1500MPa 热成型钢",
+          "单边顶压 5.34 倍，结合最低配 1670kg 车重换算约 8.91 吨",
+          "次低配起标配中央气囊，侧气帘为长气帘",
+          "主动安全因比亚迪普及智驾而标配"
+        ],
+        "pitfalls": [
+          "后排上边梁为普通高强钢，非热成型钢",
+          "最低配后排除外：前排预警为最低配标配，但前后排预警要到次低配",
+          "原车朝阳轮胎制动表现差，建议换胎",
+          "原文提醒：新款若加大电池容量，是否会砍安全配置未知"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "白车身钢材分布",
+            "气囊与安全带配置"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "denza-n8l-2026",
+      "brand": "腾势",
+      "model": "腾势 N8L",
+      "code": "DENZA-N8L-26",
+      "imageUrl": null,
+      "energyType": "hybrid",
+      "bodyType": "suv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《孩子们，现阶段买n8l可能比买n9更安全》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": 30,
+        "msrpMax": 33,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文表述：「推出了30万级别更具性价比的n8l」「在n8l上只需33万即可配置（电机式主动预警安全带）」。为原文口径，非官方指导价，需人工核对具体版型。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-center-airbag"
+      ],
+      "keywords": [
+        "腾势",
+        "N8L",
+        "腾势N8L",
+        "Denza N8L",
+        "大六座SUV"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 9,
+          "testedCount": 9,
+          "curtainStandard": true,
+          "knee": null,
+          "center": true,
+          "rearSide": true,
+          "note": "原文：「两者均为9气囊，较于普通六气囊多了后排侧气囊，中央气囊，且侧气帘为可覆盖第三排的超长气帘」。baseCount 采信原文 9 气囊口径，但原文未逐版型说明最低配是否同样 9 气囊，入库前需核对配置表。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "电机预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「以前在n9要上45万车型才能有的电机式主动预警安全带在n8l上只需33万即可配置」——明确 n8l 前排为电机式预紧（预警）。限力属性原文未单独说明，为枚举归并所需；DLT 动态锁舌原文未提及，故 unknown。"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「两车均为前排➕二排的预警安全带」——二排明确为预紧式，但未说明是电机式还是火药式，此处填火药预紧限力属机构类型推定。第三排原文旁注「大六座SUV第三排日常不是人」，未提配置。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文：「两者唯一的区别可能就是在前防撞梁上了，甚至n8l加入了一个牛角结构，在25%偏置碰撞时偏转效果更好」——未给出材质与层数。",
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": null,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：n8l 相当于把 n9 缩了点轴距，白车身、气囊、安全带、防撞梁几乎没变，30 万级别就能买到接近 n9 的安全性。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": null,
+        "highlights": [
+          "9 气囊，比常规 6 气囊多出后排侧气囊与中央气囊，侧气帘可覆盖第三排",
+          "加入牛角结构的前防撞梁，25% 偏置碰撞偏转效果更好",
+          "33 万即可配到此前 n9 需 45 万车型才有的电机式主动预警安全带",
+          "自重 2980kg 较 n9 的 3130kg 轻，4 倍顶压来到 4.13 倍，安全冗余更强",
+          "最低配仍配马牌 EC7 轮胎，布雷博六活塞卡钳未减配"
+        ],
+        "pitfalls": [
+          "最低配胎宽从 n9 的 275 缩到 255，顶配为普利司通 265，配置等级分明",
+          "后打孔刹车盘被取消（原文认为对以前刹为主的工况影响有限）",
+          "原文对刹车距离「40 米以内」为推测表述，非实测数据"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "气囊与安全带配置",
+            "白车身结构与防撞梁"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "leapmotor-a10-2026",
+      "brand": "零跑",
+      "model": "零跑 A10",
+      "code": "LEAPMOTOR-A10-26",
+      "imageUrl": null,
+      "energyType": "ev",
+      "bodyType": "suv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《宋ultral和零跑a10简评》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文提及「6万块这个价位」「698版本就配齐6气囊」，为价位与配置名线索。"
+      },
+      "safetyTags": [
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "零跑",
+        "A10",
+        "零跑A10",
+        "Leapmotor A10"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": null,
+          "testedCount": 6,
+          "curtainStandard": true,
+          "knee": null,
+          "center": null,
+          "rearSide": null,
+          "note": "原文：「698版本就配齐6气囊」，即 698 版本起为 6 气囊，但未说明更低配的气囊数，故 baseCount 留 null、testedCount=6。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "仅限力式",
+            "dlt": "unknown",
+            "note": "原文：「全系标配前排限力式安全带」，明确为限力式（无预紧）。"
+          },
+          "rear": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "原文未提及后排安全带配置，填待核实。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文未描述防撞梁；提到上纵梁延长设计，A/B 柱一般有热成型钢。",
+          "rearBumperMaterial": null
+        },
+        "activeSafety": {
+          "aebStandard": null,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：6 万价位能配上纵梁延长与 6 气囊已属不错，但 3.1 倍顶压是明显短板，「2026 年了居然还有新车过不了 4 倍线」。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "次低配（有主动刹车与 6 气囊，「当个买菜车还是很不错的」）",
+        "highlights": [
+          "6 万价位能有上纵梁延长设计，原文认为相当不错",
+          "A/B 柱一般配备热成型钢，低速正面碰撞可保命",
+          "698 版本即配齐 6 气囊",
+          "次低配就有主动刹车"
+        ],
+        "pitfalls": [
+          "单边顶压仅 3.1 倍，配合 1.36 吨自重换算仅 4.2 吨，原文认为未达 4 倍线",
+          "全系仅前排限力式安全带，无预紧",
+          "电芯抽奖问题依旧"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "气囊与安全带配置"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "chery-fulwin-a8-2026",
+      "brand": "奇瑞",
+      "model": "风云 A8",
+      "code": "CHERY-A8-26",
+      "imageUrl": null,
+      "energyType": "hybrid",
+      "bodyType": "sedan",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《风云a8（综合评价中差）》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文以「国产798这堆牢车」指代该价位区间，未给出精确指导价。"
+      },
+      "safetyTags": [
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "奇瑞",
+        "风云A8",
+        "风云a8",
+        "Fulwin A8",
+        "艾瑞泽八新能源"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 10,
+          "curtainStandard": true,
+          "knee": null,
+          "center": null,
+          "rearSide": null,
+          "note": "原文：「你的牢瑞终于把最低配的六气囊补齐了，同时70公里和145公里版本最顶配有十气囊」，故 baseCount=6、testedCount=10。原文同时指出「这个价位的侧气帘就别指望是大气帘了」，侧气帘存在但非大气帘。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "仅限力式",
+            "dlt": "unknown",
+            "note": "原文：「瑞子已经连限力式安全带都不想给你了……差评！」——即未配备预紧，仅限力甚至更低。此处按最接近的枚举填「仅限力式」，但原文措辞暗示可能连限力都成问题，入库前须核对配置表。"
+          },
+          "rear": {
+            "type": "仅限力式",
+            "dlt": "unknown",
+            "note": "原文未单独说明后排，按前排同款处理并同样存疑。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "铝合金前防撞梁 + 四吸能盒（原文）；下纵梁疑似 1180MPa 超高强钢，上纵梁用热成型钢补强。",
+          "rearBumperMaterial": "单层 590MPa 钢材，无吸能盒（原文，评价为「很史」）。"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：白车身用料在同价位属最强，但安全带和主动安全「拉了个大的」，建议购买者多练胸肌并注意刹车距离。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "原文建议：仅 145km 最顶配才有全套主动安全；若不追求主动安全可买中低配，但需接受无主动刹车",
+        "highlights": [
+          "前座舱区域用一体式热成型钢门环",
+          "A 柱内层、B 柱内层、前后排上下边梁均用超高强钢，该价位少见前后排均保护到位",
+          "底盘用两根热成型钢横梁应对侧碰",
+          "防火墙前部用热成型钢加强",
+          "最低配已补齐 6 气囊，顶配达 10 气囊"
+        ],
+        "pitfalls": [
+          "安全带配置差：原文称连限力式都不愿给，差评",
+          "仅 145km 最顶配才有全套主动安全，其余配置无主动刹车",
+          "后防撞梁为单层 590MPa 且无吸能盒",
+          "侧气帘非大气帘",
+          "电池比车身突出一截（原文称油改电结构）",
+          "原车轮胎很差，刹车距离需注意"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "白车身钢材分布",
+            "气囊与安全带配置",
+            "防撞梁结构"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
+    },
+    {
+      "id": "mazda-ez-60-2026",
+      "brand": "马自达",
+      "model": "马自达 EZ-60",
+      "code": "MAZDA-EZ60-26",
+      "imageUrl": null,
+      "energyType": "ev",
+      "bodyType": "suv",
+      "silhouette": null,
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "由 bili_ingest 从《马自达ez60（综合评价好）》抽取，待人工核验",
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07",
+      "verifiedAt": null,
+      "price": {
+        "msrpMin": null,
+        "msrpMax": null,
+        "referenceOtdMin": null,
+        "referenceOtdMax": null,
+        "note": "原文仅提及「15 万区间」「同价位的老马」，未给出精确指导价。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-center-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "马自达",
+        "EZ-60",
+        "EZ60",
+        "马自达EZ60",
+        "Mazda EZ-60"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 9,
+          "testedCount": 9,
+          "curtainStandard": true,
+          "knee": null,
+          "center": true,
+          "rearSide": true,
+          "note": "原文：「全系标配九气囊，比起普通六气囊额外加装后排侧气囊，前排中央气囊」；侧气帘「不仅前排抵到玻璃转角，二排覆盖面积也大得吓人」。baseCount 采信原文「全系标配」口径。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「前后排均配备预警安全带（后排中坐有无不清楚）」。原文明确前后排均为预警（预紧）式，但未说明预紧机构为电机式还是火药式，此处填火药预紧限力属机构类型推定，需人工确认。"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "原文：「前后排均配备预警安全带（后排中坐有无不清楚）」——后排明确为预紧式，中坐是否配备未确认；机构类型原文未说明。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "原文：前防撞梁为 2000MPa 热成型钢 + 1180MPa 超高强钢 + 双层 590MPa 高强钢，四层冲压制成；吸能盒为钢制，做打孔与褶皱处理，但宽度未完全覆盖上纵梁。",
+          "rearBumperMaterial": "原文：后防撞梁为单层超高强度钢板加双吸能盒，评价为「比起纯单层钢板好，差评」。"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": null,
+          "blindSpotWarning": null
+        },
+        "batterySafety": {
+          "chemistry": "待核实",
+          "packProtection": "原文未说明电池包防护结构",
+          "cellSupplier": "中创新航（原文写作「中创信航」）",
+          "note": "原文提及「如果不介意中创信航电池」，未说明电芯化学体系；电池供应商名称按原文记录，需核对是否为「中创新航」。"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "原文结论：15 万区间急着买电车、又很看重被动安全的可以看这台，「感觉没有 bz3x 那么亮眼」。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": null,
+        "highlights": [
+          "全系标配 9 气囊（含后排侧气囊、前排中央气囊），侧气帘覆盖面积大",
+          "A 柱四层热成型钢 + SNS 复合材料填充，钢材厚度达 7.4mm",
+          "B 柱三层热成型钢；整体车身在 A/B 柱、上下边梁、座舱三根横梁均用 1500MPa 热成型钢",
+          "前防撞梁为四层冲压结构（2000MPa 热成型钢 + 1180MPa 超高强钢 + 双层 590MPa 高强钢）",
+          "前后排均配备预警安全带；增程、纯电全系标配全套主动安全",
+          "前机舱为标准 ACE 架构，防火墙横梁左右为 1500MPa 热成型钢"
+        ],
+        "pitfalls": [
+          "未组成全热成型钢座舱（原文认为可惜）",
+          "吸能盒宽度未完全覆盖上纵梁，被评价为控制成本的产物",
+          "后防撞梁仅单层超高强度钢板，原文给出差评",
+          "后排中坐是否有预警安全带未确认",
+          "原文提示同门 ez6 在中保研顶压强度仅 8.7 吨（4.56 倍）"
+        ]
+      },
+      "referenceLinks": [],
+      "evidenceImages": [],
+      "contributors": [
+        {
+          "name": "@我哭得那么真",
+          "items": [
+            "原文作者（专栏）· 安全配置解析",
+            "气囊与安全带配置",
+            "白车身结构与防撞梁"
+          ],
+          "date": "2026-12-07"
+        }
+      ]
     }
   ]
 }

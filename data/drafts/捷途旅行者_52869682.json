@@ -1,0 +1,143 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/read/cv52869682",
+    "publish_date": "2026-09-06",
+    "verified": false,
+    "reference_images": [
+      "https://i0.hdslb.com/bfs/new_dyn/b12c100787bcf81912a7f0c1218872b4190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/bd594ce6548a6ddb1a22a39f12285723190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/b09122e8c2883623290625a2953f7881190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/240248adbf8e78a02c53972f1e3f59c8190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/363dc31c398aa8e3cca254431c3fdf80190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/d6740d6bf90ee9a7423d938f6fa627e4190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/7d18194e439732b0993030110a03bbf3190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/3e6004d35a27a126fb6e483ae8dda789190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/06cd9a84ed7dd8667a43f22bd053641c190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/8de6f6ab50fec96ce9c1e15e284ea8cf190008660.jpg"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "52869682",
+    "source_media_type": "article",
+    "source_title": "捷途旅行者(与山海t2共享车身)",
+    "source_author": "我哭得那么真",
+    "collection_id": "1028748",
+    "collection_name": "汽车安全",
+    "transcript_method": null,
+    "ingested_at": "2026-12-07T16:47:34+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "verify_date",
+    "credit_date_note": "contributors[].date 已设为核验日期 2026-12-07（生产库该字段意为「群友贡献数据的日期」）。"
+  },
+  "car": {
+    "id": "jetour-traveler-2026",
+    "brand": "捷途",
+    "model": "捷途旅行者",
+    "code": "JETOUR-TRAVELER-26",
+    "imageUrl": null,
+    "energyType": "ice",
+    "bodyType": "suv",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《捷途旅行者(与山海t2共享车身)》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": null,
+      "msrpMax": null,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文未给出指导价。"
+    },
+    "safetyTags": [
+      "standard-curtain-airbag"
+    ],
+    "keywords": [
+      "捷途",
+      "旅行者",
+      "捷途旅行者",
+      "Jetour Traveler",
+      "山海T2"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": 4,
+        "testedCount": 6,
+        "curtainStandard": true,
+        "knee": null,
+        "center": null,
+        "rearSide": null,
+        "note": "原文：「燃油版插混版最低配标配4气囊，次低配起标配6气囊」，故 baseCount=4、testedCount=6。原文另指出侧面碰撞中侧气帘未弹出（作者讽刺为「考虑维修经济性」）。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「燃油版全系标配前排预紧，插混版未做说明」。故仅燃油版前排为预紧式，插混版未知。机构类型未说明，属推定。"
+        },
+        "rear": {
+          "type": "待核实",
+          "dlt": "unknown",
+          "note": "原文完全未提及后排安全带配置，填待核实。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": "原文未单独描述防撞梁；前纵梁为超高强钢并配 ACE 架构，A/B 柱均为内外双层 1500MPa 热成型钢。",
+        "rearBumperMaterial": "车门防撞梁有两根，下面那根为热成型钢，上面那根原文未说明。"
+      },
+      "activeSafety": {
+        "aebStandard": null,
+        "l2Standard": null,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文结论：前向防护与 A/B 柱用料优秀，但顶压表现一般、侧气帘在侧碰中不弹出，需谨慎看待。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": null,
+      "highlights": [
+        "超高强钢前纵梁配合 ACE 架构，正面碰撞吸能充分",
+        "A/B 柱均为内外双层 1500MPa 热成型钢",
+        "底盘部分与防火墙均使用大量热成型钢",
+        "车门有两根防撞梁，下面一根为热成型钢"
+      ],
+      "pitfalls": [
+        "单边顶压仅 7.2 吨（燃油版车重 1.7 吨、插混版 2.09 吨），表现一般",
+        "最低配仅 4 气囊，次低配才有 6 气囊",
+        "侧面碰撞中侧气帘未弹出，原文对此有讽刺性批评",
+        "插混版安全带配置未做说明，信息缺失",
+        "原文提示奇瑞「超高强钢是从 420MPa 算起的」，宣传口径需注意"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@我哭得那么真",
+        "items": [
+          "原文作者（专栏）· 安全配置解析",
+          "白车身钢材分布",
+          "气囊配置"
+        ],
+        "date": "2026-12-07"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "seatbelts.rear.type 待核实：原文未明确约束类型",
+      "crashTests 为空：原文未给出明确机构成绩",
+      "seatbelts.front.type（前排安全带） 为推断值（依据：推定），原文未直述，入库前须核对"
+    ],
+    "sourceTextLength": 800,
+    "skippedFields": []
+  }
+}

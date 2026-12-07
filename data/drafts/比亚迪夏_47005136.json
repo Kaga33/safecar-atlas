@@ -1,0 +1,160 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/read/cv47005136",
+    "publish_date": "2026-03-21",
+    "verified": false,
+    "reference_images": [
+      "https://i0.hdslb.com/bfs/new_dyn/06ad85d390f6310f98342eaae90d4a4c190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/0b53c8da6c56ab236095986d2ff58b69190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/5dabc6dd2e08d2c8e35a05c30fa7c7c1190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/71c21f55d0dd0ca16aafcf0926c9def6190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/704bed33d5dbbbe1dac4cc4ff690fe05190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/058162a22c98495ccddd6b7bc2dc6710190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/bd569148e4bb3ab896642e74c22b18df190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/0a701e4d93127f9af6ee968e88a89b73190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/f09e0da7a4efab304a5b40fb13de2135190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/901f6613b431e78a88a3566be8f2091e190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/f93dfcabff16d863ded8eac170a9ea25190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/a5e62f9beed35ce4e66248545a5b1645190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/fd60856ee5df598c5d4811d01294909f190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/4a6a8bc2730c49ec18c50fd5bcdcfd6a190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/3be05a2b3493c4d117601a7788340025190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/510b34e85038ab95caabee77a8a32c8d190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/2358c731ba76b0f0b7cf3cb54d9054f0190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/43cd08f441c4a521d24b1d1427f55574190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/16cbe2484a0f9f753315b10bac7c00cc190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/b08376665d34dd42070f8cd48f90ebf2190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/e57dc7967303e3b7a5fcc1d87651f331190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/4a1ee584feb14afe636b473ff43acc5d190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/a070aaa437f07cfbb98c97afa254da32190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/d1da484dd7e3959821a9141896d75ae8190008660.jpg"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "47005136",
+    "source_media_type": "article",
+    "source_title": "比亚迪夏（综合评价：中上）",
+    "source_author": "我哭得那么真",
+    "collection_id": "1028748",
+    "collection_name": "汽车安全",
+    "transcript_method": null,
+    "ingested_at": "2026-12-07T16:47:34+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "verify_date",
+    "credit_date_note": "contributors[].date 已设为核验日期 2026-12-07（生产库该字段意为「群友贡献数据的日期」）。"
+  },
+  "car": {
+    "id": "byd-xia-2026",
+    "brand": "比亚迪",
+    "model": "比亚迪夏",
+    "code": "BYD-XIA-26",
+    "imageUrl": null,
+    "energyType": "hybrid",
+    "bodyType": "mpv",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《比亚迪夏（综合评价：中上）》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": null,
+      "msrpMax": null,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文未给出指导价，仅提及「218km 超越型」「218 卓越型」等配置名。"
+    },
+    "safetyTags": [
+      "rear-pretensioner",
+      "standard-curtain-airbag",
+      "standard-aeb"
+    ],
+    "keywords": [
+      "比亚迪",
+      "夏",
+      "比亚迪夏",
+      "BYD Xia",
+      "王朝系列"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": 7,
+        "testedCount": 9,
+        "curtainStandard": true,
+        "knee": true,
+        "center": null,
+        "rearSide": true,
+        "note": "原文：「最低配其标配七气囊（主副驾正面气囊，前排侧气囊，侧气帘），218超越版本额外加上二排侧气囊和主驾膝部气囊」，故 baseCount=7、testedCount=9（含二排侧气囊 + 主驾膝部气囊）。侧气帘为长气帘，前排能覆盖到三角窗边缘，第三排有额外的侧气帘设计。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「全系标配前排预警安全带➕二排预警安全带，218km超越型配备前排双预警安全带」。故全系前排为预警式，但「双预警」要到 218 超越型。机构类型未说明，属推定。"
+        },
+        "rear": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「全系标配…二排预警安全带」「第三排为紧急锁止安全带，第三排不当人也是目前诸多六座车的通病了」。故二排为预警式、第三排为紧急锁止式（无预紧）。机构类型未说明，属推定。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": "原文：前机舱为 ACE 架构且有极其粗大的上纵梁，配超宽吸能盒与热成型钢门环。",
+        "rearBumperMaterial": null
+      },
+      "activeSafety": {
+        "aebStandard": true,
+        "l2Standard": null,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文结论：就目前在售版本而言，比亚迪夏的安全性甚至可能强于自家大哥腾势 D9；但相比同价位有明确中保研成绩的别克 GL8、丰田赛那仍不推荐。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": "218km 超越型（额外获得二排侧气囊、主驾膝部气囊、前排双预警安全带）",
+      "highlights": [
+        "前机舱 ACE 架构，上纵梁粗大，配超宽吸能盒与热成型钢门环",
+        "最低配即标配主动刹车与后碰预警",
+        "二排侧气帘做了接住假人头部的鼓包设计，前排侧气帘覆盖三角窗边缘",
+        "第三排有专门的侧气帘设计，非弃置不管",
+        "做了 50% 双车对撞、正面撞墙、侧面碰撞及 82km/h 追尾测试（侧面碰撞台车升级至 1.7 吨）"
+      ],
+      "pitfalls": [
+        "第三排为紧急锁止安全带（仅前排与二排为预警式），六座车第三排常被如此处理",
+        "原车除顶配 218 卓越型用米其林 ePrimacy 外，其余配置均为佳通 P10，制动距离差异大",
+        "比亚迪未公开碰撞假人伤害数据，无法据此判定成绩",
+        "追尾测试未标注台车重量与规程，且碰撞时车辆斜置，原文认为「有偷鸡嫌疑」",
+        "原文认为 24 版 C-NCAP 有望五星，但仅为推测"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@我哭得那么真",
+        "items": [
+          "原文作者（专栏）· 安全配置解析",
+          "气囊与安全带配置",
+          "碰撞测试过程解读"
+        ],
+        "date": "2026-12-07"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "crashTests 为空：原文未给出明确机构成绩",
+      "seatbelts.front.type（前排安全带） 为推断值（依据：推定），原文未直述，入库前须核对",
+      "seatbelts.rear.type（后排安全带） 为推断值（依据：推定），原文未直述，入库前须核对"
+    ],
+    "sourceTextLength": 1197,
+    "skippedFields": []
+  }
+}

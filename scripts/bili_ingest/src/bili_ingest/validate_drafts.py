@@ -203,22 +203,28 @@ def validate_draft(path: Path) -> tuple[list[str], list[str]]:
             if not isinstance(record, dict):
                 issues.append("contributors 元素必须是对象")
                 continue
-            name = str(record.get("name") or "").strip()
-            if not name:
+            cname = str(record.get("name") or "").strip()
+            if not cname:
                 issues.append("contributors.name 为空")
-            elif PLACEHOLDER_NAMES & {name, name.lstrip("@")}:
-                issues.append(f"contributors.name 疑似占位署名：{name}")
+            elif PLACEHOLDER_NAMES & {cname, cname.lstrip("@")}:
+                issues.append(f"contributors.name 疑似占位署名：{cname}")
             if not record.get("items"):
-                issues.append(f"contributors[{name}] 缺少 items（实际贡献项）")
+                issues.append(f"contributors[{cname}] 缺少 items（实际贡献项）")
             # 日期口径：草稿阶段是发布日期，入库须改成核验日期
             if record.get("date") and not DATE_RE.fullmatch(str(record.get("date"))):
-                issues.append(f"contributors[{name}].date 不是 YYYY-MM-DD")
+                issues.append(f"contributors[{cname}].date 不是 YYYY-MM-DD")
 
     # --- 8. 署名日期口径（草稿阶段为发布日期，入库须改为核验日期）---
     # 这是草稿阶段的预期状态，不算错误，仅作入库前提醒。
     if meta.get("credit_date_semantics") == "publish_date":
+        names = [
+            str(rec.get("name"))
+            for rec in (contributors or [])
+            if isinstance(rec, dict) and rec.get("name")
+        ]
+        who = "、".join(dict.fromkeys(names)) or "（无署名）"
         advisories.append(
-            f"{name}: contributors[].date 当前为内容发布日期，"
+            f"{name}: {who} 的 contributors[].date 当前为内容发布日期，"
             "入库前须改为核验日期（生产库该字段意为「群友贡献数据的日期」）"
         )
 

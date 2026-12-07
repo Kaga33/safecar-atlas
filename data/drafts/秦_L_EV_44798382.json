@@ -1,0 +1,147 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/read/cv44798382",
+    "publish_date": "2026-01-13",
+    "verified": false,
+    "reference_images": [
+      "https://i0.hdslb.com/bfs/new_dyn/a676b49fbd9fcedd02143c1ba2f4a758190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/420bb227366777a1eb68771e1c35954e190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/d90bf2b64eb5522b8f35b4eac8616115190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/e7516d7284f7c1e3424feab51036f6c7190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/fe9c2faf91671bc9bde3cb7ad05b0f77190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/d9b291e5d2bc255f25a6d4ca55b7ed45190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/8573f9f32b6ddd5b5b52d24f936a1f66190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/07bcc236e1f27bb80d35c08f87f2a8ae190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/01dd3427d979c54d72918805aefbfc61190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/d279cbd8a23f672bd09873baaabf24dc190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/c8ce9d3161cc01290fd1b5d81190d693190008660.jpg"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "44798382",
+    "source_media_type": "article",
+    "source_title": "秦lev/海豹06ev（综合评价：好）",
+    "source_author": "我哭得那么真",
+    "collection_id": "1028748",
+    "collection_name": "汽车安全",
+    "transcript_method": null,
+    "ingested_at": "2026-12-07T16:47:34+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "verify_date",
+    "credit_date_note": "contributors[].date 已设为核验日期 2026-12-07（生产库该字段意为「群友贡献数据的日期」）。"
+  },
+  "car": {
+    "id": "byd-qin-lev-2026",
+    "brand": "比亚迪",
+    "model": "秦 L EV",
+    "code": "BYD-QINLEV-26",
+    "imageUrl": null,
+    "energyType": "ev",
+    "bodyType": "sedan",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《秦lev/海豹06ev（综合评价：好）》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": null,
+      "msrpMax": null,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文未给出指导价，仅提及「该车价位」与轮胎规格 225/55 R17。"
+    },
+    "safetyTags": [
+      "rear-pretensioner",
+      "standard-curtain-airbag",
+      "standard-aeb",
+      "high-strength-steel-80"
+    ],
+    "keywords": [
+      "比亚迪",
+      "秦LEV",
+      "秦L EV",
+      "Qin L EV",
+      "秦L"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": 6,
+        "testedCount": 7,
+        "curtainStandard": true,
+        "knee": null,
+        "center": true,
+        "rearSide": null,
+        "note": "原文：「标配6气囊，次低配开始额外加了一个中央气囊，且该车侧气帘为长气帘」，故 baseCount=6、testedCount=7。原文标题同时覆盖「秦 lev」与「海豹06ev」，两者共用车身，故安全配置一并适用。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「最低配开始标配前排预警安全带」。机构类型（火药/电机）未说明，属推定；DLT 未提及。"
+        },
+        "rear": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「次低配开始标配前后排预警安全带」。故最低配后排仅为普通安全带，baseCount 口径下后排预警并非全系。机构类型未说明，属推定。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": "原文未描述防撞梁结构，仅提及 ACE 架构与钢材分布。",
+        "rearBumperMaterial": null
+      },
+      "activeSafety": {
+        "aebStandard": true,
+        "l2Standard": true,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文结论：性价比不错，但「设计该车时人性的光辉短暂地侵犯了迪子」，对发布会数据持怀疑，建议入手次低配。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": "次低配（含中央气囊、前后排预警安全带与主动刹车）",
+      "highlights": [
+        "A/B 柱内外层、前门铰链、防火墙外侧、后门下转角均用 1800MPa 热成型钢",
+        "底盘部位（若发布会未吹牛）与防火墙下部为 1500MPa 热成型钢，后纵梁同为 1500MPa 热成型钢",
+        "单边顶压 5.34 倍，结合最低配 1670kg 车重换算约 8.91 吨",
+        "次低配起标配中央气囊，侧气帘为长气帘",
+        "主动安全因比亚迪普及智驾而标配"
+      ],
+      "pitfalls": [
+        "后排上边梁为普通高强钢，非热成型钢",
+        "最低配后排除外：前排预警为最低配标配，但前后排预警要到次低配",
+        "原车朝阳轮胎制动表现差，建议换胎",
+        "原文提醒：新款若加大电池容量，是否会砍安全配置未知"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@我哭得那么真",
+        "items": [
+          "原文作者（专栏）· 安全配置解析",
+          "白车身钢材分布",
+          "气囊与安全带配置"
+        ],
+        "date": "2026-12-07"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "crashTests 为空：原文未给出明确机构成绩",
+      "seatbelts.front.type（前排安全带） 为推断值（依据：推定），原文未直述，入库前须核对",
+      "seatbelts.rear.type（后排安全带） 为推断值（依据：推定），原文未直述，入库前须核对"
+    ],
+    "sourceTextLength": 845,
+    "skippedFields": []
+  }
+}

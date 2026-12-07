@@ -32,8 +32,8 @@
     "ingested_at": "2026-12-07T16:33:32+08:00",
     "extractor": "agent",
     "warnings": [],
-    "credit_date_semantics": "publish_date",
-    "credit_date_note": "contributors[].date 此处填的是内容发布日期（草稿阶段唯一可得的日期）。生产库该字段意为「该群友为本图鉴贡献数据的日期」，入库核验时须改为核验日期。"
+    "credit_date_semantics": "verify_date",
+    "credit_date_note": "contributors[].date 已设为核验日期 2026-12-07（生产库该字段意为「群友贡献数据的日期」）。"
   },
   "car": {
     "id": "mazda-ez-60-2026",
@@ -141,7 +141,7 @@
           "气囊与安全带配置",
           "白车身结构与防撞梁"
         ],
-        "date": "2026-01-22"
+        "date": "2026-12-07"
       }
     ]
   },

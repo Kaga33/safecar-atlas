@@ -1,0 +1,158 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/read/cv46032570",
+    "publish_date": "2026-02-20",
+    "verified": false,
+    "reference_images": [
+      "https://i0.hdslb.com/bfs/new_dyn/5830cd3eac08e53ddb41c2e9ca04c881190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/b334b26cf98e1a296aa911255aac2588190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/6bdd55e4f728fc29006657b0ff70a019190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/d71a5797734d2168351c2ae2f9b42421190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/57c9df3b9c14e9e490767b6a248bca11190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/94360618fcaa38cb8ab3997f59739790190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/676d8231ed56bd46dd1e3fe1b845a91e190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/2ef5d462cb512414f70e1e27dede0d96190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/a6d31619b05aab5897e093e8b4cb8011190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/0d20d583e11325133fdd56c353cc459c190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/5bfed040c9b7dda288d1a82a3fea4c9a190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/dbb7d2251f5f3a71b262a25c25030896190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/7f39b36c56445052e8bb10a25af638b0190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/d450d763fbdcf4f04ba94ea6af73a8ca190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/ec2d71f7b01f409fd92f95408287d988190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/8a3ffa50d30df56744e5d2a8a4afe381190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/29ddbf7b37f4885be2d5e45dc77f4299190008660.png",
+      "https://i0.hdslb.com/bfs/new_dyn/255567d21caa6567432e144957b34960190008660.webp",
+      "https://i0.hdslb.com/bfs/new_dyn/3605903603b87436d90733d1278c1441190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/f7e3504cfe277930dfc7ce3e25311b93190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/ee27733b2d9531b39d6ba9e91d8ecbc1190008660.jpg"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "46032570",
+    "source_media_type": "article",
+    "source_title": "现代羿欧EO（综合评价：中上）",
+    "source_author": "我哭得那么真",
+    "collection_id": "1028748",
+    "collection_name": "汽车安全",
+    "transcript_method": null,
+    "ingested_at": "2026-12-07T16:47:34+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "verify_date",
+    "credit_date_note": "contributors[].date 已设为核验日期 2026-12-07（生产库该字段意为「群友贡献数据的日期」）。"
+  },
+  "car": {
+    "id": "hyundai-eo-2026",
+    "brand": "现代",
+    "model": "现代 E0（羿欧）",
+    "code": "HYUNDAI-EO-26",
+    "imageUrl": null,
+    "energyType": "ev",
+    "bodyType": "suv",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《现代羿欧EO（综合评价：中上）》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": null,
+      "msrpMax": null,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文未给出指导价。"
+    },
+    "safetyTags": [
+      "rear-pretensioner",
+      "standard-curtain-airbag",
+      "standard-aeb"
+    ],
+    "keywords": [
+      "现代",
+      "E0",
+      "羿欧",
+      "现代E0",
+      "Hyundai EO",
+      "Inster"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": 6,
+        "testedCount": 8,
+        "curtainStandard": true,
+        "knee": null,
+        "center": true,
+        "rearSide": true,
+        "note": "原文：「最低配标配六气囊，次低配开始加装中央气囊，后排侧气囊」，故 baseCount=6、testedCount=8（中央气囊 + 后排侧气囊）。前后排侧气帘均为大气帘。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「安全带方面全系标配四预警」，即前后排共四个位置为预警式。机构类型（火药/电机）未说明，属推定。"
+        },
+        "rear": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「全系标配四预警」，后排两侧同样为预警式。机构类型未说明，属推定。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": "原文未单独描述防撞梁；前机舱为 590MPa 高强钢 ACE 架构。",
+        "rearBumperMaterial": null
+      },
+      "activeSafety": {
+        "aebStandard": true,
+        "l2Standard": null,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文结论：白车身不错，但销量惨淡、现代随时可能退市，「本文目的仅为探讨安全性及车身硬件」，不推荐购买。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": null,
+      "highlights": [
+        "A 柱为两层 1500MPa 热成型钢 + 两层 1000MPa 超高强钢",
+        "B 柱外层 1500MPa 热成型钢，上半部分另有 590MPa 与 1000MPa 加强层，可通过下半部分吸能变形保持结构完整",
+        "下纵梁、前门环内侧、后排上边梁用 1000MPa 超高强钢；A/B 柱、前门铰链、底盘中央纵梁与前横梁用 1500MPa 热成型钢",
+        "做完了 50km/h 双车对撞、64km/h 25% 主驾偏置、32km/h 侧面柱碰三项最难测试，假人伤害量均合格",
+        "最低配标配主动刹车与疲劳监测"
+      ],
+      "pitfalls": [
+        "后纵梁貌似仅 340MPa 钢材，且未宣传追尾测试，原文预估表现不佳",
+        "25% 偏置碰撞中前门变形明显，A 柱出现塑性铰，A 柱与前风挡脱开",
+        "电池包突出车身侧面，虽有 19cm 离地高度，但剐蹭风险高于常规纯电车",
+        "销量惨淡，现代可能对该车做退市决定",
+        "除顶配 255 宽胎制动 36 米外，其余 225 锦湖胎预计超过 39 米"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@我哭得那么真",
+        "items": [
+          "原文作者（专栏）· 安全配置解析",
+          "白车身钢材分布",
+          "碰撞测试结果解读"
+        ],
+        "date": "2026-12-07"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "crashTests 为空：原文未给出明确机构成绩",
+      "seatbelts.front.type（前排安全带） 为推断值（依据：推定），原文未直述，入库前须核对",
+      "seatbelts.rear.type（后排安全带） 为推断值（依据：推定），原文未直述，入库前须核对"
+    ],
+    "sourceTextLength": 1162,
+    "skippedFields": []
+  }
+}

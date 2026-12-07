@@ -1,0 +1,154 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/read/cv44873302",
+    "publish_date": "2026-01-17",
+    "verified": false,
+    "reference_images": [
+      "https://i0.hdslb.com/bfs/new_dyn/46f40299939de42b5a1486a76f8014ce190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/f3f1b1d2541b22d7fba4fbbd381c300f190008660.webp",
+      "https://i0.hdslb.com/bfs/new_dyn/9168c12d8475070436ac0ba808e48d10190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/47d3348f7434b3c3936224b31edc8a58190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/604317bb506bdfbea0b027f47eef90a8190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/c7e4950cbae1bbf9f03b1f9d7d4b84cc190008660.webp",
+      "https://i0.hdslb.com/bfs/new_dyn/45b2a12decf0317ab8d2694c228fc332190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/85d977d2d391e2b19a084854648925ea190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/2b6bdc0cd6959322bc69528a3ac5feaa190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/9ac584e8bde94af86f4df39f7e332a1b190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/7118392c79ed1771b0a50103152619bc190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/9ce231ac655261882655d3fe5b808257190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/f739115e8795bf571967665b79250057190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/4824e5952be9431439966d4344aad7a1190008660.webp",
+      "https://i0.hdslb.com/bfs/new_dyn/b0dbecf894323b56ae0d2f6cbe3e0714190008660.webp",
+      "https://i0.hdslb.com/bfs/new_dyn/bed762d7d06f0ea11a40e11ec3cd1286190008660.jpg"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "44873302",
+    "source_media_type": "article",
+    "source_title": "广汽丰田柏智3x（综合评价：神）",
+    "source_author": "我哭得那么真",
+    "collection_id": "1028748",
+    "collection_name": "汽车安全",
+    "transcript_method": null,
+    "ingested_at": "2026-12-07T16:47:34+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "verify_date",
+    "credit_date_note": "contributors[].date 已设为核验日期 2026-12-07（生产库该字段意为「群友贡献数据的日期」）。"
+  },
+  "car": {
+    "id": "toyota-bz3x-2025",
+    "brand": "丰田",
+    "model": "铂智 3X",
+    "code": "GAC-T-BZ3X-25",
+    "imageUrl": null,
+    "energyType": "ev",
+    "bodyType": "suv",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《广汽丰田柏智3x（综合评价：神）》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": 15.98,
+      "msrpMax": 15.98,
+      "note": "C-NCAP 送测车型官方指导价（原文称「十万级SUV」，全系区间及终端行情待群友补充）"
+    },
+    "safetyTags": [
+      "rear-pretensioner",
+      "standard-curtain-airbag",
+      "high-strength-steel-80"
+    ],
+    "keywords": [
+      "丰田",
+      "铂智 3X",
+      "丰田铂智 3X",
+      "铂智3X",
+      "bz3x",
+      "GTM64606MGBEV/GTM64606MEBEV",
+      "广汽丰田汽车有限公司",
+      "C-NCAP"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": 6,
+        "testedCount": 7,
+        "curtainStandard": true,
+        "knee": null,
+        "center": true,
+        "rearSide": null,
+        "note": "原文：「最低配6气囊，次低配开始加装一个中央气囊」，故 baseCount=6、testedCount=7（次低配起含中央气囊）。「该车侧气帘为大气帘」。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "火药预紧限力",
+          "dlt": "yes",
+          "note": "原文：「全系标配前后排2+2四预警安全带」「该车前排是有动态锁舌的」。原文只写「预警」，未说明火药式或电机式，机构类型属推定；DLT 动态锁舌为原文明确。"
+        },
+        "rear": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「全系标配前后排2+2四预警安全带」，后排两侧同样为预警式。机构类型未说明，属推定。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": 30.0,
+        "frontBumperMaterial": "5mm 厚铝合金前防撞梁 + 1.7cm 厚超宽铝合金吸能盒（原文）。",
+        "rearBumperMaterial": "单层钢板 + 双吸能盒（原文，作者认为相比竞品仍有良心）。"
+      },
+      "activeSafety": {
+        "aebStandard": false,
+        "l2Standard": null,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文结论：bz3x 原则上是埃安霸王龙换皮，但丰田给它增配中央气囊和一倍车身顶压，补齐全价位安全短板，「十万级SUV最严厉的父亲」。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": "建议买次低配（有主动刹车），520 Pro+ 版本起增配后方/倒车/开门预警",
+      "highlights": [
+        "30% 热成型钢占比，乘员舱热成型钢给得极其充裕，外门环几乎全是 1500MPa 热成型钢",
+        "底盘横梁全部为热成型钢，后纵梁也用了热成型钢",
+        "官方称 5 倍以上顶压，结合最低配 1690kg 车重换算约 8.45 吨以上",
+        "全系标配前后排 2+2 四预警安全带，前排带 DLT 动态锁舌",
+        "侧气帘为大气帘",
+        "前防撞梁为 5mm 厚铝合金 + 超宽吸能盒",
+        "上纵梁向内延长与主纵梁连接，构成类似沃尔沃 SPA 架构，25% 偏置碰撞时优于 ACE 架构"
+      ],
+      "pitfalls": [
+        "最低配无主动刹车，次低配起才标配",
+        "后防撞梁为单层钢板 + 双吸能盒，原文形容为「虎头蛇尾」",
+        "版本繁多：520 Pro+ 起才有后方/倒车/开门预警，520 激光雷达版才补齐主动安全"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@我哭得那么真",
+        "items": [
+          "原文作者（专栏）· 安全配置解析",
+          "白车身钢材分布",
+          "气囊与安全带配置",
+          "防撞梁结构"
+        ],
+        "date": "2026-12-07"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "crashTests 为空：原文未给出明确机构成绩",
+      "seatbelts.front.type（前排安全带） 为推断值（依据：推定），原文未直述，入库前须核对",
+      "seatbelts.rear.type（后排安全带） 为推断值（依据：推定），原文未直述，入库前须核对"
+    ],
+    "sourceTextLength": 1175,
+    "skippedFields": []
+  }
+}
