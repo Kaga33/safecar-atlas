@@ -7,7 +7,7 @@
 ## 核心能力
 
 - **去主观打分与核验闸门**：用「群内共识徽章」（安全标杆 / 稳妥推荐 / 慎选低配 / 避坑预警 / 待核验）与客观硬核标签替代主观打分；默认仅展示**群友/人工已核验车型**，未核验底表车型标中性灰「待核验」并折叠进底部加载区（搜索命中时可一键展开）。
-- **四大机构覆盖与停售清理**：收录 156 台国内在售乘用车档案（已清理退市/停售及换代淘汰旧款并建立黑名单防回流，覆盖 `C-IASI` 2020/2023 版、`C-NCAP` 2021/2024 版及 2023–2026 年国内在售车型的 `IIHS` / `Euro-NCAP`），支持 24 台/页渐进加载。
+- **四大机构覆盖与停售清理**：收录 150+ 台国内在售乘用车档案（已清理退市/停售及换代淘汰旧款并建立黑名单防回流，覆盖 `C-IASI` 2020/2023 版及少量群友核验的同代历史实测款、`C-NCAP` 2021/2024 版及 2023–2026 年国内在售车型的 `IIHS` / `Euro-NCAP`），支持 24 台/页渐进加载。
 - **默认推荐序权重**：群友提交核验车型默认权重最高，其次为站长核验车型，未核验底表垫底；同层按置顶权重、共识等级与核验日期稳定排序。
 - **来源印记与未测车型支持**：区分「权威实测」「同系配置推演」「群友共创 · 暂无实测」，未测车型自动切换为硬件参数聚焦态。
 - **多机构切换与海外差异警示**：支持 `C-IASI`、`C-NCAP`、`IIHS`、`Euro-NCAP` 多机构报告 Tab 切换；`IIHS` / `Euro-NCAP` 自动叠加海外版国产差异警示。
@@ -26,13 +26,14 @@
 npm install
 npm run dev       # 本地预览（Windows PowerShell 使用 npm.cmd）
 npm run validate  # 四组数据与核验闸门验收脚本
+npm test          # 运行核心检索/PK/URL 单元测试
 npm run build     # TypeScript 严格校验并生成 dist/ 纯静态产物
 ```
 
 ## 日常维护与数据录入
 
 - **增删与批量同步数据**：编辑 [src/data/cars.json](./src/data/cars.json)，数据结构严格受 [src/types/car.ts](./src/types/car.ts) 约束；批量同步官方测评数据可运行 `python scripts/sync_ciasi.py`、`python scripts/sync_cncap.py`、`python scripts/sync_overseas.py`（均自动跳过 [scripts/discontinued_blacklist.json](./scripts/discontinued_blacklist.json) 停售黑名单；完整字段模板、问卷 CSV 去重入库与四组验收标准见 [DEVELOPMENT.md](./DEVELOPMENT.md)）。
-- **问卷纠错解析与清理**：将腾讯问卷原始导出 CSV 与附件 ZIP 放入 `inbox/`，运行 `python scripts/import_survey_csv.py inbox/<file>.csv --mark-processed`，审核入库后执行 `python scripts/import_survey_csv.py --cleanup` 清理原始文件与隐私字段。
+- **问卷纠错解析与清理**：将腾讯问卷原始导出 CSV 与附件 ZIP 放入 `inbox/`，先运行 `python scripts/import_survey_csv.py inbox/<file>.csv` 生成去重待审核清单；人工审核入库完成后再执行 `python scripts/import_survey_csv.py inbox/<file>.csv --mark-processed --cleanup` 标记已处理编号并清理原始文件与隐私字段。
 - **实车白底官图**：将左前 45° **纯白底（`#FFFFFF`）**图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），严禁直接入库带实景背景的实拍图（需先抠图铺纯白底并去水印），填 `null` 或加载失败时自动降级为工程蓝图；也可运行 `python scripts/fetch_car_images.py` 从有驾（备用汽车之家 / Bing）抓取并转为白底 WebP（支持 `--id` 定向重抓、`--source` 选源、`--limit N`、`--delay-min`/`--delay-max` 与 `--force`）。
 - **提交/纠错表单外链**：统一在 [src/config/links.ts](./src/config/links.ts) 中修改 `SUBMISSION_FORM_URL`。
 

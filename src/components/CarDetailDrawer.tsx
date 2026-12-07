@@ -841,14 +841,16 @@ export function CarDetailDrawer({
               <button
                 type="button"
                 data-testid="correct-car-button"
-                onClick={async () => {
+                onClick={() => {
                   const tag = `[车安图鉴纠错] ID: ${car.id} | ${car.brand} ${car.model}`;
-                  const ok = await copyToClipboard(tag);
-                  if (ok) {
-                    setCorrectionCopied(true);
-                    window.setTimeout(() => setCorrectionCopied(false), 3000);
-                  }
+                  const copyPromise = copyToClipboard(tag);
                   window.open(SUBMISSION_FORM_URL, '_blank', 'noopener,noreferrer');
+                  void copyPromise.then((ok) => {
+                    if (ok) {
+                      setCorrectionCopied(true);
+                      window.setTimeout(() => setCorrectionCopied(false), 3000);
+                    }
+                  });
                 }}
                 className="min-h-[36px] px-2.5 rounded-[2px] border border-[var(--accent)] bg-[var(--accent-soft)] hover:bg-[#BFDBFE] text-[var(--accent)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >

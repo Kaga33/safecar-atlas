@@ -16,8 +16,19 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
+LINKS_TS = ROOT / "src" / "config" / "links.ts"
 INBOX_DIR = ROOT / "inbox"
 PROCESSED_IDS_FILE = INBOX_DIR / ".processed_ids.json"
+FALLBACK_SURVEY_ID = "28964187"
+
+
+def load_default_survey_id() -> str:
+    if LINKS_TS.exists():
+        text = LINKS_TS.read_text(encoding="utf-8")
+        m = re.search(r"/s2/(\d+)/", text)
+        if m:
+            return m.group(1)
+    return FALLBACK_SURVEY_ID
 
 HYPERLINK_RE = re.compile(
     r'^=Hyperlink\(\s*"([^"]+)"\s*[,，]\s*"([^"]*)"\s*\)$',
@@ -140,7 +151,7 @@ def extract_or_scan_attachments(source: Path | None, extract_root: Path) -> dict
                 if member.is_dir():
                     continue
                 target = (scan_dir / member.filename).resolve()
-                if not str(target).startswith(str(resolved_root)):
+                if not target.is_relative_to(resolved_root):
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with zf.open(member) as src, open(target, "wb") as dst:
@@ -156,7 +167,7 @@ def extract_or_scan_attachments(source: Path | None, extract_root: Path) -> dict
     return by_rid
 
 
-def cleanup_inbox_and_downloads(browser_downloads: Path | None) -> None:
+def cleanup_inbox_and_downloads(browser_downloads: Path | None, survey_id: str) -> None:
     removed_files = 0
     removed_dirs = 0
     if INBOX_DIR.exists():
@@ -171,7 +182,7 @@ def cleanup_inbox_and_downloads(browser_downloads: Path | None) -> None:
                 item.unlink()
                 removed_files += 1
     if browser_downloads is not None and browser_downloads.exists() and browser_downloads.is_dir():
-        for pattern in ("28964187_*.csv", "28964187_*.zip"):
+        for pattern in (f"{survey_id}_*.csv", f"{survey_id}_*.zip"):
             for fp in browser_downloads.glob(pattern):
                 if fp.is_file():
                     fp.unlink()
@@ -183,6 +194,7 @@ def cleanup_inbox_and_downloads(browser_downloads: Path | None) -> None:
 
 
 def main() -> None:
+    default_survey_id = load_default_survey_id()
     parser = argparse.ArgumentParser(description="解析腾讯问卷原始导出的 CSV 并自动去重生成待审核纠错清单")
     parser.add_argument("csv_path", nargs="?", type=Path, default=None, help="腾讯问卷导出的原始 CSV 文件路径")
     parser.add_argument(
@@ -193,12 +205,23 @@ def main() -> None:
     )
     parser.add_argument("--mark-processed", action="store_true", help="将本次编号写入 inbox/.processed_ids.json")
     parser.add_argument("--cleanup", action="store_true", help="审核入库完成后清理原始 CSV、ZIP 与解压附件，仅保留 .processed_ids.json")
-    parser.add_argument("--browser-downloads", type=Path, default=None, help="可选：同步清理浏览器下载目录中的临时 28964187_*.csv/.zip")
+    parser.add_argument(
+        "--survey-id",
+        type=str,
+        default=default_survey_id,
+        help=f"指定问卷 ID（用于 --browser-downloads 清理，默认从 src/config/links.ts 读取：{default_survey_id}）",
+    )
+    parser.add_argument(
+        "--browser-downloads",
+        type=Path,
+        default=None,
+        help=f"可选：同步清理浏览器下载目录中的临时 <survey_id>_*.csv/.zip（默认 {default_survey_id}）",
+    )
     args = parser.parse_args()
 
     if args.csv_path is None:
         if args.cleanup:
-            cleanup_inbox_and_downloads(args.browser_downloads)
+            cleanup_inbox_and_downloads(args.browser_downloads, args.survey_id)
             return
         parser.error("请提供 csv_path，或单独传入 --cleanup 进行审核后清理。")
 
@@ -207,7 +230,7 @@ def main() -> None:
         sys.exit(1)
 
     att_source = resolve_attachments_source(args.csv_path, args.attachments)
-    local_att_by_rid = extract_or_scan_attachments(att_source, args.csv_path.parent / "attachments")
+    local_att_by_rid = extract_or_scan_attachments(att_source, INBOX_DIR / "attachments")
 
     cars = json.loads(CARS_JSON.read_text(encoding="utf-8"))["cars"]
     rows = read_csv_rows(args.csv_path)
@@ -306,7 +329,7 @@ def main() -> None:
         print(f"\n已记录 {len(new_ids)} 个已处理编号至 {PROCESSED_IDS_FILE}。")
 
     if args.cleanup:
-        cleanup_inbox_and_downloads(args.browser_downloads)
+        cleanup_inbox_and_downloads(args.browser_downloads, args.survey_id)
 
 
 if __name__ == "__main__":

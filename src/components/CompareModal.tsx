@@ -11,8 +11,8 @@ import {
   formatMsrp,
   formatVerifiedAt,
   getBestBooleanIds,
-  getBestGradeIds,
   getBestNumberIds,
+  getBestSameAgencyGradeIds,
   getBestSeatbeltIds,
   getCiasiCrashTest,
   getPrimaryCrashTest,
@@ -90,7 +90,10 @@ export function CompareModal({
     key,
     group,
     label,
-    bestIds: getBestGradeIds(cars, getter),
+    bestIds: getBestSameAgencyGradeIds(cars, (c) => {
+      const t = getCiasiCrashTest(c);
+      return t ? { agency: t.agency, grade: getter(c) } : null;
+    }),
     render: (car) => <GradeBadge grade={getter(car)} size="sm" showLabel />,
   });
 
@@ -269,10 +272,10 @@ export function CompareModal({
       key: 'crashworthinessAndRepair',
       group: '分项评级对标（优先 C-IASI / 兼容海外）',
       label: '耐撞与维修经济性',
-      bestIds: getBestGradeIds(
-        cars,
-        (c) => getCiasiOrPrimary(c)?.summary?.crashworthinessAndRepair ?? 'N/A',
-      ),
+      bestIds: getBestSameAgencyGradeIds(cars, (c) => {
+        const t = getCiasiOrPrimary(c);
+        return t?.summary ? { agency: t.agency, grade: t.summary.crashworthinessAndRepair } : null;
+      }),
       render: (car) => {
         const test = getCiasiOrPrimary(car);
         if (test?.summary) {
@@ -294,9 +297,11 @@ export function CompareModal({
     {
       key: 'occupantSafety',
       label: '车内乘员安全',
-      bestIds: getBestGradeIds(cars, (c) => {
+      bestIds: getBestSameAgencyGradeIds(cars, (c) => {
         const t = getCiasiOrPrimary(c);
-        return t?.summary?.occupantSafety ?? t?.iihsSummary?.smallOverlapFront ?? 'N/A';
+        if (t?.summary) return { agency: t.agency, grade: t.summary.occupantSafety };
+        if (t?.iihsSummary) return { agency: t.agency, grade: t.iihsSummary.smallOverlapFront };
+        return null;
       }),
       render: (car) => {
         const t = getCiasiOrPrimary(car);
@@ -324,10 +329,10 @@ export function CompareModal({
     {
       key: 'pedestrianSafety',
       label: '车外行人安全',
-      bestIds: getBestGradeIds(
-        cars,
-        (c) => getCiasiOrPrimary(c)?.summary?.pedestrianSafety ?? 'N/A',
-      ),
+      bestIds: getBestSameAgencyGradeIds(cars, (c) => {
+        const t = getCiasiOrPrimary(c);
+        return t?.summary ? { agency: t.agency, grade: t.summary.pedestrianSafety } : null;
+      }),
       render: (car) => {
         const t = getCiasiOrPrimary(car);
         if (t?.summary) {
@@ -346,9 +351,11 @@ export function CompareModal({
     {
       key: 'safetyAssist',
       label: '车辆辅助安全',
-      bestIds: getBestGradeIds(cars, (c) => {
+      bestIds: getBestSameAgencyGradeIds(cars, (c) => {
         const t = getCiasiOrPrimary(c);
-        return t?.summary?.safetyAssist ?? t?.iihsSummary?.crashPrevention ?? 'N/A';
+        if (t?.summary) return { agency: t.agency, grade: t.summary.safetyAssist };
+        if (t?.iihsSummary) return { agency: t.agency, grade: t.iihsSummary.crashPrevention };
+        return null;
       }),
       render: (car) => {
         const t = getCiasiOrPrimary(car);
@@ -376,38 +383,38 @@ export function CompareModal({
     ciasiDetailRow(
       'driverSmallOverlap25',
       '主驾正面 25% 偏置',
-      (c) => getCiasiOrPrimary(c)?.details?.driverSmallOverlap25 ?? 'N/A',
-      '细分碰撞项目',
+      (c) => getCiasiCrashTest(c)?.details?.driverSmallOverlap25 ?? 'N/A',
+      'C-IASI 细分碰撞项目',
     ),
     ciasiDetailRow(
       'passengerSmallOverlap25',
       '副驾正面 25% 偏置',
-      (c) => getCiasiOrPrimary(c)?.details?.passengerSmallOverlap25 ?? 'N/A',
+      (c) => getCiasiCrashTest(c)?.details?.passengerSmallOverlap25 ?? 'N/A',
     ),
     ciasiDetailRow(
       'sideImpact',
       '侧面碰撞',
-      (c) => getCiasiOrPrimary(c)?.details?.sideImpact ?? 'N/A',
+      (c) => getCiasiCrashTest(c)?.details?.sideImpact ?? 'N/A',
     ),
     ciasiDetailRow(
       'roofStrength',
       '车顶强度',
-      (c) => getCiasiOrPrimary(c)?.details?.roofStrength ?? 'N/A',
+      (c) => getCiasiCrashTest(c)?.details?.roofStrength ?? 'N/A',
     ),
     ciasiDetailRow(
       'whiplashSeats',
       '座椅与头枕',
-      (c) => getCiasiOrPrimary(c)?.details?.whiplashSeats ?? 'N/A',
+      (c) => getCiasiCrashTest(c)?.details?.whiplashSeats ?? 'N/A',
     ),
     ciasiDetailRow(
       'aebCarToCar',
       'AEB 车对车',
-      (c) => getCiasiOrPrimary(c)?.details?.aebCarToCar ?? 'N/A',
+      (c) => getCiasiCrashTest(c)?.details?.aebCarToCar ?? 'N/A',
     ),
     ciasiDetailRow(
       'aebVulnerableRoadUsers',
       'AEB 行人/骑行者',
-      (c) => getCiasiOrPrimary(c)?.details?.aebVulnerableRoadUsers ?? 'N/A',
+      (c) => getCiasiCrashTest(c)?.details?.aebVulnerableRoadUsers ?? 'N/A',
     ),
     {
       key: 'baseAirbags',
@@ -600,7 +607,7 @@ export function CompareModal({
               多车安全横向 PK 矩阵
             </h2>
             <p className="text-xs leading-relaxed text-[var(--text-muted)] mt-0.5">
-              绿底「优」标表示该行参比车型中的领先项（含前/后排安全带对比）
+              绿底「优」标表示该行参比车型中的领先项（同机构对比时标优，跨机构不标优；含前/后排安全带对比）
             </p>
           </div>
           <button

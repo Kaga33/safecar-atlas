@@ -142,23 +142,22 @@ export function App() {
   };
 
   const handleToggleCompare = (id: string) => {
-    setCompareIds((prev) => {
-      if (prev.includes(id)) {
-        const next = prev.filter((item) => item !== id);
-        if (compareModalOpen) {
-          if (next.length < 2) {
-            setCompareModalOpen(false);
-            hasPushedOverlayRef.current = false;
-            writeUrlState({ carId: null, compareIds: next, compareOpen: false }, 'replace');
-          } else {
-            writeUrlState({ carId: null, compareIds: next, compareOpen: true }, 'replace');
-          }
+    if (compareIds.includes(id)) {
+      const next = compareIds.filter((item) => item !== id);
+      setCompareIds(next);
+      if (compareModalOpen) {
+        if (next.length < 2) {
+          setCompareModalOpen(false);
+          hasPushedOverlayRef.current = false;
+          writeUrlState({ carId: null, compareIds: next, compareOpen: false }, 'replace');
+        } else {
+          writeUrlState({ carId: null, compareIds: next, compareOpen: true }, 'replace');
         }
-        return next;
       }
-      if (prev.length >= 3) return prev;
-      return [...prev, id];
-    });
+      return;
+    }
+    if (compareIds.length >= 3) return;
+    setCompareIds([...compareIds, id]);
   };
 
   const handleResetFilters = () => setFilters(DEFAULT_FILTERS);

@@ -49,6 +49,17 @@ VALID_SEATBELT_TYPES = {
 }
 VALID_DLT = {"yes", "no", "unknown"}
 VALID_GRADES = {"G+", "G", "A", "M", "P", "N/A"}
+VALID_AGENCIES = {"C-IASI", "C-NCAP", "IIHS", "Euro-NCAP"}
+VALID_IIHS_AWARDS = {"TSP+", "TSP", "None"}
+VALID_CIASI_DETAIL_KEYS = {
+    "driverSmallOverlap25",
+    "passengerSmallOverlap25",
+    "sideImpact",
+    "roofStrength",
+    "whiplashSeats",
+    "aebCarToCar",
+    "aebVulnerableRoadUsers",
+}
 VALID_REF_TYPES = {"ciasi", "cncap", "iihs", "euroncap", "teardown", "official-spec", "other"}
 VALID_EVIDENCE_CATEGORIES = {"airbag", "seatbelt", "body-structure", "spec-sheet", "other"}
 
@@ -80,20 +91,6 @@ def load_blacklist() -> tuple[set[str], set[tuple[str, str]]]:
     ids = set(raw.get("carIds", []))
     models = {(str(pair[0]), str(pair[1])) for pair in raw.get("models", []) if len(pair) == 2}
     return ids, models
-
-
-def default_sort_key(car: dict, orig_idx: int) -> tuple:
-    is_verified = car.get("verificationStatus") == "community-verified"
-    if not is_verified:
-        tier = 1
-    elif car.get("verificationSource") == "community-submission" or len(car.get("contributors") or []) > 0:
-        tier = 3
-    else:
-        tier = 2
-    pin = int(car.get("pinPriority") or 0)
-    cw = VALID_CONSENSUS_WEIGHT.get(car.get("groupAdvice", {}).get("consensusLevel", "pending-review"), 0)
-    va = str(car.get("verifiedAt") or "")
-    return (-tier, -pin, -cw, "" if not va else va, orig_idx)
 
 
 def sort_like_frontend(cars: list[dict]) -> list[dict]:
@@ -129,10 +126,11 @@ def sort_like_frontend(cars: list[dict]) -> list[dict]:
     return [c for _, c in sorted(enumerate(cars), key=cmp_to_key(cmp))]
 
 
-def validate() -> tuple[list[str], dict[str, int]]:
+def validate() -> tuple[list[str], list[str], dict[str, int]]:
     errors: list[str] = []
+    warnings: list[str] = []
     if not CARS_JSON.exists():
-        return [f"Missing catalog file: {CARS_JSON}"], {}
+        return [f"Missing catalog file: {CARS_JSON}"], warnings, {}
 
     data = json.loads(CARS_JSON.read_text(encoding="utf-8"))
     cars: list[dict] = data.get("cars", [])
@@ -174,14 +172,35 @@ def validate() -> tuple[list[str], dict[str, int]]:
             if opt_key in c and c[opt_key] is None:
                 errors.append(f"[Group1] {cid}: optional field '{opt_key}' must be omitted instead of null")
 
+        image_url = c.get("imageUrl")
+        if image_url is not None:
+            if not isinstance(image_url, str) or not image_url.strip():
+                errors.append(f"[Group1] {cid}: imageUrl must be non-empty string or null, got {image_url!r}")
+            else:
+                img_path = urlparse(image_url).path
+                if not img_path.startswith("/images/"):
+                    errors.append(f"[Group1] {cid}: imageUrl must start with /images/: {image_url}")
+                else:
+                    target_img = (PUBLIC_DIR / img_path.lstrip("/")).resolve()
+                    if not target_img.is_file():
+                        errors.append(f"[Group1] {cid}: missing imageUrl file {target_img}")
+
         price = c.get("price") or {}
         for pkey in ("msrpMin", "msrpMax"):
             pval = price.get(pkey)
             if not _is_num(pval) or pval < 0:
                 errors.append(f"[Group1] {cid}: price.{pkey} must be number >= 0, got {pval!r}")
+        msrp_min = price.get("msrpMin")
+        msrp_max = price.get("msrpMax")
+        if _is_num(msrp_min) and _is_num(msrp_max) and msrp_min > 0 and msrp_max > 0 and msrp_min > msrp_max:
+            errors.append(f"[Group1] {cid}: price.msrpMin ({msrp_min}) > price.msrpMax ({msrp_max})")
         for pkey in ("referenceOtdMin", "referenceOtdMax"):
             if pkey in price and not _is_num(price[pkey]):
                 errors.append(f"[Group1] {cid}: price.{pkey} must be number when present, got {price[pkey]!r}")
+        otd_min = price.get("referenceOtdMin")
+        otd_max = price.get("referenceOtdMax")
+        if _is_num(otd_min) and _is_num(otd_max) and otd_min > 0 and otd_max > 0 and otd_min > otd_max:
+            errors.append(f"[Group1] {cid}: price.referenceOtdMin ({otd_min}) > price.referenceOtdMax ({otd_max})")
         if "note" in price and not isinstance(price["note"], str):
             errors.append(f"[Group1] {cid}: price.note must be string when present")
 
@@ -244,6 +263,8 @@ def validate() -> tuple[list[str], dict[str, int]]:
             if not isinstance(t.get("testedTrim"), str) or not t["testedTrim"].strip():
                 errors.append(f"[Group1] {cid}: crashTest.testedTrim must be non-empty string")
             ag = t.get("agency")
+            if ag not in VALID_AGENCIES:
+                errors.append(f"[Group1] {cid}: invalid crashTest.agency {ag!r}")
             rurl = str(t.get("reportUrl") or "")
             if rurl:
                 parsed = urlparse(rurl)
@@ -254,6 +275,49 @@ def validate() -> tuple[list[str], dict[str, int]]:
                 for k in ("crashworthinessAndRepair", "occupantSafety", "pedestrianSafety", "safetyAssist"):
                     if s.get(k) not in VALID_GRADES:
                         errors.append(f"[Group1] {cid}: invalid C-IASI grade {k}={s.get(k)}")
+                details = t.get("details")
+                if details is not None:
+                    if not isinstance(details, dict):
+                        errors.append(f"[Group1] {cid}: C-IASI details must be object")
+                    else:
+                        for dk, dv in details.items():
+                            if dk == "additionalNotes":
+                                if dv is not None and not isinstance(dv, str):
+                                    errors.append(f"[Group1] {cid}: details.additionalNotes must be string")
+                            elif dk not in VALID_CIASI_DETAIL_KEYS:
+                                errors.append(f"[Group1] {cid}: unknown C-IASI details key {dk!r}")
+                            elif dv not in VALID_GRADES:
+                                errors.append(f"[Group1] {cid}: invalid C-IASI detail grade {dk}={dv!r}")
+            elif ag in ("C-NCAP", "Euro-NCAP"):
+                ns = t.get("ncapScores")
+                if not isinstance(ns, dict):
+                    errors.append(f"[Group1] {cid}: {ag} record missing ncapScores object")
+                else:
+                    stars = ns.get("stars")
+                    if not _is_num(stars) or stars < 0 or stars > 5.5:
+                        errors.append(f"[Group1] {cid}: {ag} ncapScores.stars invalid: {stars!r}")
+                    for rk in ("occupantRate", "pedestrianRate", "activeSafetyRate"):
+                        rv = ns.get(rk)
+                        if not _is_num(rv) or rv < 0 or rv > 100:
+                            errors.append(f"[Group1] {cid}: {ag} ncapScores.{rk} invalid: {rv!r}")
+                    for opt_rk in ("overallRate", "childOccupantRate"):
+                        if opt_rk in ns and ns[opt_rk] is not None:
+                            rv = ns[opt_rk]
+                            if not _is_num(rv) or rv < 0 or rv > 100:
+                                errors.append(f"[Group1] {cid}: {ag} ncapScores.{opt_rk} invalid: {rv!r}")
+            elif ag == "IIHS":
+                iihs = t.get("iihsSummary")
+                if not isinstance(iihs, dict):
+                    errors.append(f"[Group1] {cid}: IIHS record missing iihsSummary object")
+                else:
+                    if iihs.get("award") not in VALID_IIHS_AWARDS:
+                        errors.append(f"[Group1] {cid}: invalid IIHS award {iihs.get('award')!r}")
+                    for ik in ("smallOverlapFront", "moderateOverlapFront", "sideImpact", "crashPrevention"):
+                        if iihs.get(ik) not in VALID_GRADES:
+                            errors.append(f"[Group1] {cid}: invalid IIHS grade {ik}={iihs.get(ik)!r}")
+                    if "headlights" in iihs and iihs["headlights"] is not None:
+                        if iihs["headlights"] not in VALID_GRADES:
+                            errors.append(f"[Group1] {cid}: invalid IIHS headlights={iihs['headlights']!r}")
             if ag in ("IIHS", "Euro-NCAP") and not str(t.get("domesticDiffNote") or "").strip():
                 errors.append(f"[Group3] {cid}: {ag} record missing domesticDiffNote")
 
@@ -318,6 +382,11 @@ def validate() -> tuple[list[str], dict[str, int]]:
             one_liner = str(advice.get("oneLiner") or "")
             if "待群友补充" in one_liner:
                 errors.append(f"[Group2] {cid}: community-verified oneLiner still contains script placeholder '待群友补充'")
+            if _is_num(msrp_min) and msrp_min <= 0:
+                if not str(price.get("note") or "").strip():
+                    errors.append(f"[Group2] {cid}: community-verified car with msrpMin <= 0 must provide price.note")
+                else:
+                    warnings.append(f"{cid}: community-verified car has msrpMin=0 ({price.get('note')})")
 
         # Group 3: Cross-field semantic consistency
         rear_type = str((sb.get("rear") or {}).get("type") or "")
@@ -339,6 +408,9 @@ def validate() -> tuple[list[str], dict[str, int]]:
 
         if not airbags.get("curtainStandard") and "standard-curtain-airbag" in tags:
             errors.append(f"[Group3] {cid}: curtainStandard=false forbids 'standard-curtain-airbag'")
+
+        if not active_sf.get("aebStandard") and "standard-aeb" in tags:
+            errors.append(f"[Group3] {cid}: aebStandard=false forbids 'standard-aeb'")
 
         if not crash_tests and ("ciasi-core-all-g" in tags or "ciasi-all-g-plus" in tags):
             errors.append(f"[Group3] {cid}: empty crashTests forbids ciasi-* safetyTags")
@@ -372,17 +444,21 @@ def validate() -> tuple[list[str], dict[str, int]]:
         "unverified": unverified_count,
         "blacklisted": len(black_ids),
     }
-    return errors, stats
+    return errors, warnings, stats
 
 
 def main() -> None:
-    errors, stats = validate()
+    errors, warnings, stats = validate()
     print(
         f"[validate_cars] 总车型: {stats.get('total', 0)} 台 | "
         f"已核验: {stats.get('verified', 0)} 台 | "
         f"待核验底表: {stats.get('unverified', 0)} 台 | "
         f"停售黑名单: {stats.get('blacklisted', 0)} 台"
     )
+    if warnings:
+        print(f"[WARN] 发现 {len(warnings)} 项待补充提醒：")
+        for warn in warnings:
+            print(f"  - {warn}")
     if errors:
         print(f"[FAIL] 发现 {len(errors)} 项验收不通过：", file=sys.stderr)
         for err in errors:

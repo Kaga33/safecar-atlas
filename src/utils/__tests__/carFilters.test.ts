@@ -1,0 +1,281 @@
+import { describe, expect, it } from 'vitest';
+import rawCatalog from '../../data/cars.json';
+import type { CarCatalogData, CarModel, FilterState } from '../../types/car';
+import {
+  DEFAULT_FILTERS,
+  filterAndSortCars,
+  getBestSameAgencyGradeIds,
+  isVerifiedCar,
+} from '../carFilters';
+
+const catalog = rawCatalog as CarCatalogData;
+
+function makeCar(overrides: Partial<CarModel> = {}): CarModel {
+  return {
+    id: overrides.id ?? 'test-car-1',
+    brand: overrides.brand ?? '测试品牌',
+    model: overrides.model ?? '测试车型',
+    code: overrides.code ?? 'TST-01',
+    imageUrl: null,
+    energyType: overrides.energyType ?? 'ev',
+    bodyType: overrides.bodyType ?? 'suv',
+    dataSourceType: overrides.dataSourceType ?? 'official-tested',
+    verificationStatus: overrides.verificationStatus ?? 'community-verified',
+    verifiedAt: overrides.verifiedAt ?? '2026-12-01',
+    price: overrides.price ?? { msrpMin: 15, msrpMax: 20 },
+    safetyTags: overrides.safetyTags ?? [],
+    keywords: overrides.keywords ?? [],
+    crashTests: overrides.crashTests ?? [
+      {
+        agency: 'C-IASI',
+        testYear: 2024,
+        protocolVersion: '2023版规程',
+        testedTrim: '2024款 入门版',
+        summary: {
+          crashworthinessAndRepair: 'G',
+          occupantSafety: 'G+',
+          pedestrianSafety: 'G',
+          safetyAssist: 'G',
+        },
+      },
+    ],
+    hardware: overrides.hardware ?? {
+      airbags: {
+        baseCount: 6,
+        testedCount: 6,
+        curtainStandard: true,
+        knee: false,
+        center: false,
+        rearSide: false,
+      },
+      seatbelts: {
+        front: { type: '火药预紧限力', dlt: 'yes' },
+        rear: { type: '火药预紧限力', dlt: 'unknown' },
+      },
+      bodyStructure: {
+        highStrengthSteelRatio: 80,
+        hotFormedSteelRatio: 25,
+        frontBumperMaterial: '铝合金前防撞梁',
+      },
+      activeSafety: {
+        aebStandard: true,
+        l2Standard: false,
+      },
+      batterySafety: null,
+    },
+    groupAdvice: overrides.groupAdvice ?? {
+      oneLiner: '测试安全总结',
+      consensusLevel: 'reliable',
+      recommendedTrim: '入门版',
+      highlights: [],
+      pitfalls: [],
+    },
+    referenceLinks: overrides.referenceLinks ?? [],
+    ...overrides,
+  };
+}
+
+function queryCars(cars: CarModel[], query: string): string[] {
+  const filters: FilterState = { ...DEFAULT_FILTERS, query };
+  return filterAndSortCars(cars, filters).map((c) => c.id);
+}
+
+describe('carFilters search & synonym matching', () => {
+  it('matches AEB / 主动刹车 / 自动紧急制动 only when aebStandard is true', () => {
+    const withAeb = makeCar({
+      id: 'with-aeb',
+      hardware: {
+        ...makeCar().hardware,
+        activeSafety: { aebStandard: true, l2Standard: false },
+      },
+    });
+    const withoutAeb = makeCar({
+      id: 'without-aeb',
+      hardware: {
+        ...makeCar().hardware,
+        activeSafety: { aebStandard: false, l2Standard: false },
+      },
+    });
+
+    for (const q of ['AEB', '主动刹车', '自动紧急制动']) {
+      expect(queryCars([withAeb, withoutAeb], q)).toEqual(['with-aeb']);
+    }
+  });
+
+  it('matches both original filter tag text and synonym-normalized tokens', () => {
+    const ciasiAllG = makeCar({
+      id: 'ciasi-g',
+      safetyTags: ['ciasi-core-all-g'],
+      crashTests: [
+        {
+          agency: 'C-IASI',
+          testYear: 2024,
+          protocolVersion: '2023版规程',
+          testedTrim: '入门版',
+        },
+      ],
+    });
+    const cncapCar = makeCar({
+      id: 'cncap-only',
+      safetyTags: [],
+      crashTests: [
+        {
+          agency: 'C-NCAP',
+          testYear: 2024,
+          protocolVersion: '2024版规程',
+          testedTrim: '标准版',
+        },
+      ],
+    });
+
+    expect(queryCars([ciasiAllG, cncapCar], '中保研全G')).toEqual(['ciasi-g']);
+    expect(queryCars([ciasiAllG, cncapCar], '中保研')).toEqual(['ciasi-g']);
+    expect(queryCars([ciasiAllG, cncapCar], '动态锁舌')).toEqual(['ciasi-g', 'cncap-only']);
+    expect(queryCars([ciasiAllG, cncapCar], 'DLT')).toEqual(['ciasi-g', 'cncap-only']);
+  });
+
+  it('matches 碰撞测试 across all tested agencies and excludes untested cars', () => {
+    const ciasi = makeCar({
+      id: 'car-ciasi',
+      crashTests: [{ agency: 'C-IASI', testYear: 2024, protocolVersion: '2023', testedTrim: 'A' }],
+    });
+    const cncap = makeCar({
+      id: 'car-cncap',
+      crashTests: [{ agency: 'C-NCAP', testYear: 2024, protocolVersion: '2024', testedTrim: 'B' }],
+    });
+    const iihs = makeCar({
+      id: 'car-iihs',
+      crashTests: [{ agency: 'IIHS', testYear: 2024, protocolVersion: '2024', testedTrim: 'C' }],
+    });
+    const euroncap = makeCar({
+      id: 'car-euro',
+      crashTests: [{ agency: 'Euro-NCAP', testYear: 2024, protocolVersion: '2024', testedTrim: 'D' }],
+    });
+    const untested = makeCar({
+      id: 'car-untested',
+      crashTests: [],
+    });
+
+    expect(queryCars([ciasi, cncap, iihs, euroncap, untested], '碰撞测试')).toEqual([
+      'car-ciasi',
+      'car-cncap',
+      'car-iihs',
+      'car-euro',
+    ]);
+  });
+});
+
+describe('carFilters price range intersection', () => {
+  it('matches overlapping MSRP ranges and excludes 0-price cars from specific buckets', () => {
+    const spanCar = makeCar({ id: 'span-9-16', price: { msrpMin: 9.98, msrpMax: 16 } });
+    const midCar = makeCar({ id: 'mid-18-22', price: { msrpMin: 18, msrpMax: 22 } });
+    const unknownCar = makeCar({ id: 'unknown-0', price: { msrpMin: 0, msrpMax: 0 } });
+    const cars = [spanCar, midCar, unknownCar];
+
+    expect(
+      filterAndSortCars(cars, { ...DEFAULT_FILTERS, priceRange: 'under-10' }).map((c) => c.id),
+    ).toEqual(['span-9-16']);
+    expect(
+      filterAndSortCars(cars, { ...DEFAULT_FILTERS, priceRange: '10-15' }).map((c) => c.id),
+    ).toEqual(['span-9-16']);
+    expect(
+      filterAndSortCars(cars, { ...DEFAULT_FILTERS, priceRange: '15-20' }).map((c) => c.id),
+    ).toEqual(['span-9-16', 'mid-18-22']);
+    expect(
+      filterAndSortCars(cars, { ...DEFAULT_FILTERS, priceRange: 'all' }).map((c) => c.id),
+    ).toEqual(['span-9-16', 'mid-18-22', 'unknown-0']);
+  });
+});
+
+describe('getBestSameAgencyGradeIds', () => {
+  it('highlights winner within same agency and suppresses highlights across agencies or ties', () => {
+    const ciasiGPlus = makeCar({
+      id: 'ciasi-gp',
+      crashTests: [
+        {
+          agency: 'C-IASI',
+          testYear: 2024,
+          protocolVersion: '2023',
+          testedTrim: 'A',
+          summary: {
+            crashworthinessAndRepair: 'G',
+            occupantSafety: 'G+',
+            pedestrianSafety: 'G',
+            safetyAssist: 'G',
+          },
+        },
+      ],
+    });
+    const ciasiG = makeCar({
+      id: 'ciasi-g',
+      crashTests: [
+        {
+          agency: 'C-IASI',
+          testYear: 2024,
+          protocolVersion: '2023',
+          testedTrim: 'B',
+          summary: {
+            crashworthinessAndRepair: 'G',
+            occupantSafety: 'G',
+            pedestrianSafety: 'G',
+            safetyAssist: 'G',
+          },
+        },
+      ],
+    });
+    const iihsG = makeCar({
+      id: 'iihs-g',
+      crashTests: [
+        {
+          agency: 'IIHS',
+          testYear: 2024,
+          protocolVersion: '2024',
+          testedTrim: 'C',
+          iihsSummary: {
+            award: 'TSP+',
+            smallOverlapFront: 'G',
+            moderateOverlapFront: 'G',
+            sideImpact: 'G',
+            crashPrevention: 'G',
+          },
+        },
+      ],
+    });
+
+    const getOcc = (car: CarModel) => {
+      const t = car.crashTests[0];
+      if (!t) return null;
+      if (t.summary) return { agency: t.agency, grade: t.summary.occupantSafety };
+      if (t.iihsSummary) return { agency: t.agency, grade: t.iihsSummary.smallOverlapFront };
+      return null;
+    };
+
+    expect([...getBestSameAgencyGradeIds([ciasiGPlus, ciasiG], getOcc)]).toEqual(['ciasi-gp']);
+    expect([...getBestSameAgencyGradeIds([ciasiGPlus, iihsG], getOcc)]).toEqual([]);
+    expect([...getBestSameAgencyGradeIds([ciasiG, ciasiG], getOcc)]).toEqual([]);
+  });
+});
+
+describe('catalog default sort invariant on real cars.json', () => {
+  it('places all verified cars before unverified, and community-submission/contributors first', () => {
+    const sorted = filterAndSortCars(catalog.cars, DEFAULT_FILTERS);
+    expect(sorted.length).toBe(catalog.cars.length);
+
+    let seenUnverified = false;
+    let seenNonSubmissionVerified = false;
+    for (const car of sorted) {
+      if (!isVerifiedCar(car)) {
+        seenUnverified = true;
+        continue;
+      }
+      expect(seenUnverified).toBe(false);
+      const isCommunitySub =
+        car.verificationSource === 'community-submission' || (car.contributors?.length ?? 0) > 0;
+      if (!isCommunitySub) {
+        seenNonSubmissionVerified = true;
+      } else {
+        expect(seenNonSubmissionVerified).toBe(false);
+      }
+    }
+  });
+});

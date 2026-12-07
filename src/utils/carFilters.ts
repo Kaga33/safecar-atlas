@@ -121,20 +121,23 @@ export function formatMsrp(price: PriceInfo): { rangeText: string; hasUnit: bool
 
 function matchesPriceRange(car: CarModel, range: PriceRangeId): boolean {
   const min = toFiniteNumber(car.price.msrpMin);
-  if (min <= 0) return range === 'all';
+  const rawMax = toFiniteNumber(car.price.msrpMax);
+  if (min <= 0 && rawMax <= 0) return range === 'all';
+  const low = min > 0 ? min : rawMax;
+  const high = rawMax >= low ? rawMax : low;
   switch (range) {
     case 'all':
       return true;
     case 'under-10':
-      return min < 10;
+      return low < 10;
     case '10-15':
-      return min >= 10 && min < 15;
+      return low < 15 && high >= 10;
     case '15-20':
-      return min >= 15 && min < 20;
+      return low < 20 && high >= 15;
     case '20-30':
-      return min >= 20 && min < 30;
+      return low < 30 && high >= 20;
     case 'over-30':
-      return min >= 30;
+      return high >= 30;
   }
 }
 
@@ -143,7 +146,6 @@ const QUERY_SYNONYMS: [RegExp, string][] = [
   [/主动刹车/g, 'aeb'],
   [/自动紧急制动/g, 'aeb'],
   [/中保研/g, 'c-iasi'],
-  [/碰撞测试/g, 'c-iasi'],
   [/电动车|电车/g, '纯电'],
   [/汽油车|油车/g, '燃油'],
   [/混动车|插混|增程/g, '混动'],
@@ -184,7 +186,8 @@ function getSearchHaystack(car: CarModel): string {
     car.hardware.seatbelts.rear.dlt === 'yes' ? DLT_LABELS.yes : '',
     car.hardware.seatbelts.rear.note ?? '',
     car.hardware.bodyStructure.frontBumperMaterial ?? '',
-    car.hardware.activeSafety.aebStandard ? 'aeb 标配' : 'aeb',
+    car.hardware.activeSafety.aebStandard ? 'aeb 标配' : '',
+    car.crashTests.length > 0 ? '碰撞测试' : '',
     ...car.safetyTags.map((tag) => SAFETY_TAG_LABELS[tag]),
     ...car.crashTests.flatMap((test) => [
       test.agency,
@@ -209,8 +212,10 @@ function matchesQuery(car: CarModel, rawQuery: string): boolean {
 
   return q
     .split(/\s+/)
-    .map(normalizeSearchToken)
-    .every((part) => haystack.includes(part));
+    .every((part) => {
+      const normalized = normalizeSearchToken(part);
+      return haystack.includes(part) || (normalized !== part && haystack.includes(normalized));
+    });
 }
 
 function getDefaultVerificationTier(car: CarModel): number {
@@ -305,6 +310,29 @@ export function getBestGradeIds(
     .map((car) => ({ id: car.id, weight: GRADE_WEIGHT[getter(car)] }))
     .filter((item) => item.weight > 0);
   if (valid.length < 2) return new Set();
+  const maxWeight = Math.max(...valid.map((w) => w.weight));
+  const minWeight = Math.min(...valid.map((w) => w.weight));
+  if (maxWeight <= 0 || maxWeight === minWeight) return new Set();
+  return new Set(valid.filter((w) => w.weight === maxWeight).map((w) => w.id));
+}
+
+/** 仅在同一测试机构内计算评级最优项；若有效参比车型涉及跨机构或不足 2 台则不标优 */
+export function getBestSameAgencyGradeIds(
+  cars: CarModel[],
+  getter: (car: CarModel) => { agency: TestAgency; grade: SafetyGrade } | null,
+): Set<string> {
+  if (cars.length < 2) return new Set();
+  const valid = cars
+    .map((car) => {
+      const res = getter(car);
+      if (!res) return null;
+      const weight = GRADE_WEIGHT[res.grade];
+      if (weight <= 0) return null;
+      return { id: car.id, agency: res.agency, weight };
+    })
+    .filter((item): item is { id: string; agency: TestAgency; weight: number } => item !== null);
+  if (valid.length < 2) return new Set();
+  if (new Set(valid.map((item) => item.agency)).size !== 1) return new Set();
   const maxWeight = Math.max(...valid.map((w) => w.weight));
   const minWeight = Math.min(...valid.map((w) => w.weight));
   if (maxWeight <= 0 || maxWeight === minWeight) return new Set();

@@ -9,8 +9,10 @@
 - **核心技术栈**：React 19 + TypeScript 5.8（严格模式）+ Vite 6 + Tailwind CSS v4（纯静态构建产物，无后端依赖）。
 - **常用命令（Windows PowerShell 注意使用 `npm.cmd`）**：
   - `npm.cmd run dev`：启动本地 Vite 开发服务
+  - `npm.cmd run validate`：运行全库数据与核验闸门验收脚本（`scripts/validate_cars.py`）
   - `npm.cmd run typecheck`：执行 `tsc --noEmit` 类型检查
-  - `npm.cmd run build`：执行 `tsc --noEmit && vite build` 生成 `dist/`
+  - `npm.cmd test`：执行 Vitest 单元测试（`carFilters`、`urlState` 与真实目录排序不变量）
+  - `npm.cmd run build`：执行 `tsc --noEmit && vite build` 生成 `dist/`（不依赖 Python，保持 EdgeOne Pages 兼容）
 
 ### 目录与文件职责
 | 路径 | 职责说明 |
@@ -39,6 +41,8 @@
 | `scripts/discontinued_blacklist.json` | 国内已停售/品牌退市/换代淘汰旧款黑名单，同步与验收脚本自动跳过 |
 | `scripts/import_survey_csv.py` | 腾讯问卷原始导出 CSV 解析、同人/同车合并去重、`=Hyperlink` 提取与歧义提醒脚本 |
 | `scripts/validate_cars.py` | 全库四组硬性验收脚本（`npm.cmd run validate`） |
+| `src/utils/__tests__/` | `carFilters` 与 `urlState` 单元测试，及真实 `cars.json` 默认排序不变量验证 |
+| `.github/workflows/ci.yml` | GitHub Actions 自动校验（`validate_cars.py`）、`typecheck`、`test` 与 `build` |
 | `edgeone.json` | EdgeOne Pages 构建命令、输出目录 `dist`、SPA 回退重写与缓存/安全响应头配置 |
 
 ---
@@ -280,16 +284,20 @@
    - 当用户检索词仅命中待核验底表时，空状态提示「已核验车型中暂无匹配 · 待核验底表中找到 N 台」并提供一键展开。
 3. **跨年款安全减配维护约定**：同一白车身车系跨年款出现安全配置减配（如零跑 C10 25 款起取消后排预紧），单车系保留一张主卡片并按**当前在售最新款**标注硬件与标签，同时在安全带备注与避坑指南写明送测年款与减配差异；不同白车身车系（如朗逸 Pro / 朗逸新锐）各自独立建卡。
 4. **国内停售黑名单（`scripts/discontinued_blacklist.json`）**：品牌退市、长期停产停售或已被新代替换的旧款列入黑名单，三大机构同步脚本与 `validate_cars.py` 均强制跳过/拦截，防止已清理车型回流。
-2. **多机构主成绩选择优先级**：`getPrimaryCrashTest` 按 `C-IASI → C-NCAP → IIHS → Euro-NCAP` 优先展示，同机构按 `testYear` 降序。
-3. **DLT 同义词检索约定**：`matchesQuery` 仅对 `front.dlt === 'yes'` 或 `rear.dlt === 'yes'` 的车型注入 `配备 DLT`，避免“无 DLT”误命中 `DLT` / `动态锁舌` 搜索。
-4. **URL 直达与对比持久化**：
+5. **检索同义词与 AEB / DLT / 碰撞测试约定**：`matchesQuery` 对每个检索分词同时匹配原词与同义词归一化词（保留标签原词如「中保研全G」可直接命中）；`getSearchHaystack` 仅对 `aebStandard === true` 注入 `aeb 标配`、仅对 `dlt === 'yes'` 注入 `配备 DLT`、仅对 `crashTests.length > 0` 注入 `碰撞测试`（覆盖四大机构全部已测车型，不命中未测车），避免非标配或未测车型误命中。
+6. **价格区间筛选约定**：`matchesPriceRange` 采用车型官方指导价区间（`msrpMin`–`msrpMax`）与预算档位的交集匹配，避免跨档车型（如 `9.98–16` 万）在相邻预算档漏检；`0` 价车型仅在 `不限预算` 下展示并在升降序中置底。
+7. **PK 矩阵同机构标优红线**：`CompareModal.tsx` 碰撞评级对标行统一使用 `getBestSameAgencyGradeIds`，仅在有效参比车型属于同一测试机构时高亮绿底「优」标，跨机构对比时不标「优」；细分碰撞项目行严格只读 `getCiasiCrashTest`。
+8. **纠错按钮同步弹窗约定**：`CarDetailDrawer.tsx` 纠错按钮在用户点击事件中须同步触发 `window.open`（不可先 `await copyToClipboard` 再弹窗），避免在 iOS Safari 与微信内置浏览器中丢失用户手势上下文而被拦截。
+9. **多机构主成绩选择优先级**：`getPrimaryCrashTest` 按 `C-IASI → C-NCAP → IIHS → Euro-NCAP` 优先展示，同机构按 `testYear` 降序。
+10. **URL 直达与对比持久化**：
    - 详情直达：`?car=<id>`
    - 横向 PK 直达：`?compare=<id1>,<id2>,<id3>`
    - 已选对比车单持久化在 `localStorage`（键名 `safecar_atlas_compare_ids_v1`）。
-5. **全局搜索框清除按钮**：`src/index.css` 已禁用 WebKit 原生 `input[type="search"]::-webkit-search-cancel-button`，统一由 `FilterBar.tsx` 渲染单一工程清除按钮。
-6. **渐进分页与检索缓存**：`src/App.tsx` 按 `PAGE_SIZE = 24`（1/2/3 列公倍数）渐进加载卡片并在筛选/排序变化时重置窗口；`carFilters.ts` 使用 `WeakMap` 缓存单车搜索文本，保障百台级目录实时检索流畅。
-7. **未知价格与未知气囊兼容**：`formatMsrp` 兼容单一指导价与 `0`（展示为 `待补充`，缺价车型不命中预算段且在升降序排序中置底）；`airbags.testedCount <= 0` 时展示 `未知`，避免误触发低配减配红字警示或 PK 优胜标。
-8. **NCAP 星级与 IIHS 奖项语义色**：`getNcapStarStyle` 与 IIHS 奖项徽章按评级分色（`5★+`/`TSP+` 深绿金框、`5★`/`TSP` 绿标、`4★` 琥珀黄、`3★` 橙、`1★/2★` 红、`None` 中性灰），严禁写死单一绿色。
+   - `handleToggleCompare` 在 `App.tsx` 中直接计算新列表后再同步更新状态与 URL，禁止在 `setState` 更新函数内部执行弹窗或 `history` 副作用。
+11. **全局搜索框清除按钮**：`src/index.css` 已禁用 WebKit 原生 `input[type="search"]::-webkit-search-cancel-button`，统一由 `FilterBar.tsx` 渲染单一工程清除按钮。
+12. **渐进分页与检索缓存**：`src/App.tsx` 按 `PAGE_SIZE = 24`（1/2/3 列公倍数）渐进加载卡片并在筛选/排序变化时重置窗口；`carFilters.ts` 使用 `WeakMap` 缓存单车搜索文本，保障百台级目录实时检索流畅。
+13. **未知价格与未知气囊兼容**：`formatMsrp` 兼容单一指导价与 `0`（展示为 `待补充`，缺价车型不命中特定预算段且在升降序排序中置底）；`airbags.testedCount <= 0` 时展示 `未知`，避免误触发低配减配红字警示或 PK 优胜标。
+14. **NCAP 星级与 IIHS 奖项语义色**：`getNcapStarStyle` 与 IIHS 奖项徽章按评级分色（`5★+`/`TSP+` 深绿金框、`5★`/`TSP` 绿标、`4★` 琥珀黄、`3★` 橙、`1★/2★` 红、`None` 中性灰），严禁写死单一绿色。
 
 ---
 
@@ -305,23 +313,24 @@
    脚本自动按 `(规范化车型, 群内昵称)` 合并同一位群友的追补图片/重复提交，自动解压同目录下附件 `.zip` 按 `<编号>_*` 配对图片，并标注缺失项（如未提 DLT、未提指导价、未明确 AEB 或年款/配置差异）。确认变更清单后再写入 `cars.json` 与 `public/images/evidence/<car-id>/`（去水印、裁除多余 App 界面、去 EXIF 转 WebP）。
 4. **歧义绝不脑补，审核完自动清理临时素材**：
    - 未写明 DLT 的统一填 `"unknown"`；未写明 AEB 标配或指导价的按 `false` / `0` 并在备注写明「待核实/待补充」。
-   - 入库并核验完成后，运行：
+   - 入库并核验完成后，再运行标记与清理命令：
      ```bash
-     python scripts/import_survey_csv.py --cleanup
+     python scripts/import_survey_csv.py inbox/<导出文件>.csv --mark-processed --cleanup
      ```
-     自动清理 `inbox/` 中的原始 CSV（含 IP/UA 隐私）、ZIP 与解压原图，仅保留 `inbox/.processed_ids.json` 防止下次重复拉取。
+     （若已单独标记过，也可直接运行 `python scripts/import_survey_csv.py --cleanup`。）脚本会自动从 `src/config/links.ts` 读取默认问卷 ID（支持 `--survey-id` 覆盖）、统一将附件解压至 `inbox/attachments/` 并支持使用 `is_relative_to` 防 Zip Slip；清理时自动删除 `inbox/` 中的原始 CSV（含 IP/UA 隐私）、ZIP 与解压原图，仅保留 `inbox/.processed_ids.json` 防止下次重复拉取。
 
 ### 6.2 发布前四组硬性验收标准（`npm.cmd run validate`）
 每次修改 `src/data/cars.json`、同步脚本或前端代码后，必须全部满足以下四组验收标准（由 `scripts/validate_cars.py` 自动检查）：
 
 1. **核验可见性与防误导红线**：
    - 首屏默认仅展示 `verificationStatus === 'community-verified'` 车型；`unverified` 车型必须折叠在底部加载区，且强制 `consensusLevel === 'pending-review'`、禁止填写 `verifiedAt`；
-   - `community-verified` 车型必须具备合法 `verifiedAt`、`consensusLevel !== 'pending-review'`、`airbags.baseCount > 0`、前后排安全带均非 `待核实`、`oneLiner` 不含脚本占位语「待群友补充」，且无建站占位署名。
+   - `community-verified` 车型必须具备合法 `verifiedAt`、`consensusLevel !== 'pending-review'`、`airbags.baseCount > 0`、前后排安全带均非 `待核实`、`oneLiner` 不含脚本占位语「待群友补充」，且无建站占位署名；若 `msrpMin <= 0` 须提供非空 `price.note`（触发 `[WARN]` 提醒）。
+   - 全库车型需满足 `msrpMin <= msrpMax`、`referenceOtdMin <= referenceOtdMax`、`imageUrl`（剥离 `?v=N` 查询串后）本地文件真实存在，且覆盖 `C-IASI`（含 `details`）、`C-NCAP`、`Euro-NCAP` 与 `IIHS` 成绩字段结构校验。
 2. **默认推荐序权重红线**：
-   - `sortBy === 'default'` 下所有 `community-verified` 严格排在 `unverified` 前；`community-submission` / 含真实贡献者车型严格优先于其他已核验车型。
+   - `sortBy === 'default'` 下所有 `community-verified` 严格排在 `unverified` 前；`community-submission` / 含真实贡献者车型严格优先于其他已核验车型（同步由 Vitest 在真实 `cars.json` 上验证）。
 3. **跨字段语义一致性红线**：
    - 后排安全带含「预紧」 ↔ `safetyTags` 必含 `rear-pretensioner`；有后排预紧时文案禁止矛盾出现「无预紧」（明确标注他款减配除外）；
-   - `baseCount < testedCount` 禁止挂 `safety-parity`；`curtainStandard === false` 禁止挂 `standard-curtain-airbag`；`crashTests` 为空禁止挂 `ciasi-*`；海外机构必须填写 `domesticDiffNote`；禁止机构首页 URL 与黑名单停售车回流。
+   - `baseCount < testedCount` 禁止挂 `safety-parity`；`curtainStandard === false` 禁止挂 `standard-curtain-airbag`；`aebStandard === false` 禁止挂 `standard-aeb`；`crashTests` 为空禁止挂 `ciasi-*`；海外机构必须填写 `domesticDiffNote`；禁止机构首页 URL 与黑名单停售车回流。
 4. **构建与视觉验收清单**：
    - 若改动界面样式、颜色变量或组件结构，先阅读 [DESIGN.md](./DESIGN.md)，改完运行：
      ```bash
@@ -330,7 +339,9 @@
    - 每次修改数据或代码后，依次运行：
      ```bash
      npm.cmd run validate
+     npm.cmd run typecheck
+     npm.cmd test
      npm.cmd run build
      ```
    - 若调整了交互组件或新增实车图，启动 `npm.cmd run dev` 在 **桌面端 `1440×900`** 与 **移动端 `390×844`** 实测确认：无横向溢出、折叠底表与抽屉/PK 弹窗操作正常。
-   - **线上发布（EdgeOne Pages）**：推送至 `origin/main` 自动触发云端构建；若修改 `edgeone.json`，提交前执行 `edgeone.cmd validate` 确认无报错；若原地覆盖替换了已发布的 `public/images/` 图片，同步在 `src/data/cars.json` 递增 `?v=N` 以穿透已有缓存。
+   - **CI 与线上发布（EdgeOne Pages）**：推送 `main` 或发起 PR 时由 [.github/workflows/ci.yml](./.github/workflows/ci.yml) 自动执行 `validate_cars.py`、`typecheck`、`test` 与 `build`；EdgeOne Pages 直接执行 `npm run build`（不依赖 Python）自动发布。若修改 `edgeone.json`，提交前执行 `edgeone.cmd validate` 确认无报错；若原地覆盖替换了已发布的 `public/images/` 图片，同步在 `src/data/cars.json` 递增 `?v=N` 以穿透已有缓存。
