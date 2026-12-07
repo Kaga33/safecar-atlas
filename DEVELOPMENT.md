@@ -248,7 +248,7 @@
 ## 4. 实车白底官图规范
 
 1. **存放与命名**：将图片放入 `public/images/cars/`，建议按 `<car-id>.webp`（或 `.png`）命名，在 `cars.json` 中填写 `"/images/cars/<filename>"`（如 `"/images/cars/li-auto-l6-2024.webp"`）。也可使用仓库内置的 `scripts/fetch_car_images.py` 辅助整理为白底 WebP（标准画幅 `600×400`）。
-2. **画面与纯白底硬性要求**：统一采用**左前 45° 官图视角**、**纯平白底（`#FFFFFF`，四角像素必须为纯白）**、车身四周留白充足且无水印与地面深灰渐变阴影。**严禁将带室外/展厅实景背景的原图直接写入 `public/images/cars/`**；当子车系仅能抓到车款实拍图或群友提供实拍图时，必须先做主体抠图（例如使用 `uv run --python 3.12 --with rembg --with onnxruntime --with pillow --with numpy` 分离主体并去除邻车/背景杂物）、裁除水印并铺纯白 `#FFFFFF` 底，居中规整为 `600×400` WebP 后再入库，同时核查无重复错配官图。
+2. **画面与纯白底硬性要求**：统一采用**左前 45° 官图视角**、**纯平白底（`#FFFFFF`，四角像素必须为纯白）**、车身四周留白充足且无水印与地面深灰渐变阴影。**严禁将带室外/展厅实景背景的原图直接写入 `public/images/cars/`**；当子车系仅能抓到车款实拍图或群友提供实拍图时，必须先做主体抠图（例如使用 `uv run --python 3.12 --with rembg --with onnxruntime --with pillow --with numpy` 分离主体并去除邻车/背景杂物）、裁除水印并铺纯白 `#FFFFFF` 底，居中规整为 `600×400` WebP 后再入库，同时核查无重复错配官图。对于**指定历史年款建档**（如 `2019款卡罗拉`），严禁直接沿用有驾搜索页默认车系卡（通常对应最新换代/改款造型），必须下钻 `/pic/s-<series_id>` → `/m-<mid>` 检索对应年款/送测车款图并人工目视确认造型年款一致后再抠图入库。
 3. **前端融合与降级机制**：`CarSilhouette.tsx` 在 `.engineering-grid-bg`（`#EDF0F4` 工程方格底色）上对 `<img>` 应用 `mix-blend-multiply`（正片叠底），使纯白背景自动透明融入方格图纸；当 `imageUrl` 为 `null` 或加载失败（`onError`）时，自动无缝降级为对应车身的工程蓝图 SVG 线稿。
 4. **自动化抓取脚本（`scripts/fetch_car_images.py`）**：
    - **运行环境**：Python 3.10+，依赖 `httpx` 与 `pillow`（脚本头部已声明 PEP 723 依赖）。
@@ -265,6 +265,7 @@
      - `python scripts/fetch_car_images.py --limit 3`：仅抓取前 3 台待更新车型（用于冒烟测试）
      - `python scripts/fetch_car_images.py --delay-min 0.8 --delay-max 1.5`：批量补图时自定义随机延时区间
      - `python scripts/fetch_car_images.py --force`：强制重新抓取全部车型官图
+5. **静态图片缓存与原地替换约定**：`public/images/` 下的静态图片不带文件名哈希，[edgeone.json](./edgeone.json)、[public/_headers](./public/_headers) 与 [vercel.json](./vercel.json) 已统一为 `/images/*` 配置 `Cache-Control: public, max-age=0, must-revalidate`（基于 `ETag` 走 304 协商缓存，避免 EdgeOne 默认下发 1 年 `max-age=31536000` 强缓存导致旧图长期不更新）。**若对已上线发布的 `public/images/cars/` 或 `public/images/evidence/` 图片执行同名原地覆盖替换**，必须在 `src/data/cars.json` 对应图片路径末尾追加或递增查询版本号（如 `"?v=2"`，或直接改用新文件名），立即穿透已访问端与边缘节点的历史缓存。
 
 ---
 
@@ -332,4 +333,4 @@
      npm.cmd run build
      ```
    - 若调整了交互组件或新增实车图，启动 `npm.cmd run dev` 在 **桌面端 `1440×900`** 与 **移动端 `390×844`** 实测确认：无横向溢出、折叠底表与抽屉/PK 弹窗操作正常。
-   - **线上发布（EdgeOne Pages）**：推送至 `origin/main` 自动触发云端构建；若修改 `edgeone.json`，提交前执行 `edgeone.cmd validate` 确认无报错。
+   - **线上发布（EdgeOne Pages）**：推送至 `origin/main` 自动触发云端构建；若修改 `edgeone.json`，提交前执行 `edgeone.cmd validate` 确认无报错；若原地覆盖替换了已发布的 `public/images/` 图片，同步在 `src/data/cars.json` 递增 `?v=N` 以穿透已有缓存。

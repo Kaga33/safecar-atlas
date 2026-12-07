@@ -273,7 +273,7 @@ def validate() -> tuple[list[str], dict[str, int]]:
             if not iurl.startswith("/images/evidence/"):
                 errors.append(f"[Group1] {cid}: evidenceImage url must start with /images/evidence/: {iurl}")
             else:
-                target_file = (PUBLIC_DIR / iurl.lstrip("/")).resolve()
+                target_file = (PUBLIC_DIR / urlparse(iurl).path.lstrip("/")).resolve()
                 if not target_file.is_file():
                     errors.append(f"[Group1] {cid}: missing evidenceImage file {target_file}")
                 else:
