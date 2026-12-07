@@ -1,0 +1,148 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/read/cv44968872",
+    "publish_date": "2026-01-23",
+    "verified": false,
+    "reference_images": [
+      "https://i0.hdslb.com/bfs/new_dyn/28bd51c86e73887c80bbd77a81471a80190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/3e004d0a8b4fd6cc13cc081947439b72190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/73ea74302a43be35b2a50d8ddf367a24190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/0f60a613b4361cc7d3cc37a97c7c1553190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/79d4bf019c29e425e903c9426490f29c190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/5bd7da03c7966088e8b490abd193e978190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/366b54913990ac7f8cd4a9719359e056190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/52673a4eb7df0dcb51affcf1c21815a7190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/17a08dcb70d007f133f13777c5434360190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/3bd44ff83d3ac110791abc6c138b260b190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/f6a21dcd6c7b65f3a317abd1e3751af6190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/0c07097ca82e828c0e372d15544a5fef190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/969d0866479cc67b4e4624b23187c916190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/b664b8d9386cac95be9952970bf7c967190008660.jpg"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "44968872",
+    "source_media_type": "article",
+    "source_title": "孩子们，现阶段买n8l可能比买n9更安全",
+    "source_author": "我哭得那么真",
+    "collection_id": "1028748",
+    "collection_name": "汽车安全",
+    "transcript_method": null,
+    "ingested_at": "2026-12-07T16:33:32+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "publish_date",
+    "credit_date_note": "contributors[].date 此处填的是内容发布日期（草稿阶段唯一可得的日期）。生产库该字段意为「该群友为本图鉴贡献数据的日期」，入库核验时须改为核验日期。"
+  },
+  "car": {
+    "id": "denza-n8l-2026",
+    "brand": "腾势",
+    "model": "腾势 N8L",
+    "code": "DENZA-N8L-26",
+    "imageUrl": null,
+    "energyType": "hybrid",
+    "bodyType": "suv",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《孩子们，现阶段买n8l可能比买n9更安全》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": 30,
+      "msrpMax": 33,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文表述：「推出了30万级别更具性价比的n8l」「在n8l上只需33万即可配置（电机式主动预警安全带）」。为原文口径，非官方指导价，需人工核对具体版型。"
+    },
+    "safetyTags": [
+      "rear-pretensioner",
+      "standard-curtain-airbag",
+      "standard-center-airbag"
+    ],
+    "keywords": [
+      "腾势",
+      "N8L",
+      "腾势N8L",
+      "Denza N8L",
+      "大六座SUV"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": 9,
+        "testedCount": 9,
+        "curtainStandard": true,
+        "knee": null,
+        "center": true,
+        "rearSide": true,
+        "note": "原文：「两者均为9气囊，较于普通六气囊多了后排侧气囊，中央气囊，且侧气帘为可覆盖第三排的超长气帘」。baseCount 采信原文 9 气囊口径，但原文未逐版型说明最低配是否同样 9 气囊，入库前需核对配置表。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "电机预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「以前在n9要上45万车型才能有的电机式主动预警安全带在n8l上只需33万即可配置」——明确 n8l 前排为电机式预紧（预警）。限力属性原文未单独说明，为枚举归并所需；DLT 动态锁舌原文未提及，故 unknown。"
+        },
+        "rear": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「两车均为前排➕二排的预警安全带」——二排明确为预紧式，但未说明是电机式还是火药式，此处填火药预紧限力属机构类型推定。第三排原文旁注「大六座SUV第三排日常不是人」，未提配置。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": "原文：「两者唯一的区别可能就是在前防撞梁上了，甚至n8l加入了一个牛角结构，在25%偏置碰撞时偏转效果更好」——未给出材质与层数。",
+        "rearBumperMaterial": null
+      },
+      "activeSafety": {
+        "aebStandard": null,
+        "l2Standard": null,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文结论：n8l 相当于把 n9 缩了点轴距，白车身、气囊、安全带、防撞梁几乎没变，30 万级别就能买到接近 n9 的安全性。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": null,
+      "highlights": [
+        "9 气囊，比常规 6 气囊多出后排侧气囊与中央气囊，侧气帘可覆盖第三排",
+        "加入牛角结构的前防撞梁，25% 偏置碰撞偏转效果更好",
+        "33 万即可配到此前 n9 需 45 万车型才有的电机式主动预警安全带",
+        "自重 2980kg 较 n9 的 3130kg 轻，4 倍顶压来到 4.13 倍，安全冗余更强",
+        "最低配仍配马牌 EC7 轮胎，布雷博六活塞卡钳未减配"
+      ],
+      "pitfalls": [
+        "最低配胎宽从 n9 的 275 缩到 255，顶配为普利司通 265，配置等级分明",
+        "后打孔刹车盘被取消（原文认为对以前刹为主的工况影响有限）",
+        "原文对刹车距离「40 米以内」为推测表述，非实测数据"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@我哭得那么真",
+        "items": [
+          "原文作者（专栏）· 安全配置解析",
+          "气囊与安全带配置",
+          "白车身结构与防撞梁"
+        ],
+        "date": "2026-01-23"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "crashTests 为空：原文未给出明确机构成绩",
+      "seatbelts.front.type（前排安全带） 为推断值（依据：归并），原文未直述，入库前须核对",
+      "seatbelts.rear.type（后排安全带） 为推断值（依据：推定），原文未直述，入库前须核对"
+    ],
+    "sourceTextLength": 710,
+    "skippedFields": []
+  }
+}

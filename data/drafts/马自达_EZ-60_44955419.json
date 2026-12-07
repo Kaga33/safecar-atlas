@@ -1,0 +1,156 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/read/cv44955419",
+    "publish_date": "2026-01-22",
+    "verified": false,
+    "reference_images": [
+      "https://i0.hdslb.com/bfs/new_dyn/c5462106410ffa0496c33c60bd34cbb5190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/67fe5e0c191d5b7b86faabb1453c3aa8190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/ee87f492005f63ca27266294d38343ed190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/dc0b455d93a4c98e5f2baa68833b0f97190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/627e4344ccb7ba69524c89ec611336b1190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/6ef478146c0b7df3075564bae8331d29190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/e7d7745d747de8bb57cbb003bd3d6c3d190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/72b12826fccc2eb1066b6954ff40e463190008660.webp",
+      "https://i0.hdslb.com/bfs/new_dyn/dd2b63b96594d18eb389fad0939575b8190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/2b3d6d716643a6f721c5bf3751a8cc80190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/fc65bc54ec74d157787148cee91543a6190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/b095ca1728419305f236fe53f8afd199190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/c5f74541dd256705b5776c7ff53ca0ff190008660.jpg",
+      "https://i0.hdslb.com/bfs/new_dyn/9dd58a749cdb256614dff6fe4aebfd70190008660.jpg"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "44955419",
+    "source_media_type": "article",
+    "source_title": "马自达ez60（综合评价好）",
+    "source_author": "我哭得那么真",
+    "collection_id": "1028748",
+    "collection_name": "汽车安全",
+    "transcript_method": null,
+    "ingested_at": "2026-12-07T16:33:32+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "publish_date",
+    "credit_date_note": "contributors[].date 此处填的是内容发布日期（草稿阶段唯一可得的日期）。生产库该字段意为「该群友为本图鉴贡献数据的日期」，入库核验时须改为核验日期。"
+  },
+  "car": {
+    "id": "mazda-ez-60-2026",
+    "brand": "马自达",
+    "model": "马自达 EZ-60",
+    "code": "MAZDA-EZ60-26",
+    "imageUrl": null,
+    "energyType": "ev",
+    "bodyType": "suv",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《马自达ez60（综合评价好）》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": null,
+      "msrpMax": null,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文仅提及「15 万区间」「同价位的老马」，未给出精确指导价。"
+    },
+    "safetyTags": [
+      "rear-pretensioner",
+      "standard-curtain-airbag",
+      "standard-center-airbag",
+      "standard-aeb"
+    ],
+    "keywords": [
+      "马自达",
+      "EZ-60",
+      "EZ60",
+      "马自达EZ60",
+      "Mazda EZ-60"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": 9,
+        "testedCount": 9,
+        "curtainStandard": true,
+        "knee": null,
+        "center": true,
+        "rearSide": true,
+        "note": "原文：「全系标配九气囊，比起普通六气囊额外加装后排侧气囊，前排中央气囊」；侧气帘「不仅前排抵到玻璃转角，二排覆盖面积也大得吓人」。baseCount 采信原文「全系标配」口径。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「前后排均配备预警安全带（后排中坐有无不清楚）」。原文明确前后排均为预警（预紧）式，但未说明预紧机构为电机式还是火药式，此处填火药预紧限力属机构类型推定，需人工确认。"
+        },
+        "rear": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「前后排均配备预警安全带（后排中坐有无不清楚）」——后排明确为预紧式，中坐是否配备未确认；机构类型原文未说明。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": "原文：前防撞梁为 2000MPa 热成型钢 + 1180MPa 超高强钢 + 双层 590MPa 高强钢，四层冲压制成；吸能盒为钢制，做打孔与褶皱处理，但宽度未完全覆盖上纵梁。",
+        "rearBumperMaterial": "原文：后防撞梁为单层超高强度钢板加双吸能盒，评价为「比起纯单层钢板好，差评」。"
+      },
+      "activeSafety": {
+        "aebStandard": true,
+        "l2Standard": null,
+        "blindSpotWarning": null
+      },
+      "batterySafety": {
+        "chemistry": "待核实",
+        "packProtection": "原文未说明电池包防护结构",
+        "cellSupplier": "中创新航（原文写作「中创信航」）",
+        "note": "原文提及「如果不介意中创信航电池」，未说明电芯化学体系；电池供应商名称按原文记录，需核对是否为「中创新航」。"
+      }
+    },
+    "groupAdvice": {
+      "oneLiner": "原文结论：15 万区间急着买电车、又很看重被动安全的可以看这台，「感觉没有 bz3x 那么亮眼」。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": null,
+      "highlights": [
+        "全系标配 9 气囊（含后排侧气囊、前排中央气囊），侧气帘覆盖面积大",
+        "A 柱四层热成型钢 + SNS 复合材料填充，钢材厚度达 7.4mm",
+        "B 柱三层热成型钢；整体车身在 A/B 柱、上下边梁、座舱三根横梁均用 1500MPa 热成型钢",
+        "前防撞梁为四层冲压结构（2000MPa 热成型钢 + 1180MPa 超高强钢 + 双层 590MPa 高强钢）",
+        "前后排均配备预警安全带；增程、纯电全系标配全套主动安全",
+        "前机舱为标准 ACE 架构，防火墙横梁左右为 1500MPa 热成型钢"
+      ],
+      "pitfalls": [
+        "未组成全热成型钢座舱（原文认为可惜）",
+        "吸能盒宽度未完全覆盖上纵梁，被评价为控制成本的产物",
+        "后防撞梁仅单层超高强度钢板，原文给出差评",
+        "后排中坐是否有预警安全带未确认",
+        "原文提示同门 ez6 在中保研顶压强度仅 8.7 吨（4.56 倍）"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@我哭得那么真",
+        "items": [
+          "原文作者（专栏）· 安全配置解析",
+          "气囊与安全带配置",
+          "白车身结构与防撞梁"
+        ],
+        "date": "2026-01-22"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "crashTests 为空：原文未给出明确机构成绩",
+      "seatbelts.front.type（前排安全带） 为推断值（依据：推定/需人工确认），原文未直述，入库前须核对"
+    ],
+    "sourceTextLength": 1052,
+    "skippedFields": []
+  }
+}

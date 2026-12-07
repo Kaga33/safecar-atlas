@@ -1,0 +1,133 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/video/BV1dKRQBrE8k",
+    "publish_date": "2026-05-09",
+    "verified": false,
+    "reference_images": [
+      "https://www.bilibili.com/video/BV1dKRQBrE8k"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "BV1dKRQBrE8k",
+    "source_media_type": "video",
+    "source_title": "哈弗大狗，大狗plus五分钟安全性解析",
+    "source_author": "超能飞天猪",
+    "collection_id": null,
+    "collection_name": null,
+    "transcript_method": "whisper",
+    "ingested_at": "2026-12-07T16:33:32+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "publish_date",
+    "credit_date_note": "contributors[].date 此处填的是内容发布日期（草稿阶段唯一可得的日期）。生产库该字段意为「该群友为本图鉴贡献数据的日期」，入库核验时须改为核验日期。"
+  },
+  "car": {
+    "id": "haval-dargo-plus-2026",
+    "brand": "哈弗",
+    "model": "哈弗大狗 Plus",
+    "code": "HAVAL-DARGOPLUS-26",
+    "imageUrl": null,
+    "energyType": "ice",
+    "bodyType": "suv",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《哈弗大狗，大狗plus五分钟安全性解析》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": null,
+      "msrpMax": null,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文仅提及与大狗指导价「只错开了六千块钱左右」，实际成交价差约两万元，未给出具体数值。"
+    },
+    "safetyTags": [
+      "rear-pretensioner",
+      "standard-curtain-airbag"
+    ],
+    "keywords": [
+      "哈弗",
+      "大狗Plus",
+      "大狗PLUS",
+      "DargoPlus",
+      "H7"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": 6,
+        "testedCount": 6,
+        "curtainStandard": true,
+        "knee": null,
+        "center": false,
+        "rearSide": null,
+        "note": "原文：「气囊两者都为6颗」「大狗Plus也依然只有6颗气囊，比较的不应该，至少把澳洲同款的中央气囊加上组成7气囊」。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "火药双预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「两者前排都是双预紧」。机构类型（火药式/电机式）原文未明确，属推定填写，需人工确认。"
+        },
+        "rear": {
+          "type": "火药预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「大狗Plus则是预警限力式安全带」，为预紧+限力式，但未说明电机式或火药式，此处按火药预紧限力填写并标注待确认。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": "原文：「类本田ACE向下重量异体化结构」，与结构描述同大狗。",
+        "rearBumperMaterial": null
+      },
+      "activeSafety": {
+        "aebStandard": null,
+        "l2Standard": null,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文建议：大狗 Plus 反而推荐 2.0T 四驱顶配，车更大更重，1.5T 有小马拉大车的感觉。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": "2.0T 四驱顶配",
+      "highlights": [
+        "后排为预警限力式安全带，后排乘员防护优于大狗",
+        "车型更大更重，2.0T 四驱版本日用与自驾游更从容",
+        "原文认为后部结构比大狗有所加强（但作者说明未拿到更详细维修资料）"
+      ],
+      "pitfalls": [
+        "依然只有 6 气囊、无中央气囊，原文认为在 C-NCAP 体系下偏吃亏",
+        "与大狗实际成交价差约两万元",
+        "原文明确指出两款车都没有针对 C-NCAP 2024/2027 规程在气囊方面做优化"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@超能飞天猪",
+        "items": [
+          "原文作者（视频）· 口述安全配置解析",
+          "气囊与安全带配置",
+          "白车身结构与防撞梁",
+          "配置选购建议"
+        ],
+        "date": "2026-05-09"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "crashTests 为空：原文未给出明确机构成绩",
+      "seatbelts.front.type（前排安全带） 为推断值（依据：推定/需人工确认），原文未直述，入库前须核对",
+      "seatbelts.rear.type（后排安全带） 为推断值（依据：待确认），原文未直述，入库前须核对"
+    ],
+    "sourceTextLength": 2863,
+    "skippedFields": []
+  }
+}

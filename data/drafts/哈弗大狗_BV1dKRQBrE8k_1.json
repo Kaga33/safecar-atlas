@@ -1,0 +1,132 @@
+{
+  "draftVersion": "1.0.0",
+  "metadata": {
+    "source_type": "bilibili_up",
+    "source_url": "https://www.bilibili.com/video/BV1dKRQBrE8k",
+    "publish_date": "2026-05-09",
+    "verified": false,
+    "reference_images": [
+      "https://www.bilibili.com/video/BV1dKRQBrE8k"
+    ],
+    "source_platform": "bilibili",
+    "source_id": "BV1dKRQBrE8k",
+    "source_media_type": "video",
+    "source_title": "哈弗大狗，大狗plus五分钟安全性解析",
+    "source_author": "超能飞天猪",
+    "collection_id": null,
+    "collection_name": null,
+    "transcript_method": "whisper",
+    "ingested_at": "2026-12-07T16:33:32+08:00",
+    "extractor": "agent",
+    "warnings": [],
+    "credit_date_semantics": "publish_date",
+    "credit_date_note": "contributors[].date 此处填的是内容发布日期（草稿阶段唯一可得的日期）。生产库该字段意为「该群友为本图鉴贡献数据的日期」，入库核验时须改为核验日期。"
+  },
+  "car": {
+    "id": "haval-dargo-2026",
+    "brand": "哈弗",
+    "model": "哈弗大狗",
+    "code": "HAVAL-DARGO-26",
+    "imageUrl": null,
+    "energyType": "ice",
+    "bodyType": "suv",
+    "silhouette": null,
+    "dataSourceType": "community-untested",
+    "dataSourceNote": "由 bili_ingest 从《哈弗大狗，大狗plus五分钟安全性解析》抽取，待人工核验",
+    "verificationStatus": "unverified",
+    "verificationSource": "script-sync",
+    "syncedAt": "2026-12-07",
+    "verifiedAt": null,
+    "price": {
+      "msrpMin": 11,
+      "msrpMax": 15,
+      "referenceOtdMin": null,
+      "referenceOtdMax": null,
+      "note": "原文表述：「如今11万左右落地的大狗H4」「都花到十四五万了」。为原文落地价口径，非官方指导价，需人工核对。"
+    },
+    "safetyTags": [],
+    "keywords": [
+      "哈弗",
+      "大狗",
+      "哈弗大狗",
+      "Dargo",
+      "BigDog",
+      "H4"
+    ],
+    "crashTests": [],
+    "hardware": {
+      "airbags": {
+        "baseCount": 5,
+        "testedCount": 6,
+        "curtainStandard": false,
+        "knee": null,
+        "center": false,
+        "rearSide": null,
+        "note": "原文：「气囊两者都为6颗，包括前排正面气囊、前排座椅侧气囊、前后贯穿大气帘」「大狗从边牧版本开始配备6气囊」，并明确最低配拉布拉多版「小了测气连（侧气帘）」。故 testedCount=6（边牧版起）、baseCount=5（拉布拉多版按 6 减去侧气帘计），curtainStandard=false 表示侧气帘并非全系标配。baseCount 为原文事实的算术推导值，非原文直接给出，入库前需核对配置表。"
+      },
+      "seatbelts": {
+        "front": {
+          "type": "火药双预紧限力",
+          "dlt": "unknown",
+          "note": "原文：「两者前排都是双预紧」。原文未说明预紧机构为火药式或电机式，此处按 car.ts 枚举中最贴近的「火药双预紧限力」填写，但机构类型属推定，入库前需人工确认。"
+        },
+        "rear": {
+          "type": "仅限力式",
+          "dlt": "unknown",
+          "note": "原文：「后排安全带方面大狗为限力式安全带，大狗Plus则是预警限力式安全带」。大狗后排仅限力，无预紧。"
+        }
+      },
+      "bodyStructure": {
+        "highStrengthSteelRatio": null,
+        "hotFormedSteelRatio": null,
+        "frontBumperMaterial": "原文：「类本田ACE向下重量异体化结构，向重量向下弯曲延长，和主重量通过宽体超高强度钢的防撞梁连接在一起」。",
+        "rearBumperMaterial": null
+      },
+      "activeSafety": {
+        "aebStandard": null,
+        "l2Standard": false,
+        "blindSpotWarning": null
+      },
+      "batterySafety": null
+    },
+    "groupAdvice": {
+      "oneLiner": "原文建议：大狗只推荐 1.5T 边牧和 2.0T 田园版本，最低配拉布拉多版安全配置匮乏完全不推荐购买。",
+      "consensusLevel": "pending-review",
+      "recommendedTrim": "1.5T 边牧版或 2.0T 田园版；最低配拉布拉多版不建议购买（少一套 L2 辅助驾驶、少侧气帘）",
+      "highlights": [
+        "边牧版本起配备 6 气囊，含前后贯穿式大气帘",
+        "前排为双预紧安全带",
+        "2.0T 版本配博格华纳汉德六代四驱、后桥差速锁，越野能力在同价位较强"
+      ],
+      "pitfalls": [
+        "最低配拉布拉多版缺少 L2 辅助驾驶与侧气帘，25% 及侧面碰撞中对乘员头部保护缺失",
+        "全系仅 6 气囊、无中央气囊，原文认为在 C-NCAP 新规程下会吃亏",
+        "后排为限力式安全带，无预紧，防护弱于大狗 Plus",
+        "2.0T 四驱市区综合油耗约 10L/100km，低速行驶可达 12-13L"
+      ]
+    },
+    "referenceLinks": [],
+    "evidenceImages": [],
+    "contributors": [
+      {
+        "name": "@超能飞天猪",
+        "items": [
+          "原文作者（视频）· 口述安全配置解析",
+          "气囊与安全带配置",
+          "白车身结构与防撞梁",
+          "配置选购建议"
+        ],
+        "date": "2026-05-09"
+      }
+    ]
+  },
+  "review": {
+    "issues": [
+      "crashTests 为空：原文未给出明确机构成绩",
+      "seatbelts.front.type（前排安全带） 为推断值（依据：推定/需人工确认），原文未直述，入库前须核对",
+      "airbags 为推断值（依据：推导/算术推导），原文未直述，入库前须核对"
+    ],
+    "sourceTextLength": 2863,
+    "skippedFields": []
+  }
+}
