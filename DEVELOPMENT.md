@@ -32,6 +32,7 @@
 | `src/components/CompareModal.tsx` | 多车横向 PK 弹窗（含群内共识、前/后排安全带对比、移动端 3 车双向横滑） |
 | `public/images/cars/` | 本地实车左前 45° 白底官图存放目录（WebP / PNG） |
 | `scripts/fetch_car_images.py` | 实车官图增量抓取脚本（有驾主源 + Bing 备用，自动铺白底并转 800px 宽 WebP） |
+| `edgeone.json` | EdgeOne Pages 构建命令、输出目录 `dist`、SPA 回退重写与缓存/安全响应头配置 |
 
 ---
 
@@ -249,3 +250,6 @@
    npm.cmd run build
    ```
 3. 若新增了实车图或调整了交互组件，启动 `npm.cmd run dev` 在 **桌面端 `1440×900`** 与 **移动端 `390×844`** 实测确认：无横向溢出、白底图正片叠底融合干净、抽屉与 PK 弹窗操作正常。
+4. **线上发布与配置校验（EdgeOne Pages）**：
+   - 当前生产站点托管在 EdgeOne Pages（国际站 Global 不含中国大陆免备案区），绑定域名 `https://www.safecar.dpdns.org`（DigitalPlat DNS CNAME 接入，已开启强制 HTTPS），并已关联 GitHub `main` 分支——**推送至 `origin/main` 即自动触发云端重新构建上线**。
+   - 若修改了 `edgeone.json`，提交前须执行 `edgeone.cmd validate` 确认输出 `none error in configuration file`。

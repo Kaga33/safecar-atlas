@@ -2,6 +2,8 @@
 
 面向汽车安全交流群的纯静态车型碰撞测试查分、硬件规格拆解、群内共识避坑与多车横向 PK 工具。
 
+- **在线访问**：https://www.safecar.dpdns.org
+
 ## 核心能力（第二阶段）
 
 - **去主观打分**：用四级「群内共识徽章」（安全标杆 / 稳妥推荐 / 慎选低配 / 避坑预警）与客观硬核标签替代主观打分。
@@ -32,13 +34,13 @@ npm run build   # TypeScript 严格校验并生成 dist/ 纯静态产物
 
 ## 群内分享直达链接
 
-- 单车详情直达：`?car=<车型id>`（例如 `?car=li-auto-l6-2024`）
-- 多车 PK 矩阵直达：`?compare=<id1>,<id2>,<id3>`（例如 `?compare=li-auto-l6-2024,volvo-xc60-2024,leapmotor-c16-2024`）
+- 单车详情直达：`?car=<车型id>`（例如 https://www.safecar.dpdns.org/?car=li-auto-l6-2024 ）
+- 多车 PK 矩阵直达：`?compare=<id1>,<id2>,<id3>`（例如 https://www.safecar.dpdns.org/?compare=li-auto-l6-2024,volvo-xc60-2024,leapmotor-c16-2024 ）
 - 详情抽屉与 PK 弹窗底栏均提供一键复制分享链接按钮。
 
 ## 静态部署
 
-- **EdgeOne Pages**：已内置 `edgeone.json` 构建、SPA 回退与缓存配置；可在控制台导入仓库或通过 `edgeone` CLI 直接部署 `dist` 目录。
+- **EdgeOne Pages（当前生产环境）**：已关联 GitHub `main` 分支自动构建发布（国际站 Global 免备案区），绑定域名 https://www.safecar.dpdns.org ；已内置 [edgeone.json](./edgeone.json) 构建、SPA 回退与缓存配置，每次推送 `main` 自动更新上线。
 - **Cloudflare Pages**：构建命令 `npm run build`，输出目录 `dist`（已内置 `public/_headers` 缓存策略）。
 - **Vercel**：直接导入仓库即可自动识别 Vite，已内置 `vercel.json` 路由与缓存配置。
 
