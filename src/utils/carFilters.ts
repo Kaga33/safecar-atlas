@@ -1,12 +1,14 @@
 import {
   BODY_LABELS,
   CONSENSUS_LABELS,
+  CONSENSUS_WEIGHT,
   DATA_SOURCE_LABELS,
   DLT_LABELS,
   ENERGY_LABELS,
   GRADE_WEIGHT,
   SAFETY_TAG_LABELS,
   SEATBELT_WEIGHT,
+  VERIFICATION_LABELS,
   type CarModel,
   type CrashTestRecord,
   type FilterState,
@@ -78,8 +80,14 @@ export function getCiasiCrashTest(car: CarModel): CrashTestRecord | null {
   return car.crashTests.find((t) => t.agency === 'C-IASI') ?? null;
 }
 
-/** 格式化核验日期，如 2026-12-06 -> 2026.12 核验 */
-export function formatVerifiedAt(isoDate: string): string {
+/** 判断是否已通过群友/人工核验 */
+export function isVerifiedCar(car: CarModel): boolean {
+  return car.verificationStatus === 'community-verified';
+}
+
+/** 格式化核验日期，如 2026-12-06 -> 2026.12 核验；未核验返回 待核验 */
+export function formatVerifiedAt(isoDate?: string): string {
+  if (!isoDate) return '待核验';
   const match = isoDate.match(/^(\d{4})-(\d{2})/);
   if (!match) return `${isoDate} 核验`;
   return `${match[1]}.${match[2]} 核验`;
@@ -151,6 +159,7 @@ function getSearchHaystack(car: CarModel): string {
     BODY_LABELS[car.bodyType],
     CONSENSUS_LABELS[car.groupAdvice.consensusLevel],
     DATA_SOURCE_LABELS[car.dataSourceType],
+    VERIFICATION_LABELS[car.verificationStatus],
     car.dataSourceNote ?? '',
     car.groupAdvice.oneLiner,
     car.hardware.airbags.note ?? '',
@@ -171,7 +180,8 @@ function getSearchHaystack(car: CarModel): string {
       test.protocolVersion,
       test.domesticDiffNote ?? '',
     ]),
-    ...(car.contributors ?? []),
+    ...(car.contributors ?? []).flatMap((c) => [c.name, ...c.items]),
+    ...(car.evidenceImages ?? []).map((img) => img.caption),
     ...car.keywords,
   ]
     .join(' ')
@@ -189,6 +199,17 @@ function matchesQuery(car: CarModel, rawQuery: string): boolean {
     .split(/\s+/)
     .map(normalizeSearchToken)
     .every((part) => haystack.includes(part));
+}
+
+function getDefaultVerificationTier(car: CarModel): number {
+  if (car.verificationStatus !== 'community-verified') return 1;
+  if (
+    car.verificationSource === 'community-submission' ||
+    (car.contributors?.length ?? 0) > 0
+  ) {
+    return 3;
+  }
+  return 2;
 }
 
 export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarModel[] {
@@ -217,7 +238,14 @@ export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarMo
     const idxB = indexMap.get(b.id) ?? 0;
     switch (filters.sortBy) {
       case 'default':
-        return idxA - idxB;
+        return (
+          getDefaultVerificationTier(b) - getDefaultVerificationTier(a) ||
+          (b.pinPriority ?? 0) - (a.pinPriority ?? 0) ||
+          CONSENSUS_WEIGHT[b.groupAdvice.consensusLevel] -
+            CONSENSUS_WEIGHT[a.groupAdvice.consensusLevel] ||
+          (b.verifiedAt ?? '').localeCompare(a.verifiedAt ?? '') ||
+          idxA - idxB
+        );
       case 'price-asc': {
         const aMissing = a.price.msrpMin <= 0 ? 1 : 0;
         const bMissing = b.price.msrpMin <= 0 ? 1 : 0;
@@ -228,8 +256,15 @@ export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarMo
         const bMissing = b.price.msrpMin <= 0 ? 1 : 0;
         return aMissing - bMissing || b.price.msrpMin - a.price.msrpMin || idxA - idxB;
       }
-      case 'verified-desc':
-        return b.verifiedAt.localeCompare(a.verifiedAt) || idxA - idxB;
+      case 'verified-desc': {
+        const aUnverified = isVerifiedCar(a) && a.verifiedAt ? 0 : 1;
+        const bUnverified = isVerifiedCar(b) && b.verifiedAt ? 0 : 1;
+        return (
+          aUnverified - bUnverified ||
+          (b.verifiedAt ?? '').localeCompare(a.verifiedAt ?? '') ||
+          idxA - idxB
+        );
+      }
     }
   });
 }

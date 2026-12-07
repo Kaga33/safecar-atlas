@@ -5,6 +5,7 @@ import { GradeBadge } from './GradeBadge';
 import { CloseIcon, InfoIcon, PlusSquareIcon, ShieldIcon } from './Icons';
 
 interface HeaderBarProps {
+  verifiedCount: number;
   totalCount: number;
   updatedAt: string;
 }
@@ -18,7 +19,7 @@ const LEGEND_ITEMS: { grade: SafetyGrade; note: string }[] = [
   { grade: 'N/A', note: '该规程年份未测试此细分项目' },
 ];
 
-export function HeaderBar({ totalCount, updatedAt }: HeaderBarProps) {
+export function HeaderBar({ verifiedCount, totalCount, updatedAt }: HeaderBarProps) {
   const [legendOpen, setLegendOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
 
@@ -62,7 +63,8 @@ export function HeaderBar({ totalCount, updatedAt }: HeaderBarProps) {
 
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 relative" ref={popoverRef}>
           <span className="hidden lg:inline font-mono-num text-xs text-[var(--text-muted)] mr-1">
-            已收录 <strong className="text-[var(--text-primary)]">{totalCount}</strong> 台 · 更新 {updatedAt}
+            已核验 <strong className="text-[var(--text-primary)]">{verifiedCount}</strong> 台 · 底表共{' '}
+            {totalCount} 台 · 更新 {updatedAt}
           </span>
 
           <button

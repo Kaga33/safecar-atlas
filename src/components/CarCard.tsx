@@ -232,7 +232,9 @@ export function CarCard({
                 </div>
               )}
             <div className="font-mono-num text-xs text-[var(--text-muted)] whitespace-nowrap">
-              {formatVerifiedAt(car.verifiedAt)}
+              {car.verificationStatus === 'community-verified'
+                ? formatVerifiedAt(car.verifiedAt)
+                : '待核验'}
             </div>
           </div>
         </div>

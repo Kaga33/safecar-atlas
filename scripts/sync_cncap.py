@@ -21,6 +21,17 @@ import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
+BLACKLIST_JSON = ROOT / "scripts" / "discontinued_blacklist.json"
+
+
+def load_blacklist() -> tuple[set[str], set[tuple[str, str]], set[str]]:
+    if not BLACKLIST_JSON.exists():
+        return set(), set(), set()
+    raw = json.loads(BLACKLIST_JSON.read_text(encoding="utf-8"))
+    ids = set(raw.get("carIds", []))
+    models = {(str(p[0]), str(p[1])) for p in raw.get("models", []) if len(p) == 2}
+    eval_ids = set(raw.get("cncapEvalIds", []))
+    return ids, models, eval_ids
 
 API_BASE = "https://www.c-ncap.org.cn/car-server"
 SEARCH_URL = f"{API_BASE}/home/crash/search"
@@ -587,7 +598,9 @@ def build_new_car(parsed: dict[str, Any], used_ids: set[str], today_iso: str) ->
         "energyType": energy_type,
         "bodyType": parsed["body_type"],
         "dataSourceType": "official-tested",
-        "verifiedAt": today_iso,
+        "verificationStatus": "unverified",
+        "verificationSource": "script-sync",
+        "syncedAt": today_iso,
         "price": price_obj,
         "safetyTags": [],
         "keywords": keywords,
@@ -617,7 +630,7 @@ def build_new_car(parsed: dict[str, Any], used_ids: set[str], today_iso: str) ->
         },
         "groupAdvice": {
             "oneLiner": one_liner,
-            "consensusLevel": consensus,
+            "consensusLevel": "pending-review",
             "recommendedTrim": f"参考 C-NCAP 送测版本：{parsed['crash_record']['testedTrim']}（全系低配差异待群友补充）",
             "highlights": [
                 f"C-NCAP {year} 实测（{parsed['rule_year']}版规程）：{star_label}，综合 {overall_str}（乘员 {ns['occupantRate']}% / 行人 {ns['pedestrianRate']}% / 主动安全 {ns['activeSafetyRate']}%）",
@@ -684,11 +697,13 @@ def main() -> None:
     rule_years = [r.strip() for r in args.rules.split(",") if r.strip()]
     catalog = json.loads(CARS_JSON.read_text(encoding="utf-8"))
     existing_cars: list[dict[str, Any]] = catalog["cars"]
+    black_ids, black_models, black_eval_ids = load_blacklist()
     today_iso = datetime.date.today().isoformat()
 
     with httpx.Client(headers=BASE_HEADERS, follow_redirects=True) as client:
         print(f"[1/4] 正在请求 C-NCAP 官方列表接口（规程：{rule_years}）...")
         entries, skipped_pickups = fetch_cncap_list(client, rule_years)
+        entries = [e for e in entries if e["eid"] not in black_eval_ids]
         if args.limit is not None and args.limit >= 0:
             entries = entries[: args.limit]
         print(f"  共获取有效乘用车记录 {len(entries)} 条，跳过皮卡/货车 {len(skipped_pickups)} 条。")
@@ -766,10 +781,11 @@ def main() -> None:
         car["referenceLinks"] = ciasi_links + new_cncap_links + rest_links
 
         was_untested = car.get("dataSourceType") == "community-untested"
-        car["dataSourceType"] = "official-tested"
-        if was_untested:
-            car.pop("dataSourceNote", None)
-        car["verifiedAt"] = today_iso
+        if car.get("verificationStatus") != "community-verified":
+            car["dataSourceType"] = "official-tested"
+            if was_untested:
+                car.pop("dataSourceNote", None)
+        car["syncedAt"] = today_iso
 
         latest_ns = recs_sorted[0]["crash_record"]["ncapScores"]
         old_desc = (
@@ -787,7 +803,12 @@ def main() -> None:
         key=lambda r: (r["rule_year"], r["test_year"], r["overall_rate"]),
         reverse=True,
     )
-    new_cars = [build_new_car(r, used_ids, today_iso) for r in unmatched_sorted]
+    new_cars = []
+    for r in unmatched_sorted:
+        car_obj = build_new_car(r, used_ids, today_iso)
+        if car_obj["id"] in black_ids or (car_obj["brand"], car_obj["model"]) in black_models:
+            continue
+        new_cars.append(car_obj)
     merged_cars = existing_cars + new_cars
 
     val_errors = validate_catalog(merged_cars) if not args.limit else []

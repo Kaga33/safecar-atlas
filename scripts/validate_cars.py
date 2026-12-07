@@ -1,0 +1,336 @@
+# /// script
+# requires-python = ">=3.10"
+# ///
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent.parent
+CARS_JSON = ROOT / "src" / "data" / "cars.json"
+BLACKLIST_JSON = ROOT / "scripts" / "discontinued_blacklist.json"
+PUBLIC_DIR = ROOT / "public"
+EVIDENCE_DIR = PUBLIC_DIR / "images" / "evidence"
+
+VALID_ENERGY = {"ice", "hybrid", "ev"}
+VALID_BODY = {"sedan", "suv", "mpv"}
+VALID_DATA_SOURCE = {"official-tested", "trim-inferred", "community-untested"}
+VALID_VERIFICATION_STATUS = {"community-verified", "unverified"}
+VALID_VERIFICATION_SOURCE = {"community-submission", "maintainer-verified", "script-sync"}
+VALID_CONSENSUS = {"benchmark", "reliable", "caution-low-trim", "warning", "pending-review"}
+VALID_CONSENSUS_WEIGHT = {
+    "benchmark": 4,
+    "reliable": 3,
+    "caution-low-trim": 2,
+    "warning": 1,
+    "pending-review": 0,
+}
+VALID_SAFETY_TAGS = {
+    "ciasi-core-all-g",
+    "ciasi-all-g-plus",
+    "safety-parity",
+    "rear-pretensioner",
+    "high-strength-steel-80",
+    "standard-curtain-airbag",
+    "standard-center-airbag",
+    "standard-aeb",
+}
+VALID_SEATBELT_TYPES = {
+    "火药双预紧限力",
+    "电机预紧限力",
+    "火药预紧限力",
+    "仅限力式",
+    "普通锁止式",
+    "待核实",
+}
+VALID_DLT = {"yes", "no", "unknown"}
+VALID_GRADES = {"G+", "G", "A", "M", "P", "N/A"}
+VALID_REF_TYPES = {"ciasi", "cncap", "iihs", "euroncap", "teardown", "official-spec", "other"}
+VALID_EVIDENCE_CATEGORIES = {"airbag", "seatbelt", "body-structure", "spec-sheet", "other"}
+
+DEMO_PLACEHOLDER_CONTRIBUTORS = {
+    "@理想L6车主-老陈",
+    "@被动安全参数校对组",
+    "@大庆产线质量君",
+    "@沃尔沃车友会-M",
+    "@杭州奶爸老林",
+    "@底盘参数校对-K",
+    "@银河车友核对员-阿哲",
+    "@SU7车主群校对组",
+    "@TNGA结构研究组",
+}
+
+
+def load_blacklist() -> tuple[set[str], set[tuple[str, str]]]:
+    if not BLACKLIST_JSON.exists():
+        return set(), set()
+    raw = json.loads(BLACKLIST_JSON.read_text(encoding="utf-8"))
+    ids = set(raw.get("carIds", []))
+    models = {(str(pair[0]), str(pair[1])) for pair in raw.get("models", []) if len(pair) == 2}
+    return ids, models
+
+
+def default_sort_key(car: dict, orig_idx: int) -> tuple:
+    is_verified = car.get("verificationStatus") == "community-verified"
+    if not is_verified:
+        tier = 1
+    elif car.get("verificationSource") == "community-submission" or len(car.get("contributors") or []) > 0:
+        tier = 3
+    else:
+        tier = 2
+    pin = int(car.get("pinPriority") or 0)
+    cw = VALID_CONSENSUS_WEIGHT.get(car.get("groupAdvice", {}).get("consensusLevel", "pending-review"), 0)
+    va = str(car.get("verifiedAt") or "")
+    return (-tier, -pin, -cw, "" if not va else va, orig_idx)
+
+
+def sort_like_frontend(cars: list[dict]) -> list[dict]:
+    # Sort descending by (tier, pin, consensus_weight, verifiedAt), then ascending by orig_idx
+    from functools import cmp_to_key
+
+    def tier_of(c: dict) -> int:
+        if c.get("verificationStatus") != "community-verified":
+            return 1
+        if c.get("verificationSource") == "community-submission" or len(c.get("contributors") or []) > 0:
+            return 3
+        return 2
+
+    def cmp(a_pair: tuple[int, dict], b_pair: tuple[int, dict]) -> int:
+        idx_a, a = a_pair
+        idx_b, b = b_pair
+        for va, vb in (
+            (tier_of(b), tier_of(a)),
+            (int(b.get("pinPriority") or 0), int(a.get("pinPriority") or 0)),
+            (
+                VALID_CONSENSUS_WEIGHT.get(b.get("groupAdvice", {}).get("consensusLevel", ""), 0),
+                VALID_CONSENSUS_WEIGHT.get(a.get("groupAdvice", {}).get("consensusLevel", ""), 0),
+            ),
+        ):
+            if va != vb:
+                return -1 if va < vb else 1
+        date_a = str(a.get("verifiedAt") or "")
+        date_b = str(b.get("verifiedAt") or "")
+        if date_b != date_a:
+            return -1 if date_b < date_a else 1
+        return -1 if idx_a < idx_b else (1 if idx_a > idx_b else 0)
+
+    return [c for _, c in sorted(enumerate(cars), key=cmp_to_key(cmp))]
+
+
+def validate() -> tuple[list[str], dict[str, int]]:
+    errors: list[str] = []
+    if not CARS_JSON.exists():
+        return [f"Missing catalog file: {CARS_JSON}"], {}
+
+    data = json.loads(CARS_JSON.read_text(encoding="utf-8"))
+    cars: list[dict] = data.get("cars", [])
+    black_ids, black_models = load_blacklist()
+
+    seen_ids: set[str] = set()
+    referenced_evidence_files: set[Path] = set()
+    verified_count = 0
+    unverified_count = 0
+
+    for c in cars:
+        cid = str(c.get("id") or "<missing>")
+        brand = str(c.get("brand") or "")
+        model = str(c.get("model") or "")
+
+        # Group 1: Schema, uniqueness, URLs & discontinued blacklist
+        if cid in seen_ids:
+            errors.append(f"[Group1] Duplicate id: {cid}")
+        seen_ids.add(cid)
+
+        if cid in black_ids or (brand, model) in black_models:
+            errors.append(f"[Group1] Blacklisted discontinued car present: {cid} ({brand} {model})")
+
+        if c.get("energyType") not in VALID_ENERGY:
+            errors.append(f"[Group1] {cid}: invalid energyType {c.get('energyType')}")
+        if c.get("bodyType") not in VALID_BODY:
+            errors.append(f"[Group1] {cid}: invalid bodyType {c.get('bodyType')}")
+        if c.get("dataSourceType") not in VALID_DATA_SOURCE:
+            errors.append(f"[Group1] {cid}: invalid dataSourceType {c.get('dataSourceType')}")
+
+        vstatus = c.get("verificationStatus")
+        if vstatus not in VALID_VERIFICATION_STATUS:
+            errors.append(f"[Group1] {cid}: invalid verificationStatus {vstatus}")
+        vsource = c.get("verificationSource")
+        if vsource is not None and vsource not in VALID_VERIFICATION_SOURCE:
+            errors.append(f"[Group1] {cid}: invalid verificationSource {vsource}")
+
+        advice = c.get("groupAdvice") or {}
+        consensus = advice.get("consensusLevel")
+        if consensus not in VALID_CONSENSUS:
+            errors.append(f"[Group1] {cid}: invalid consensusLevel {consensus}")
+
+        tags = c.get("safetyTags") or []
+        for tag in tags:
+            if tag not in VALID_SAFETY_TAGS:
+                errors.append(f"[Group1] {cid}: invalid safetyTag {tag}")
+
+        hw = c.get("hardware") or {}
+        airbags = hw.get("airbags") or {}
+        sb = hw.get("seatbelts") or {}
+        for row_name in ("front", "rear"):
+            row = sb.get(row_name) or {}
+            if row.get("type") not in VALID_SEATBELT_TYPES:
+                errors.append(f"[Group1] {cid}: invalid {row_name} seatbelt type {row.get('type')}")
+            if row.get("dlt") not in VALID_DLT:
+                errors.append(f"[Group1] {cid}: invalid {row_name} seatbelt dlt {row.get('dlt')}")
+
+        crash_tests = c.get("crashTests") or []
+        for t in crash_tests:
+            ag = t.get("agency")
+            rurl = str(t.get("reportUrl") or "")
+            if rurl:
+                parsed = urlparse(rurl)
+                if parsed.scheme not in ("http", "https") or parsed.path in ("", "/"):
+                    errors.append(f"[Group1] {cid}: homepage/invalid reportUrl {rurl}")
+            if ag == "C-IASI":
+                s = t.get("summary") or {}
+                for k in ("crashworthinessAndRepair", "occupantSafety", "pedestrianSafety", "safetyAssist"):
+                    if s.get(k) not in VALID_GRADES:
+                        errors.append(f"[Group1] {cid}: invalid C-IASI grade {k}={s.get(k)}")
+            if ag in ("IIHS", "Euro-NCAP") and not str(t.get("domesticDiffNote") or "").strip():
+                errors.append(f"[Group3] {cid}: {ag} record missing domesticDiffNote")
+
+        for lk in c.get("referenceLinks") or []:
+            if lk.get("type") not in VALID_REF_TYPES:
+                errors.append(f"[Group1] {cid}: invalid referenceLink type {lk.get('type')}")
+            lurl = str(lk.get("url") or "")
+            parsed = urlparse(lurl)
+            if parsed.scheme not in ("http", "https") or parsed.path in ("", "/"):
+                errors.append(f"[Group1] {cid}: homepage/invalid referenceLink url {lurl}")
+
+        for img in c.get("evidenceImages") or []:
+            if not isinstance(img, dict):
+                errors.append(f"[Group1] {cid}: evidenceImages item must be object")
+                continue
+            iurl = str(img.get("url") or "")
+            if not iurl.startswith("/images/evidence/"):
+                errors.append(f"[Group1] {cid}: evidenceImage url must start with /images/evidence/: {iurl}")
+            else:
+                target_file = (PUBLIC_DIR / iurl.lstrip("/")).resolve()
+                if not target_file.is_file():
+                    errors.append(f"[Group1] {cid}: missing evidenceImage file {target_file}")
+                else:
+                    referenced_evidence_files.add(target_file)
+            if not str(img.get("caption") or "").strip():
+                errors.append(f"[Group1] {cid}: evidenceImage missing caption ({iurl})")
+            cat = img.get("category")
+            if cat is not None and cat not in VALID_EVIDENCE_CATEGORIES:
+                errors.append(f"[Group1] {cid}: invalid evidenceImage category {cat}")
+
+        for contrib in c.get("contributors") or []:
+            if not isinstance(contrib, dict):
+                errors.append(f"[Group1] {cid}: contributor must be {{name, items}} object, got {type(contrib).__name__}")
+                continue
+            cname = str(contrib.get("name") or "").strip()
+            citems = contrib.get("items")
+            if not cname:
+                errors.append(f"[Group1] {cid}: contributor missing name")
+            if cname in DEMO_PLACEHOLDER_CONTRIBUTORS:
+                errors.append(f"[Group2] {cid}: contains demo placeholder contributor {cname}")
+            if not isinstance(citems, list) or not citems or any(not str(it or "").strip() for it in citems):
+                errors.append(f"[Group1] {cid}: contributor '{cname}' must have non-empty items list")
+
+        # Group 2: Verification visibility & anti-misleading rules
+        verified_at = c.get("verifiedAt")
+        if vstatus == "unverified":
+            unverified_count += 1
+            if consensus != "pending-review":
+                errors.append(f"[Group2] {cid}: unverified car must have consensusLevel='pending-review', got {consensus}")
+            if verified_at:
+                errors.append(f"[Group2] {cid}: unverified car must not have verifiedAt ({verified_at})")
+        elif vstatus == "community-verified":
+            verified_count += 1
+            if not isinstance(verified_at, str) or not re.match(r"^\d{4}-\d{2}-\d{2}$", verified_at):
+                errors.append(f"[Group2] {cid}: community-verified car missing valid YYYY-MM-DD verifiedAt ({verified_at})")
+            if consensus == "pending-review":
+                errors.append(f"[Group2] {cid}: community-verified car cannot have consensusLevel='pending-review'")
+            if int(airbags.get("baseCount") or 0) <= 0:
+                errors.append(f"[Group2] {cid}: community-verified car must have airbags.baseCount > 0")
+            if (sb.get("front") or {}).get("type") == "待核实" or (sb.get("rear") or {}).get("type") == "待核实":
+                errors.append(f"[Group2] {cid}: community-verified car cannot have '待核实' seatbelts")
+            one_liner = str(advice.get("oneLiner") or "")
+            if "待群友补充" in one_liner:
+                errors.append(f"[Group2] {cid}: community-verified oneLiner still contains script placeholder '待群友补充'")
+
+        # Group 3: Cross-field semantic consistency
+        rear_type = str((sb.get("rear") or {}).get("type") or "")
+        has_rear_pre = "预紧" in rear_type
+        has_rear_tag = "rear-pretensioner" in tags
+        if has_rear_pre != has_rear_tag:
+            errors.append(
+                f"[Group3] {cid}: rear seatbelt '{rear_type}' inconsistent with safetyTags 'rear-pretensioner'={has_rear_tag}"
+            )
+        if has_rear_pre:
+            combined_text = " ".join([str(advice.get("oneLiner") or ""), *[str(p) for p in advice.get("pitfalls") or []]])
+            if "无预紧" in combined_text and not re.search(r"20\d{2}款|2\d款|误标", combined_text):
+                errors.append(f"[Group3] {cid}: rear seatbelt has pretensioner but text mentions '无预紧'")
+
+        base_cnt = int(airbags.get("baseCount") or 0)
+        tested_cnt = int(airbags.get("testedCount") or 0)
+        if tested_cnt > 0 and base_cnt < tested_cnt and "safety-parity" in tags:
+            errors.append(f"[Group3] {cid}: baseCount ({base_cnt}) < testedCount ({tested_cnt}) forbids 'safety-parity'")
+
+        if not airbags.get("curtainStandard") and "standard-curtain-airbag" in tags:
+            errors.append(f"[Group3] {cid}: curtainStandard=false forbids 'standard-curtain-airbag'")
+
+        if not crash_tests and ("ciasi-core-all-g" in tags or "ciasi-all-g-plus" in tags):
+            errors.append(f"[Group3] {cid}: empty crashTests forbids ciasi-* safetyTags")
+
+    if EVIDENCE_DIR.exists():
+        for fp in EVIDENCE_DIR.rglob("*"):
+            if fp.is_file() and fp.resolve() not in referenced_evidence_files:
+                errors.append(f"[Group1] Orphaned evidence image not referenced in cars.json: {fp}")
+
+    # Group 4: Default recommendation sort invariant
+    sorted_cars = sort_like_frontend(cars)
+    seen_unverified = False
+    seen_non_submission_verified = False
+    for c in sorted_cars:
+        if c.get("verificationStatus") != "community-verified":
+            seen_unverified = True
+        else:
+            if seen_unverified:
+                errors.append(f"[Group4] Default sort placed unverified before verified ({c.get('id')})")
+                break
+            is_sub = c.get("verificationSource") == "community-submission" or len(c.get("contributors") or []) > 0
+            if not is_sub:
+                seen_non_submission_verified = True
+            elif seen_non_submission_verified:
+                errors.append(f"[Group4] Default sort placed non-submission verified before community submission ({c.get('id')})")
+                break
+
+    stats = {
+        "total": len(cars),
+        "verified": verified_count,
+        "unverified": unverified_count,
+        "blacklisted": len(black_ids),
+    }
+    return errors, stats
+
+
+def main() -> None:
+    errors, stats = validate()
+    print(
+        f"[validate_cars] 总车型: {stats.get('total', 0)} 台 | "
+        f"已核验: {stats.get('verified', 0)} 台 | "
+        f"待核验底表: {stats.get('unverified', 0)} 台 | "
+        f"停售黑名单: {stats.get('blacklisted', 0)} 台"
+    )
+    if errors:
+        print(f"[FAIL] 发现 {len(errors)} 项验收不通过：", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        sys.exit(1)
+    print("[PASS] 全部四组验收标准校验通过。")
+
+
+if __name__ == "__main__":
+    main()

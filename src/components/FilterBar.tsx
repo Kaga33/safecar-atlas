@@ -22,6 +22,7 @@ import {
 
 interface FilterBarProps {
   filters: FilterState;
+  verifiedResultCount: number;
   resultCount: number;
   totalCount: number;
   onChange: (next: FilterState) => void;
@@ -54,6 +55,7 @@ function toggleItem<T>(list: T[], item: T): T[] {
 
 export function FilterBar({
   filters,
+  verifiedResultCount,
   resultCount,
   totalCount,
   onChange,
@@ -297,7 +299,8 @@ export function FilterBar({
 
             <div className="flex items-center justify-between md:justify-end gap-3 pt-1 md:pt-0 shrink-0">
               <span className="font-mono-num text-xs text-[var(--text-muted)] whitespace-nowrap">
-                显示 <strong className="text-[var(--text-primary)]">{resultCount}</strong> / {totalCount} 台
+                已核验 <strong className="text-[var(--text-primary)]">{verifiedResultCount}</strong> 台 / 底表共{' '}
+                {activeCount > 0 ? `${resultCount}（全库 ${totalCount}）` : totalCount} 台
               </span>
               <div className="flex items-center gap-2">
                 {activeCount > 0 && (
@@ -315,7 +318,7 @@ export function FilterBar({
                   onClick={() => setMobileExpanded(false)}
                   className="md:hidden min-h-[36px] px-3 rounded-[2px] bg-[#111418] text-white text-xs font-medium cursor-pointer"
                 >
-                  查看 {resultCount} 台结果
+                  查看结果（{verifiedResultCount}/{resultCount}）
                 </button>
               </div>
             </div>
@@ -326,7 +329,8 @@ export function FilterBar({
         {!mobileExpanded && activeCount > 0 && (
           <div className="md:hidden flex items-center justify-between text-xs pt-1 border-t border-[var(--border-subtle)]">
             <span className="font-mono-num text-[var(--text-muted)]">
-              已筛出 <strong className="text-[var(--text-primary)]">{resultCount}</strong> / {totalCount} 台
+              已核验 <strong className="text-[var(--text-primary)]">{verifiedResultCount}</strong> 台 · 含底表{' '}
+              {resultCount} 台
             </span>
             <button
               type="button"

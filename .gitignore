@@ -2,6 +2,9 @@ node_modules
 dist
 .oil-ui
 *.local
+inbox/
+__pycache__/
+*.pyc
 
 # Tencent Cloud EdgeOne
 .env

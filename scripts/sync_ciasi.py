@@ -23,6 +23,17 @@ from bs4 import BeautifulSoup, Tag
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
+BLACKLIST_JSON = ROOT / "scripts" / "discontinued_blacklist.json"
+
+
+def load_blacklist() -> tuple[set[str], set[tuple[str, str]], set[int]]:
+    if not BLACKLIST_JSON.exists():
+        return set(), set(), set()
+    raw = json.loads(BLACKLIST_JSON.read_text(encoding="utf-8"))
+    ids = set(raw.get("carIds", []))
+    models = {(str(p[0]), str(p[1])) for p in raw.get("models", []) if len(p) == 2}
+    show_ids = {int(s) for s in raw.get("ciasiShowIds", [])}
+    return ids, models, show_ids
 
 LIST_API_URL = "https://www.ciasi.org.cn/get_products_list.html"
 LIST_REFERER = "https://www.ciasi.org.cn/products/list-492.html"
@@ -825,7 +836,7 @@ def derive_group_advice(
 
     return {
         "oneLiner": one_liner,
-        "consensusLevel": consensus,
+        "consensusLevel": "pending-review",
         "recommendedTrim": rec_trim,
         "highlights": highlights,
         "pitfalls": pitfalls,
@@ -916,7 +927,9 @@ def build_new_car(
         "energyType": energy_type,
         "bodyType": body_type,
         "dataSourceType": "official-tested",
-        "verifiedAt": today_iso,
+        "verificationStatus": "unverified",
+        "verificationSource": "script-sync",
+        "syncedAt": today_iso,
         "price": price_obj,
         "safetyTags": safety_tags,
         "keywords": keywords_set,
@@ -966,7 +979,7 @@ def validate_catalog(cars: list[dict[str, Any]]) -> list[str]:
     valid_energy = {"ice", "hybrid", "ev"}
     valid_body = {"sedan", "suv", "mpv"}
     valid_source = {"official-tested", "trim-inferred", "community-untested"}
-    valid_consensus = {"benchmark", "reliable", "caution-low-trim", "warning"}
+    valid_consensus = {"benchmark", "reliable", "caution-low-trim", "warning", "pending-review"}
     valid_tags = {
         "ciasi-core-all-g",
         "ciasi-all-g-plus",
@@ -1039,11 +1052,13 @@ def main() -> None:
 
     catalog = json.loads(CARS_JSON.read_text(encoding="utf-8"))
     existing_cars: list[dict[str, Any]] = catalog["cars"]
+    black_ids, black_models, black_show_ids = load_blacklist()
     today_iso = datetime.date.today().isoformat()
 
     with httpx.Client(headers=BASE_HEADERS, follow_redirects=True) as client:
         print(f"[1/4] 正在请求 C-IASI 官方列表接口（{args.min_year}–{args.max_year}）...")
         entries, skipped_pickups = parse_list_entries(client, args.min_year, args.max_year)
+        entries = [e for e in entries if e["show_id"] not in black_show_ids]
         if args.limit is not None and args.limit >= 0:
             entries = entries[: args.limit]
         print(f"  共获取有效乘用车记录 {len(entries)} 条，跳过皮卡 {len(skipped_pickups)} 条。")
@@ -1110,10 +1125,11 @@ def main() -> None:
             ]
             car["referenceLinks"] = new_ciasi_links + non_ciasi_links
             car["dataSourceType"] = "official-tested"
-            car["verifiedAt"] = today_iso
-            car["safetyTags"] = sync_ciasi_tags(
-                car.get("safetyTags", []), new_ciasi_tests[0].get("summary")
-            )
+            car["syncedAt"] = today_iso
+            if car.get("verificationStatus") != "community-verified":
+                car["safetyTags"] = sync_ciasi_tags(
+                    car.get("safetyTags", []), new_ciasi_tests[0].get("summary")
+                )
             old_sum = old_ciasi[0].get("summary") if old_ciasi else None
             new_sum = new_ciasi_tests[0].get("summary")
             updated_existing.append(f"{cid} ({car['model']}): {old_sum} -> {new_sum}")
@@ -1140,7 +1156,7 @@ def main() -> None:
                         "C-IASI 2020/2023版规程暂无该车系实测记录（已清理早期未核验占位数据），"
                         "当前参数基于公开白车身与在售配置表整理。"
                     )
-                car["verifiedAt"] = today_iso
+                car["syncedAt"] = today_iso
                 cleaned_existing.append(f"{cid} ({car['model']}): 清理未核验 C-IASI {old_sum}")
 
     # 分组剩余未匹配的新车型（按规范化后的 (brand, model) 合并跨年重复）
@@ -1150,6 +1166,8 @@ def main() -> None:
         if sid in matched_show_ids or sid not in detail_by_show_id:
             continue
         brand, model = normalize_brand_and_model(entry["raw_brand"], entry["raw_model"])
+        if (brand, model) in black_models:
+            continue
         grouped_new.setdefault((brand, model), []).append((entry, detail_by_show_id[sid]))
 
     new_cars: list[dict[str, Any]] = []
@@ -1164,6 +1182,8 @@ def main() -> None:
         items_sorted = sorted(items, key=lambda x: (x[0]["year"], x[0]["show_id"]), reverse=True)
         latest_year = items_sorted[0][0]["year"]
         car_id, code = build_slug_id_and_code(brand, model, latest_year, used_ids)
+        if car_id in black_ids:
+            continue
         new_cars.append(build_new_car(car_id, code, brand, model, items_sorted, today_iso))
 
     merged_cars = existing_cars + new_cars

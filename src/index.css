@@ -53,6 +53,11 @@
   --consensus-warning-fg: #7F1D1D;
   --consensus-warning-pill-bg: #FEE2E2;
 
+  --consensus-pending-bar: #64748B;
+  --consensus-pending-bg: #F1F5F9;
+  --consensus-pending-fg: #334155;
+  --consensus-pending-pill-bg: #E2E8F0;
+
   /* 数据来源印记徽章 */
   --source-official-bg: #DCFCE7;
   --source-official-fg: #14532D;

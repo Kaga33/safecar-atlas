@@ -31,10 +31,14 @@
 | `src/components/CompareDock.tsx` | 底部悬浮已选对比栏（1–3 台） |
 | `src/components/CompareModal.tsx` | 多车横向 PK 弹窗（含群内共识、前/后排安全带对比、移动端 3 车双向横滑） |
 | `public/images/cars/` | 本地实车左前 45° 白底官图存放目录（WebP / PNG） |
+| `public/images/evidence/<car-id>/` | 审核通过的群友实拍/白车身证据图（去水印、去 EXIF、转 WebP，详情抽屉缩略图+Lightbox 展示） |
 | `scripts/sync_ciasi.py` | C-IASI 中保研 2020/2023 版规程自动化采集、去重合并与精准报告链接校验脚本 |
 | `scripts/sync_cncap.py` | C-NCAP 2021/2024 版规程自动化采集与多机构合并脚本 |
 | `scripts/sync_overseas.py` | Euro-NCAP 与 IIHS（2023–2026 年国内在售车型）海外实测采集与国产差异警示合并脚本 |
 | `scripts/fetch_car_images.py` | 实车官图增量抓取脚本（有驾主源 + Bing 备用，支持 `--delay-min`/`--delay-max` 与每 15 台检查点回写） |
+| `scripts/discontinued_blacklist.json` | 国内已停售/品牌退市/换代淘汰旧款黑名单，同步与验收脚本自动跳过 |
+| `scripts/import_survey_csv.py` | 腾讯问卷原始导出 CSV 解析、同人/同车合并去重、`=Hyperlink` 提取与歧义提醒脚本 |
+| `scripts/validate_cars.py` | 全库四组硬性验收脚本（`npm.cmd run validate`） |
 | `edgeone.json` | EdgeOne Pages 构建命令、输出目录 `dist`、SPA 回退重写与缓存/安全响应头配置 |
 
 ---
@@ -54,7 +58,11 @@
 | `silhouette` | `SilhouetteVariant` | 否 | 蓝图精细轮廓：`'sedan'` \| `'fastback'` \| `'shooting-brake'` \| `'hatchback'` \| `'suv'` \| `'mpv'` |
 | `dataSourceType` | `DataSourceType` | 是 | `'official-tested'`（权威实测）\| `'trim-inferred'`（同系配置推演）\| `'community-untested'`（群友共创 · 暂无实测） |
 | `dataSourceNote` | `string` | 否 | `trim-inferred` 或 `community-untested` 建议填写，说明推演依据或拆车/白车身资料来源 |
-| `verifiedAt` | `string` | 是 | **严格使用 `YYYY-MM-DD` 格式**（如 `"2026-12-07"`），卡片展示为 `2026.12 核验` 并用于「最新核验日期」排序 |
+| `verificationStatus` | `VerificationStatus` | 是 | `'community-verified'`（群友/人工已核验，默认首屏展示）\| `'unverified'`（待核验底表，默认折叠进底部加载更多） |
+| `verificationSource` | `VerificationSource` | 否 | `'community-submission'`（群友提交核验）\| `'maintainer-verified'`（站长核验）\| `'script-sync'`（仅脚本抓取） |
+| `pinPriority` | `number` | 否 | 手动置顶权重（默认 `0`），数值越大在默认推荐序越靠前 |
+| `syncedAt` | `string` | 否 | 脚本最后同步日期（`YYYY-MM-DD`） |
+| `verifiedAt` | `string` | 否 | **仅已核验车型填写**，严格使用 `YYYY-MM-DD` 格式，卡片展示为 `2026.12 核验`；未核验车型禁止填写，前端展示 `待核验` |
 | `price` | `PriceInfo` | 是 | 指导价上下限、参考落地价上下限（万元）、`note` 与可选 `quotes[]` 行情线索 |
 | `safetyTags` | `SafetyTagId[]` | 是 | 客观硬核筛选标签数组（见下表） |
 | `keywords` | `string[]` | 是 | 搜索别名、英文代号与俗称 |
@@ -62,7 +70,8 @@
 | `hardware` | `SafetyHardware` | 是 | 含 `airbags`、`seatbelts`（`front`/`rear`）、`bodyStructure`、`activeSafety`、`batterySafety`（纯燃油填 `null`） |
 | `groupAdvice` | `GroupAdvice` | 是 | 含 `oneLiner`、`consensusLevel`、`recommendedTrim`、`highlights[]`、`pitfalls[]` |
 | `referenceLinks` | `ReferenceLink[]` | 是 | 精准溯源链接数组（详情页底部渲染为外链按钮组） |
-| `contributors` | `string[]` | 否 | 群友数据共创者署名列表（如 `["@杭州奶爸老林"]`） |
+| `evidenceImages` | `EvidenceImage[]` | 否 | 群友实拍/白车身证据图（`url`、一句话 `caption`、可选 `category` 与 `source`），仅详情抽屉展示并支持 Lightbox 放大 |
+| `contributors` | `ContributorRecord[]` | 否 | 群友数据共创者结构化署名列表（`{ name, items[], date? }`），支持同一车型多人按各自贡献模块署名 |
 
 ### 2.2 核心枚举合法取值
 - **群内共识 `consensusLevel`**：
@@ -70,6 +79,7 @@
   - `'reliable'` → `稳妥推荐`
   - `'caution-low-trim'` → `慎选低配`
   - `'warning'` → `避坑预警`
+  - `'pending-review'` → `待核验`（中性灰徽章，所有 `unverified` 底表车型强制使用此项）
 - **客观硬核标签 `safetyTags`**：
   - `'ciasi-core-all-g'`（中保研全G）、`'ciasi-all-g-plus'`（三项全G+）、`'safety-parity'`（全系安全平权）、`'rear-pretensioner'`（后排预紧安全带）、`'high-strength-steel-80'`（高强钢铝>80%）、`'standard-curtain-airbag'`（标配侧气帘）、`'standard-center-airbag'`（标配中置气囊）、`'standard-aeb'`（全系标配AEB）
 - **测试机构 `agency` 与评分制**：
@@ -196,7 +206,17 @@
     { "label": "C-IASI 官方测评页面", "url": "https://www.ciasi.org.cn/products/show-<id>.html", "type": "ciasi" },
     { "label": "官方参数配置表", "url": "https://example.com", "type": "official-spec" }
   ],
-  "contributors": ["@贡献者昵称"]
+  "evidenceImages": [
+    {
+      "url": "/images/evidence/example-suv-2026/01-biw.webp",
+      "caption": "白车身钢材分布图说明",
+      "category": "body-structure",
+      "source": "@贡献者昵称 提交"
+    }
+  ],
+  "contributors": [
+    { "name": "@贡献者昵称", "items": ["安全带核验", "白车身图"], "date": "2026-12-07" }
+  ]
 }
 ```
 
@@ -245,7 +265,15 @@
 
 ## 5. 核心前端逻辑与避坑约定
 
-1. **默认排序规则**：`sortBy: 'default'` 按 `src/data/cars.json` 中 `cars` 数组的自然顺序排列，新增主推/重点标杆车型请直接放到数组靠前位置。
+1. **默认推荐序权重规则**：`sortBy: 'default'` 采用确定性分层排序（不再单纯依赖 JSON 顺序）：
+   - 第一层（核验与共创层级）：`community-verified` 且来源为 `community-submission` 或含真实 `contributors`（最高） > 其他 `community-verified`（次之） > `unverified`（垫底）；
+   - 第二层：`pinPriority` 降序 → `CONSENSUS_WEIGHT[consensusLevel]` 降序 → `verifiedAt` 降序 → `cars.json` 原始索引升序。
+2. **未核验车型默认折叠机制**：
+   - 首屏默认只展示 `verificationStatus === 'community-verified'` 车型（按 `PAGE_SIZE = 24` 分页）；
+   - 页面底部【加载更多】区域统一承担折叠 `unverified` 底表职责（支持展开 +24 台、展开全部与一键收起）；
+   - 当用户检索词仅命中待核验底表时，空状态提示「已核验车型中暂无匹配 · 待核验底表中找到 N 台」并提供一键展开。
+3. **跨年款安全减配维护约定**：同一白车身车系跨年款出现安全配置减配（如零跑 C10 25 款起取消后排预紧），单车系保留一张主卡片并按**当前在售最新款**标注硬件与标签，同时在安全带备注与避坑指南写明送测年款与减配差异；不同白车身车系（如朗逸 Pro / 朗逸新锐）各自独立建卡。
+4. **国内停售黑名单（`scripts/discontinued_blacklist.json`）**：品牌退市、长期停产停售或已被新代替换的旧款列入黑名单，三大机构同步脚本与 `validate_cars.py` 均强制跳过/拦截，防止已清理车型回流。
 2. **多机构主成绩选择优先级**：`getPrimaryCrashTest` 按 `C-IASI → C-NCAP → IIHS → Euro-NCAP` 优先展示，同机构按 `testYear` 降序。
 3. **DLT 同义词检索约定**：`matchesQuery` 仅对 `front.dlt === 'yes'` 或 `rear.dlt === 'yes'` 的车型注入 `配备 DLT`，避免“无 DLT”误命中 `DLT` / `动态锁舌` 搜索。
 4. **URL 直达与对比持久化**：
@@ -259,17 +287,44 @@
 
 ---
 
-## 6. 新对话修改与提交前必检清单
+## 6. 腾讯问卷纠错/补录工作流与四组硬性验收标准
 
-1. 若改动涉及界面样式、颜色变量或组件结构，先阅读 [DESIGN.md](./DESIGN.md)，改完运行：
+### 6.1 腾讯问卷纠错/补录标准操作（防重复、防错车、防脑补）
+1. **源头带 ID**：群友从详情抽屉点击「本车纠错 / 补录（自动带ID）」时，自动复制 `[车安图鉴纠错] ID: <car.id> | <品牌> <车型>` 并打开问卷。
+2. **必须导出「原始数据 CSV」**：从腾讯问卷后台「回收数据 → 导出原始数据」下载 CSV（勿用统计分析导出，否则丢失附件图片超链接与单条提交类型），放入已加入 `.gitignore` 的 `inbox/` 目录。
+3. **先跑解析去重脚本再审核落盘**：
    ```bash
-   python C:\Users\Administrator\.gemini\config\skills\oil-ui-pro\scripts\check_design_md.py DESIGN.md
+   python scripts/import_survey_csv.py inbox/<导出文件>.csv
    ```
-2. 每次增删或修改 `src/data/cars.json` 或代码后，必须运行构建与类型检查：
-   ```bash
-   npm.cmd run build
-   ```
-3. 若新增了实车图或调整了交互组件，启动 `npm.cmd run dev` 在 **桌面端 `1440×900`** 与 **移动端 `390×844`** 实测确认：无横向溢出、白底图正片叠底融合干净、抽屉与 PK 弹窗操作正常。
-4. **线上发布与配置校验（EdgeOne Pages）**：
-   - 当前生产站点托管在 EdgeOne Pages（国际站 Global 不含中国大陆免备案区），绑定域名 `https://www.safecar.dpdns.org`（DigitalPlat DNS CNAME 接入，已开启强制 HTTPS），并已关联 GitHub `main` 分支——**推送至 `origin/main` 即自动触发云端重新构建上线**。
-   - 若修改了 `edgeone.json`，提交前须执行 `edgeone.cmd validate` 确认输出 `none error in configuration file`。
+   脚本自动按 `(规范化车型, 群内昵称)` 合并同一位群友的追补图片/重复提交，自动解压同目录下附件 `.zip` 按 `<编号>_*` 配对图片，并标注缺失项（如未提 DLT、未提指导价、未明确 AEB 或年款/配置差异）。确认变更清单后再写入 `cars.json` 与 `public/images/evidence/<car-id>/`（去水印、裁除多余 App 界面、去 EXIF 转 WebP）。
+4. **歧义绝不脑补，审核完自动清理临时素材**：
+   - 未写明 DLT 的统一填 `"unknown"`；未写明 AEB 标配或指导价的按 `false` / `0` 并在备注写明「待核实/待补充」。
+   - 入库并核验完成后，运行：
+     ```bash
+     python scripts/import_survey_csv.py --cleanup
+     ```
+     自动清理 `inbox/` 中的原始 CSV（含 IP/UA 隐私）、ZIP 与解压原图，仅保留 `inbox/.processed_ids.json` 防止下次重复拉取。
+
+### 6.2 发布前四组硬性验收标准（`npm.cmd run validate`）
+每次修改 `src/data/cars.json`、同步脚本或前端代码后，必须全部满足以下四组验收标准（由 `scripts/validate_cars.py` 自动检查）：
+
+1. **核验可见性与防误导红线**：
+   - 首屏默认仅展示 `verificationStatus === 'community-verified'` 车型；`unverified` 车型必须折叠在底部加载区，且强制 `consensusLevel === 'pending-review'`、禁止填写 `verifiedAt`；
+   - `community-verified` 车型必须具备合法 `verifiedAt`、`consensusLevel !== 'pending-review'`、`airbags.baseCount > 0`、前后排安全带均非 `待核实`、`oneLiner` 不含脚本占位语「待群友补充」，且无建站占位署名。
+2. **默认推荐序权重红线**：
+   - `sortBy === 'default'` 下所有 `community-verified` 严格排在 `unverified` 前；`community-submission` / 含真实贡献者车型严格优先于其他已核验车型。
+3. **跨字段语义一致性红线**：
+   - 后排安全带含「预紧」 ↔ `safetyTags` 必含 `rear-pretensioner`；有后排预紧时文案禁止矛盾出现「无预紧」（明确标注他款减配除外）；
+   - `baseCount < testedCount` 禁止挂 `safety-parity`；`curtainStandard === false` 禁止挂 `standard-curtain-airbag`；`crashTests` 为空禁止挂 `ciasi-*`；海外机构必须填写 `domesticDiffNote`；禁止机构首页 URL 与黑名单停售车回流。
+4. **构建与视觉验收清单**：
+   - 若改动界面样式、颜色变量或组件结构，先阅读 [DESIGN.md](./DESIGN.md)，改完运行：
+     ```bash
+     python C:\Users\Administrator\.gemini\config\skills\oil-ui-pro\scripts\check_design_md.py DESIGN.md
+     ```
+   - 每次修改数据或代码后，依次运行：
+     ```bash
+     npm.cmd run validate
+     npm.cmd run build
+     ```
+   - 若调整了交互组件或新增实车图，启动 `npm.cmd run dev` 在 **桌面端 `1440×900`** 与 **移动端 `390×844`** 实测确认：无横向溢出、折叠底表与抽屉/PK 弹窗操作正常。
+   - **线上发布（EdgeOne Pages）**：推送至 `origin/main` 自动触发云端构建；若修改 `edgeone.json`，提交前执行 `edgeone.cmd validate` 确认无报错。

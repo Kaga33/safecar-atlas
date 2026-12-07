@@ -45,6 +45,13 @@ export const CONSENSUS_META: Record<
     textColor: 'var(--consensus-warning-fg)',
     pillBg: 'var(--consensus-warning-pill-bg)',
   },
+  'pending-review': {
+    label: CONSENSUS_LABELS['pending-review'],
+    barColor: 'var(--consensus-pending-bar)',
+    bgColor: 'var(--consensus-pending-bg)',
+    textColor: 'var(--consensus-pending-fg)',
+    pillBg: 'var(--consensus-pending-pill-bg)',
+  },
 };
 
 export const DATA_SOURCE_META: Record<

@@ -6,13 +6,14 @@
 
 ## 核心能力
 
-- **去主观打分**：用四级「群内共识徽章」（安全标杆 / 稳妥推荐 / 慎选低配 / 避坑预警）与客观硬核标签替代主观打分。
-- **四大机构全量覆盖与大列表优化**：内置 190 台乘用车实测/硬件档案（覆盖 `C-IASI` 2020/2023 版、`C-NCAP` 2021/2024 版及 2023–2026 年国内在售车型的 `IIHS` / `Euro-NCAP`），支持 24 台/页渐进加载与全量展开。
+- **去主观打分与核验闸门**：用「群内共识徽章」（安全标杆 / 稳妥推荐 / 慎选低配 / 避坑预警 / 待核验）与客观硬核标签替代主观打分；默认仅展示**群友/人工已核验车型**，未核验底表车型标中性灰「待核验」并折叠进底部加载区（搜索命中时可一键展开）。
+- **四大机构覆盖与停售清理**：收录 156 台国内在售乘用车档案（已清理退市/停售及换代淘汰旧款并建立黑名单防回流，覆盖 `C-IASI` 2020/2023 版、`C-NCAP` 2021/2024 版及 2023–2026 年国内在售车型的 `IIHS` / `Euro-NCAP`），支持 24 台/页渐进加载。
+- **默认推荐序权重**：群友提交核验车型默认权重最高，其次为站长核验车型，未核验底表垫底；同层按置顶权重、共识等级与核验日期稳定排序。
 - **来源印记与未测车型支持**：区分「权威实测」「同系配置推演」「群友共创 · 暂无实测」，未测车型自动切换为硬件参数聚焦态。
 - **多机构切换与海外差异警示**：支持 `C-IASI`、`C-NCAP`、`IIHS`、`Euro-NCAP` 多机构报告 Tab 切换；`IIHS` / `Euro-NCAP` 自动叠加海外版国产差异警示。
-- **约束安全带独立模块**：详情抽屉与多车 PK 矩阵均严格按「前排 / 后排」分开对比约束类型与 `DLT` 动态锁舌。
+- **约束安全带独立模块与证据图预览**：详情抽屉与多车 PK 矩阵严格按「前排 / 后排」分开对比约束类型与 `DLT` 动态锁舌；详情抽屉支持展示群友实拍/白车身证据图（点击全屏 Lightbox 放大）与按人分项的贡献者署名。
 - **实车图正片叠底与工程蓝图兜底**：`public/images/cars/` 白底左前 45° 官图自动融入冷灰工程方格底纹，缺图时降级为正交车身蓝图线稿。
-- **行情线索、核验日期与共创入口**：展示 `verifiedAt` 核验日期、可折叠群内匿名行情线索、多溯源按钮组及顶栏「提交车型 / 纠错」外链入口。
+- **快捷纠错闭环**：详情抽屉提供「本车纠错 / 补录（自动带ID）」入口；后台原始 CSV 与附件 ZIP 可通过 `scripts/import_survey_csv.py` 自动去重配对并在审核入库后一键清理。
 
 ## 项目规范文档
 
@@ -23,13 +24,15 @@
 
 ```bash
 npm install
-npm run dev     # 本地预览（Windows PowerShell 使用 npm.cmd）
-npm run build   # TypeScript 严格校验并生成 dist/ 纯静态产物
+npm run dev       # 本地预览（Windows PowerShell 使用 npm.cmd）
+npm run validate  # 四组数据与核验闸门验收脚本
+npm run build     # TypeScript 严格校验并生成 dist/ 纯静态产物
 ```
 
 ## 日常维护与数据录入
 
-- **增删与批量同步数据**：编辑 [src/data/cars.json](./src/data/cars.json)，数据结构严格受 [src/types/car.ts](./src/types/car.ts) 约束；批量同步官方测评数据可运行 `python scripts/sync_ciasi.py`、`python scripts/sync_cncap.py`、`python scripts/sync_overseas.py`（完整字段模板与防幻觉规则见 [DEVELOPMENT.md](./DEVELOPMENT.md)）。
+- **增删与批量同步数据**：编辑 [src/data/cars.json](./src/data/cars.json)，数据结构严格受 [src/types/car.ts](./src/types/car.ts) 约束；批量同步官方测评数据可运行 `python scripts/sync_ciasi.py`、`python scripts/sync_cncap.py`、`python scripts/sync_overseas.py`（均自动跳过 [scripts/discontinued_blacklist.json](./scripts/discontinued_blacklist.json) 停售黑名单；完整字段模板、问卷 CSV 去重入库与四组验收标准见 [DEVELOPMENT.md](./DEVELOPMENT.md)）。
+- **问卷纠错解析与清理**：将腾讯问卷原始导出 CSV 与附件 ZIP 放入 `inbox/`，运行 `python scripts/import_survey_csv.py inbox/<file>.csv --mark-processed`，审核入库后执行 `python scripts/import_survey_csv.py --cleanup` 清理原始文件与隐私字段。
 - **实车白底官图**：将左前 45° 纯白底图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），填 `null` 或加载失败时自动降级为工程蓝图；也可直接运行 `python scripts/fetch_car_images.py` 从有驾（备用 Bing）增量抓取并转为白底 WebP（支持 `--limit N`、`--delay-min`/`--delay-max` 与 `--force`）。
 - **提交/纠错表单外链**：统一在 [src/config/links.ts](./src/config/links.ts) 中修改 `SUBMISSION_FORM_URL`。
 

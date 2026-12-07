@@ -15,7 +15,7 @@
 - 表面与线框：`--bg-canvas` 只作全页底色，`--bg-surface` 用于卡片、顶栏与浮层，`--bg-subtle` 用于参数槽与表头，`--border-default` 与 `--border-subtle` 负责 1px 发丝分隔（Agent 推断）
 - 文字与强调：`--text-primary`、`--text-secondary`、`--text-muted` 承担三级信息层级；`--accent`（工程蓝）与 `--accent-soft` 只用于激活筛选、对比主按钮、提交纠错入口、详情入口与聚焦环（Agent 推断）
 - 评级徽章角色：`--grade-g-plus-bg` 配合 `--grade-g-plus-border` 金框与 `--grade-g-plus-fg` 表示 `G+`，`--grade-g-bg`、`--grade-a-bg`、`--grade-m-bg`、`--grade-p-bg` 与 `--grade-na-bg` 各自配对高对比文字色（用户确认）
-- 群内共识色条：`--consensus-benchmark-bar`、`--consensus-reliable-bar`、`--consensus-caution-bar`、`--consensus-warning-bar` 配合对应 `--consensus-*-bg`、`--consensus-*-fg` 与 `--consensus-*-pill-bg`，仅用左侧 3px 实线或徽章传递群内共识等级，严禁使用主观 0–100 打分（用户确认）
+- 群内共识色条：`--consensus-benchmark-bar`、`--consensus-reliable-bar`、`--consensus-caution-bar`、`--consensus-warning-bar`、`--consensus-pending-bar` 配合对应 `--consensus-*-bg`、`--consensus-*-fg` 与 `--consensus-*-pill-bg`，仅用左侧 3px 实线或徽章传递群内共识等级（含中性灰「待核验」），严禁使用主观 0–100 打分（用户确认）
 - 数据来源印记与警示角色：`--source-official-bg`/`--source-official-fg`（权威实测绿标）、`--source-inferred-bg`/`--source-inferred-fg`（同系配置推演蓝标）、`--source-untested-bg`/`--source-untested-fg`（群友共创·暂无实测紫标）；海外差异警示使用 `--overseas-warn-bar`/`--overseas-warn-bg`/`--overseas-warn-fg`；未测车型占位条使用 `--untested-bar`/`--untested-bg`/`--untested-fg`（用户确认）
 - 字体层级：中文使用 `--font-sans` 无衬线黑体栈，数字与代号使用 `--font-mono`；车名 17px Bold、价格 15px Bold、正文与共识提示 14px（行高 1.55）、辅助与标签 12–13px，全站最小字号不低于 12px（Agent 推断）
 - 形状与表面：卡片与抽屉圆角 4px，评级徽章、共识徽章与筛选项圆角 2px；普通卡片使用顶缘 3px 识别条加轻投影轮廓，避免网格内多卡边框过重（Agent 推断）
@@ -48,7 +48,8 @@
 - 2026-12-07：支持多机构碰撞成绩（`C-IASI`、`C-NCAP`、`IIHS`、`Euro-NCAP`）Tab 切换，海外成绩强制显示「海外版成绩 · 请核对国产版差异」警示条与 `domesticDiffNote`（用户确认）
 - 2026-12-07：硬件区与多车 PK 新增前/后排分开的「约束安全带配置」（约束类型、`DLT 动态锁舌` 与备注）（用户确认）
 - 2026-12-07：顶栏右侧新增集中外链入口「提交车型 / 纠错」，搜索框屏蔽浏览器原生清除图标仅保留自定义清除按钮且 390px 占位文案不截断（用户确认）
-- 2026-12-07：全库批量扩展至四大机构实测 190 台车型，采用 24 台/页渐进分页条（1px 线框、`rounded-[2px]`、`tabular-nums`，无渐变）并将 C-NCAP/Euro-NCAP 星级与 IIHS 奖项徽章纳入统一语义色体系（用户确认）
+- 2026-12-07：全库批量扩展至四大机构实测，采用 24 台/页渐进分页条（1px 线框、`rounded-[2px]`、`tabular-nums`，无渐变）并将 C-NCAP/Euro-NCAP 星级与 IIHS 奖项徽章纳入统一语义色体系（用户确认）
+- 2026-12-07：新增群友核验闸门（`verificationStatus`）与默认推荐序分层权重（群友核验最高）；未核验底表车型强制标中性灰「待核验」并默认折叠进底部【加载更多】控制栏，详情抽屉提供「本车纠错 / 补录（自动带ID）」入口，并支持紧凑证据图网格（点击全屏 Lightbox 放大）与按人分项的贡献者署名（用户确认）
 
 ## 不要做
 - 禁止使用 0–100 主观推荐度数字打分，统一使用群内共识分级与客观硬核标签（用户确认）

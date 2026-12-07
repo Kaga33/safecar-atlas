@@ -24,6 +24,14 @@ from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
+BLACKLIST_JSON = ROOT / "scripts" / "discontinued_blacklist.json"
+
+
+def load_blacklist_ids() -> set[str]:
+    if not BLACKLIST_JSON.exists():
+        return set()
+    raw = json.loads(BLACKLIST_JSON.read_text(encoding="utf-8"))
+    return set(raw.get("carIds", []))
 
 EN_LIST_API = "https://www.euroncap.com/api/CarListRoute"
 IIHS_BASE = "https://www.iihs.org"
@@ -524,7 +532,8 @@ def main() -> None:
     agencies = {a.strip().lower() for a in args.agencies.split(",") if a.strip()}
     catalog = json.loads(CARS_JSON.read_text(encoding="utf-8"))
     cars: list[dict[str, Any]] = catalog["cars"]
-    by_id = {c["id"]: c for c in cars}
+    black_ids = load_blacklist_ids()
+    by_id = {c["id"]: c for c in cars if c["id"] not in black_ids}
     today_iso = datetime.date.today().isoformat()
 
     en_updated: list[str] = []
@@ -606,12 +615,13 @@ def main() -> None:
                 other_links.insert(spec_idx, new_link)
                 car["referenceLinks"] = other_links
 
-                if car.get("dataSourceType") == "community-untested":
-                    car["dataSourceType"] = "trim-inferred"
-                    car["dataSourceNote"] = (
-                        "国内暂缺最新官方碰撞实测，当前引入同系欧规 Euro-NCAP 报告作参考；购车前请务必核对国内高低配安全配置差异。"
-                    )
-                car["verifiedAt"] = today_iso
+                if car.get("verificationStatus") != "community-verified":
+                    if car.get("dataSourceType") == "community-untested":
+                        car["dataSourceType"] = "trim-inferred"
+                        car["dataSourceNote"] = (
+                            "国内暂缺最新官方碰撞实测，当前引入同系欧规 Euro-NCAP 报告作参考；购车前请务必核对国内高低配安全配置差异。"
+                        )
+                car["syncedAt"] = today_iso
                 ns = rec["ncapScores"]
                 en_updated.append(
                     f"{cid} ({car['model']}): {rec['testYear']} {ns['stars']}★ ({ns['occupantRate']}%/{ns['pedestrianRate']}%/{ns['activeSafetyRate']}%)"
@@ -669,10 +679,11 @@ def main() -> None:
                 other_links.insert(spec_idx, new_link)
                 car["referenceLinks"] = other_links
 
-                if car.get("dataSourceType") == "community-untested":
-                    car["dataSourceType"] = "official-tested"
-                    car.pop("dataSourceNote", None)
-                car["verifiedAt"] = today_iso
+                if car.get("verificationStatus") != "community-verified":
+                    if car.get("dataSourceType") == "community-untested":
+                        car["dataSourceType"] = "official-tested"
+                        car.pop("dataSourceNote", None)
+                car["syncedAt"] = today_iso
                 sm = rec["iihsSummary"]
                 iihs_updated.append(
                     f"{cid} ({car['model']}): {rec['testYear']} {sm['award']} ({sm['smallOverlapFront']}/{sm['moderateOverlapFront']}/{sm['sideImpact']}/{sm['crashPrevention']})"

@@ -20,10 +20,21 @@ export type SilhouetteVariant =
 export type TestAgency = 'C-IASI' | 'C-NCAP' | 'IIHS' | 'Euro-NCAP';
 
 /** 群内共识分级 */
-export type ConsensusLevel = 'benchmark' | 'reliable' | 'caution-low-trim' | 'warning';
+export type ConsensusLevel =
+  | 'benchmark'
+  | 'reliable'
+  | 'caution-low-trim'
+  | 'warning'
+  | 'pending-review';
 
 /** 数据来源印记 */
 export type DataSourceType = 'official-tested' | 'trim-inferred' | 'community-untested';
+
+/** 群友核验状态 */
+export type VerificationStatus = 'community-verified' | 'unverified';
+
+/** 核验来源渠道 */
+export type VerificationSource = 'community-submission' | 'maintainer-verified' | 'script-sync';
 
 /** 硬核安全筛选标签枚举 */
 export type SafetyTagId =
@@ -160,6 +171,29 @@ export type ReferenceLinkType =
   | 'official-spec'
   | 'other';
 
+/** 群友证据图分类 */
+export type EvidenceImageCategory =
+  | 'airbag'
+  | 'seatbelt'
+  | 'body-structure'
+  | 'spec-sheet'
+  | 'other';
+
+/** 群友实拍/白车身证据图 */
+export interface EvidenceImage {
+  url: string;
+  caption: string;
+  category?: EvidenceImageCategory;
+  source?: string;
+}
+
+/** 群友数据贡献署名（支持同一车型多位贡献者按模块署名） */
+export interface ContributorRecord {
+  name: string;
+  items: string[];
+  date?: string;
+}
+
 /** 精准多溯源链接 */
 export interface ReferenceLink {
   label: string;
@@ -290,8 +324,16 @@ export interface CarModel {
   dataSourceType: DataSourceType;
   /** 同系推演或暂无实测时的资料来源/配置差异说明 */
   dataSourceNote?: string;
-  /** 价格与参数核验日期（YYYY-MM-DD） */
-  verifiedAt: string;
+  /** 群友核验状态（未核验默认折叠在底表） */
+  verificationStatus: VerificationStatus;
+  /** 核验来源渠道（群友提交核验 / 站长核验 / 脚本同步） */
+  verificationSource?: VerificationSource;
+  /** 手动置顶权重（越大在默认推荐序越靠前，默认 0） */
+  pinPriority?: number;
+  /** 脚本最后同步日期（YYYY-MM-DD） */
+  syncedAt?: string;
+  /** 价格与参数核验日期（YYYY-MM-DD，仅已核验车型填写） */
+  verifiedAt?: string;
   /** 价格信息 */
   price: PriceInfo;
   /** 客观硬核安全筛选标签 */
@@ -306,8 +348,10 @@ export interface CarModel {
   groupAdvice: GroupAdvice;
   /** 精准多溯源链接 */
   referenceLinks: ReferenceLink[];
-  /** 群友共创贡献者署名 */
-  contributors?: string[];
+  /** 实拍/白车身证据图（详情抽屉展示） */
+  evidenceImages?: EvidenceImage[];
+  /** 群友共创贡献者署名（含具体贡献项） */
+  contributors?: ContributorRecord[];
 }
 
 /** cars.json 顶层文档结构 */
@@ -346,6 +390,7 @@ export const CONSENSUS_LABELS: Record<ConsensusLevel, string> = {
   reliable: '稳妥推荐',
   'caution-low-trim': '慎选低配',
   warning: '避坑预警',
+  'pending-review': '待核验',
 };
 
 export const CONSENSUS_WEIGHT: Record<ConsensusLevel, number> = {
@@ -353,6 +398,12 @@ export const CONSENSUS_WEIGHT: Record<ConsensusLevel, number> = {
   reliable: 3,
   'caution-low-trim': 2,
   warning: 1,
+  'pending-review': 0,
+};
+
+export const VERIFICATION_LABELS: Record<VerificationStatus, string> = {
+  'community-verified': '群友核验',
+  unverified: '待核验底表',
 };
 
 export const DATA_SOURCE_LABELS: Record<DataSourceType, string> = {
@@ -380,6 +431,14 @@ export const REFERENCE_LINK_TYPE_LABELS: Record<ReferenceLinkType, string> = {
   teardown: '拆车实测',
   'official-spec': '官方配置表',
   other: '参考资料',
+};
+
+export const EVIDENCE_CATEGORY_LABELS: Record<EvidenceImageCategory, string> = {
+  airbag: '气囊/气帘',
+  seatbelt: '安全带',
+  'body-structure': '白车身',
+  'spec-sheet': '配置表',
+  other: '实拍资料',
 };
 
 export const DLT_LABELS: Record<DltStatus, string> = {

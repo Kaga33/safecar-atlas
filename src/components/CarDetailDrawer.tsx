@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { SUBMISSION_FORM_URL } from '../config/links';
 import {
   BODY_LABELS,
   ENERGY_LABELS,
+  EVIDENCE_CATEGORY_LABELS,
   REFERENCE_LINK_TYPE_LABELS,
   SAFETY_TAG_LABELS,
   type CarModel,
@@ -23,6 +25,7 @@ import {
   CloseIcon,
   CompareIcon,
   ExternalLinkIcon,
+  PlusSquareIcon,
   SeatbeltIcon,
   ShareIcon,
   ShieldIcon,
@@ -196,28 +199,52 @@ export function CarDetailDrawer({
   onToggleCompare,
 }: CarDetailDrawerProps) {
   const [copied, setCopied] = useState(false);
+  const [correctionCopied, setCorrectionCopied] = useState(false);
   const [activeAgencyIndex, setActiveAgencyIndex] = useState(0);
   const [quotesExpanded, setQuotesExpanded] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   useEffect(() => {
     setCopied(false);
+    setCorrectionCopied(false);
     setActiveAgencyIndex(0);
     setQuotesExpanded(false);
+    setLightboxIndex(null);
   }, [car?.id]);
+
+  const evidenceImages = car?.evidenceImages ?? [];
 
   useEffect(() => {
     if (!car) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (lightboxIndex !== null) {
+          setLightboxIndex(null);
+        } else {
+          onClose();
+        }
+        return;
+      }
+      if (lightboxIndex !== null && evidenceImages.length > 1) {
+        if (e.key === 'ArrowLeft') {
+          setLightboxIndex((idx) =>
+            idx === null ? null : (idx - 1 + evidenceImages.length) % evidenceImages.length,
+          );
+        } else if (e.key === 'ArrowRight') {
+          setLightboxIndex((idx) =>
+            idx === null ? null : (idx + 1) % evidenceImages.length,
+          );
+        }
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [car, onClose]);
+  }, [car, onClose, lightboxIndex, evidenceImages.length]);
 
   if (!car) return null;
 
@@ -297,7 +324,11 @@ export function CarDetailDrawer({
                     落地约 {car.price.referenceOtdMin.toFixed(1)}–{car.price.referenceOtdMax.toFixed(1)} 万
                   </span>
                 )}
-              <span className="text-[var(--text-muted)]">{formatVerifiedAt(car.verifiedAt)}</span>
+              <span className="text-[var(--text-muted)]">
+                {car.verificationStatus === 'community-verified'
+                  ? formatVerifiedAt(car.verifiedAt)
+                  : '待核验'}
+              </span>
             </div>
           </div>
           <button
@@ -312,6 +343,26 @@ export function CarDetailDrawer({
 
         {/* 唯一滚动正文区 */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-5">
+          {car.verificationStatus === 'unverified' && (
+            <div
+              data-testid="unverified-drawer-notice"
+              className="border-l-[3px] px-3.5 py-2.5 text-xs leading-relaxed space-y-1"
+              style={{
+                borderLeftColor: 'var(--overseas-warn-bar)',
+                backgroundColor: 'var(--overseas-warn-bg)',
+                color: 'var(--overseas-warn-fg)',
+              }}
+            >
+              <div className="font-bold flex items-center gap-1.5">
+                <AlertIcon className="w-4 h-4 shrink-0" />
+                <span>待核验底表车型 · 尚未经群友复核</span>
+              </div>
+              <p className="text-[var(--text-primary)]">
+                当前条目仅收录公开碰撞成绩或基础档案，低配气囊减配、前后排安全带预紧/DLT 及年款改动尚未经群友核验。欢迎使用下方「本车纠错 / 补录」协助完善。
+              </p>
+            </div>
+          )}
+
           {/* 1. 客观标签 + 价格核验与群内行情线索 */}
           <section className="space-y-2.5">
             {car.safetyTags.length > 0 && (
@@ -601,7 +652,11 @@ export function CarDetailDrawer({
                 </span>
                 <span className="font-mono-num text-xs font-semibold text-[var(--text-primary)]">
                   {hardware.airbags.testedCount > 0
-                    ? `入门版 ${hardware.airbags.baseCount} 个 / 送测版 ${hardware.airbags.testedCount} 个`
+                    ? car.crashTests.length === 0
+                      ? hardware.airbags.baseCount === hardware.airbags.testedCount
+                        ? `全系 ${hardware.airbags.baseCount} 个`
+                        : `入门版 ${hardware.airbags.baseCount} 个 / 高配 ${hardware.airbags.testedCount} 个`
+                      : `入门版 ${hardware.airbags.baseCount} 个 / 送测版 ${hardware.airbags.testedCount} 个`
                     : '未知（待核实）'}
                 </span>
               </div>
@@ -729,12 +784,82 @@ export function CarDetailDrawer({
             )}
           </section>
 
-          {/* 5. 精准多溯源报告与资料链接 */}
-          {car.referenceLinks.length > 0 && (
-            <section className="space-y-2.5">
-              <h3 className="text-sm font-bold text-[var(--text-primary)] pb-1 border-b border-[var(--border-subtle)]">
-                数据溯源与官方报告
+          {/* 4.5 实拍与白车身证据图（点击放大） */}
+          {evidenceImages.length > 0 && (
+            <section data-testid="evidence-gallery" className="space-y-2.5">
+              <div className="flex items-baseline justify-between gap-2 pb-1 border-b border-[var(--border-subtle)]">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  实拍与白车身证据图（{evidenceImages.length} 张）
+                </h3>
+                <span className="text-xs text-[var(--text-muted)]">点击看大图</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {evidenceImages.map((img, idx) => (
+                  <button
+                    key={img.url}
+                    type="button"
+                    data-testid={`evidence-thumb-${idx}`}
+                    onClick={() => setLightboxIndex(idx)}
+                    className="group bg-[var(--bg-canvas)] rounded-[2px] overflow-hidden text-left hover:ring-1 hover:ring-[var(--accent)] transition-shadow cursor-pointer flex flex-col"
+                  >
+                    <div className="aspect-[16/10] w-full bg-white overflow-hidden flex items-center justify-center">
+                      <img
+                        src={img.url}
+                        alt={img.caption}
+                        loading="lazy"
+                        className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-150"
+                      />
+                    </div>
+                    <div className="p-2 space-y-1 flex-1 flex flex-col justify-between">
+                      {img.category && (
+                        <span className="self-start px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-medium leading-none">
+                          {EVIDENCE_CATEGORY_LABELS[img.category]}
+                        </span>
+                      )}
+                      <p className="text-xs text-[var(--text-primary)] leading-snug line-clamp-2">
+                        {img.caption}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 5. 精准多溯源报告与群友纠错 */}
+          <section className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[var(--border-subtle)]">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                数据溯源与群友纠错
               </h3>
+              <button
+                type="button"
+                data-testid="correct-car-button"
+                onClick={async () => {
+                  const tag = `[车安图鉴纠错] ID: ${car.id} | ${car.brand} ${car.model}`;
+                  const ok = await copyToClipboard(tag);
+                  if (ok) {
+                    setCorrectionCopied(true);
+                    window.setTimeout(() => setCorrectionCopied(false), 3000);
+                  }
+                  window.open(SUBMISSION_FORM_URL, '_blank', 'noopener,noreferrer');
+                }}
+                className="min-h-[36px] px-2.5 rounded-[2px] border border-[var(--accent)] bg-[var(--accent-soft)] hover:bg-[#BFDBFE] text-[var(--accent)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                {correctionCopied ? (
+                  <>
+                    <CheckIcon className="w-3.5 h-3.5" />
+                    <span>已复制车型ID并打开问卷</span>
+                  </>
+                ) : (
+                  <>
+                    <PlusSquareIcon className="w-3.5 h-3.5" />
+                    <span>本车纠错 / 补录（自动带ID）</span>
+                  </>
+                )}
+              </button>
+            </div>
+            {car.referenceLinks.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {car.referenceLinks.map((link) => (
                   <a
@@ -754,17 +879,50 @@ export function CarDetailDrawer({
                   </a>
                 ))}
               </div>
-            </section>
-          )}
+            ) : (
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                暂无公开机构溯源外链，点击「本车纠错 / 补录」按钮可自动复制本车 ID 并跳转纠错/补录问卷。
+              </p>
+            )}
+          </section>
 
-          {/* 6. 群友贡献者致谢 */}
+          {/* 6. 群友贡献者署名（按人列出具体贡献数据项） */}
           {car.contributors && car.contributors.length > 0 && (
-            <div className="pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)] leading-relaxed">
-              群友数据共创感谢：
-              <span className="text-[var(--text-secondary)] font-medium">
-                {car.contributors.join(' · ')}
-              </span>
-            </div>
+            <section
+              data-testid="contributor-credits"
+              className="pt-3 border-t border-[var(--border-subtle)] space-y-2 text-xs"
+            >
+              <div className="font-semibold text-[var(--text-secondary)]">
+                群友数据共创致谢
+              </div>
+              <ul className="space-y-1.5">
+                {car.contributors.map((contrib) => (
+                  <li
+                    key={`${contrib.name}-${contrib.date ?? ''}`}
+                    className="bg-[var(--bg-canvas)] px-2.5 py-2 rounded-[2px] flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="font-bold text-[var(--text-primary)] shrink-0">
+                        {contrib.name}
+                      </span>
+                      {contrib.items.map((item) => (
+                        <span
+                          key={item}
+                          className="px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                        >
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+                    {contrib.date && (
+                      <span className="font-mono-num text-[var(--text-muted)] shrink-0">
+                        {contrib.date}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
 
@@ -829,6 +987,92 @@ export function CarDetailDrawer({
           </button>
         </div>
       </div>
+
+      {/* 证据图全屏 Lightbox 放大查看 */}
+      {lightboxIndex !== null && evidenceImages[lightboxIndex] && (
+        <div
+          data-testid="evidence-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="证据图大图预览"
+          className="fixed inset-0 z-[60] bg-[#111418]/88 flex flex-col justify-between p-3 sm:p-6"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLightboxIndex(null);
+          }}
+        >
+          <div className="flex items-center justify-between gap-3 text-white">
+            <div className="flex items-center gap-2 text-xs font-mono-num">
+              <span className="px-2 py-0.5 rounded-[2px] bg-white/15">
+                {lightboxIndex + 1} / {evidenceImages.length}
+              </span>
+              {evidenceImages[lightboxIndex].category && (
+                <span className="px-2 py-0.5 rounded-[2px] bg-white/15 font-sans">
+                  {EVIDENCE_CATEGORY_LABELS[evidenceImages[lightboxIndex].category]}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              data-testid="close-lightbox"
+              aria-label="关闭大图预览"
+              onClick={() => setLightboxIndex(null)}
+              className="w-11 h-11 inline-flex items-center justify-center rounded-[2px] bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+            >
+              <CloseIcon className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div
+            className="flex-1 min-h-0 flex items-center justify-center gap-2 sm:gap-4 py-3"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setLightboxIndex(null);
+            }}
+          >
+            {evidenceImages.length > 1 && (
+              <button
+                type="button"
+                data-testid="lightbox-prev"
+                aria-label="上一张"
+                onClick={() =>
+                  setLightboxIndex(
+                    (lightboxIndex - 1 + evidenceImages.length) % evidenceImages.length,
+                  )
+                }
+                className="min-w-[44px] min-h-[44px] px-2.5 rounded-[2px] bg-white/15 hover:bg-white/25 text-white text-sm font-bold cursor-pointer shrink-0"
+              >
+                ←
+              </button>
+            )}
+
+            <img
+              src={evidenceImages[lightboxIndex].url}
+              alt={evidenceImages[lightboxIndex].caption}
+              className="max-h-[75dvh] max-w-[calc(100vw-140px)] sm:max-w-[82vw] object-contain bg-white rounded-[2px] shadow-2xl"
+            />
+
+            {evidenceImages.length > 1 && (
+              <button
+                type="button"
+                data-testid="lightbox-next"
+                aria-label="下一张"
+                onClick={() => setLightboxIndex((lightboxIndex + 1) % evidenceImages.length)}
+                className="min-w-[44px] min-h-[44px] px-2.5 rounded-[2px] bg-white/15 hover:bg-white/25 text-white text-sm font-bold cursor-pointer shrink-0"
+              >
+                →
+              </button>
+            )}
+          </div>
+
+          <div className="max-w-3xl w-full mx-auto bg-[#1B2028] border border-white/15 rounded-[2px] px-4 py-2.5 text-xs text-white/90 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+            <p className="leading-relaxed">{evidenceImages[lightboxIndex].caption}</p>
+            {evidenceImages[lightboxIndex].source && (
+              <span className="text-white/60 shrink-0">
+                来源：{evidenceImages[lightboxIndex].source}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

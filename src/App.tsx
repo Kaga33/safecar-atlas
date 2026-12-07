@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import rawCatalog from './data/cars.json';
 import type { CarCatalogData, CarModel, FilterState } from './types/car';
-import { DEFAULT_FILTERS, filterAndSortCars } from './utils/carFilters';
+import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from './utils/carFilters';
 import {
   loadSavedCompareIds,
   parseUrlState,
@@ -19,6 +19,7 @@ import { ResetIcon } from './components/Icons';
 const catalog = rawCatalog as CarCatalogData;
 const validCarIds = new Set(catalog.cars.map((c) => c.id));
 const carMap = new Map(catalog.cars.map((c) => [c.id, c]));
+const totalVerifiedCount = catalog.cars.filter(isVerifiedCar).length;
 const PAGE_SIZE = 24;
 
 export function App() {
@@ -33,12 +34,14 @@ export function App() {
       : loadSavedCompareIds(validCarIds),
   );
   const [compareModalOpen, setCompareModalOpen] = useState(initialUrl.compareOpen);
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [verifiedVisibleCount, setVerifiedVisibleCount] = useState(PAGE_SIZE);
+  const [unverifiedVisibleCount, setUnverifiedVisibleCount] = useState(0);
   const hasPushedOverlayRef = useRef(false);
 
-  // 筛选条件或排序变更时重置分页窗口，确保首屏响应流畅
+  // 筛选条件或排序变更时重置分页窗口并重新折叠待核验底表
   useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
+    setVerifiedVisibleCount(PAGE_SIZE);
+    setUnverifiedVisibleCount(0);
   }, [filters]);
 
   // 持久化已选对比车型，刷新页面不丢失
@@ -68,11 +71,34 @@ export function App() {
     [filters],
   );
 
-  const visibleCars = useMemo(
-    () => filteredCars.slice(0, visibleCount),
-    [filteredCars, visibleCount],
+  const verifiedFiltered = useMemo(
+    () => filteredCars.filter(isVerifiedCar),
+    [filteredCars],
   );
-  const remainingCount = Math.max(0, filteredCars.length - visibleCars.length);
+  const unverifiedFiltered = useMemo(
+    () => filteredCars.filter((car) => !isVerifiedCar(car)),
+    [filteredCars],
+  );
+
+  const visibleVerifiedCars = useMemo(
+    () => verifiedFiltered.slice(0, verifiedVisibleCount),
+    [verifiedFiltered, verifiedVisibleCount],
+  );
+  const visibleUnverifiedCars = useMemo(
+    () => unverifiedFiltered.slice(0, unverifiedVisibleCount),
+    [unverifiedFiltered, unverifiedVisibleCount],
+  );
+
+  const remainingVerifiedCount = Math.max(
+    0,
+    verifiedFiltered.length - visibleVerifiedCars.length,
+  );
+  const remainingUnverifiedCount = Math.max(
+    0,
+    unverifiedFiltered.length - visibleUnverifiedCars.length,
+  );
+  const hasAnyVisible =
+    visibleVerifiedCars.length > 0 || visibleUnverifiedCars.length > 0;
 
   const selectedCars = useMemo(
     () =>
@@ -139,10 +165,15 @@ export function App() {
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <HeaderBar totalCount={catalog.cars.length} updatedAt={catalog.updatedAt} />
+      <HeaderBar
+        verifiedCount={totalVerifiedCount}
+        totalCount={catalog.cars.length}
+        updatedAt={catalog.updatedAt}
+      />
 
       <FilterBar
         filters={filters}
+        verifiedResultCount={verifiedFiltered.length}
         resultCount={filteredCars.length}
         totalCount={catalog.cars.length}
         onChange={setFilters}
@@ -154,60 +185,206 @@ export function App() {
           selectedCars.length > 0 ? 'pb-28' : 'pb-10'
         }`}
       >
-        {filteredCars.length > 0 ? (
+        {hasAnyVisible ? (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {visibleCars.map((car) => (
-                <Fragment key={car.id}>
-                  <CarCard
-                    car={car}
-                    isCompared={compareIds.includes(car.id)}
-                    compareFull={compareIds.length >= 3}
-                    onToggleCompare={handleToggleCompare}
-                    onOpenDetail={handleOpenDetail}
-                  />
-                </Fragment>
-              ))}
-            </div>
+            {visibleVerifiedCars.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {visibleVerifiedCars.map((car) => (
+                  <Fragment key={car.id}>
+                    <CarCard
+                      car={car}
+                      isCompared={compareIds.includes(car.id)}
+                      compareFull={compareIds.length >= 3}
+                      onToggleCompare={handleToggleCompare}
+                      onOpenDetail={handleOpenDetail}
+                    />
+                  </Fragment>
+                ))}
+              </div>
+            )}
 
-            {filteredCars.length > PAGE_SIZE && (
+            {visibleUnverifiedCars.length > 0 && (
+              <>
+                <div
+                  data-testid="unverified-divider"
+                  className={`${
+                    visibleVerifiedCars.length > 0 ? 'mt-6' : ''
+                  } mb-4 bg-[var(--bg-surface)] border border-[var(--border-default)] border-l-[3px] border-l-[var(--untested-bar)] rounded-[2px] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2`}
+                >
+                  <div className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    <strong className="text-[var(--text-primary)] mr-1.5">
+                      以下为待群友核验底表（已展开 {visibleUnverifiedCars.length} / {unverifiedFiltered.length} 台）
+                    </strong>
+                    <span>
+                      仅收录官方碰撞成绩，低配减配、安全带预紧与年款差异尚未经群友复核，请谨慎参考或点击详情协助纠错。
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setUnverifiedVisibleCount(0)}
+                    className="min-h-[36px] px-3 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] shrink-0 cursor-pointer transition-colors"
+                  >
+                    收起待核验
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {visibleUnverifiedCars.map((car) => (
+                    <Fragment key={car.id}>
+                      <CarCard
+                        car={car}
+                        isCompared={compareIds.includes(car.id)}
+                        compareFull={compareIds.length >= 3}
+                        onToggleCompare={handleToggleCompare}
+                        onOpenDetail={handleOpenDetail}
+                      />
+                    </Fragment>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {(remainingVerifiedCount > 0 || unverifiedFiltered.length > 0 || visibleVerifiedCars.length > PAGE_SIZE) && (
               <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[2px] mt-5 px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-3">
-                <span className="font-mono-num text-xs text-[var(--text-secondary)]">
-                  已显示 <strong className="text-[var(--text-primary)]">{visibleCars.length}</strong> /{' '}
-                  {filteredCars.length} 台车型
+                <span className="font-mono-num text-xs text-[var(--text-secondary)] text-center sm:text-left">
+                  {remainingVerifiedCount > 0 ? (
+                    <>
+                      已显示群友核验 <strong className="text-[var(--text-primary)]">{visibleVerifiedCars.length}</strong> /{' '}
+                      {verifiedFiltered.length} 台
+                      {unverifiedFiltered.length > 0 && ` · 另有 ${unverifiedFiltered.length} 台待核验底表已折叠`}
+                    </>
+                  ) : unverifiedVisibleCount === 0 && unverifiedFiltered.length > 0 ? (
+                    <>
+                      已显示全部 <strong className="text-[var(--text-primary)]">{verifiedFiltered.length}</strong> 台群友核验车型 · 另有{' '}
+                      <strong className="text-[var(--text-primary)]">{unverifiedFiltered.length}</strong> 台待核验底表已折叠
+                    </>
+                  ) : (
+                    <>
+                      已显示核验 <strong className="text-[var(--text-primary)]">{visibleVerifiedCars.length}</strong> 台 + 待核验底表{' '}
+                      <strong className="text-[var(--text-primary)]">{visibleUnverifiedCars.length}</strong> /{' '}
+                      {unverifiedFiltered.length} 台
+                    </>
+                  )}
                 </span>
+
                 <div className="flex flex-wrap items-center justify-center gap-2 w-full sm:w-auto">
-                  {remainingCount > 0 ? (
+                  {remainingVerifiedCount > 0 ? (
                     <>
                       <button
                         type="button"
                         data-testid="load-more-cars"
-                        onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+                        onClick={() => setVerifiedVisibleCount((n) => n + PAGE_SIZE)}
                         className="flex-1 sm:flex-initial min-h-[44px] px-4 rounded-[2px] bg-[#111418] hover:bg-[#272D35] text-white text-sm font-medium cursor-pointer transition-colors"
                       >
-                        加载更多（剩余 {remainingCount} 台）
+                        加载更多已核验（剩余 {remainingVerifiedCount} 台）
                       </button>
                       <button
                         type="button"
                         data-testid="show-all-cars"
-                        onClick={() => setVisibleCount(filteredCars.length)}
+                        onClick={() => setVerifiedVisibleCount(verifiedFiltered.length)}
+                        className="min-h-[44px] px-3.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
+                      >
+                        展开全部已核验
+                      </button>
+                    </>
+                  ) : unverifiedFiltered.length > 0 && unverifiedVisibleCount === 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="load-more-cars"
+                        onClick={() => setUnverifiedVisibleCount(PAGE_SIZE)}
+                        className="flex-1 sm:flex-initial min-h-[44px] px-4 rounded-[2px] bg-[#111418] hover:bg-[#272D35] text-white text-sm font-medium cursor-pointer transition-colors"
+                      >
+                        加载待核验底表（+{Math.min(PAGE_SIZE, unverifiedFiltered.length)} 台）
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="show-all-cars"
+                        onClick={() => setUnverifiedVisibleCount(unverifiedFiltered.length)}
+                        className="min-h-[44px] px-3.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
+                      >
+                        展开全部底表
+                      </button>
+                    </>
+                  ) : remainingUnverifiedCount > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="load-more-cars"
+                        onClick={() => setUnverifiedVisibleCount((n) => n + PAGE_SIZE)}
+                        className="flex-1 sm:flex-initial min-h-[44px] px-4 rounded-[2px] bg-[#111418] hover:bg-[#272D35] text-white text-sm font-medium cursor-pointer transition-colors"
+                      >
+                        加载更多待核验（剩余 {remainingUnverifiedCount} 台）
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="show-all-cars"
+                        onClick={() => setUnverifiedVisibleCount(unverifiedFiltered.length)}
                         className="min-h-[44px] px-3.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
                       >
                         展开全部
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setUnverifiedVisibleCount(0)}
+                        className="min-h-[44px] px-3.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-secondary)] cursor-pointer transition-colors"
+                      >
+                        收起待核验
+                      </button>
                     </>
                   ) : (
-                    <a
-                      href="#top"
-                      className="min-h-[44px] px-3.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] inline-flex items-center no-underline transition-colors"
-                    >
-                      回到顶部
-                    </a>
+                    <>
+                      {unverifiedFiltered.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setUnverifiedVisibleCount(0)}
+                          className="min-h-[44px] px-3.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-secondary)] cursor-pointer transition-colors"
+                        >
+                          收起待核验
+                        </button>
+                      )}
+                      <a
+                        href="#top"
+                        className="min-h-[44px] px-3.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] inline-flex items-center no-underline transition-colors"
+                      >
+                        回到顶部
+                      </a>
+                    </>
                   )}
                 </div>
               </div>
             )}
           </>
+        ) : unverifiedFiltered.length > 0 ? (
+          <div
+            data-testid="unverified-match-prompt"
+            className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] py-12 px-6 text-center max-w-lg mx-auto my-6"
+          >
+            <h2 className="text-base font-bold text-[var(--text-primary)]">
+              已核验车型中暂无匹配 · 待核验底表中找到 {unverifiedFiltered.length} 台
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
+              这些车型当前仅收录官方公开碰撞成绩，低配减配与安全带参数尚未经群友核验。你可以展开底表查看并在详情页协助纠错。
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                data-testid="expand-unverified-matches"
+                onClick={() => setUnverifiedVisibleCount(PAGE_SIZE)}
+                className="min-h-[44px] px-4 rounded-[2px] bg-[#111418] hover:bg-[#272D35] text-white text-sm font-medium cursor-pointer transition-colors"
+              >
+                展开待核验底表（{unverifiedFiltered.length} 台）
+              </button>
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="min-h-[44px] px-4 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <ResetIcon className="w-4 h-4" />
+                <span>重置筛选</span>
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] py-14 px-6 text-center max-w-lg mx-auto my-6">
             <h2 className="text-base font-bold text-[var(--text-primary)]">
