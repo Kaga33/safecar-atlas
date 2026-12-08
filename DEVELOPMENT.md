@@ -54,7 +54,7 @@
 | --- | --- | --- | --- |
 | `id` | `string` | 是 | 全局唯一 ID，用于 URL 直达与对比缓存（推荐 `品牌-车型-年份`，如 `li-auto-l6-2024`） |
 | `brand` | `string` | 是 | 品牌中文名（如 `理想`） |
-| `model` | `string` | 是 | 展示车名（如 `理想 L6`） |
+| `model` | `string` | 是 | 展示车名（如 `理想 L6`；需区分年款或代际时统一使用全角括号后缀，如 `朗逸Pro（2026款）`、`轩逸（第 14 代）`） |
 | `code` | `string` | 是 | 工程卡片左上角短代号（如 `LI-L6-24`） |
 | `imageUrl` | `string \| null` | 是 | 实车图路径（如 `"/images/cars/li-auto-l6-2024.webp"`），暂无填 `null` |
 | `energyType` | `EnergyType` | 是 | `'ice'`（燃油）\| `'hybrid'`（混动）\| `'ev'`（纯电） |
@@ -252,7 +252,7 @@
 ## 4. 实车白底官图规范
 
 1. **存放与命名**：将图片放入 `public/images/cars/`，建议按 `<car-id>.webp`（或 `.png`）命名，在 `cars.json` 中填写 `"/images/cars/<filename>"`（如 `"/images/cars/li-auto-l6-2024.webp"`）。也可使用仓库内置的 `scripts/fetch_car_images.py` 辅助整理为白底 WebP（标准画幅 `600×400`）。
-2. **画面与纯白底硬性要求**：统一采用**左前 45° 官图视角**、**纯平白底（`#FFFFFF`，四角像素必须为纯白）**、车身四周留白充足且无水印与地面深灰渐变阴影。**严禁将带室外/展厅实景背景的原图直接写入 `public/images/cars/`**；当子车系仅能抓到车款实拍图或群友提供实拍图时，必须先做主体抠图（例如使用 `uv run --python 3.12 --with rembg --with onnxruntime --with pillow --with numpy` 分离主体并去除邻车/背景杂物）、裁除水印并铺纯白 `#FFFFFF` 底，居中规整为 `600×400` WebP 后再入库，同时核查无重复错配官图。对于**指定历史年款建档**（如 `2019款卡罗拉`），严禁直接沿用有驾搜索页默认车系卡（通常对应最新换代/改款造型），必须下钻 `/pic/s-<series_id>` → `/m-<mid>` 检索对应年款/送测车款图并人工目视确认造型年款一致后再抠图入库。
+2. **画面与纯白底硬性要求**：统一采用**左前 45° 官图视角**、**纯平白底（`#FFFFFF`，四角像素必须为纯白）**、车身四周留白充足且无水印与地面深灰渐变阴影。**严禁将带室外/展厅实景背景的原图直接写入 `public/images/cars/`**；当子车系仅能抓到车款实拍图或群友提供实拍图时，必须先做主体抠图（例如使用 `uv run --python 3.12 --with rembg --with onnxruntime --with pillow --with numpy` 分离主体并去除邻车/背景杂物）、裁除水印并铺纯白 `#FFFFFF` 底，居中规整为 `600×400` WebP 后再入库，同时核查无重复错配官图。对于**指定历史年款或代际建档**（如 `2019款卡罗拉`、`轩逸（第 14 代）` 等多代同堂或已换代车型），严禁直接沿用有驾搜索页默认车系卡（通常对应最新换代/改款造型），必须下钻 `/pic/s-<series_id>` → `/m-<mid>` 检索对应年款/代际车款图并人工目视确认造型一致后再抠图入库。
 3. **前端融合与降级机制**：`CarSilhouette.tsx` 在 `.engineering-grid-bg`（`#EDF0F4` 工程方格底色）上对 `<img>` 应用 `mix-blend-multiply`（正片叠底），使纯白背景自动透明融入方格图纸；当 `imageUrl` 为 `null` 或加载失败（`onError`）时，自动无缝降级为对应车身的工程蓝图 SVG 线稿。
 4. **自动化抓取脚本（`scripts/fetch_car_images.py`）**：
    - **运行环境**：Python 3.10+，依赖 `httpx` 与 `pillow`（脚本头部已声明 PEP 723 依赖）。

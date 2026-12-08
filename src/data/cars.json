@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "updatedAt": "2026-12-07",
+  "updatedAt": "2026-12-08",
   "disclaimer": "碰撞评级与硬件参数基于公开测试规程、官方配置表及群友实测/拆车线索整理，选购前请以实际购买年款配置表及官方报告为准。",
   "cars": [
     {
@@ -657,7 +657,7 @@
       },
       "groupAdvice": {
         "oneLiner": "16 万级大六座获中保研 2024 实测（耐撞维修 A、乘员 G、行人 G+、辅助 G），全系标配贯穿至三排侧气帘与二排预紧安全带。",
-        "consensusLevel": "reliable",
+        "consensusLevel": "pending-review",
         "recommendedTrim": "增程/纯电 尊享版或智驾版（核心气囊与二排预紧全系一致，购车前核对高/低配主动安全配置差异）",
         "highlights": [
           "15.58 万起步即全系标配贯穿至第三排的侧气帘与二排预紧安全带",
@@ -675,10 +675,9 @@
           "type": "ciasi"
         }
       ],
-      "verificationStatus": "community-verified",
-      "verificationSource": "maintainer-verified",
-      "syncedAt": "2026-12-07",
-      "verifiedAt": "2026-12-07"
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-07"
     },
     {
       "id": "geely-galaxy-e5-2024",
@@ -2595,7 +2594,7 @@
       "brand": "日产",
       "model": "轩逸（第 14 代）",
       "code": "NS-SYL-24",
-      "imageUrl": "/images/cars/nissan-sylphy-2024.webp",
+      "imageUrl": "/images/cars/nissan-sylphy-2024.webp?v=2",
       "energyType": "ice",
       "bodyType": "sedan",
       "dataSourceType": "official-tested",
@@ -3181,7 +3180,7 @@
     {
       "id": "vw-lavida-pro-2026",
       "brand": "大众",
-      "model": "朗逸Pro",
+      "model": "朗逸Pro（2026款）",
       "code": "VW-LAVIDAPR-26",
       "imageUrl": "/images/cars/vw-lavida-pro-2026.webp",
       "energyType": "ice",
