@@ -170,14 +170,20 @@ export function CarCard({
   const overseasPrimary = primaryTest ? isOverseasAgency(primaryTest.agency) : false;
   const msrp = formatMsrp(car.price);
 
-  const airbagDisplay =
-    testedAirbags <= 0 && baseAirbags <= 0
-      ? '未知'
-      : baseAirbags <= 0
-        ? `低配未知（高配 ${testedAirbags} 个）`
-        : baseAirbags === testedAirbags
-          ? `${baseAirbags} 个全系标配`
-          : `${baseAirbags}→${testedAirbags} 个（低配减配）`;
+  const highTrimLabel = primaryTest ? '送测' : '高配';
+  const seatbeltWarnings = [
+    seatbelts.front.trimWarning,
+    seatbelts.rear.trimWarning,
+  ].filter((w): w is string => Boolean(w && w.trim()));
+
+  const airbagWarningText =
+    baseAirbags > 0 && baseAirbags < testedAirbags
+      ? `气囊低配差异：最低配 ${baseAirbags} 个（${highTrimLabel} ${testedAirbags} 个）`
+      : baseAirbags <= 0 && testedAirbags > 0
+        ? `气囊低配差异：低配未知（${highTrimLabel} ${testedAirbags} 个）`
+        : !airbags.curtainStandard
+          ? `侧气帘提醒：全系 ${baseAirbags} 气囊（非完整贯穿侧气帘或待核实）`
+          : `气囊配置：${baseAirbags} 个全系标配`;
 
   const airbagCompactText =
     baseAirbags <= 0 && testedAirbags <= 0
@@ -186,7 +192,7 @@ export function CarCard({
         ? `高配 ${testedAirbags} 个`
         : testedAirbags <= 0 || baseAirbags === testedAirbags
           ? `${baseAirbags} 个`
-          : `${baseAirbags}→${testedAirbags} 个`;
+          : `低${baseAirbags}/高${testedAirbags} 个`;
 
   const visibleTags = car.safetyTags.slice(0, 3);
   const extraTagCount = Math.max(0, car.safetyTags.length - 3);
@@ -293,9 +299,18 @@ export function CarCard({
               {hasAirbagCut && (
                 <div className="mt-1 flex items-start gap-1 text-[#B91C1C] font-semibold">
                   <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                  <span>低配差异：{airbagDisplay}</span>
+                  <span>{airbagWarningText}</span>
                 </div>
               )}
+              {seatbeltWarnings.map((warning) => (
+                <div
+                  key={warning}
+                  className="mt-1 flex items-start gap-1 text-[#B91C1C] font-semibold"
+                >
+                  <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>安全带低配差异：{warning}</span>
+                </div>
+              ))}
             </div>
 
             {overseasPrimary && (
@@ -359,7 +374,7 @@ export function CarCard({
                 color: 'var(--untested-fg)',
               }}
             >
-              <div className="font-bold">暂无官方碰撞测试 · 仅基于硬件与拆车资料</div>
+              <div className="font-bold">暂无官方碰撞测试 · 基于硬件与公开资料</div>
               {car.dataSourceNote && (
                 <p className="mt-0.5 text-[var(--text-secondary)] line-clamp-2">
                   {car.dataSourceNote}
@@ -406,6 +421,25 @@ export function CarCard({
                   </span>
                   <DltBadge status={seatbelts.rear.dlt} />
                 </div>
+                {(hasAirbagCut || seatbeltWarnings.length > 0) && (
+                  <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1 text-xs">
+                    {hasAirbagCut && (
+                      <div className="flex items-start gap-1 text-[#B91C1C] font-semibold leading-relaxed">
+                        <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{airbagWarningText}</span>
+                      </div>
+                    )}
+                    {seatbeltWarnings.map((warning) => (
+                      <div
+                        key={warning}
+                        className="flex items-start gap-1 text-[#B91C1C] font-semibold leading-relaxed"
+                      >
+                        <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>安全带低配差异：{warning}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

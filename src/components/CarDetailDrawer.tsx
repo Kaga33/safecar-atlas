@@ -715,6 +715,12 @@ export function CarDetailDrawer({
                       </div>
                       <DltBadge status={spec.dlt} />
                     </div>
+                    {spec.trimWarning && (
+                      <p className="text-[#B91C1C] font-semibold flex items-start gap-1.5 leading-relaxed">
+                        <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>安全带低配差异：{spec.trimWarning}</span>
+                      </p>
+                    )}
                     {spec.note && (
                       <p className="text-[var(--text-secondary)] leading-relaxed">
                         {spec.note}

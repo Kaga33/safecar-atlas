@@ -162,7 +162,7 @@ def sort_like_frontend(cars: list[dict]) -> list[dict]:
                     + float(ns.get("pedestrianRate") or 0)
                     + float(ns.get("activeSafetyRate") or 0)
                 ) / 3.0
-            return float(ns.get("stars") or 0) * 100.0 + float(rate)
+            return float(ns.get("stars") or 0) * 110.0 + float(rate)
         if ag == "IIHS" and primary.get("iihsSummary"):
             ih = primary["iihsSummary"]
             award = ih.get("award")
@@ -174,6 +174,9 @@ def sort_like_frontend(cars: list[dict]) -> list[dict]:
             return award_score + detail_weight * 20
         return 0.0
 
+    def warning_tier_of(c: dict) -> int:
+        return 0 if (c.get("groupAdvice") or {}).get("consensusLevel") == "warning" else 1
+
     def cmp(a_pair: tuple[int, dict], b_pair: tuple[int, dict]) -> int:
         idx_a, a = a_pair
         idx_b, b = b_pair
@@ -181,6 +184,7 @@ def sort_like_frontend(cars: list[dict]) -> list[dict]:
             (tier_of(b), tier_of(a)),
             (int(b.get("pinPriority") or 0), int(a.get("pinPriority") or 0)),
             (evidence_tier_of(b), evidence_tier_of(a)),
+            (warning_tier_of(b), warning_tier_of(a)),
             (crash_score_of(b), crash_score_of(a)),
             (
                 VALID_CONSENSUS_WEIGHT.get(b.get("groupAdvice", {}).get("consensusLevel", ""), 0),
@@ -308,6 +312,8 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
                 errors.append(f"[Group1] {cid}: invalid {row_name} seatbelt type {row.get('type')}")
             if row.get("dlt") not in VALID_DLT:
                 errors.append(f"[Group1] {cid}: invalid {row_name} seatbelt dlt {row.get('dlt')}")
+            if "trimWarning" in row and not isinstance(row["trimWarning"], str):
+                errors.append(f"[Group1] {cid}: seatbelts.{row_name}.trimWarning must be string when present")
             if "note" in row and not isinstance(row["note"], str):
                 errors.append(f"[Group1] {cid}: seatbelts.{row_name}.note must be string when present")
 

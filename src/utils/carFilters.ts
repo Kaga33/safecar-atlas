@@ -248,6 +248,10 @@ function getVerifiedEvidenceTier(car: CarModel): number {
   return 1;
 }
 
+function getWarningDemotionTier(car: CarModel): number {
+  return car.groupAdvice.consensusLevel === 'warning' ? 0 : 1;
+}
+
 function getCrashTestPerformanceScore(car: CarModel): number {
   if (!isVerifiedCar(car) || car.crashTests.length === 0) return 0;
   const primary = getPrimaryCrashTest(car);
@@ -265,7 +269,7 @@ function getCrashTestPerformanceScore(car: CarModel): number {
     const ns = primary.ncapScores;
     const rate =
       ns.overallRate ?? (ns.occupantRate + ns.pedestrianRate + ns.activeSafetyRate) / 3;
-    return ns.stars * 100 + rate;
+    return ns.stars * 110 + rate;
   }
   if (primary.agency === 'IIHS' && primary.iihsSummary) {
     const ih = primary.iihsSummary;
@@ -310,6 +314,7 @@ export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarMo
           getDefaultVerificationTier(b) - getDefaultVerificationTier(a) ||
           (b.pinPriority ?? 0) - (a.pinPriority ?? 0) ||
           getVerifiedEvidenceTier(b) - getVerifiedEvidenceTier(a) ||
+          getWarningDemotionTier(b) - getWarningDemotionTier(a) ||
           getCrashTestPerformanceScore(b) - getCrashTestPerformanceScore(a) ||
           CONSENSUS_WEIGHT[b.groupAdvice.consensusLevel] -
             CONSENSUS_WEIGHT[a.groupAdvice.consensusLevel] ||

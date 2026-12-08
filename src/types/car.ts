@@ -217,6 +217,8 @@ export type DltStatus = 'yes' | 'no' | 'unknown';
 export interface SeatbeltRowSpec {
   type: SeatbeltRestraintType;
   dlt: DltStatus;
+  /** 高低配安全带差异警示（低配减配预紧或限力时填写，卡片与抽屉统一高亮提示） */
+  trimWarning?: string;
   note?: string;
 }
 

@@ -339,6 +339,89 @@ describe('carFilters default sort weight for verified cars', () => {
       'no-pre-untested',
     ]);
   });
+
+  it('ranks C-IASI core-all-G > C-NCAP 5★ > C-IASI P/G/A/A > warning consensus within tested cars', () => {
+    const ciasiAllG = makeCar({
+      id: 'ciasi-core-g',
+      crashTests: [
+        {
+          agency: 'C-IASI',
+          testYear: 2022,
+          protocolVersion: '2020版规程',
+          testedTrim: '入门版',
+          summary: {
+            crashworthinessAndRepair: 'P',
+            occupantSafety: 'G',
+            pedestrianSafety: 'G',
+            safetyAssist: 'G',
+          },
+        },
+      ],
+    });
+    const cncapFiveStar = makeCar({
+      id: 'cncap-5star',
+      crashTests: [
+        {
+          agency: 'C-NCAP',
+          testYear: 2024,
+          protocolVersion: '2021版规程',
+          testedTrim: '尊贵版',
+          ncapScores: {
+            stars: 5,
+            overallRate: 88.9,
+            occupantRate: 89.21,
+            pedestrianRate: 80.46,
+            activeSafetyRate: 93.02,
+          },
+        },
+      ],
+    });
+    const ciasiMidNonWarning = makeCar({
+      id: 'ciasi-mid',
+      crashTests: [
+        {
+          agency: 'C-IASI',
+          testYear: 2022,
+          protocolVersion: '2020版规程',
+          testedTrim: '入门版',
+          summary: {
+            crashworthinessAndRepair: 'P',
+            occupantSafety: 'G',
+            pedestrianSafety: 'A',
+            safetyAssist: 'A',
+          },
+        },
+      ],
+    });
+    const warningTested = makeCar({
+      id: 'warning-tested',
+      groupAdvice: {
+        ...makeCar().groupAdvice,
+        consensusLevel: 'warning',
+      },
+      crashTests: [
+        {
+          agency: 'C-IASI',
+          testYear: 2022,
+          protocolVersion: '2020版规程',
+          testedTrim: '入门版',
+          summary: {
+            crashworthinessAndRepair: 'P',
+            occupantSafety: 'G',
+            pedestrianSafety: 'G',
+            safetyAssist: 'G',
+          },
+        },
+      ],
+    });
+
+    const sorted = filterAndSortCars(
+      [warningTested, ciasiMidNonWarning, cncapFiveStar, ciasiAllG],
+      DEFAULT_FILTERS,
+    ).map((c) => c.id);
+
+    expect(sorted).toEqual(['ciasi-core-g', 'cncap-5star', 'ciasi-mid', 'warning-tested']);
+  });
 });
 
 describe('catalog default sort invariant on real cars.json', () => {
@@ -362,5 +445,17 @@ describe('catalog default sort invariant on real cars.json', () => {
         expect(seenNonSubmissionVerified).toBe(false);
       }
     }
+  });
+
+  it('orders 5-star C-NCAP Camry and Hongqi H5 ahead of warning-consensus Elantra', () => {
+    const sortedIds = filterAndSortCars(catalog.cars, DEFAULT_FILTERS).map((c) => c.id);
+    const camryIdx = sortedIds.indexOf('toyota-camry-2024');
+    const h5Idx = sortedIds.indexOf('hongqi-h5-2022');
+    const elantraIdx = sortedIds.indexOf('hyundai-elantra-2022');
+
+    expect(camryIdx).toBeGreaterThanOrEqual(0);
+    expect(h5Idx).toBeGreaterThanOrEqual(0);
+    expect(elantraIdx).toBeGreaterThan(camryIdx);
+    expect(elantraIdx).toBeGreaterThan(h5Idx);
   });
 });

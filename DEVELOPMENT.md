@@ -85,7 +85,7 @@
   - `'warning'` → `避坑预警`
   - `'pending-review'` → `待核验`（中性灰徽章，所有 `unverified` 底表车型强制使用此项）
 - **客观硬核标签 `safetyTags`**：
-  - `'ciasi-core-all-g'`（中保研全G）、`'ciasi-all-g-plus'`（三项全G+）、`'safety-parity'`（全系安全平权）、`'rear-pretensioner'`（后排预紧安全带）、`'high-strength-steel-80'`（高强钢铝>80%）、`'standard-curtain-airbag'`（标配侧气帘）、`'standard-center-airbag'`（标配中置气囊）、`'standard-aeb'`（全系标配AEB）
+  - `'ciasi-core-all-g'`（中保研全G）、`'ciasi-all-g-plus'`（三项全G+）、`'safety-parity'`（全系安全平权）、`'rear-pretensioner'`（后排预紧安全带）、`'high-strength-steel-80'`（高强钢铝>80%）、`'standard-curtain-airbag'`（标配侧气帘，仅限全系标配**完整覆盖前后排车窗的贯穿式侧气帘**）、`'standard-center-airbag'`（标配中置气囊）、`'standard-aeb'`（全系标配AEB）
 - **测试机构 `agency` 与评分制**：
   - `'C-IASI'`：填写 `summary`（四大主项 `SafetyGrade`）及可选 `details`
   - `'C-NCAP'` / `'Euro-NCAP'`：填写 `ncapScores`（`stars` 用 `5` 或 `5.5` 表示 5★+、`overallRate`、`occupantRate`、`childOccupantRate`、`pedestrianRate`、`activeSafetyRate`）
@@ -95,9 +95,11 @@
 - **约束安全带 `seatbelts.front` / `seatbelts.rear`**：
   - `type`：`'火药双预紧限力' | '电机预紧限力' | '火药预紧限力' | '仅限力式' | '普通锁止式' | '待核实'`
   - `dlt`（DLT 动态锁舌）：`'yes' | 'no' | 'unknown'`
+  - `trimWarning`（可选）：高低配存在预紧或限力配置差异时必填，卡片与详情抽屉统一以带 `AlertIcon` 的 `12px` 红色警示行高亮提示（例如 `最低配/次低配仅前排预紧，扶摇版及以上升级为前后排预紧限力`）
   - `note`：补充说明（例如碰撞前主动预收紧、后排中间位是否简配等）
 - **溯源链接类型 `referenceLinks[].type`**：
   - `'ciasi' | 'cncap' | 'iihs' | 'euroncap' | 'teardown' | 'official-spec' | 'other'`
+  - 其中 `'teardown'`（拆车实测）**仅限实体拆车或白车身切割实测**；基于官方维修手册、配置表或白车身宣传图制作的科普/解析视频与图文一律使用 `'other'`（参考资料）。
 
 ---
 
@@ -232,6 +234,9 @@
 - **零幻觉铁律与精修保护**：
   - 严禁填机构首页 URL，所有 `reportUrl` 与 `referenceLinks` 必须为具体车型直达报告页（如 C-IASI `/products/show-<id>.html`、C-NCAP `/evaluation/<id>`、IIHS `/ratings/vehicle/...`、Euro-NCAP `/assessments/...`）。
   - 官网报告未披露的硬件/价格字段必须标记为 `"待核实"` / `"unknown"` / `"未知（待群友补充）"` / `null` / `0`，严禁模型猜测补全；脚本合入既有车型时仅更新对应机构 `crashTests[]` 与 `referenceLinks[]`，完整保留原有精修硬件、行情线索与避坑指南。
+  - **`referenceLinks[].type` 严格区分**：`teardown`（拆车实测）**仅限实体拆车或白车身切割实测**；基于维修手册、官方配置表或白车身宣传图制作的视频/图文解析一律使用 `other`（参考资料）。
+  - **同代同平台气囊红线**：严禁将老平台/经典版（如老平台经典轩逸 2 气囊）混填入新一代车型（如第 14 代轩逸 4 气囊）的 `hardware.airbags.baseCount`。
+  - **完整贯穿侧气帘口径**：仅全系标配**完整覆盖前后排车窗的贯穿式侧气帘**时 `curtainStandard` 填 `true` 并挂 `standard-curtain-airbag`；虽全系 6 气囊但已证实为「短气帘/无法覆盖车窗前部」（如伊兰特、星瑞）的车型统一填 `false` 且不挂该标签，并在备注与避坑中写明。
 - **常用同步命令**（均支持 `--dry-run` 演练与 `--limit N` 冒烟）：
   - `python scripts/sync_ciasi.py`
   - `python scripts/sync_cncap.py`
@@ -277,7 +282,7 @@
 
 1. **默认推荐序权重规则**：`sortBy: 'default'` 采用确定性分层排序（不再单纯依赖 JSON 顺序）：
    - 第一层（核验与共创层级）：`community-verified` 且来源为 `community-submission` 或含真实 `contributors`（最高） > 其他 `community-verified`（次之） > `unverified`（垫底）；
-   - 第二层：`pinPriority` 降序 → 已核验车型证据层级（有碰撞测试成绩 > 无实测但双预紧/电机预紧安全带 > 无实测但单预紧安全带 > 无实测且无预紧）→ 主碰撞测试成绩分值降序 → `CONSENSUS_WEIGHT[consensusLevel]` 降序 → `verifiedAt` 降序 → `cars.json` 原始索引升序。
+   - 第二层：`pinPriority` 降序 → 已核验车型证据层级（有碰撞测试成绩 > 无实测但双预紧/电机预紧安全带 > 无实测但单预紧安全带 > 无实测且无预紧）→ 同一证据层级内「避坑预警（`warning`）」沉底 → 主碰撞测试成绩分值降序（`C-NCAP / Euro-NCAP` 按 `stars × 110 + overallRate` 计分，与 `C-IASI` 拉齐跨机构量纲，使 5★ 位于 C-IASI 核心全 G 之后、中差成绩之前） → `CONSENSUS_WEIGHT[consensusLevel]` 降序 → `verifiedAt` 降序 → `cars.json` 原始索引升序。
 2. **未核验车型默认折叠机制**：
    - 首屏默认只展示 `verificationStatus === 'community-verified'` 车型（按 `PAGE_SIZE = 24` 分页）；
    - 页面底部【加载更多】区域统一承担折叠 `unverified` 底表职责（支持展开 +24 台、展开全部与一键收起）；

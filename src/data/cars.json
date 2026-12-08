@@ -350,7 +350,7 @@
         {
           "label": "B站 @超能飞天猪 深度安全解析（BV1Yz5vzCEZ6）",
           "url": "https://www.bilibili.com/video/BV1Yz5vzCEZ6",
-          "type": "teardown"
+          "type": "other"
         }
       ],
       "evidenceImages": [
@@ -1152,7 +1152,7 @@
           "testYear": 2026,
           "protocolVersion": "TSP+ · 更新侧碰与防撞标准",
           "testedTrim": "美规 2026 Toyota Camry 4-door sedan",
-          "domesticDiffNote": "美规标配 8 气囊（无后排侧气囊），广丰国产版反而增配至 10 气囊（含后排侧与双膝部）；车身 TNGA-K 平台热成型钢结构同源。",
+          "domesticDiffNote": "广丰国产九代标配 10 气囊（含主驾膝部、前排中央远端气囊及后排侧气囊），中规与美规车体同步换代；具体配置与国内小偏置细节仍以国内实测为准。",
           "iihsSummary": {
             "award": "TSP+",
             "smallOverlapFront": "G",
@@ -1175,25 +1175,25 @@
           "knee": true,
           "center": true,
           "rearSide": true,
-          "note": "全系 10 气囊含主副驾膝部气囊、前排中置气囊及后排侧气囊，同级罕见"
+          "note": "全系最低配起标配 10 气囊（前排正面/前排侧/后排侧/前后贯穿侧气帘/主驾膝部/前排中央远端气囊）；相比八代取消副驾膝部气囊，改为前排中央远端气囊"
         },
         "seatbelts": {
           "front": {
             "type": "火药预紧限力",
-            "dlt": "yes",
-            "note": "前排标配预紧限力 + DLT 动态锁舌"
+            "dlt": "unknown",
+            "note": "全系最低配起标配预紧限力式安全带；是否双预紧及 DLT 动态锁舌待核实"
           },
           "rear": {
             "type": "火药预紧限力",
-            "dlt": "yes",
-            "note": "后排左右两侧配预紧限力安全带（15万级罕见），中间位为普通三点式"
+            "dlt": "unknown",
+            "note": "官方手册标注覆盖前排座椅和后排外侧座椅（未含后排中间位）；DLT 动态锁舌待核实"
           }
         },
         "bodyStructure": {
           "highStrengthSteelRatio": null,
           "hotFormedSteelRatio": null,
-          "frontBumperMaterial": "双层冲压铝合金前防撞梁",
-          "rearBumperMaterial": "高强度钢后防撞梁"
+          "frontBumperMaterial": "单层冲压钢板前防撞梁（与吸能盒非独立可拆）",
+          "rearBumperMaterial": "冲压钢板后防撞梁"
         },
         "activeSafety": {
           "aebStandard": true,
@@ -1208,16 +1208,18 @@
         }
       },
       "groupAdvice": {
-        "oneLiner": "15 万级落地全系标配 10 气囊（含中置与膝部）及后排预紧安全带，国内 C-NCAP 五星（88.9%）且美规获 IIHS 2026 TSP+。",
-        "consensusLevel": "pending-review",
-        "recommendedTrim": "2.0HG 尊贵版或 2.0HE 精英版（气囊与 TSS 3.0 一致，尊贵版补齐 BSM 盲区监测）",
+        "oneLiner": "九代全系最低配起标配 10 气囊（新增前排中央远端气囊）、前后排预紧限力安全带与 L2/AEB，获 C-NCAP 五星（88.9%）及美规 IIHS TSP+；但 B 柱与上门槛由八代 1500MPa 降为 1180MPa，且 C-NCAP 50% MPDB 主驾胸腹部表现不佳。",
+        "consensusLevel": "reliable",
+        "recommendedTrim": "全系被动与主动安全配置一致，推荐 2.0HG 尊贵版或 2.0HE 精英版（尊贵版补齐 BSM 并线盲区监测）",
         "highlights": [
-          "10 气囊与后排预紧安全带全系一视同仁，获 C-NCAP 五星（88.9%）并通过美规 IIHS 2026 TSP+ 严苛测试",
-          "全系标配 TSS 3.0 主动安全硬件，前防撞梁采用高强度铝合金带吸能盒"
+          "全系最低配即标配 10 气囊（含主驾膝部、后排侧气囊与九代新增的前排中央远端气囊）、前后排外侧预紧限力式安全带与全系 L2/AEB",
+          "A 柱保留双层 1500MPa 热成型钢且高强度钢起步 590MPa，机舱采用外八字主纵梁连接上纵梁吸能结构",
+          "C-NCAP 2021 版规程获五星（综合 88.9%、乘员保护 89.21%），同期北美九代凯美瑞获 IIHS TSP+"
         ],
         "pitfalls": [
-          "2.0HE 精英/豪华版缺少 BSM 并线盲区监测与倒车车侧预警，高速并线需多看后视镜",
-          "厂方未公开具体高强钢与热成型钢百分比，参数党横向对比时无法直接对齐钢材占比"
+          "九代车身热成型钢较八代减配：双层热成型仅保留在 A 柱，B 柱与上门槛后半段降为 1180MPa 超高强度钢",
+          "C-NCAP 50% MPDB 动对动正面碰撞表现不佳，主驾胸腹部仅得 1.496/4 分；且九代目前尚未参加中保研 C-IASI 测试",
+          "前后防撞梁仍为冲压钢板材质且未设独立可拆卸吸能盒，2.0HE 精英/豪华版缺少 BSM 盲区监测"
         ]
       },
       "referenceLinks": [
@@ -1230,11 +1232,53 @@
           "label": "IIHS 2026 官方测评详情（TSP+）",
           "url": "https://www.iihs.org/ratings/vehicle/toyota/camry-4-door-sedan/2026",
           "type": "iihs"
+        },
+        {
+          "label": "B站 @超能飞天猪 安全解析（BV1gYetzPEKB）",
+          "url": "https://www.bilibili.com/video/BV1gYetzPEKB",
+          "type": "other"
         }
       ],
-      "verificationStatus": "unverified",
-      "verificationSource": "script-sync",
-      "syncedAt": "2026-12-07"
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "verifiedAt": "2026-12-08",
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/toyota-camry-2024/01-airbag-10srs.webp",
+          "caption": "官方物料「全系标配 10SRS 空气囊」及各气囊分布（含驾驶席膝部、前排中间气囊）",
+          "category": "airbag",
+          "source": "B站 @超能飞天猪（BV1gYetzPEKB）"
+        },
+        {
+          "url": "/images/evidence/toyota-camry-2024/02-seatbelt-pretensioner.webp",
+          "caption": "官方维修手册：座椅安全带预张紧器覆盖前排座椅和后排外侧座椅",
+          "category": "seatbelt",
+          "source": "B站 @超能飞天猪（BV1gYetzPEKB）"
+        },
+        {
+          "url": "/images/evidence/toyota-camry-2024/03-biw-steel-map.webp",
+          "caption": "官方维修手册车身钢材分布图（1500 / 1180 / 980 / 780 MPa 各强度等级图例）",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1gYetzPEKB）"
+        },
+        {
+          "url": "/images/evidence/toyota-camry-2024/04-cncap-mpdb.webp",
+          "caption": "C-NCAP 50% MPDB 工况假人胸腹部得分 1.496/4 分伤情说明截图",
+          "category": "other",
+          "source": "B站 @超能飞天猪（BV1gYetzPEKB）"
+        }
+      ],
+      "contributors": [
+        {
+          "name": "B站 @超能飞天猪",
+          "items": [
+            "九代/八代钢材差异核验",
+            "10气囊与安全带手册",
+            "MPDB与白车身证据图"
+          ],
+          "date": "2026-12-08"
+        }
+      ]
     },
     {
       "id": "aito-m9-2024",
@@ -2108,10 +2152,10 @@
       "dataSourceType": "official-tested",
       "price": {
         "msrpMin": 12.99,
-        "msrpMax": 16.99,
+        "msrpMax": 17.79,
         "referenceOtdMin": 10.2,
-        "referenceOtdMax": 13.8,
-        "note": "终端优惠约 3.5–4.0 万，240TURBO 劲动版落地约 11.2 万"
+        "referenceOtdMax": 14.5,
+        "note": "2025款 1.5T 燃油 12.99–15.99 万（含混动上限 17.79 万）；次低配 240TURBO CVT 智趣 Plus 指导价 13.99 万、经销商参考价约 11.19 万"
       },
       "safetyTags": [
         "ciasi-core-all-g",
@@ -2175,25 +2219,25 @@
           "knee": true,
           "center": false,
           "rearSide": true,
-          "note": "全系 10 气囊（含主副驾膝部与后排侧气囊），无前排中置气囊"
+          "note": "全系最低配起标配 10 气囊（前排正面/前后排座椅侧气囊/前后贯穿侧气帘/主副驾膝部气囊），无前排中央远端气囊"
         },
         "seatbelts": {
           "front": {
             "type": "火药预紧限力",
-            "dlt": "yes",
-            "note": "全系标配前排火药预紧限力 + DLT"
+            "dlt": "unknown",
+            "note": "全系标配预紧限力式安全带；具体预紧形式与 DLT 动态锁舌待核实"
           },
           "rear": {
             "type": "火药预紧限力",
-            "dlt": "no",
-            "note": "后排左右外侧带预紧限力（无 DLT），中间位为普通三点式"
+            "dlt": "unknown",
+            "note": "全系标配后排预紧限力式安全带（官方手册标注覆盖前排与后排外侧座椅，未含后排中间位），具体预紧形式与 DLT 待核实"
           }
         },
         "bodyStructure": {
-          "highStrengthSteelRatio": 76.5,
-          "hotFormedSteelRatio": 14.5,
-          "frontBumperMaterial": "铝合金前防撞梁（带行人保护缓冲泡沫）",
-          "rearBumperMaterial": "高强度钢后防撞梁"
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "铝合金前防撞梁（带双铝合金吸能盒）",
+          "rearBumperMaterial": "钢板后防撞梁"
         },
         "activeSafety": {
           "aebStandard": false,
@@ -2203,16 +2247,18 @@
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "10 万出头全系给齐 10 气囊很厚道，但注意避开无主动刹车的 180 入门版，建议 240 劲动起看。",
-        "consensusLevel": "pending-review",
-        "recommendedTrim": "240TURBO CVT 劲动版（补齐 Honda SENSING 主动刹车与全速域 ACC）",
+        "oneLiner": "全系最低配起标配 10 气囊（含双膝部与后排侧）及前后排预紧限力安全带，A 柱双层 1500MPa 热成型配前后贯穿 1500MPa 门槛梁，中保研三项核心全 G；但最低配智趣版缺 L2/AEB 且耐撞维修获 P。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "2025款次低配 240TURBO CVT 智趣 Plus 版（补齐 L2/AEB 主动刹车与 1.5T 高功率；避开无 L2 的最低配智趣版）",
         "highlights": [
-          "10 万级合资燃油车全系标配 10 气囊，前排膝部与后排侧气囊无区别对待",
-          "相比十代思域大幅强化 A/B 柱热成型钢框架，中保研三项核心拿到全 G"
+          "10 气囊（含主副驾膝部与后排侧气囊）与前后排外侧预紧限力安全带全系最低配即齐，前后排安全配置无区别对待",
+          "A 柱采用双层 1500MPa 热成型钢、上下门槛梁前后贯穿 1500MPa 热成型钢、B 柱内层 980MPa+，配合 HONDA ACE 三传力路径，侧碰 B 柱距座椅中心线达 21cm",
+          "中保研 C-IASI 三项核心全 G、北美 IIHS 获 2025 TSP，车头配铝合金前防撞梁与双铝合金吸能盒"
         ],
         "pitfalls": [
-          "耐撞与维修经济性获 P（较差），且 180TURBO 尚动/尚擎版无 AEB 自动紧急制动，辅助安全配置空白",
-          "高配版依然缺少前排远端中置气囊，对主副驾对撞防护略逊于九代凯美瑞"
+          "最低配（智趣版）缺少 L2 辅助驾驶与 AEB 主动刹车，且为 1.5T 低功率版本",
+          "中保研耐撞性与维修经济性仅获 P（较差），低速碰撞维修成本偏高",
+          "全系无前排中央远端气囊；全车精确高强钢/热成型钢总占比未公开，DLT 动态锁舌待核实"
         ]
       },
       "referenceLinks": [
@@ -2225,11 +2271,47 @@
           "label": "IIHS 2025 官方测评详情（TSP）",
           "url": "https://www.iihs.org/ratings/vehicle/honda/civic-4-door-sedan/2025",
           "type": "iihs"
+        },
+        {
+          "label": "B站 @超能飞天猪 安全解析（BV1yVu3z1Epi）",
+          "url": "https://www.bilibili.com/video/BV1yVu3z1Epi",
+          "type": "other"
         }
       ],
-      "verificationStatus": "unverified",
-      "verificationSource": "script-sync",
-      "syncedAt": "2026-12-07"
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "verifiedAt": "2026-12-08",
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/honda-civic-2023/01-airbag-10srs.webp",
+          "caption": "官方气囊布置图：主/副气囊、前后座椅侧气囊、前后双膝部气囊（配合贯穿侧气帘共 10 气囊）",
+          "category": "airbag",
+          "source": "B站 @超能飞天猪（BV1yVu3z1Epi）"
+        },
+        {
+          "url": "/images/evidence/honda-civic-2023/02-seatbelt-pretensioner.webp",
+          "caption": "官方手册：安全带自动张紧器覆盖前排座椅与后排外侧座椅",
+          "category": "seatbelt",
+          "source": "B站 @超能飞天猪（BV1yVu3z1Epi）"
+        },
+        {
+          "url": "/images/evidence/honda-civic-2023/03-biw-steel-map.webp",
+          "caption": "官方车身钢材分布图：A柱、B柱顶部、车顶横梁与门槛梁采用热成型钢板",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1yVu3z1Epi）"
+        }
+      ],
+      "contributors": [
+        {
+          "name": "B站 @超能飞天猪",
+          "items": [
+            "10气囊与安全带核验",
+            "白车身1500MPa门槛图",
+            "智趣Plus高低配差异"
+          ],
+          "date": "2026-12-08"
+        }
+      ]
     },
     {
       "id": "bmw-3-series-2024",
@@ -2787,13 +2869,13 @@
       ],
       "hardware": {
         "airbags": {
-          "baseCount": 2,
+          "baseCount": 4,
           "testedCount": 6,
           "curtainStandard": false,
           "knee": false,
           "center": false,
           "rearSide": false,
-          "note": "经典版低配仅 2 气囊，14 代舒享版仅 4 气囊（无侧气帘），悦享版起配 6 气囊"
+          "note": "第 14 代最低配舒享版仅 4 气囊（无侧气帘），悦享版起配 6 气囊（老平台经典轩逸入门仅 2 气囊，选购时切勿混淆）"
         },
         "seatbelts": {
           "front": {
@@ -3413,7 +3495,7 @@
         {
           "label": "抖音解析：车企小吕哥（朗逸Pro）",
           "url": "https://v.douyin.com/yruFkZsziP8/",
-          "type": "teardown"
+          "type": "other"
         }
       ],
       "verificationStatus": "community-verified",
@@ -12662,19 +12744,21 @@
     {
       "id": "honda-integra-2022",
       "brand": "本田",
-      "model": "型格",
+      "model": "型格（十一代）",
       "code": "HD-INTEGRA-22",
       "imageUrl": "/images/cars/honda-integra-2022.webp",
       "energyType": "ice",
       "bodyType": "sedan",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 15.29,
-        "msrpMax": 15.29,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "msrpMin": 12.99,
+        "msrpMax": 17.09,
+        "note": "2025款官方指导价区间（含三厢/两厢与混动版），终端行情待群友补充"
       },
       "safetyTags": [
-        "ciasi-core-all-g"
+        "ciasi-core-all-g",
+        "rear-pretensioner",
+        "standard-curtain-airbag"
       ],
       "keywords": [
         "本田",
@@ -12683,7 +12767,10 @@
         "GHA7150SAC6A",
         "广汽本田汽车有限公司",
         "C-IASI",
-        "中保研"
+        "中保研",
+        "十一代型格",
+        "Integra",
+        "姊妹车思域"
       ],
       "crashTests": [
         {
@@ -12716,43 +12803,46 @@
           "knee": true,
           "center": false,
           "rearSide": true,
-          "note": "据中保研送测版本配置表统计（2 个送测配置；全系最低配差异待群友核实）"
+          "note": "参照十一代思域同源配置：全系最低配起标配 10 气囊（含主副驾膝部与后排侧气囊），无前排中央气囊"
         },
         "seatbelts": {
           "front": {
-            "type": "待核实",
+            "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "待群友补充"
+            "note": "参照十一代思域同源配置：全系标配前排预紧限力式安全带；具体预紧形式与 DLT 待核实"
           },
           "rear": {
-            "type": "待核实",
+            "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "待群友补充"
+            "note": "参照十一代思域同源手册：后排外侧座椅配备预紧限力式安全带（未含后排中间位），具体预紧形式与 DLT 待核实"
           }
         },
         "bodyStructure": {
           "highStrengthSteelRatio": null,
           "hotFormedSteelRatio": null,
-          "frontBumperMaterial": "未知（待群友补充）",
-          "rearBumperMaterial": "未知（待群友补充）"
+          "frontBumperMaterial": "铝合金前防撞梁（与十一代思域同源参照）",
+          "rearBumperMaterial": "钢板后防撞梁（与十一代思域同源参照）"
         },
         "activeSafety": {
-          "aebStandard": true,
-          "l2Standard": false
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": false
         },
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "中保研 2022 测（2020版规程）取得核心三项全 G 及以上（耐撞维修 P、乘员 G、行人 G、辅助 G）；其余安全带与车身钢材参数待群友补充。",
-        "consensusLevel": "pending-review",
-        "recommendedTrim": "参考中保研送测版本：GHA7150SAC6A（2022款 240TURBO 科技版）（全系低配差异及推荐配置待群友补充）",
+        "oneLiner": "与十一代思域同源安全白车身，全系标配 10 气囊及前后排预紧限力安全带，中保研三项核心全 G；主被动硬件细节参照思域同源资料，入门版缺 L2/AEB 且耐撞维修获 P。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "2025款科技版及以上（补齐 Honda SENSING 主动刹车与 L2 级辅助驾驶；入门低配不建议）",
         "highlights": [
-          "中保研 2022 实测：耐撞维修 P、乘员 G、行人 G、辅助 G",
-          "核心成绩来源于 C-IASI 官方公示报告（可点击下方溯源链接核验）"
+          "中保研 C-IASI 2022 实测三项核心全 G（乘员 G / 行人 G / 辅助 G）",
+          "参照十一代思域同源被动安全结构：全系标配 10 气囊（含双膝部）与前后排预紧限力安全带",
+          "参照十一代思域同源白车身：A 柱双层 1500MPa 热成型钢配前后贯穿 1500MPa 门槛梁，B 柱内层 980MPa+ 与 HONDA ACE 结构"
         ],
         "pitfalls": [
-          "耐撞性与维修经济性获 P，低速碰撞维修成本相对偏高，建议足额投保车损险",
-          "前后排安全带预紧/DLT、白车身钢材占比、防撞梁材质及终端行情价暂为「未知 / 待群友补充」"
+          "主动刹车（AEB）与 L2 级辅助驾驶非全系标配，入门低配车型有所缺失，需选科技版及以上",
+          "中保研耐撞性与维修经济性获 P（较差），低速碰撞维修成本偏高",
+          "视频与证据图主要来自姊妹车十一代思域同源资料，型格独立前防撞梁/钢材占比与 DLT 状态仍建议进一步核实"
         ]
       },
       "referenceLinks": [
@@ -12760,11 +12850,47 @@
           "label": "C-IASI 2022 测评官方报告（GHA7150SAC6A）",
           "url": "https://www.ciasi.org.cn/products/show-730.html",
           "type": "ciasi"
+        },
+        {
+          "label": "B站 @超能飞天猪 同源解析（BV1yVu3z1Epi）",
+          "url": "https://www.bilibili.com/video/BV1yVu3z1Epi",
+          "type": "other"
         }
       ],
-      "verificationStatus": "unverified",
-      "verificationSource": "script-sync",
-      "syncedAt": "2026-12-07"
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "dataSourceNote": "型格与十一代思域为姊妹车、安全白车身同源；主被动安全硬件（10 气囊、前后排预紧限力安全带、A 柱双层 1500MPa 及贯穿热成型门槛）与证据图参照十一代思域同源资料整理。",
+      "verifiedAt": "2026-12-08",
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/honda-integra-2022/01-airbag-10srs-ref.webp",
+          "caption": "参照十一代思域同源资料：10 气囊布置示意图（主/副、前后侧、双膝部与贯穿侧气帘）",
+          "category": "airbag",
+          "source": "B站 @超能飞天猪（BV1yVu3z1Epi，思域同源参照）"
+        },
+        {
+          "url": "/images/evidence/honda-integra-2022/02-seatbelt-pretensioner-ref.webp",
+          "caption": "参照十一代思域同源手册：前排及后排外侧座椅安全带自动张紧器",
+          "category": "seatbelt",
+          "source": "B站 @超能飞天猪（BV1yVu3z1Epi，思域同源参照）"
+        },
+        {
+          "url": "/images/evidence/honda-integra-2022/03-biw-steel-map-ref.webp",
+          "caption": "参照十一代思域同源白车身：A柱、B柱顶部与门槛梁热成型钢板分布图",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1yVu3z1Epi，思域同源参照）"
+        }
+      ],
+      "contributors": [
+        {
+          "name": "B站 @超能飞天猪",
+          "items": [
+            "姊妹车思域同源白车身参照",
+            "10气囊与安全带说明"
+          ],
+          "date": "2026-12-08"
+        }
+      ]
     },
     {
       "id": "audi-a7l-2022",
@@ -18806,18 +18932,26 @@
       "bodyType": "sedan",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 18.98,
-        "msrpMax": 18.98,
-        "note": "C-NCAP 送测车型官方指导价（全系区间及终端行情待群友补充）"
+        "msrpMin": 15.98,
+        "msrpMax": 21.58,
+        "referenceOtdMin": 11.48,
+        "referenceOtdMax": 17.08,
+        "note": "2025款 1.5T 旗悦 15.98 万起（优惠参考 11.48 万）；2.0T 旗享 17.98 万 / 旗畅 18.98 万 / 200万辆纪念版 19.28 万 / 旗领 21.58 万（终端优惠约 4.5 万）"
       },
-      "safetyTags": [],
+      "safetyTags": [
+        "rear-pretensioner"
+      ],
       "keywords": [
         "红旗",
         "H5",
         "红旗H5",
         "CA7201HA6T",
         "中国第一汽车集团有限公司",
-        "C-NCAP"
+        "C-NCAP",
+        "2025款H5",
+        "2023款H5",
+        "旗畅版",
+        "旗享版"
       ],
       "crashTests": [
         {
@@ -18840,49 +18974,52 @@
       ],
       "hardware": {
         "airbags": {
-          "baseCount": 0,
-          "testedCount": 0,
+          "baseCount": 4,
+          "testedCount": 9,
           "curtainStandard": false,
-          "knee": false,
+          "knee": true,
           "center": false,
-          "rearSide": false,
-          "note": "未知（C-NCAP 公开接口未提供气囊明细，待群友补充）"
+          "rearSide": true,
+          "note": "严重高低配分化：1.5T 全系最多仅 4 气囊；2.0T 全系标配 9 气囊（前正/前侧/后侧/2023款起延伸至A柱的长侧气帘/主驾膝部），无中央气囊"
         },
         "seatbelts": {
           "front": {
-            "type": "待核实",
+            "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "待群友补充"
+            "note": "2023 款起全车 5 根预紧安全带（含前排 2 根）；具体是否双预紧及 DLT 待核实"
           },
           "rear": {
-            "type": "待核实",
+            "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "待群友补充"
+            "note": "2023 款起全车 5 根预紧安全带，后排左/中/右三座均配预紧器，同级罕见；1.5T 与 2.0T 差异及 DLT 待核实"
           }
         },
         "bodyStructure": {
-          "highStrengthSteelRatio": null,
-          "hotFormedSteelRatio": null,
-          "frontBumperMaterial": "未知（待群友补充）",
-          "rearBumperMaterial": "未知（待群友补充）"
+          "highStrengthSteelRatio": 68.1,
+          "hotFormedSteelRatio": 15.0,
+          "frontBumperMaterial": "未知（待核实；2023款起升级类本田ACE上下纵梁连接结构）",
+          "rearBumperMaterial": "未知（待核实）"
         },
         "activeSafety": {
           "aebStandard": false,
-          "l2Standard": false
+          "l2Standard": false,
+          "blindSpotWarning": false
         },
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "C-NCAP 2022 测（2021版规程）获 5★（综合 88.2%，乘员 89.48% / 主动安全 93.38%）；气囊、安全带与钢材参数待群友补充。",
-        "consensusLevel": "pending-review",
-        "recommendedTrim": "参考 C-NCAP 送测版本：CA7201HA6T（2.0T 智联旗畅版）（全系低配差异待群友补充）",
+        "oneLiner": "2023 款起车身实质换代（上下纵梁一体连接 + 延伸至 A 柱长气帘 + 含后排中间位共 5 根预紧安全带），2.0T 旗畅版起配 9 气囊与 L2；但 1.5T 全系最多仅 4 气囊是硬伤，且 2.0T 最低配旗享版仍无主动刹车。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "2.0T 次低配「旗畅版」起买（9 气囊 + 补齐 AEB 与 L2），封顶「200 万辆纪念版」；避开 1.5T（仅 4 气囊）及 2.0T 旗享版（缺主动刹车）",
         "highlights": [
-          "C-NCAP 2022 实测（2021版规程）：5★，综合 88.2%（乘员 89.48% / 行人 74.18% / 主动安全 93.38%）",
-          "官方测评详情可通过下方直达溯源链接查看各工况得分拆解"
+          "2023 款起车身架构换代，上下纵梁连接成一体并针对中保研 25% 小偏置优化，热成型钢按重量占比约 15%（约 64kg，覆盖 A/B/C 柱下段、下门槛与中央通道）",
+          "2023 款起配备全车 5 根预紧式安全带，罕见地连后排中间座位也配备预紧器；侧气帘升级为延伸至 A 柱的大面积长气帘",
+          "2.0T 全系给足 9 气囊（含主驾膝部与后排侧气囊），2.0T 高配获 C-NCAP 2021 版五星（综合 88.2%）"
         ],
         "pitfalls": [
-          "C-NCAP 送测版本为「CA7201HA6T（2.0T 智联旗畅版）」，购买中低配前请核对主动安全与气囊是否同源",
-          "气囊数量与分布、前后排安全带预紧/DLT、白车身钢材占比、防撞梁材质及终端行情价暂为「未知 / 待群友补充」"
+          "1.5T 全系最多仅 4 气囊，安全配置落差极大，严禁踩坑",
+          "2.0T 最低配「旗享版」仍无主动刹车与 L2，必须加钱上「旗畅版」；顶配「旗领版」多花 2 万多性价比低",
+          "未参加中保研测试（因低配 4 气囊且中保研不接受指定高配送测），上门槛梁后半段未用热成型，前后防撞梁材质与 DLT 状态待核实"
         ]
       },
       "referenceLinks": [
@@ -18890,11 +19027,59 @@
           "label": "C-NCAP 2022 官方测评详情（2021版）",
           "url": "https://www.c-ncap.org.cn/evaluation/3fa3df83b22f1d61ebad20e13aa1ddce",
           "type": "cncap"
+        },
+        {
+          "label": "B站 @超能飞天猪 安全解析（BV1LH2hBaEkh）",
+          "url": "https://www.bilibili.com/video/BV1LH2hBaEkh",
+          "type": "other"
         }
       ],
-      "verificationStatus": "unverified",
-      "verificationSource": "script-sync",
-      "syncedAt": "2026-12-07"
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "verifiedAt": "2026-12-08",
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/hongqi-h5-2022/01-airbag-spec-20t.webp",
+          "caption": "2.0T 配置表：前排/前后侧气囊、侧气帘及主驾膝部气囊（2.0T 全系 9 气囊，1.5T 最多 4 气囊）",
+          "category": "airbag",
+          "source": "B站 @超能飞天猪（BV1LH2hBaEkh）"
+        },
+        {
+          "url": "/images/evidence/hongqi-h5-2022/02-curtain-compare.webp",
+          "caption": "2023 款起侧气帘由短变长对比：前伸覆盖至 A 柱",
+          "category": "airbag",
+          "source": "B站 @超能飞天猪（BV1LH2hBaEkh）"
+        },
+        {
+          "url": "/images/evidence/hongqi-h5-2022/03-seatbelt-rear-3.webp",
+          "caption": "官方维修手册：后排左/中/右三座均配备安全带预紧器（全车 5 根预紧）",
+          "category": "seatbelt",
+          "source": "B站 @超能飞天猪（BV1LH2hBaEkh）"
+        },
+        {
+          "url": "/images/evidence/hongqi-h5-2022/04-biw-9h4m.webp",
+          "caption": "官方 9H4M 笼式车身：高强度钢占比 68.1%，最高热成型钢强度 2000MPa",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1LH2hBaEkh）"
+        },
+        {
+          "url": "/images/evidence/hongqi-h5-2022/05-biw-hot-formed.webp",
+          "caption": "白车身热成型钢按重量占比约 15%（64kg）及 A/B/C 柱下段/下门槛/中央通道分布图",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1LH2hBaEkh）"
+        }
+      ],
+      "contributors": [
+        {
+          "name": "B站 @超能飞天猪",
+          "items": [
+            "1.5T与2.0T气囊分化核验",
+            "后排三座预紧手册",
+            "23款车身换代白车身图"
+          ],
+          "date": "2026-12-08"
+        }
+      ]
     },
     {
       "id": "lincoln-z-2022",
@@ -19330,6 +19515,395 @@
       "verificationStatus": "unverified",
       "verificationSource": "script-sync",
       "syncedAt": "2026-12-07"
+    },
+    {
+      "id": "geely-preface-2025",
+      "brand": "吉利",
+      "model": "星瑞",
+      "code": "GEELY-XR-25",
+      "imageUrl": "/images/cars/geely-preface-2025.webp",
+      "energyType": "ice",
+      "bodyType": "sedan",
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "暂无 C-IASI / C-NCAP 官方碰撞测试成绩；当前档案基于 B 站 UP 主 @超能飞天猪（BV1kzJgzNEhD）安全解析、2025 款东方曜 1.5T 扶摇版配置表及官方白车身宣传资料整理。",
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "verifiedAt": "2026-12-08",
+      "price": {
+        "msrpMin": 9.97,
+        "msrpMax": 12.37,
+        "referenceOtdMin": 10.5,
+        "referenceOtdMax": 13.0,
+        "note": "2025款东方曜 1.5T 惊鸿版+ 9.97 万 / 扶摇版 10.87 万 / 昆仑版 11.47 万 / 2.0T 今朝版 12.37 万；1.5T 落地约 11 万出头"
+      },
+      "safetyTags": [
+        "rear-pretensioner"
+      ],
+      "keywords": [
+        "吉利",
+        "星瑞",
+        "吉利星瑞",
+        "2025款星瑞",
+        "东方曜",
+        "扶摇版",
+        "Preface",
+        "CMA"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 6,
+          "curtainStandard": false,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "全系标配 6 气囊（前正/前侧/前后贯穿头部气帘），但侧气帘偏短偏小，无法覆盖车窗前部；未提及膝部/中央/后排侧气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "全系标配前排预紧限力式安全带；具体是否双预紧及 DLT 待核实"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "trimWarning": "最低配/次低配仅前排预紧，扶摇版及以上升级为前后排预紧限力",
+            "note": "最低配/次低配仅前排预紧，从 1.5T 扶摇版起升级为前后排预紧限力式安全带；后排中座与 DLT 动态锁舌待核实"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": 70.2,
+          "hotFormedSteelRatio": 19.8,
+          "frontBumperMaterial": "7系航空铝合金前防撞梁",
+          "rearBumperMaterial": "未知（待核实）"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "全系 6 气囊配 7 系航空铝合金前防撞梁、19.8% 热成型钢及 10 万级罕见的前后贯穿热成型上下门槛，扶摇版起给齐前后排预紧限力安全带；但从未参加任何权威碰撞测试，气帘偏短且下立柱外围未用热成型。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "2025款 1.5T 东方曜·扶摇版起买（相比低配升级为前后排预紧限力式安全带，且具备 L2 与 AEB）",
+        "highlights": [
+          "同价位罕见采用前后贯穿完整热成型钢上下门槛（保护延伸至后排）及两块热成型下 C 柱，官方白车身标称热成型钢 19.8%（口播约 19%）、高强度钢 70.2%、扭转刚度 29000 N·m/deg",
+          "全系标配 6 气囊与 7 系航空铝合金前防撞梁，防火墙中段/两侧及下 A 立柱底部设有热成型加强筋",
+          "次低配惊鸿版+ 起即配备 L2 辅助驾驶与 AEB 主动刹车，扶摇版起前后排均为预紧限力式安全带"
+        ],
+        "pitfalls": [
+          "从未参加中保研或 C-NCAP 等任何公开碰撞测试，缺乏实测成绩验证",
+          "全系侧气帘尺寸偏短偏小，无法覆盖车窗前部；最低配/次低配仅前排有预紧安全带，后排未升级",
+          "下立柱外围未采用热成型钢（未形成闭环门环），且上纵梁未与下纵梁弯折连接；改款取消嵌入式仪表盘，后防撞梁材质与 DLT 待核实"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "B站 @超能飞天猪 安全解析（BV1kzJgzNEhD）",
+          "url": "https://www.bilibili.com/video/BV1kzJgzNEhD",
+          "type": "other"
+        }
+      ],
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/geely-preface-2025/01-biw-overview.webp",
+          "caption": "官方白车身宣传图：70.2% 高强度钢、7 系航空铝合金前防撞梁、29000 N·m/deg 扭转刚度",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1kzJgzNEhD）"
+        },
+        {
+          "url": "/images/evidence/geely-preface-2025/02-biw-hot-formed-ratio.webp",
+          "caption": "官方宣传数据：热成型钢占比达到 19.8%",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1kzJgzNEhD）"
+        },
+        {
+          "url": "/images/evidence/geely-preface-2025/03-biw-sill-through.webp",
+          "caption": "白车身钢材分布：上下门槛均为前后贯穿的热成型钢",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1kzJgzNEhD）"
+        },
+        {
+          "url": "/images/evidence/geely-preface-2025/04-biw-firewall-pillar.webp",
+          "caption": "防火墙中段/两侧及下 A 立柱底部采用热成型加强筋",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1kzJgzNEhD）"
+        },
+        {
+          "url": "/images/evidence/geely-preface-2025/05-curtain-airbag-short.webp",
+          "caption": "全系标配侧气帘实拍解析：气帘偏短，无法覆盖车窗前部",
+          "category": "airbag",
+          "source": "B站 @超能飞天猪（BV1kzJgzNEhD）"
+        }
+      ],
+      "contributors": [
+        {
+          "name": "B站 @超能飞天猪",
+          "items": [
+            "25款扶摇版配置核验",
+            "贯穿式热成型门槛与气帘资料",
+            "白车身钢材占比"
+          ],
+          "date": "2026-12-08"
+        }
+      ]
+    },
+    {
+      "id": "haval-big-dog-2026",
+      "brand": "哈弗",
+      "model": "哈弗 大狗",
+      "code": "HAVAL-DOG-26",
+      "imageUrl": "/images/cars/haval-big-dog-2026.webp",
+      "energyType": "ice",
+      "bodyType": "suv",
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "暂无国内 C-IASI / C-NCAP 官方实测成绩（视频提及澳洲 ANCAP 出现 GWM Haval H7 页面但未归属大狗或大狗 PLUS）；当前档案基于 B 站 UP 主 @超能飞天猪（BV1dKRQBrE8k）安全解析及 2026 款官方配置表整理。",
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "verifiedAt": "2026-12-08",
+      "price": {
+        "msrpMin": 12.39,
+        "msrpMax": 14.99,
+        "referenceOtdMin": 10.26,
+        "referenceOtdMax": 13.13,
+        "note": "2026款拉布拉多 12.39 万（参考落地 10.26 万）/ 边牧 12.99 万（落地 10.95 万）/ 2.0T 田园犬 14.99 万（落地 13.13 万）；厂家置换补贴 6000–8000 元"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "哈弗",
+        "大狗",
+        "哈弗大狗",
+        "2026款大狗",
+        "Haval Big Dog",
+        "哈弗H4",
+        "拉布拉多",
+        "边牧",
+        "中华田园犬"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 4,
+          "testedCount": 6,
+          "curtainStandard": false,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "最低配拉布拉多版缺少侧气帘（按 4 气囊计）；边牧版及 2.0T 中华田园犬版起配备 6 气囊含大面积前后贯穿侧气帘；国内版无澳洲同款中央气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药双预紧限力",
+            "dlt": "unknown",
+            "note": "2026 款官方配置表全系标配前排双预紧限力式安全带；DLT 动态锁舌待核实"
+          },
+          "rear": {
+            "type": "仅限力式",
+            "dlt": "unknown",
+            "note": "官方配置表标注后排两侧为限力式安全带（无预紧）、后排中座三点式安全带；DLT 待核实"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": 15.0,
+          "frontBumperMaterial": "宽体超高强度钢前防撞梁（连接上下纵梁一体化结构，具体材质细节待核实）",
+          "rearBumperMaterial": "未知（待核实）"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "A 柱双层热成型配一体式热成型门环（约 15% 热成型钢）及类本田 ACE 上下纵梁结构，全系前排双预紧限力；但最低配拉布拉多版缺侧气帘且无 L2/AEB 必须避开，且全系无中央气囊、后排安全带仅限力式。",
+        "consensusLevel": "caution-low-trim",
+        "recommendedTrim": "1.5T 边牧版起买（补齐大面积侧气帘与 L2/AEB，主力走量），需要四驱选 2.0T 中华田园犬版；最低配拉布拉多版严禁购买",
+        "highlights": [
+          "车身采用 A 柱双层热成型钢（外层 1500MPa 一体式热成型门环 + 2000MPa 加强钢）、B 柱内层 980MPa 及类本田 ACE 上下纵梁一体化吸能结构",
+          "全系配置表标配前排双预紧限力式安全带，边牧版起配备 6 气囊（大面积前后贯穿侧气帘）与 L2 级辅助驾驶",
+          "后排中座配备三点式安全带，热成型钢占比约 15%"
+        ],
+        "pitfalls": [
+          "最低配「拉布拉多版」少了最关键的侧气帘与 L2/AEB 主动安全，与边牧版仅差数千元，务必避开",
+          "后排两侧安全带仅为限力式（无预紧，后排防护不如大狗 PLUS），全系仅 6 气囊上限且国内版缺少中央气囊",
+          "暂无国内任何官方碰撞测试成绩；2.0T 四驱市区油耗偏高，官网车身图披露不如大狗 PLUS 详细"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "B站 @超能飞天猪 安全解析（BV1dKRQBrE8k）",
+          "url": "https://www.bilibili.com/video/BV1dKRQBrE8k",
+          "type": "other"
+        }
+      ],
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/haval-big-dog-2026/01-spec-safety-seatbelt.webp",
+          "caption": "2026 款官方配置表：三个版本指导价及前排双预紧限力/后排两侧限力式安全带",
+          "category": "spec-sheet",
+          "source": "B站 @超能飞天猪（BV1dKRQBrE8k）"
+        },
+        {
+          "url": "/images/evidence/haval-big-dog-2026/02-airbag-spec.webp",
+          "caption": "2026 款气囊配置页：拉布拉多版缺侧气帘，边牧版起补齐",
+          "category": "airbag",
+          "source": "B站 @超能飞天猪（BV1dKRQBrE8k）"
+        },
+        {
+          "url": "/images/evidence/haval-big-dog-2026/03-biw-structure.webp",
+          "caption": "官方车身结构示意（含 2000MPa 与类本田 ACE 上下纵梁结构说明）",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1dKRQBrE8k）"
+        },
+        {
+          "url": "/images/evidence/haval-big-dog-2026/04-price-otd.webp",
+          "caption": "终端落地价与置换补贴明细（拉布拉多 10.26 万 / 边牧 10.95 万 / 2.0T 田园犬 13.13 万）",
+          "category": "spec-sheet",
+          "source": "B站 @超能飞天猪（BV1dKRQBrE8k）"
+        }
+      ],
+      "contributors": [
+        {
+          "name": "B站 @超能飞天猪",
+          "items": [
+            "拉布拉多减配侧气帘核验",
+            "前排双预紧/后排限力配置表",
+            "终端落地价"
+          ],
+          "date": "2026-12-08"
+        }
+      ]
+    },
+    {
+      "id": "haval-big-dog-plus-2026",
+      "brand": "哈弗",
+      "model": "哈弗 大狗 PLUS",
+      "code": "HAVAL-DOGP-26",
+      "imageUrl": "/images/cars/haval-big-dog-plus-2026.webp",
+      "energyType": "ice",
+      "bodyType": "suv",
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "暂无国内 C-IASI / C-NCAP 官方实测成绩（海外对应哈弗 H7，澳洲 ANCAP 画面未读出星级，不作采信）；当前档案基于 B 站 UP 主 @超能飞天猪（BV1dKRQBrE8k）安全解析及 2026 款官方配置表整理。",
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "verifiedAt": "2026-12-08",
+      "price": {
+        "msrpMin": 13.58,
+        "msrpMax": 15.68,
+        "referenceOtdMin": 12.83,
+        "referenceOtdMax": 15.0,
+        "note": "2026款 1.5T 潮趣版 13.58 万（参考落地 12.83 万）/ 2.0T 潮野版 14.68 万 / 2.0T 四驱潮野版 15.68 万（其余版本落地价待补充）；与大狗实际成交差约 1.5–2 万"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-curtain-airbag"
+      ],
+      "keywords": [
+        "哈弗",
+        "大狗PLUS",
+        "哈弗大狗PLUS",
+        "二代大狗",
+        "哈弗二代大狗",
+        "2026款大狗PLUS",
+        "Haval H7",
+        "潮趣版",
+        "潮野版"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 6,
+          "curtainStandard": true,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "全系 6 气囊含前后贯穿大面积气帘；国内版明确缺少澳洲 H7 同款前排中央气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药双预紧限力",
+            "dlt": "unknown",
+            "note": "前排标配双预紧限力式安全带；DLT 动态锁舌待核实"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "后排两侧升级为预紧限力式安全带（优于普通大狗的限力式）；后排中间位配置与 DLT 动态锁舌待核实"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": 15.0,
+          "frontBumperMaterial": "宽体超高强度钢前防撞梁（连接上下纵梁一体化结构，具体材质细节待核实）",
+          "rearBumperMaterial": "未知（待核实）"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false,
+          "blindSpotWarning": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "与大狗同为 A 柱双层热成型 + 一体式门环（约 15% 热成型钢），但升级了后排两侧预紧限力安全带与尾部结构加强，后排防护明显更优；仍只有 6 气囊且缺少澳洲同款中央气囊，暂无国内碰撞实测。",
+        "consensusLevel": "reliable",
+        "recommendedTrim": "2.0T 四驱潮野版（顶配；整备质量达 1840kg，1.5T 小马拉大车感明显；预算有限建议回退 11 万级落地的哈弗大狗边牧版）",
+        "highlights": [
+          "相比普通大狗升级后排两侧预紧限力式安全带，配合全系前排双预紧限力与防侧翻系统，后排防护更扎实",
+          "A 柱双层热成型钢（外层 1500MPa 一体式门环 + 2000MPa 加强钢）、类本田 ACE 上下纵梁结构且尾部相比大狗有所加强",
+          "全系 6 气囊含前后贯穿大面积侧气帘，热成型钢占比约 15%"
+        ],
+        "pitfalls": [
+          "国内版仍仅 6 气囊并缺少澳洲 H7 同款中央气囊，在侧碰与远端防护上吃亏",
+          "暂无国内任何官方碰撞测试成绩；1.5T 驱动 1840kg 车身偏吃力，且与普通大狗实际落地差价达 1.5–2 万元",
+          "视频未展开具体 AEB/L2 标配层级及后排中座安全带形式，高强钢总占比、后防撞梁材质与 DLT 待核实"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "B站 @超能飞天猪 安全解析（BV1dKRQBrE8k）",
+          "url": "https://www.bilibili.com/video/BV1dKRQBrE8k",
+          "type": "other"
+        }
+      ],
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/haval-big-dog-plus-2026/01-airbag-ancap-center.webp",
+          "caption": "澳洲 ANCAP 测试画面显示中央气囊展开（国内大狗 PLUS 缺失此项配置）",
+          "category": "airbag",
+          "source": "B站 @超能飞天猪（BV1dKRQBrE8k）"
+        },
+        {
+          "url": "/images/evidence/haval-big-dog-plus-2026/02-biw-structure.webp",
+          "caption": "官方车身结构示意（含 2000MPa 与类本田 ACE 上下纵梁结构说明）",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1dKRQBrE8k）"
+        },
+        {
+          "url": "/images/evidence/haval-big-dog-plus-2026/03-spec-safety-plus.webp",
+          "caption": "2026 款大狗 PLUS 配置表（13.58/14.68/15.68 万三版本及防侧翻系统等安全装备）",
+          "category": "spec-sheet",
+          "source": "B站 @超能飞天猪（BV1dKRQBrE8k）"
+        }
+      ],
+      "contributors": [
+        {
+          "name": "B站 @超能飞天猪",
+          "items": [
+            "大狗PLUS与大狗差异对比",
+            "后排预紧安全带核验",
+            "澳洲中央气囊差异"
+          ],
+          "date": "2026-12-08"
+        }
+      ]
     }
   ]
 }
