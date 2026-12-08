@@ -228,6 +228,9 @@ export interface SeatbeltSpec {
   rear: SeatbeltRowSpec;
 }
 
+/** 侧气帘覆盖形态/配置类型 */
+export type CurtainAirbagType = 'full' | 'short' | 'high-trim-only' | 'none' | 'unknown';
+
 /** 气囊配置规格 */
 export interface AirbagSpec {
   /** 全系最低配气囊数量 */
@@ -236,6 +239,8 @@ export interface AirbagSpec {
   testedCount: number;
   /** 前后排贯穿式侧气帘是否全系标配 */
   curtainStandard: boolean;
+  /** 侧气帘覆盖形态/配置细分（短气帘、低配减配、无侧气帘等） */
+  curtainType?: CurtainAirbagType;
   /** 是否配备膝部气囊 */
   knee: boolean;
   /** 是否配备前排中央（远端）气囊 */

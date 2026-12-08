@@ -9,8 +9,10 @@ import {
   SAFETY_TAG_LABELS,
   SEATBELT_WEIGHT,
   VERIFICATION_LABELS,
+  type AirbagSpec,
   type CarModel,
   type CrashTestRecord,
+  type CurtainAirbagType,
   type FilterState,
   type PriceInfo,
   type PriceRangeId,
@@ -445,4 +447,15 @@ export function getBestSeatbeltIds(
   const minScore = Math.min(...valid.map((v) => v.score));
   if (maxScore === minScore) return new Set();
   return new Set(valid.filter((v) => v.score === maxScore).map((v) => v.id));
+}
+
+/** 统一解析侧气帘覆盖形态与标配状态，避免将已核验短气帘与待核实底表混为一谈 */
+export function getCurtainAirbagStatus(airbags: AirbagSpec): CurtainAirbagType {
+  if (airbags.curtainType) return airbags.curtainType;
+  if (airbags.curtainStandard) return 'full';
+  const base = typeof airbags.baseCount === 'number' ? airbags.baseCount : 0;
+  const tested = typeof airbags.testedCount === 'number' ? airbags.testedCount : 0;
+  if (base <= 0 && tested <= 0) return 'unknown';
+  if (tested > 0 && base < tested) return 'high-trim-only';
+  return 'unknown';
 }

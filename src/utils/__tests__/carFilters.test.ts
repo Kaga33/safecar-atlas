@@ -5,6 +5,7 @@ import {
   DEFAULT_FILTERS,
   filterAndSortCars,
   getBestSameAgencyGradeIds,
+  getCurtainAirbagStatus,
   isVerifiedCar,
 } from '../carFilters';
 
@@ -457,5 +458,92 @@ describe('catalog default sort invariant on real cars.json', () => {
     expect(h5Idx).toBeGreaterThanOrEqual(0);
     expect(elantraIdx).toBeGreaterThan(camryIdx);
     expect(elantraIdx).toBeGreaterThan(h5Idx);
+  });
+});
+
+describe('getCurtainAirbagStatus', () => {
+  it('prefers explicit curtainType and falls back accurately when omitted', () => {
+    expect(
+      getCurtainAirbagStatus({
+        baseCount: 6,
+        testedCount: 6,
+        curtainStandard: false,
+        curtainType: 'short',
+        knee: false,
+        center: false,
+        rearSide: false,
+      }),
+    ).toBe('short');
+
+    expect(
+      getCurtainAirbagStatus({
+        baseCount: 4,
+        testedCount: 4,
+        curtainStandard: false,
+        curtainType: 'none',
+        knee: false,
+        center: false,
+        rearSide: false,
+      }),
+    ).toBe('none');
+
+    expect(
+      getCurtainAirbagStatus({
+        baseCount: 6,
+        testedCount: 6,
+        curtainStandard: true,
+        knee: false,
+        center: false,
+        rearSide: false,
+      }),
+    ).toBe('full');
+
+    expect(
+      getCurtainAirbagStatus({
+        baseCount: 4,
+        testedCount: 6,
+        curtainStandard: false,
+        knee: false,
+        center: false,
+        rearSide: false,
+      }),
+    ).toBe('high-trim-only');
+
+    expect(
+      getCurtainAirbagStatus({
+        baseCount: 0,
+        testedCount: 0,
+        curtainStandard: false,
+        knee: false,
+        center: false,
+        rearSide: false,
+      }),
+    ).toBe('unknown');
+
+    expect(
+      getCurtainAirbagStatus({
+        baseCount: 6,
+        testedCount: 6,
+        curtainStandard: false,
+        knee: false,
+        center: false,
+        rearSide: false,
+      }),
+    ).toBe('unknown');
+  });
+
+  it('distinguishes verified short curtain cars from full curtain cars in real catalog', () => {
+    const byId = new Map(catalog.cars.map((car) => [car.id, car]));
+    const elantra = byId.get('hyundai-elantra-2022');
+    const preface = byId.get('geely-preface-2025');
+    const lavidaXr = byId.get('vw-lavida-xr-2023');
+
+    expect(elantra).toBeDefined();
+    expect(preface).toBeDefined();
+    expect(lavidaXr).toBeDefined();
+
+    expect(getCurtainAirbagStatus(elantra!.hardware.airbags)).toBe('short');
+    expect(getCurtainAirbagStatus(preface!.hardware.airbags)).toBe('short');
+    expect(getCurtainAirbagStatus(lavidaXr!.hardware.airbags)).toBe('full');
   });
 });

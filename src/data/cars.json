@@ -9305,7 +9305,8 @@
       },
       "safetyTags": [
         "ciasi-core-all-g",
-        "rear-pretensioner"
+        "rear-pretensioner",
+        "standard-curtain-airbag"
       ],
       "keywords": [
         "大众",
@@ -9346,11 +9347,11 @@
         "airbags": {
           "baseCount": 6,
           "testedCount": 6,
-          "curtainStandard": false,
+          "curtainStandard": true,
           "knee": false,
           "center": false,
           "rearSide": false,
-          "note": "据中保研送测版本配置表统计（3 个送测配置，含高配选测 * 标记；全系最低配差异待群友核实）"
+          "note": "全系标配 6 气囊（主/副驾正面+前排侧气囊+完整前后排贯穿式侧气帘）；已通过中保研 25% 偏置与 50km/h 侧碰视频截图核验前后排完整覆盖（非短气帘）。"
         },
         "seatbelts": {
           "front": {
@@ -9377,16 +9378,17 @@
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "中保研 2023 测四项全 G（含*高配选测），但车友核实 2026 款全系将前排双预紧（4+2）减配为前排单预紧（2+2，前后均无 DLT）；购车前需重点核对年款及低配气帘/AEB 差异。",
+        "oneLiner": "中保研 2023 测四项全 G（含*高配选测），全系标配 6 气囊及完整贯穿式侧气帘；但车友核实 2026 款全系将前排双预紧（4+2）减配为前排单预紧（2+2，前后均无 DLT），购车前需重点核对年款及中低配 AEB 差异。",
         "consensusLevel": "caution-low-trim",
-        "recommendedTrim": "优先核对 2025 款库存车（保留 4+2 预紧）；若选 2026 款需接受前排降级为单预紧，并确认侧气帘与 AEB 配置（全系指导价区间待补充）",
+        "recommendedTrim": "优先核对 2025 款库存车（保留 4+2 预紧）；若选 2026 款需接受前排降级为单预紧，并确认 AEB 主动安全配置（全系标配 6 气囊与完整贯穿侧气帘；全系指导价区间待补充）",
         "highlights": [
           "中保研 2023 实测：耐撞维修 G、乘员 G、行人 G、辅助 G",
+          "全系标配 6 气囊及完整贯穿式侧气帘（中保研 25% 偏置与侧碰实测截图核验覆盖前后排车窗）",
           "2026 款仍保留后排两侧火药预紧限力安全带（全系 2+2 预紧）"
         ],
         "pitfalls": [
           "跨年款减配：车友实拍核实 2026 款全系由 4+2 减配为 2+2 火药预紧（取消前排下锚点第二级预紧），且前后排均无 DLT 动态锁舌",
-          "中保研官方标注高配选测（*），购买中低配务必核对侧气帘覆盖与 AEB 主动安全是否一致；全系指导价区间与防撞梁/钢材占比待补充"
+          "中保研官方标注高配选测（*），购买中低配务必核对 AEB 主动安全配置是否与送测车一致；全系指导价区间与防撞梁/钢材占比待补充"
         ]
       },
       "referenceLinks": [
@@ -9399,7 +9401,7 @@
       "verificationStatus": "community-verified",
       "verificationSource": "community-submission",
       "syncedAt": "2026-12-07",
-      "verifiedAt": "2026-12-07",
+      "verifiedAt": "2026-12-08",
       "contributors": [
         {
           "name": "@耄耋",
@@ -9408,6 +9410,14 @@
             "实拍对比图"
           ],
           "date": "2026-12-07"
+        },
+        {
+          "name": "@Kaga",
+          "items": [
+            "中保研完整贯穿侧气帘实测核验",
+            "碰撞视频截图"
+          ],
+          "date": "2026-12-08"
         }
       ],
       "evidenceImages": [
@@ -9422,6 +9432,30 @@
           "caption": "2026 款实拍对比：前排下锚点预紧结构已取消，全系减配为 2+2 火药预紧（无 DLT）",
           "category": "seatbelt",
           "source": "@耄耋 提交"
+        },
+        {
+          "url": "/images/evidence/vw-lavida-xr-2023/03-ciasi-small-overlap-curtain-side.webp",
+          "caption": "中保研 25% 偏置碰撞（64km/h，G）车内侧视：前段贯穿式侧气帘完整展开覆盖前窗区域",
+          "category": "airbag",
+          "source": "@Kaga 提交"
+        },
+        {
+          "url": "/images/evidence/vw-lavida-xr-2023/04-ciasi-small-overlap-curtain-rear.webp",
+          "caption": "中保研 25% 偏置碰撞（64km/h，G）车内后视：正面气囊与侧气帘协同展开，充分覆盖前窗与 A 柱区域",
+          "category": "airbag",
+          "source": "@Kaga 提交"
+        },
+        {
+          "url": "/images/evidence/vw-lavida-xr-2023/05-ciasi-side-impact-curtain-front.webp",
+          "caption": "中保研 50km/h 侧面碰撞（G）前排视角：贯穿式侧气帘完整展开覆盖前排假人头部区域",
+          "category": "airbag",
+          "source": "@Kaga 提交"
+        },
+        {
+          "url": "/images/evidence/vw-lavida-xr-2023/06-ciasi-side-impact-curtain-rear.webp",
+          "caption": "中保研 50km/h 侧面碰撞（G）后排视角：贯穿式侧气帘完整延伸至后排车窗并覆盖后排假人头部",
+          "category": "airbag",
+          "source": "@Kaga 提交"
         }
       ]
     },
@@ -12196,10 +12230,11 @@
           "baseCount": 6,
           "testedCount": 6,
           "curtainStandard": false,
+          "curtainType": "short",
           "knee": false,
           "center": false,
           "rearSide": false,
-          "note": "全系 6 气囊，但群友实拍核实侧面为短气帘（「纸尿裤」式气帘），未完整覆盖前后排头部区域"
+          "note": "全系 6 气囊，但群友实拍及中保研 25% 偏置/50km/h 侧碰视频截图核实侧面为短气帘（「纸尿裤」式气帘），未完整覆盖前后排车窗头部区域"
         },
         "seatbelts": {
           "front": {
@@ -12253,7 +12288,7 @@
       "verificationStatus": "community-verified",
       "verificationSource": "community-submission",
       "syncedAt": "2026-12-07",
-      "verifiedAt": "2026-12-07",
+      "verifiedAt": "2026-12-08",
       "contributors": [
         {
           "name": "@耄耋",
@@ -12263,6 +12298,13 @@
             "前后排安全带"
           ],
           "date": "2026-12-07"
+        },
+        {
+          "name": "@Kaga",
+          "items": [
+            "中保研侧碰短气帘车内视频截图"
+          ],
+          "date": "2026-12-08"
         }
       ],
       "evidenceImages": [
@@ -12289,6 +12331,18 @@
           "caption": "原厂后排安全带总成实拍（89820-BU000NNB）：无火药预紧管与引爆器",
           "category": "seatbelt",
           "source": "@耄耋 提交"
+        },
+        {
+          "url": "/images/evidence/hyundai-elantra-2022/05-ciasi-side-impact-curtain-front.webp",
+          "caption": "中保研 50km/h 侧面碰撞（A）前排车内视角：短气帘仅覆盖 B 柱及假人头部后侧，前窗前半段无气帘覆盖",
+          "category": "airbag",
+          "source": "@Kaga 提交"
+        },
+        {
+          "url": "/images/evidence/hyundai-elantra-2022/06-ciasi-side-impact-curtain-rear.webp",
+          "caption": "中保研 50km/h 侧面碰撞（A）后排车内视角：侧气帘中后段窄短（俗称「纸尿裤」），车窗下垂覆盖面积有限",
+          "category": "airbag",
+          "source": "@Kaga 提交"
         }
       ]
     },
@@ -19555,6 +19609,7 @@
           "baseCount": 6,
           "testedCount": 6,
           "curtainStandard": false,
+          "curtainType": "short",
           "knee": false,
           "center": false,
           "rearSide": false,

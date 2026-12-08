@@ -48,6 +48,7 @@ VALID_SEATBELT_TYPES = {
     "待核实",
 }
 VALID_DLT = {"yes", "no", "unknown"}
+VALID_CURTAIN_TYPES = {"full", "short", "high-trim-only", "none", "unknown"}
 VALID_GRADES = {"G+", "G", "A", "M", "P", "N/A"}
 VALID_AGENCIES = {"C-IASI", "C-NCAP", "IIHS", "Euro-NCAP"}
 VALID_IIHS_AWARDS = {"TSP+", "TSP", "None"}
@@ -302,6 +303,9 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
         for bool_key in ("curtainStandard", "knee", "center", "rearSide"):
             if not isinstance(airbags.get(bool_key), bool):
                 errors.append(f"[Group1] {cid}: hardware.airbags.{bool_key} must be bool, got {airbags.get(bool_key)!r}")
+        curtain_type = airbags.get("curtainType")
+        if "curtainType" in airbags and curtain_type not in VALID_CURTAIN_TYPES:
+            errors.append(f"[Group1] {cid}: invalid hardware.airbags.curtainType {curtain_type!r}")
         if "note" in airbags and not isinstance(airbags["note"], str):
             errors.append(f"[Group1] {cid}: hardware.airbags.note must be string when present")
 
@@ -486,6 +490,23 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
 
         if not airbags.get("curtainStandard") and "standard-curtain-airbag" in tags:
             errors.append(f"[Group3] {cid}: curtainStandard=false forbids 'standard-curtain-airbag'")
+
+        curtain_type = airbags.get("curtainType")
+        if curtain_type == "full" and not airbags.get("curtainStandard"):
+            errors.append(f"[Group3] {cid}: curtainType='full' requires curtainStandard=true")
+        if curtain_type in ("short", "high-trim-only", "none", "unknown") and airbags.get("curtainStandard"):
+            errors.append(f"[Group3] {cid}: curtainType='{curtain_type}' contradicts curtainStandard=true")
+        if (
+            vstatus == "community-verified"
+            and not airbags.get("curtainStandard")
+            and base_cnt >= 6
+            and base_cnt == tested_cnt
+            and curtain_type not in ("short", "high-trim-only", "none")
+        ):
+            errors.append(
+                f"[Group3] {cid}: community-verified car with {base_cnt} airbags and curtainStandard=false "
+                "must set curtainType ('short' | 'high-trim-only' | 'none')"
+            )
 
         if not active_sf.get("aebStandard") and "standard-aeb" in tags:
             errors.append(f"[Group3] {cid}: aebStandard=false forbids 'standard-aeb'")

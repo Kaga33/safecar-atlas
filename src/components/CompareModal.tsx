@@ -15,6 +15,7 @@ import {
   getBestSameAgencyGradeIds,
   getBestSeatbeltIds,
   getCiasiCrashTest,
+  getCurtainAirbagStatus,
   getPrimaryCrashTest,
   isOverseasAgency,
 } from '../utils/carFilters';
@@ -454,17 +455,20 @@ export function CompareModal({
       key: 'curtainStandard',
       label: '贯穿侧气帘标配',
       bestIds: getBestBooleanIds(cars, (c) => c.hardware.airbags.curtainStandard),
-      render: (car) => (
-        <span
-          className={`text-xs font-semibold ${
-            car.hardware.airbags.curtainStandard
-              ? 'text-[#15803D]'
-              : 'text-[#B91C1C]'
-          }`}
-        >
-          {car.hardware.airbags.curtainStandard ? '全系标配' : '低配减配'}
-        </span>
-      ),
+      render: (car) => {
+        const status = getCurtainAirbagStatus(car.hardware.airbags);
+        const display =
+          status === 'full'
+            ? { label: '全系标配', cls: 'font-semibold text-[#15803D]' }
+            : status === 'short'
+              ? { label: '短气帘', cls: 'font-semibold text-[#B91C1C]' }
+              : status === 'high-trim-only'
+                ? { label: '低配减配', cls: 'font-semibold text-[#B91C1C]' }
+                : status === 'none'
+                  ? { label: '无侧气帘', cls: 'font-semibold text-[#B91C1C]' }
+                  : { label: '待核实', cls: 'text-[var(--text-muted)]' };
+        return <span className={`text-xs ${display.cls}`}>{display.label}</span>;
+      },
     },
     {
       key: 'centerAirbag',

@@ -8,6 +8,7 @@ import {
 import {
   formatMsrp,
   formatVerifiedAt,
+  getCurtainAirbagStatus,
   getPrimaryCrashTest,
   isOverseasAgency,
 } from '../utils/carFilters';
@@ -164,6 +165,7 @@ export function CarCard({
   const compareDisabled = !isCompared && compareFull;
   const baseAirbags = typeof airbags.baseCount === 'number' ? airbags.baseCount : 0;
   const testedAirbags = typeof airbags.testedCount === 'number' ? airbags.testedCount : 0;
+  const curtainStatus = getCurtainAirbagStatus(airbags);
   const hasAirbagCut =
     testedAirbags > 0 &&
     ((baseAirbags > 0 && baseAirbags < testedAirbags) || !airbags.curtainStandard);
@@ -176,13 +178,22 @@ export function CarCard({
     seatbelts.rear.trimWarning,
   ].filter((w): w is string => Boolean(w && w.trim()));
 
+  const curtainReminderText =
+    curtainStatus === 'short'
+      ? `侧气帘提醒：全系 ${baseAirbags} 气囊（已核实为短气帘，非完整贯穿）`
+      : curtainStatus === 'none'
+        ? `侧气帘提醒：全系 ${baseAirbags} 气囊（无侧气帘）`
+        : curtainStatus === 'high-trim-only'
+          ? '侧气帘提醒：低配未标配贯穿侧气帘'
+          : `侧气帘提醒：全系 ${baseAirbags} 气囊（侧气帘覆盖待核实）`;
+
   const airbagWarningText =
     baseAirbags > 0 && baseAirbags < testedAirbags
       ? `气囊低配差异：最低配 ${baseAirbags} 个（${highTrimLabel} ${testedAirbags} 个）`
       : baseAirbags <= 0 && testedAirbags > 0
         ? `气囊低配差异：低配未知（${highTrimLabel} ${testedAirbags} 个）`
         : !airbags.curtainStandard
-          ? `侧气帘提醒：全系 ${baseAirbags} 气囊（非完整贯穿侧气帘或待核实）`
+          ? curtainReminderText
           : `气囊配置：${baseAirbags} 个全系标配`;
 
   const airbagCompactText =

@@ -236,7 +236,7 @@
   - 官网报告未披露的硬件/价格字段必须标记为 `"待核实"` / `"unknown"` / `"未知（待群友补充）"` / `null` / `0`，严禁模型猜测补全；脚本合入既有车型时仅更新对应机构 `crashTests[]` 与 `referenceLinks[]`，完整保留原有精修硬件、行情线索与避坑指南。
   - **`referenceLinks[].type` 严格区分**：`teardown`（拆车实测）**仅限实体拆车或白车身切割实测**；基于维修手册、官方配置表或白车身宣传图制作的视频/图文解析一律使用 `other`（参考资料）。
   - **同代同平台气囊红线**：严禁将老平台/经典版（如老平台经典轩逸 2 气囊）混填入新一代车型（如第 14 代轩逸 4 气囊）的 `hardware.airbags.baseCount`。
-  - **完整贯穿侧气帘口径**：仅全系标配**完整覆盖前后排车窗的贯穿式侧气帘**时 `curtainStandard` 填 `true` 并挂 `standard-curtain-airbag`；虽全系 6 气囊但已证实为「短气帘/无法覆盖车窗前部」（如伊兰特、星瑞）的车型统一填 `false` 且不挂该标签，并在备注与避坑中写明。
+  - **完整贯穿侧气帘口径**：仅全系标配**完整覆盖前后排车窗的贯穿式侧气帘**时 `curtainStandard` 填 `true` 并挂 `standard-curtain-airbag`；虽全系 6 气囊但已证实为「短气帘/无法覆盖车窗前部」（如伊兰特、星瑞）的车型，`curtainStandard` 填 `false` 且**必须显式填写 `hardware.airbags.curtainType: "short"`**（不挂 `standard-curtain-airbag` 并在备注与避坑中写明），无侧气帘填 `"none"`，高配才有填 `"high-trim-only"`，仅高配选测 `*` 待核实可省略或填 `"unknown"`。前端卡片、详情抽屉与 PK 矩阵统一通过 `getCurtainAirbagStatus` 区分展示「短气帘」「低配减配」「无侧气帘」与「待核实」。
 - **常用同步命令**（均支持 `--dry-run` 演练与 `--limit N` 冒烟）：
   - `python scripts/sync_ciasi.py`
   - `python scripts/sync_cncap.py`
@@ -335,7 +335,7 @@
    - `sortBy === 'default'` 下所有 `community-verified` 严格排在 `unverified` 前；`community-submission` / 含真实贡献者车型严格优先于其他已核验车型（同步由 Vitest 在真实 `cars.json` 上验证）。
 3. **跨字段语义一致性红线**：
    - 后排安全带含「预紧」 ↔ `safetyTags` 必含 `rear-pretensioner`；有后排预紧时文案禁止矛盾出现「无预紧」（明确标注他款减配除外）；
-   - `baseCount < testedCount` 禁止挂 `safety-parity`；`curtainStandard === false` 禁止挂 `standard-curtain-airbag`；`aebStandard === false` 禁止挂 `standard-aeb`；`crashTests` 为空禁止挂 `ciasi-*`；海外机构必须填写 `domesticDiffNote`；禁止机构首页 URL 与黑名单停售车回流。
+   - `baseCount < testedCount` 禁止挂 `safety-parity`；`curtainStandard === false` 禁止挂 `standard-curtain-airbag`；`curtainType` 与 `curtainStandard` 必须语义一致，且已核验全系 6+ 气囊但 `curtainStandard === false` 时强制显式声明 `curtainType`（`"short" | "high-trim-only" | "none"`）；`aebStandard === false` 禁止挂 `standard-aeb`；`crashTests` 为空禁止挂 `ciasi-*`；海外机构必须填写 `domesticDiffNote`；禁止机构首页 URL 与黑名单停售车回流。
 4. **构建与视觉验收清单**：
    - 若改动界面样式、颜色变量或组件结构，先阅读 [DESIGN.md](./DESIGN.md)，改完运行：
      ```bash

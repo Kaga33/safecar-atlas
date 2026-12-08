@@ -13,6 +13,7 @@ import {
 import {
   formatMsrp,
   formatVerifiedAt,
+  getCurtainAirbagStatus,
   getSortedCrashTests,
   isOverseasAgency,
 } from '../utils/carFilters';
@@ -273,11 +274,39 @@ export function CarDetailDrawer({
       ).filter((item): item is { label: string; grade: SafetyGrade } => Boolean(item.grade))
     : [];
 
-  const airbagItems = [
-    { label: '贯穿式侧气帘全系标配', active: hardware.airbags.curtainStandard },
-    { label: '前排远端中置气囊', active: hardware.airbags.center },
-    { label: '前排膝部气囊', active: hardware.airbags.knee },
-    { label: '后排座椅侧气囊', active: hardware.airbags.rearSide },
+  const curtainStatus = getCurtainAirbagStatus(hardware.airbags);
+  const curtainDisplay =
+    curtainStatus === 'full'
+      ? { valueText: '有', tone: 'positive' as const }
+      : curtainStatus === 'short'
+        ? { valueText: '短气帘', tone: 'danger' as const }
+        : curtainStatus === 'high-trim-only'
+          ? { valueText: '低配无', tone: 'danger' as const }
+          : curtainStatus === 'none'
+            ? { valueText: '无', tone: 'muted' as const }
+            : { valueText: '待核实', tone: 'muted' as const };
+
+  const airbagItems: {
+    label: string;
+    valueText: string;
+    tone: 'positive' | 'danger' | 'muted';
+  }[] = [
+    { label: '贯穿式侧气帘全系标配', ...curtainDisplay },
+    {
+      label: '前排远端中置气囊',
+      valueText: hardware.airbags.center ? '有' : '无',
+      tone: hardware.airbags.center ? 'positive' : 'muted',
+    },
+    {
+      label: '前排膝部气囊',
+      valueText: hardware.airbags.knee ? '有' : '无',
+      tone: hardware.airbags.knee ? 'positive' : 'muted',
+    },
+    {
+      label: '后排座椅侧气囊',
+      valueText: hardware.airbags.rearSide ? '有' : '无',
+      tone: hardware.airbags.rearSide ? 'positive' : 'muted',
+    },
   ];
 
   const seatbeltRows = [
@@ -671,15 +700,15 @@ export function CarDetailDrawer({
                   <div
                     key={item.label}
                     className={`px-2.5 py-1.5 rounded-[2px] flex items-center justify-between gap-2 ${
-                      item.active
+                      item.tone === 'positive'
                         ? 'bg-[#ECFDF5] text-[#14532D]'
-                        : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                        : item.tone === 'danger'
+                          ? 'bg-[#FEF2F2] text-[#991B1B]'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
                     }`}
                   >
                     <span>{item.label}</span>
-                    <span className="font-mono-num font-bold">
-                      {item.active ? '有' : '无'}
-                    </span>
+                    <span className="font-mono-num font-bold">{item.valueText}</span>
                   </div>
                 ))}
               </div>
