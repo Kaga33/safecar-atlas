@@ -259,6 +259,133 @@
       ]
     },
     {
+      "id": "haval-h6-classic-2024",
+      "brand": "哈弗",
+      "model": "哈弗 H6 经典版",
+      "code": "HAVAL-H6CL-24",
+      "imageUrl": "/images/cars/haval-h6-classic-2024.webp",
+      "energyType": "ice",
+      "bodyType": "suv",
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "暂无国内 C-IASI / C-NCAP 或 IIHS / Euro-NCAP 公开实测成绩（同源第三代 H6 曾获澳洲 ANCAP 五星，具体国产配置差异待核实）；当前档案基于 B 站 UP 主 @超能飞天猪（BV1Yz5vzCEZ6）解析及长城柠檬平台技术资料整理。",
+      "verificationStatus": "community-verified",
+      "verificationSource": "community-submission",
+      "verifiedAt": "2026-12-08",
+      "price": {
+        "msrpMin": 0,
+        "msrpMax": 0,
+        "referenceOtdMin": 10,
+        "referenceOtdMax": 11,
+        "note": "官方指导价待核实；视频提及终端 9 万多、参考落地 10 万出头（单一配置）"
+      },
+      "safetyTags": [
+        "safety-parity",
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "哈弗",
+        "H6",
+        "哈弗H6",
+        "H6经典",
+        "哈弗H6经典版",
+        "第三代H6",
+        "长城",
+        "Haval H6 Classic",
+        "柠檬平台"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 6,
+          "curtainStandard": true,
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "单一配置全系标配 6 气囊，配备 10 万内少见的大面积长侧气帘（平台资料标称 6S 保压，覆盖小重叠工况区域）；未提及膝部/中央/后排侧气囊"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "单一配置标配预紧限力式安全带，是否为双预紧及 DLT 动态锁舌状态待核实"
+          },
+          "rear": {
+            "type": "火药预紧限力",
+            "dlt": "unknown",
+            "note": "单一配置标配后排预紧限力式安全带（示意图四座标注预张紧），后排中间位及 DLT 动态锁舌状态待核实"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": 12,
+          "frontBumperMaterial": "未知（待核实；车身采用上下纵梁一体化吸能结构）",
+          "rearBumperMaterial": "未知（待核实）"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true,
+          "blindSpotWarning": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "第三代 H6 换名单一配置版，标配 6 气囊（大面积长侧气帘）、前后排预紧限力安全带、完整 L2/AEB 与 12% 热成型钢（含 2000MPa）；但暂无国内四大机构公开实测，且相比老款 MAX 减配并线辅助/DOW/倒车车侧预警。",
+        "consensusLevel": "reliable",
+        "recommendedTrim": "全系仅单一配置无需纠结高低配；选购时注意区分第二代 H6（国潮版，仅 8% 热成型钢），优先选本款第三代底子经典版",
+        "highlights": [
+          "全系单一配置安全平权：标配 6 气囊（10 万内罕见大面积长侧气帘）、前后排预紧限力式安全带、完整 L2 辅助驾驶与 AEB 主动刹车",
+          "柠檬平台结构用料扎实：热成型钢占比 12%（2000MPa 搭配 1500MPa）并采用同价位少见的上下纵梁一体化吸能结构；同源第三代 H6 澳洲 ANCAP 获五星",
+          "实用辅助与扩展细节到位：标配 360° 影像、倒车雷达、E-CALL 紧急呼救，后视镜旁预留行车记录仪 USB 取电口"
+        ],
+        "pitfalls": [
+          "暂无 C-IASI / C-NCAP 等国内权威机构公开实测批次成绩（切勿将第二代 H6 的老中保研成绩混为本车成绩）",
+          "相比第三代 2022 款 1.5T MAX 减配了并线辅助、倒车车侧预警、DOW 开门预警与 HUD 抬头显示",
+          "无座椅通风、无电动尾门、后排靠背不可调、车机封闭无 OTA，且前/后防撞梁材质、高强钢总占比、双预紧与 DLT 状态待进一步核实"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "B站 @超能飞天猪 深度安全解析（BV1Yz5vzCEZ6）",
+          "url": "https://www.bilibili.com/video/BV1Yz5vzCEZ6",
+          "type": "teardown"
+        }
+      ],
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/haval-h6-classic-2024/01-biw-lemon-platform.webp",
+          "caption": "长城柠檬平台技术资料：首次应用一体式热成型门环，热成型钢占比 12%，MPDB 移动壁障 SD 值 84mm、小重叠结构评价满足 Good",
+          "category": "body-structure",
+          "source": "B站 @超能飞天猪（BV1Yz5vzCEZ6）"
+        },
+        {
+          "url": "/images/evidence/haval-h6-classic-2024/02-curtain-airbag-6s.webp",
+          "caption": "长城柠檬平台技术资料：侧气帘满足 C-NCAP 及 C-IASI 6S 保压与小重叠工况覆盖区域要求",
+          "category": "airbag",
+          "source": "B站 @超能飞天猪（BV1Yz5vzCEZ6）"
+        },
+        {
+          "url": "/images/evidence/haval-h6-classic-2024/03-seatbelt-pretensioner.webp",
+          "caption": "车型安全带预张紧器示意图：前后排四座均标注配备预张紧装置",
+          "category": "seatbelt",
+          "source": "B站 @超能飞天猪（BV1Yz5vzCEZ6）"
+        }
+      ],
+      "contributors": [
+        {
+          "name": "B站 @超能飞天猪",
+          "items": [
+            "主被动安全配置整理",
+            "白车身与气帘资料",
+            "安全带示意图"
+          ],
+          "date": "2026-12-08"
+        }
+      ]
+    },
+    {
       "id": "li-auto-l6-2024",
       "brand": "理想",
       "model": "理想 L6",

@@ -229,6 +229,57 @@ function getDefaultVerificationTier(car: CarModel): number {
   return 2;
 }
 
+function getVerifiedEvidenceTier(car: CarModel): number {
+  if (!isVerifiedCar(car)) return 0;
+  if (car.crashTests.length > 0) return 4;
+  const frontType = car.hardware.seatbelts.front.type;
+  const rearType = car.hardware.seatbelts.rear.type;
+  if (
+    frontType === '火药双预紧限力' ||
+    frontType === '电机预紧限力' ||
+    rearType === '火药双预紧限力' ||
+    rearType === '电机预紧限力'
+  ) {
+    return 3;
+  }
+  if (frontType === '火药预紧限力' || rearType === '火药预紧限力') {
+    return 2;
+  }
+  return 1;
+}
+
+function getCrashTestPerformanceScore(car: CarModel): number {
+  if (!isVerifiedCar(car) || car.crashTests.length === 0) return 0;
+  const primary = getPrimaryCrashTest(car);
+  if (!primary) return 0;
+  if (primary.agency === 'C-IASI' && primary.summary) {
+    const s = primary.summary;
+    return (
+      GRADE_WEIGHT[s.occupantSafety] * 100 +
+      GRADE_WEIGHT[s.pedestrianSafety] * 30 +
+      GRADE_WEIGHT[s.safetyAssist] * 30 +
+      GRADE_WEIGHT[s.crashworthinessAndRepair] * 10
+    );
+  }
+  if ((primary.agency === 'C-NCAP' || primary.agency === 'Euro-NCAP') && primary.ncapScores) {
+    const ns = primary.ncapScores;
+    const rate =
+      ns.overallRate ?? (ns.occupantRate + ns.pedestrianRate + ns.activeSafetyRate) / 3;
+    return ns.stars * 100 + rate;
+  }
+  if (primary.agency === 'IIHS' && primary.iihsSummary) {
+    const ih = primary.iihsSummary;
+    const awardScore = ih.award === 'TSP+' ? 500 : ih.award === 'TSP' ? 400 : 200;
+    const detailWeight =
+      GRADE_WEIGHT[ih.smallOverlapFront] +
+      GRADE_WEIGHT[ih.moderateOverlapFront] +
+      GRADE_WEIGHT[ih.sideImpact] +
+      GRADE_WEIGHT[ih.crashPrevention];
+    return awardScore + detailWeight * 20;
+  }
+  return 0;
+}
+
 export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarModel[] {
   const indexMap = new Map(cars.map((car, idx) => [car.id, idx]));
 
@@ -258,6 +309,8 @@ export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarMo
         return (
           getDefaultVerificationTier(b) - getDefaultVerificationTier(a) ||
           (b.pinPriority ?? 0) - (a.pinPriority ?? 0) ||
+          getVerifiedEvidenceTier(b) - getVerifiedEvidenceTier(a) ||
+          getCrashTestPerformanceScore(b) - getCrashTestPerformanceScore(a) ||
           CONSENSUS_WEIGHT[b.groupAdvice.consensusLevel] -
             CONSENSUS_WEIGHT[a.groupAdvice.consensusLevel] ||
           (b.verifiedAt ?? '').localeCompare(a.verifiedAt ?? '') ||

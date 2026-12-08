@@ -18,7 +18,7 @@
 | 路径 | 职责说明 |
 | --- | --- |
 | `src/types/car.ts` | 核心领域模型（`CarModel`、`CrashTestRecord`、`SafetyHardware` 等）与中文枚举字典 |
-| `src/data/cars.json` | 唯一车型数据源（当前 `version: "2.0.0"`，数组顺序即默认推荐序） |
+| `src/data/cars.json` | 唯一车型数据源（当前 `version: "2.0.0"`，默认推荐序见第 5.1 节分层权重） |
 | `src/config/links.ts` | 外部协作链接集中配置（`SUBMISSION_FORM_URL`：顶栏「提交车型 / 纠错」表单链接） |
 | `src/index.css` | CSS 设计变量（语义色、评级色块、共识色条、来源印记、警示色）与 `.engineering-grid-bg` 网格底纹 |
 | `src/utils/carFilters.ts` | 机构优先级排序、同义词检索（`WeakMap` 缓存）、价格格式化（`formatMsrp`）、多维过滤、列表排序与 PK 优胜项计算 |
@@ -277,7 +277,7 @@
 
 1. **默认推荐序权重规则**：`sortBy: 'default'` 采用确定性分层排序（不再单纯依赖 JSON 顺序）：
    - 第一层（核验与共创层级）：`community-verified` 且来源为 `community-submission` 或含真实 `contributors`（最高） > 其他 `community-verified`（次之） > `unverified`（垫底）；
-   - 第二层：`pinPriority` 降序 → `CONSENSUS_WEIGHT[consensusLevel]` 降序 → `verifiedAt` 降序 → `cars.json` 原始索引升序。
+   - 第二层：`pinPriority` 降序 → 已核验车型证据层级（有碰撞测试成绩 > 无实测但双预紧/电机预紧安全带 > 无实测但单预紧安全带 > 无实测且无预紧）→ 主碰撞测试成绩分值降序 → `CONSENSUS_WEIGHT[consensusLevel]` 降序 → `verifiedAt` 降序 → `cars.json` 原始索引升序。
 2. **未核验车型默认折叠机制**：
    - 首屏默认只展示 `verificationStatus === 'community-verified'` 车型（按 `PAGE_SIZE = 24` 分页）；
    - 页面底部【加载更多】区域统一承担折叠 `unverified` 底表职责（支持展开 +24 台、展开全部与一键收起）；

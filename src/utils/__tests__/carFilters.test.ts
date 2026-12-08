@@ -256,6 +256,91 @@ describe('getBestSameAgencyGradeIds', () => {
   });
 });
 
+describe('carFilters default sort weight for verified cars', () => {
+  it('orders verified cars by crashTests (high->low) > dual-pretensioner > single-pretensioner > no-pretensioner', () => {
+    const highTested = makeCar({
+      id: 'high-tested',
+      crashTests: [
+        {
+          agency: 'C-IASI',
+          testYear: 2024,
+          protocolVersion: '2023版规程',
+          testedTrim: '入门版',
+          summary: {
+            crashworthinessAndRepair: 'G',
+            occupantSafety: 'G+',
+            pedestrianSafety: 'G',
+            safetyAssist: 'G',
+          },
+        },
+      ],
+    });
+    const lowTested = makeCar({
+      id: 'low-tested',
+      crashTests: [
+        {
+          agency: 'C-IASI',
+          testYear: 2022,
+          protocolVersion: '2020版规程',
+          testedTrim: '入门版',
+          summary: {
+            crashworthinessAndRepair: 'P',
+            occupantSafety: 'G',
+            pedestrianSafety: 'A',
+            safetyAssist: 'A',
+          },
+        },
+      ],
+    });
+    const dualUntested = makeCar({
+      id: 'dual-untested',
+      crashTests: [],
+      hardware: {
+        ...makeCar().hardware,
+        seatbelts: {
+          front: { type: '火药双预紧限力', dlt: 'unknown' },
+          rear: { type: '火药预紧限力', dlt: 'unknown' },
+        },
+      },
+    });
+    const singleUntested = makeCar({
+      id: 'single-untested',
+      crashTests: [],
+      hardware: {
+        ...makeCar().hardware,
+        seatbelts: {
+          front: { type: '火药预紧限力', dlt: 'unknown' },
+          rear: { type: '火药预紧限力', dlt: 'unknown' },
+        },
+      },
+    });
+    const noPreUntested = makeCar({
+      id: 'no-pre-untested',
+      crashTests: [],
+      hardware: {
+        ...makeCar().hardware,
+        seatbelts: {
+          front: { type: '仅限力式', dlt: 'no' },
+          rear: { type: '普通锁止式', dlt: 'no' },
+        },
+      },
+    });
+
+    const sorted = filterAndSortCars(
+      [noPreUntested, singleUntested, lowTested, dualUntested, highTested],
+      DEFAULT_FILTERS,
+    ).map((c) => c.id);
+
+    expect(sorted).toEqual([
+      'high-tested',
+      'low-tested',
+      'dual-untested',
+      'single-untested',
+      'no-pre-untested',
+    ]);
+  });
+});
+
 describe('catalog default sort invariant on real cars.json', () => {
   it('places all verified cars before unverified, and community-submission/contributors first', () => {
     const sorted = filterAndSortCars(catalog.cars, DEFAULT_FILTERS);

@@ -93,8 +93,24 @@ def load_blacklist() -> tuple[set[str], set[tuple[str, str]]]:
     return ids, models
 
 
+VALID_GRADE_WEIGHT = {
+    "G+": 5,
+    "G": 4,
+    "A": 3,
+    "M": 2,
+    "P": 1,
+    "N/A": 0,
+}
+AGENCY_PRIORITY = {
+    "C-IASI": 1,
+    "C-NCAP": 2,
+    "IIHS": 3,
+    "Euro-NCAP": 4,
+}
+
+
 def sort_like_frontend(cars: list[dict]) -> list[dict]:
-    # Sort descending by (tier, pin, consensus_weight, verifiedAt), then ascending by orig_idx
+    # Sort descending by (tier, pin, evidence_tier, crash_score, consensus_weight, verifiedAt), then ascending by orig_idx
     from functools import cmp_to_key
 
     def tier_of(c: dict) -> int:
@@ -104,12 +120,68 @@ def sort_like_frontend(cars: list[dict]) -> list[dict]:
             return 3
         return 2
 
+    def evidence_tier_of(c: dict) -> int:
+        if c.get("verificationStatus") != "community-verified":
+            return 0
+        if c.get("crashTests"):
+            return 4
+        sb = (c.get("hardware") or {}).get("seatbelts") or {}
+        front_type = (sb.get("front") or {}).get("type")
+        rear_type = (sb.get("rear") or {}).get("type")
+        if front_type in ("火药双预紧限力", "电机预紧限力") or rear_type in ("火药双预紧限力", "电机预紧限力"):
+            return 3
+        if front_type == "火药预紧限力" or rear_type == "火药预紧限力":
+            return 2
+        return 1
+
+    def crash_score_of(c: dict) -> float:
+        if c.get("verificationStatus") != "community-verified":
+            return 0.0
+        tests = c.get("crashTests") or []
+        if not tests:
+            return 0.0
+        primary = sorted(
+            tests,
+            key=lambda t: (AGENCY_PRIORITY.get(t.get("agency", ""), 99), -int(t.get("testYear") or 0)),
+        )[0]
+        ag = primary.get("agency")
+        if ag == "C-IASI" and primary.get("summary"):
+            s = primary["summary"]
+            return (
+                VALID_GRADE_WEIGHT.get(s.get("occupantSafety", ""), 0) * 100
+                + VALID_GRADE_WEIGHT.get(s.get("pedestrianSafety", ""), 0) * 30
+                + VALID_GRADE_WEIGHT.get(s.get("safetyAssist", ""), 0) * 30
+                + VALID_GRADE_WEIGHT.get(s.get("crashworthinessAndRepair", ""), 0) * 10
+            )
+        if ag in ("C-NCAP", "Euro-NCAP") and primary.get("ncapScores"):
+            ns = primary["ncapScores"]
+            rate = ns.get("overallRate")
+            if rate is None:
+                rate = (
+                    float(ns.get("occupantRate") or 0)
+                    + float(ns.get("pedestrianRate") or 0)
+                    + float(ns.get("activeSafetyRate") or 0)
+                ) / 3.0
+            return float(ns.get("stars") or 0) * 100.0 + float(rate)
+        if ag == "IIHS" and primary.get("iihsSummary"):
+            ih = primary["iihsSummary"]
+            award = ih.get("award")
+            award_score = 500 if award == "TSP+" else (400 if award == "TSP" else 200)
+            detail_weight = sum(
+                VALID_GRADE_WEIGHT.get(ih.get(k, ""), 0)
+                for k in ("smallOverlapFront", "moderateOverlapFront", "sideImpact", "crashPrevention")
+            )
+            return award_score + detail_weight * 20
+        return 0.0
+
     def cmp(a_pair: tuple[int, dict], b_pair: tuple[int, dict]) -> int:
         idx_a, a = a_pair
         idx_b, b = b_pair
         for va, vb in (
             (tier_of(b), tier_of(a)),
             (int(b.get("pinPriority") or 0), int(a.get("pinPriority") or 0)),
+            (evidence_tier_of(b), evidence_tier_of(a)),
+            (crash_score_of(b), crash_score_of(a)),
             (
                 VALID_CONSENSUS_WEIGHT.get(b.get("groupAdvice", {}).get("consensusLevel", ""), 0),
                 VALID_CONSENSUS_WEIGHT.get(a.get("groupAdvice", {}).get("consensusLevel", ""), 0),
