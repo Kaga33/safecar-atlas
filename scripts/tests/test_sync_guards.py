@@ -93,15 +93,28 @@ class Isolated(unittest.TestCase):
                 self.invoke(module, "--dry-run")
 
     def test_ciasi_preview_and_partial(self):
-        entry = {"show_id": 974, "report_url": "fixture", "raw_brand": "A", "raw_model": "B", "year": 2024}
-        detail = {"trims": [], "tested_msrp": None}
         record = next(t for c in self.data["cars"] for t in c["crashTests"]
                       if t["reportUrl"].endswith("show-974.html"))
-        entry["report_url"] = record["reportUrl"]
+        entry = {
+            "show_id": 974,
+            "report_url": record["reportUrl"],
+            "raw_brand": "理想",
+            "raw_model": "理想 L6",
+            "year": 2024,
+            "summary": record["summary"],
+            "list_protocols": ["2023版规程"],
+        }
+        detail = {
+            "trims": [],
+            "tested_msrp": None,
+            "sub_ratings": {
+                k: v for k, v in record.get("details", {}).items() if k != "additionalNotes"
+            },
+            "protocol_mentions": ["2023版规程"],
+        }
         entries = [entry]
         with patch.object(ci, "parse_list_entries", return_value=(entries, [])), \
-             patch.object(ci, "parse_detail_page", return_value=detail) as parse, \
-             patch.object(ci, "build_crash_test_record", return_value=record):
+             patch.object(ci, "parse_detail_page", return_value=detail) as parse:
             self.invoke(ci)
             self.assertFalse(self.folder.exists())
             years = self.temp / "years"
@@ -111,12 +124,34 @@ class Isolated(unittest.TestCase):
             self.assertIsNone(proposal["scope"]["limit"])
             self.assertTrue(proposal["limited"] and proposal["incomplete"] and proposal["reviewRequired"])
             self.assertEqual(proposal["counts"]["succeeded"], 1)
-            self.assertGreater(proposal["counts"]["missing"], 0)
-            entries.append(dict(entry, show_id=975))
+            # Safe C-IASI sync preserves all existing reports; missing must now be 0.
+            self.assertEqual(proposal["counts"]["missing"], 0)
+            self.assertEqual(proposal["missingAssignments"], [])
+            self.assertEqual(proposal["proposedCatalog"], self.data)
+            entries.append(dict(entry, show_id=975, report_url="https://www.ciasi.org.cn/products/show-975.html"))
             parse.side_effect = [detail, TimeoutError()]
             with self.assertRaisesRegex(SystemExit, "未生成候选"):
                 self.invoke(ci, "--candidate-dir", str(self.folder))
             self.assertFalse((self.folder / "candidate.json").exists())
+
+    def test_candidate_finish_still_detects_artificially_removed_report(self):
+        damaged = json.loads(self.raw)
+        target_car = next(c for c in damaged["cars"] if any(t["agency"] == "C-IASI" for t in c["crashTests"]))
+        removed_test = next(t for t in target_car["crashTests"] if t["agency"] == "C-IASI")
+        target_car["crashTests"].remove(removed_test)
+        review = output.Candidates(self.folder)
+        with contextlib.redirect_stdout(io.StringIO()):
+            review.finish(
+                damaged,
+                self.data,
+                scope={"agencies": ["C-IASI"], "yearRange": [2021, 2026], "limit": None},
+                successes={"C-IASI": 1},
+                failed=0,
+            )
+        manifest = json.loads((self.folder / "candidate.json").read_bytes())
+        self.assertTrue(manifest["incomplete"] and manifest["reviewRequired"])
+        self.assertEqual(manifest["counts"]["missing"], 1)
+        self.assertEqual(manifest["missingAssignments"], [[target_car["id"], guard.report_key(removed_test)]])
 
     def test_cncap_parse_failure(self):
         cn.request_with_retry.return_value.json.return_value = {"data": {}}
@@ -308,7 +343,12 @@ class OfflineCiasi(unittest.TestCase):
     row = ('<tr><td><a href="/products/show-974.html">fixture</a></td>'
            '<td>Fixture</td><td>Model</td><td>Code</td><td>SUV</td><td>Factory</td>'
            '<td>G</td><td>G+</td><td>A</td><td>M</td></tr>')
-    table = '<div class="tableTit">2024</div><table><tr><th>Header</th></tr>{}</table>'
+    table = (
+        '<div class="tableTit">2024</div><table><tr>'
+        '<th>详情</th><th>品牌</th><th>车型</th><th>车型型号</th><th>车型级别</th><th>生产企业</th>'
+        '<th>耐撞性与维修经济性</th><th>车内乘员安全</th><th>车外行人安全</th><th>车辆辅助安全</th>'
+        '</tr>{}</table>'
+    )
 
     def parse(self, html, status=200, **fields):
         import httpx

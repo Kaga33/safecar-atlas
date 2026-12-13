@@ -4,13 +4,36 @@
 
 ## 当前状态
 
-2026-12-13，阶段 0 已正式验收通过：PR #1 合并至 `main`（最终合并提交 `47afec26c556b49d6dd9abd11d62a849448a156e`），GitHub Ruleset 分支保护已配置，EdgeOne 生产部署及实际浏览器测试已通过（由负责人确认）。
+2026-12-13，阶段 0（PR #1，合并提交 `47afec26c556b49d6dd9abd11d62a849448a156e`）与阶段 1A-PR1（PR #2，合并提交 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`）均已正式验收、合并并上线，本地 `main` 已同步至 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`。
 
-当前处于**阶段 1A 第一份独立 PR** 的本地编码与验证完成态（分支 `chore/stage-1a-ci-offline-deps`，基于 `47afec26c556b49d6dd9abd11d62a849448a156e`）：已新增哈希锁定测试依赖 `scripts/requirements-test.txt`，在 `.github/workflows/ci.yml` 的 `validate-test-build` 作业中于可信基础版本比较与标准库校验之后补齐隔离虚拟环境离线解析/WebP 测试覆盖，同步更新 `scripts/backup_catalog.py`、`scripts/tests/test_catalog_guard.py`、`DEVELOPMENT.md` 与本交接记录。正式数据与图片零改动，尚未创建提交或推送，等待负责人复核授权。
+阶段 1A-PR2 第二轮专项修复已完成本地实施与自检，等待独立专项复验。分支 `fix/stage-1a-ciasi-sync`，HEAD 为 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`。上一轮独立复验未通过，负责人未批准 Commit、Push 或远端 PR。
 
-基线为 `47afec26c556b49d6dd9abd11d62a849448a156e`（目录内容与原基线 `9827e9cd0e247e1fcfec129e329d495dcb02342e` 一致），数据 v2.0.0。161 台车，已核验 14 台，待核验 147 台。236 条关联涉及 235 份报告，中保研 95、C-NCAP 80、Euro NCAP 34、IIHS 27。保留 248 条参考链接、161 张车型图及 50 张证据图。正式 JSON、图片、公开 ID、前端与同步算法均未改动。
+基线为 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`（目录内容与原基线 `9827e9cd0e247e1fcfec129e329d495dcb02342e` 一致），数据 v2.0.0。161 台车，已核验 14 台，待核验 147 台。236 条碰撞报告关联涉及 235 个独立报告身份（中保研 93 台车 95 条报告、C-NCAP 80、Euro-NCAP 34、IIHS 27），保留 248 条参考链接、161 张车型图及 50 张证据图（共 211 张正式图片），规范化 JSON SHA-256 为 `0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6`。正式 JSON、图片、公开 ID、前端、`catalog_guard.py` 核心逻辑与其他机构同步算法均未改动。
 
-## 2026-12-13 阶段 1A-PR1：远端 CI 第三方离线测试依赖覆盖（本地待审）
+## 2026-12-13 阶段 1A-PR2 第二轮专项修复（本地实施自检）
+
+上一轮实施记录曾宣称 15 项已全部关闭。后续独立复验结论为 FAIL，6 项通过，9 项需补修。该结论取代上一轮完成声明。以下是第二轮本地实施结果，尚未经过下一轮独立复验。
+
+- 修复前已核对八个授权文件与上一轮终检指纹，逐文件快照保存在仓库外临时目录。工作区累计 7 个已修改文件和 1 个未跟踪文件，暂存区为空。本轮改动 `scripts/sync_ciasi.py`、`scripts/tests/test_ciasi_sync.py`（未跟踪）、`scripts/tests/test_catalog_guard.py`、`.github/workflows/ci.yml`、`DEVELOPMENT.md`、本文件。沿用上轮的 `scripts/candidate_output.py` 和 `scripts/tests/test_sync_guards.py`，本轮未再改动。
+- P1-01、P2-02 分别核对列表型号、详情型号与送测版本，保留身份后缀差异，按归属比较报告，核对备注中带标签的可比成绩。证据不足进入待审，明确冲突保留差异。新增报告型号冲突标记 `identity_conflict`，固定映射只作提示。既有报告不追加、不删除、不重排，新增报告及车型仅供人工审核。
+- P1-02、P1-06 校验规范化前的地址和整行导航线索，不执行网页脚本。无法可靠确定目标或缺少测试年份时阻断。年款、规程年份与测试年份分开解析。
+- P1-03 取消配置类别权重计算。保留原始配置观测及重复冲突，送测气囊数量和下限为 `null`，全系状态为 `unknown`。原测试把安装位置推成气囊数量，现改验类别证据保留和数量未知。
+- P1-04、P1-07 按明确的当前适用声明及支持的测评标题识别规程，保留否定和不明声明。评级保留图标、文字、冲突及原始观测，分项目核对成绩和异常。解析器只支持有限表达，不能可靠判断时需要人工审核或停止生成候选。
+- P2-05、P3-01 通过显式参数传递上游观测，保留旧双返回值接口，移除全局缓存和不可达分页分支。范围内未抓总表改查 `unfetchedInRange`，未返回与主动排除分别查 `absentFromUpstreamInRange`、`excludedByLimit`。过滤明细查 `filteredVehicleTypes`，皮卡单独计数。修正排序注释，字段口径见开发文档第 7.2 节。
+- 原 109 项测试方法全部保留，新增 9 项真实解析及离线 CLI 测试。新增测试在修复前快照上均可复现失败。CI 最低门槛从 109 / 11 提至 118 / 20（总数 / OfflineCiasiEndToEnd）。可信比较器、权限、安装命令、依赖锁定和前置顺序未改。
+- Windows 离线实测使用 `-I -B -X utf8`。Python 3.12.13 标准库发现 118 项，通过 92 项，预期跳过 26 项（5 项 OfflineCiasi、20 项 OfflineCiasiEndToEnd、1 项 OfflineWebP）。Python 3.14.2 现有完整依赖及实际 workflow 内嵌 `OFFLINE_PY` 均通过 118 项，0 跳过。没有重新安装依赖。3.14 环境的 anyio、certifi、idna、soupsieve、typing-extensions 与锁文件版本不同。
+- 真实目录离线构造列表及详情。可信基础旧算法单条 974 场景丢失 85 条历史报告，当前实现保留 95 条，人为删除检测仍有效。完整可比夹具默认范围抓取 94 条，扩大至 2019–2026 抓取 95 条，其中 94 条一致、844 一条证据不足。完整列表配 `--limit 1` 时，真正未返回 0、主动排除 93、范围外 1，反序输入结果相同。上述场景 `missing == 0`，上游完整性仍无法证明。
+- `catalog_guard.py verify`、`compare` 和 `validate_cars.py` 通过，保留原有换行差异、两条指导价提醒和 Python 3.15 兼容提醒。211 张正式图片与可信基础一致。TypeScript、Vitest（14/14）及 Vite 构建通过，构建输出位于仓库外，保留 562.00 kB 数据分块提示。未修改正式数据、前端、其他机构同步算法和保护核心。
+- RECOVERY-01 仅核实当前交付和本轮快照。上一轮 API 中断前后历史连续性、精确锁定依赖环境、远端 Linux CI、真实机构接口及上游静默截断均为 NOT VERIFIED。未请求真实机构接口。下一步等待负责人授权独立专项复验，未暂存、提交、推送、创建 PR 或部署。
+
+## 2026-12-13 阶段 1A-PR1 最终收尾验收与上线记录
+
+- PR #2（`chore/stage-1a-ci-offline-deps` → `main`）已正式验收并合并，合并提交为 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`。
+- 远端 CI 实际验证全部通过：PR CI Run `49074821381` 与 `main` push Run `49075736463` 均成功完成，普通 PR 及 `main` push 的可信基础版本比较链已完成实际远端验证。
+- Ubuntu `ubuntu-latest` 完整锁定依赖隔离测试实测 76 项通过、1 项合法跳过（`test_sync_guards.Isolated.test_junction`），Windows / Linux 双平台 Git 环境隔离回归均已通过。
+- EdgeOne 生产环境部署成功并通过简短浏览器验证；正式数据、图片与前端均保持不变；本地 `main` 已同步至 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`。
+
+## 2026-12-13 阶段 1A-PR1：远端 CI 第三方离线测试依赖覆盖（历史归档）
 
 - 分支：`chore/stage-1a-ci-offline-deps`（基线 `main` `47afec26c556b49d6dd9abd11d62a849448a156e`）。
 - 实际修改文件：新增 `scripts/requirements-test.txt`；修改 `.github/workflows/ci.yml`、`scripts/backup_catalog.py`、`scripts/tests/test_catalog_guard.py`、`DEVELOPMENT.md`、`docs/HANDOFF.md`。未修改 `scripts/catalog_guard.py`、`scripts/sync_ciasi.py`、正式目录、图片或前端代码。
@@ -130,3 +153,14 @@ Windows，Python 3.12.13，Node.js 22.23.5。
 2. 核实 EdgeOne 生产分支、自动触发、手动部署权限和恢复入口。独立构建需核对部署 SHA 与产物，push 后检查不能阻止已经启动的生产构建。
 3. 下一阶段正式发布前建立并验证高风险纠错的可信人工审批机制，详见开发文档。现阶段不得放宽规则通过高风险变更。
 4. 后续单独批准后再处理未知值误展示、Euro NCAP 2026 维度、同步算法及已核验保护。尚未授权数据迁移、后台、AI 接入或正式发布。
+
+## 2026-12-13 阶段 1A-PR2 第三轮独立专项复验通过，待远端验证
+
+负责人确认第三轮独立专项复验通过，原 15 项缺陷全部关闭，阻断项 0。原 109 项测试保留，新增 9 项在修复前快照均失败，最终完整依赖环境通过 118/118，含 20 项 OfflineCiasiEndToEnd。95 条中保研历史报告全部保留，正式数据、图片和前端不变。RECOVERY-01 当前交付完整性通过，早期中断的历史连续性仍无法验证。此记录更新前文第二轮待复验状态。
+
+负责人接受两项非阻断 P3 建议，留待后续专项修复，最迟在贡献者工作台或 AI 正式接入前处理。
+
+- R3-OBS-01 仅含历史规程声明时，`resolve_protocol()` 的 missing 分支未保留 `raw_decls`。当前仍归入未知并送审。
+- R3-OBS-02 同一细分评级单元格混有未识别证据与合法评级时，`subRatings` 可能保留合法评级而 `rawSubObservations` 的 `grade` 为 null。当前仍阻止判为一致并送审。
+
+本次已授权提交、推送开发分支、创建 PR 及验证 GitHub Actions。待远端核对候选合并 SHA、可信基础比较器、十项锁定依赖、Linux 测试与跳过清单、构建和 Protect main 必需检查。真实机构接口兼容性与自洽静默截断仍未验证。未授权合并或生产部署。

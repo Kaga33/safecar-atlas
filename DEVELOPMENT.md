@@ -34,7 +34,7 @@
 | `src/components/CompareModal.tsx` | 多车横向 PK 弹窗（含群内共识、前/后排安全带对比、移动端 3 车双向横滑） |
 | `public/images/cars/` | 本地实车左前 45° 白底官图存放目录（WebP / PNG） |
 | `public/images/evidence/<car-id>/` | 审核通过的群友实拍/白车身证据图（去水印、去 EXIF、转 WebP，详情抽屉缩略图+Lightbox 展示） |
-| `scripts/sync_ciasi.py` | C-IASI 中保研 2020/2023 版规程自动化采集、去重合并与精准报告链接校验脚本 |
+| `scripts/sync_ciasi.py` | C-IASI 中保研只读核对与人工审核候选输出脚本（基于可信 `report_key` 索引，保留全部既有车型与历史报告不变，新增与冲突全入审核队列） |
 | `scripts/sync_cncap.py` | C-NCAP 2021/2024 版规程自动化采集与多机构合并脚本 |
 | `scripts/sync_overseas.py` | Euro-NCAP 与 IIHS（2023–2026 年国内在售车型）海外实测采集与国产差异警示合并脚本 |
 | `scripts/fetch_car_images.py` | 实车官图增量抓取脚本（有驾主源含品牌全称别名与子车系车款下钻 + 汽车之家透明图备用 + 标题校验 Bing 兜底，支持 `--id` 定向重抓与 `--source` 选源） |
@@ -392,7 +392,28 @@ python scripts/sync_ciasi.py --limit 1 --candidate-dir D:\Temp\safecar-review-ne
 
 `candidate.json` 始终带有 `reviewRequired=true`。查看 `scope` 中对应脚本的机构、规程、年份、来源、指定 ID 和数量限制，以及 `counts` 中的成功、失败、跳过、缺失历史关联数和 `missingAssignments` 详情。成功数按实际采集的报告或图片计，缺失数按车型与报告的历史关联计。主动缩小范围会设置 `limited=true`，范围受限或丢失历史关联时 `incomplete=true`。默认范围仍受现有机构映射、黑名单和增量策略约束。
 
-无法确认分页完整、没有有效评级、选定范围无结果或有采集失败时不生成正常清单。无清单的残留图片视为不完整，脚本不会删除这些文件。原合并算法仍可产生错误，不能直接使用候选中的整份目录。问卷脚本不属于这四个脚本。
+无法确认分页完整、没有有效评级、选定范围无结果或有采集失败时不生成正常清单。无清单的残留图片视为不完整，脚本不会删除这些文件。其他未完成安全重构的采集脚本（C-NCAP / 海外机构）旧合并算法仍可产生错误，不能直接使用候选中的整份目录。问卷脚本不属于这四个脚本。
+
+**中保研安全同步契约（阶段 1A-PR2，第二轮本地实现待独立复验）**
+
+- `scripts/sync_ciasi.py` 以 `catalog_guard.report_key()` 识别报告，按每个历史归属分别判断。候选中的 `proposedCatalog` 保持输入目录内容和顺序，不改核验状态、报告、参考链接或时间字段。新车型、新报告只供人工审核。不可把整份候选复制到正式目录。
+- 列表按表头映射必需列，区分测评年份、车型年款与规程年份。校验 HTTP 状态、业务响应、分页和数量声明。在解析相对地址前检查原始路径，逐行核对 `href` 和支持的字面量 `onclick` 导航，不执行脚本。逐跳校验官方 HTTPS 域名和详情报告身份。遇到无法解释的导航、无可靠测试年份、报告身份非法或重复、结构错误、可检测截断或详情抓取失败时不生成正常清单。
+- `audit.matchedUnchanged` 需要品牌、车型及后缀、列表型号、详情送测版本、规程和可比成绩相符。已知差异进入独立审核队列 `audit.conflicts`。缺少关键证据、存在异常或历史细项不可比时进入 `audit.matchedUnconfirmed`，并用相同的 `unconfirmedId` 关联 `audit.pendingReview`。同时有确认冲突和不足时，冲突记录保留两类原因。固定映射只作提示，新增报告的列表与详情型号冲突标记为 `identity_conflict`。新增车型按组记录于 `audit.newCarCandidates`，逐报告进入待审队列。分组数和待审数不能直接相加。
+- 仅识别支持的明确适用声明或有测评结果语义的标题，规程不从年份推断。否定、待发布和不能确认的声明保留于 `protocol.rawDeclarations`。历史 `additionalNotes` 仅比较可直接匹配的带标签成绩，其余文字进入人工复核。候选 `fetched` 或分组内报告保留 `rawSummaryCells`、`rawSubObservations`、`rawScoreObservations`、异常及冲突记录。保留的是解析到的观测，不包含整份网页。
+- `testedTrimSafety.trims[].configObservations` 保留配置项目和图标状态，矛盾记录另列 `configConflicts`。安装位置、覆盖范围和类别不能证明物理数量。当前没有直接数量来源，送测气囊数量及下限均为 `null`，数量状态和全系配置为 `unknown`。未知车型类型也保持未知。
+- `scope` 与 `completeness.requestedScope` 描述请求范围。扩大默认年份范围不会单独触发 `limited`。应用 `--limit` 前按测试年份降序、报告 ID 升序排序，稳定标识使用 SHA-256。采集状态、上游完整性证明、历史保留及审核状态分别查看 `collectionCompleteness`、`upstreamCompletenessProof`、`existingAssignmentPreservation`、`manualReviewStatus`。即使 `missing == 0`，仍可能有未抓取项目。上游完整性证明保持 `unverifiable`，离线测试无法确认真实接口或排除自洽的静默截断。
+
+下列字段仅用于中保研，`audit` 保存明细，`counts` 中同名字段为对应条数。其他采集器沿用公共契约。
+
+| 字段 | 口径 |
+|---|---|
+| `unfetchedInRange` | 按历史报告年份在范围内、但未抓取详情的既有关联总表。原因包含未返回、主动排除、上游年份移出范围、车型过滤和黑名单等。 |
+| `absentFromUpstreamInRange` | 口径收窄为总表中上游列表确实未返回的关联。旧版该字段的全部明细改查 `unfetchedInRange`。 |
+| `excludedByLimit` | 总表中已在列表出现、因主动限制未抓取的关联。与真正未返回的集合互斥。 |
+| `absentOutOfRange` | 历史报告年份在请求范围外且未抓取的关联。 |
+| `filteredVehicleTypes` | 按被过滤的列表行计，含新增车型，记录原品牌、车型、级别与过滤原因。仅皮卡计入 `counts.skippedPickups`。 |
+
+既有关联总数按一致、冲突、证据不足、范围内未抓及范围外未抓五组核对。上表的子集和按列表行计的过滤数不得重复加入。
 
 ### 7.3 备份与恢复演练
 

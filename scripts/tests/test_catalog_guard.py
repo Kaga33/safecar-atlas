@@ -230,22 +230,30 @@ class WorkflowGate(unittest.TestCase):
         code = text.split("<<'OFFLINE_PY'\n", 1)[1]
         code = textwrap.dedent(code.split("\n          OFFLINE_PY", 1)[0])
 
-        def build_suite(*, total_other=70, skip_junction=False, skip_offline=False,
+        def build_suite(*, total_other=91, e2e_count=20, skip_junction=False, skip_offline=False,
                         expected_failure=False, unexpected_success=False, include_offline=True):
             loader = unittest.TestLoader()
             suites = []
             if include_offline:
                 ciasi_attrs = {}
+                e2e_attrs = {}
                 for i in range(5):
                     def _ok(self):
                         pass
                     if skip_offline and i == 0:
                         _ok = unittest.skip("missing dep")(_ok)
                     ciasi_attrs[f"test_{i}"] = _ok
+                for i in range(e2e_count):
+                    e2e_attrs[f"test_e2e_{i}"] = lambda self: None
                 OfflineCiasi = type("OfflineCiasi", (unittest.TestCase,), {
                     "__module__": "test_sync_guards",
                     "__qualname__": "OfflineCiasi",
                     **ciasi_attrs,
+                })
+                OfflineCiasiEndToEnd = type("OfflineCiasiEndToEnd", (unittest.TestCase,), {
+                    "__module__": "test_ciasi_sync",
+                    "__qualname__": "OfflineCiasiEndToEnd",
+                    **e2e_attrs,
                 })
                 OfflineWebP = type("OfflineWebP", (unittest.TestCase,), {
                     "__module__": "test_sync_guards",
@@ -254,6 +262,7 @@ class WorkflowGate(unittest.TestCase):
                 })
                 suites.extend([
                     loader.loadTestsFromTestCase(OfflineCiasi),
+                    loader.loadTestsFromTestCase(OfflineCiasiEndToEnd),
                     loader.loadTestsFromTestCase(OfflineWebP),
                 ])
 
@@ -316,37 +325,42 @@ class WorkflowGate(unittest.TestCase):
             return buf.getvalue()
 
         # 1. Normal tests all pass (Windows, 0 skips) -> PASS (exit 0).
-        out_win = run_script(build_suite(total_other=70, skip_junction=False), os_name="nt")
-        self.assertIn("OFFLINE_TESTS_PASS total=77 skipped=[]", out_win)
+        out_win = run_script(build_suite(total_other=91, skip_junction=False), os_name="nt")
+        self.assertIn("OFFLINE_TESTS_PASS total=118 skipped=[]", out_win)
+
+        with self.assertRaisesRegex(SystemExit, "Missing expected offline"):
+            run_script(build_suite(total_other=92, e2e_count=19), os_name="nt")
+        with self.assertRaises(SystemExit):
+            run_script(build_suite(total_other=90), os_name="nt")
 
         # 2. expectedFailure wrapping an actually failing test -> FAIL (non-zero).
         with self.assertRaisesRegex(SystemExit, "Unexpected expectedFailures"):
-            run_script(build_suite(total_other=70, expected_failure=True), os_name="nt")
+            run_script(build_suite(total_other=91, expected_failure=True), os_name="nt")
 
         # 3. unexpectedSuccess -> FAIL (non-zero).
         with self.assertRaises(SystemExit) as cm:
-            run_script(build_suite(total_other=70, unexpected_success=True), os_name="nt")
+            run_script(build_suite(total_other=91, unexpected_success=True), os_name="nt")
         self.assertNotEqual(cm.exception.code, 0)
 
         # 4. Simulated Linux with ONLY allowed Windows junction test skipped -> PASS (exit 0).
-        out_linux = run_script(build_suite(total_other=70, skip_junction=True), os_name="posix")
-        self.assertIn("OFFLINE_TESTS_PASS total=77 skipped=['test_sync_guards.Isolated.test_junction']", out_linux)
+        out_linux = run_script(build_suite(total_other=91, skip_junction=True), os_name="posix")
+        self.assertIn("OFFLINE_TESTS_PASS total=118 skipped=['test_sync_guards.Isolated.test_junction']", out_linux)
 
         # 5. Simulated Linux with BOTH valid junction skip AND expectedFailure -> FAIL (non-zero).
         with self.assertRaisesRegex(SystemExit, "Unexpected expectedFailures"):
-            run_script(build_suite(total_other=70, skip_junction=True, expected_failure=True), os_name="posix")
+            run_script(build_suite(total_other=91, skip_junction=True, expected_failure=True), os_name="posix")
 
         # 6. Original failure paths remain blocked.
         with self.assertRaisesRegex(SystemExit, "WebP"):
-            run_script(build_suite(total_other=70, skip_junction=True), webp_ok=False, os_name="posix")
+            run_script(build_suite(total_other=91, skip_junction=True), webp_ok=False, os_name="posix")
         with self.assertRaisesRegex(SystemExit, "Unexpected skipped"):
-            run_script(build_suite(total_other=70, skip_junction=True, skip_offline=True), os_name="posix")
+            run_script(build_suite(total_other=91, skip_junction=True, skip_offline=True), os_name="posix")
         with self.assertRaisesRegex(SystemExit, "Unexpected skipped"):
-            run_script(build_suite(total_other=70, skip_junction=True), os_name="nt")
+            run_script(build_suite(total_other=91, skip_junction=True), os_name="nt")
         with self.assertRaisesRegex(SystemExit, "Missing expected offline"):
-            run_script(build_suite(total_other=76, skip_junction=True, include_offline=False), os_name="posix")
+            run_script(build_suite(total_other=108, skip_junction=True, include_offline=False), os_name="posix")
         with self.assertRaises(SystemExit) as cm_low:
-            run_script(build_suite(total_other=60, skip_junction=False), os_name="nt")
+            run_script(build_suite(total_other=70, skip_junction=False), os_name="nt")
         self.assertNotEqual(cm_low.exception.code, 0)
 
 

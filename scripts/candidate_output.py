@@ -67,7 +67,8 @@ class Candidates:
         with (self.folder / filename).open("xb") as stream:
             stream.write(data)
 
-    def finish(self, catalog, original, *, scope, successes, failed, restricted=False, skipped=0):
+    def finish(self, catalog, original, *, scope, successes, failed, restricted=False, skipped=0,
+               incomplete_reasons=None, extra_counts=None, extra_fields=None):
         if failed:
             raise SystemExit(f"采集失败 {failed} 条，未生成候选。")
         if not successes or any(count <= 0 for count in successes.values()):
@@ -88,14 +89,32 @@ class Candidates:
         lost = sorted(assignments(original) - assignments(catalog))
         for cid, report in lost:
             print(f"[高风险] 候选缺失原报告关联 {cid} {report}")
-        if limited or lost:
-            print("[不完整] 限制采集范围或缺少历史报告，禁止直接使用。")
+        reasons = list(incomplete_reasons or [])
+        if lost and "missing_existing_assignments" not in reasons:
+            reasons.append("missing_existing_assignments")
+        incomplete = limited or bool(lost) or bool(reasons)
+        if incomplete:
+            print("[不完整] 限制采集范围、完整性无法确认或缺少历史报告，禁止直接使用。")
         if self.folder is not None:
             # Deliberately incompatible with the public catalog. Never install this as cars.json.
             counts = {"succeeded": sum(successes.values()), "bySource": successes,
                       "failed": failed, "missing": len(lost), "skipped": skipped}
-            envelope = {"reviewRequired": True, "limited": limited, "incomplete": limited or bool(lost),
-                        "scope": scope, "counts": counts, "missingAssignments": lost,
-                        "proposedCatalog": catalog}
+            if extra_counts:
+                for key, value in extra_counts.items():
+                    if key in counts:
+                        raise ValueError(f"reserved count key: {key}")
+                    counts[key] = value
+            envelope = {"reviewRequired": True, "limited": limited, "incomplete": incomplete,
+                        "scope": scope, "counts": counts, "missingAssignments": lost}
+            if incomplete_reasons is not None:
+                envelope["incompleteReasons"] = reasons
+            if extra_fields:
+                reserved = {"reviewRequired", "limited", "incomplete", "scope", "counts",
+                            "missingAssignments", "proposedCatalog", "incompleteReasons", "cars"}
+                for key, value in extra_fields.items():
+                    if key in reserved:
+                        raise ValueError(f"reserved envelope key: {key}")
+                    envelope[key] = value
+            envelope["proposedCatalog"] = catalog
             self.write("candidate.json", (json.dumps(envelope, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode())
             print(f"[仅供人工复核] {self.folder}，正式目录未变。")
