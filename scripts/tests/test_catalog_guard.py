@@ -1,3 +1,4 @@
+import contextlib
 import copy
 import json
 import os
@@ -94,7 +95,8 @@ class WorkflowGate(unittest.TestCase):
                     "scripts/helper", ".github/CODEOWNERS", ".github/unlisted", "public/_headers",
                     "other/utility.PY", "test.py", "src/feature/__tests__/cases.json", "nested/tests/helper",
                     "scripts/tests/support/data.txt", "custom/build.conf", "README.md", "src/logic.ts",
-                    "scripts/discontinued_blacklist.json", "scripts/tests/test_sync_guards.py",
+                    "scripts/discontinued_blacklist.json", "scripts/requirements-test.txt",
+                    "scripts/tests/test_sync_guards.py",
                     "scripts/sync_cncap.py", "scripts/fetch_car_images.py",
                     "package.json", "package-lock.json", ".npmrc", "vite.config.ts",
                     "vitest.config.mjs", "tsconfig.node.json", "edgeone.json", "src/utils/__tests__/x.test.ts"):
@@ -117,10 +119,33 @@ class WorkflowGate(unittest.TestCase):
                 self.gate(self.base, self.head)
 
     def test_ci_python_isolated_subprocesses(self):
-        lines = Path(self.workflow).read_text(encoding="utf8").splitlines()
-        commands = [shlex.split(line.strip().removeprefix("run: ").split(" <<")[0])
-                    for line in lines if line.strip().startswith(("python ", "run: python "))]
-        self.assertEqual(len(commands), 3)
+        # Join shell line continuations so multi-line commands (e.g. pip install) parse intact.
+        raw_lines = Path(self.workflow).read_text(encoding="utf8").splitlines()
+        lines = []
+        buf = ""
+        for line in raw_lines:
+            part = line.strip()
+            if buf:
+                part = f"{buf} {part}"
+                buf = ""
+            if part.endswith("\\"):
+                buf = part[:-1].rstrip()
+            else:
+                lines.append(part)
+        if buf:
+            lines.append(buf)
+        raw_commands = []
+        for stripped in lines:
+            if stripped.startswith(("python ", "run: python ", '"$RUNNER_TEMP/test-venv/bin/python" ')):
+                raw_commands.append(shlex.split(stripped.removeprefix("run: ").split(" <<")[0]))
+        self.assertEqual(len(raw_commands), 7)
+        for cmd in raw_commands:
+            with self.subTest(all_python_command=cmd):
+                self.assertEqual(cmd[1:5], ["-I", "-B", "-X", "utf8"])
+
+        stdlib_commands = [cmd for cmd in raw_commands
+                           if cmd[0] == "python" and cmd[5:7] != ["-m", "venv"]]
+        self.assertEqual(len(stdlib_commands), 3)
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             tests = root / "scripts/tests"
@@ -136,7 +161,7 @@ class WorkflowGate(unittest.TestCase):
             (tests / "test_probe.py").write_text(probe + "import unittest\n"
                     "class Probe(unittest.TestCase):\n    def test_discovered(self): pass\n", encoding="utf8")
             env = dict(os.environ, PYTHONPATH=folder, PYTHONUTF8="0")
-            for cmd in commands:
+            for cmd in stdlib_commands:
                 with self.subTest(command=cmd):
                     self.assertEqual(cmd[1:5], ["-I", "-B", "-X", "utf8"])
                     result = subprocess.run([sys.executable, *cmd[1:]], cwd=root, env=env,
@@ -145,6 +170,184 @@ class WorkflowGate(unittest.TestCase):
                     self.assertIn(b"isolated-ok", result.stdout)
                     if "unittest" in cmd:
                         self.assertIn(b"Ran 1 test", result.stderr)
+
+    def test_ci_security_order_and_offline_deps(self):
+        import re
+        text = Path(self.workflow).read_text(encoding="utf8")
+        # Permissions and trigger boundary must stay minimal and read-only.
+        self.assertIn("validate-test-build:", text)
+        self.assertIn("permissions:\n  contents: read", text)
+        self.assertIn("persist-credentials: false", text)
+        self.assertNotIn("pull_request_target", text)
+        self.assertNotIn("secrets.", text)
+        self.assertIsNone(re.search(r":\s*write\b", text))
+
+        # Trusted base comparison must execute before candidate tests, validator, venv, pip, or npm.
+        gate_pos = text.index("Check catalog against trusted Git history")
+        for later in ("-m unittest discover", "scripts/validate_cars.py", "-m venv", "-m pip install", "npm ci"):
+            self.assertLess(gate_pos, text.index(later), f"gate must run before {later}")
+        self.assertLess(text.index("scripts/validate_cars.py"), text.index("-m venv"))
+        self.assertLess(text.index("-m venv"), text.index("-m pip install"))
+        self.assertLess(text.index("-m pip install"), text.index("-m pip check"))
+        self.assertLess(text.index("-m pip check"), text.index("<<'OFFLINE_PY'"))
+
+        # Isolated temporary venv + strict wheel-only hash-verified pip install.
+        self.assertIn('python -I -B -X utf8 -m venv "$RUNNER_TEMP/test-venv"', text)
+        install_block = text.split("-m pip install", 1)[1].split("-m pip check", 1)[0]
+        for flag in ("--no-deps", "--require-hashes", "--only-binary=:all:", "-r scripts/requirements-test.txt"):
+            self.assertIn(flag, install_block)
+
+        # Verify requirements-test.txt structure: exact pins and SHA-256 hashes only.
+        req_lines = Path("scripts/requirements-test.txt").read_text(encoding="utf8").splitlines()
+        entries = {}
+        current = None
+        for raw in req_lines:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("--hash="):
+                self.assertIsNotNone(current)
+                hash_val = line.rstrip("\\").strip()
+                self.assertRegex(hash_val, r"^--hash=sha256:[0-9a-f]{64}$")
+                entries[current].append(hash_val)
+            else:
+                spec = line.rstrip("\\").strip()
+                self.assertRegex(spec, r"^[A-Za-z0-9._-]+==[A-Za-z0-9._+-]+$")
+                pkg = spec.split("==", 1)[0].lower()
+                self.assertNotIn(pkg, entries)
+                entries[pkg] = []
+                current = pkg
+        self.assertTrue({"beautifulsoup4", "httpx", "pillow"}.issubset(entries))
+        for pkg, hashes in entries.items():
+            self.assertGreaterEqual(len(hashes), 1, f"{pkg} missing sha256 hash")
+
+    def test_ci_offline_runner_enforces_coverage_and_skips(self):
+        import io
+        import textwrap
+        import types
+        from unittest.mock import MagicMock
+        text = Path(self.workflow).read_text(encoding="utf8")
+        code = text.split("<<'OFFLINE_PY'\n", 1)[1]
+        code = textwrap.dedent(code.split("\n          OFFLINE_PY", 1)[0])
+
+        def build_suite(*, total_other=70, skip_junction=False, skip_offline=False,
+                        expected_failure=False, unexpected_success=False, include_offline=True):
+            loader = unittest.TestLoader()
+            suites = []
+            if include_offline:
+                ciasi_attrs = {}
+                for i in range(5):
+                    def _ok(self):
+                        pass
+                    if skip_offline and i == 0:
+                        _ok = unittest.skip("missing dep")(_ok)
+                    ciasi_attrs[f"test_{i}"] = _ok
+                OfflineCiasi = type("OfflineCiasi", (unittest.TestCase,), {
+                    "__module__": "test_sync_guards",
+                    "__qualname__": "OfflineCiasi",
+                    **ciasi_attrs,
+                })
+                OfflineWebP = type("OfflineWebP", (unittest.TestCase,), {
+                    "__module__": "test_sync_guards",
+                    "__qualname__": "OfflineWebP",
+                    "test_real_conversion_and_decode": lambda self: None,
+                })
+                suites.extend([
+                    loader.loadTestsFromTestCase(OfflineCiasi),
+                    loader.loadTestsFromTestCase(OfflineWebP),
+                ])
+
+            def _junction(self):
+                pass
+            if skip_junction:
+                _junction = unittest.skip("Windows junction")(_junction)
+            Isolated = type("Isolated", (unittest.TestCase,), {
+                "__module__": "test_sync_guards",
+                "__qualname__": "Isolated",
+                "test_junction": _junction,
+            })
+            suites.append(loader.loadTestsFromTestCase(Isolated))
+
+            other_attrs = {}
+            extra_count = int(expected_failure) + int(unexpected_success)
+            for i in range(max(0, total_other - extra_count)):
+                other_attrs[f"test_ok_{i}"] = lambda self: None
+            if expected_failure:
+                @unittest.expectedFailure
+                def _ef(self):
+                    self.fail("masked real failure")
+                other_attrs["test_masked_failure"] = _ef
+            if unexpected_success:
+                @unittest.expectedFailure
+                def _us(self):
+                    pass
+                other_attrs["test_unexpected_success"] = _us
+            Other = type("Other", (unittest.TestCase,), {
+                "__module__": "test_catalog_guard",
+                "__qualname__": "Other",
+                **other_attrs,
+            })
+            suites.append(loader.loadTestsFromTestCase(Other))
+            return unittest.TestSuite(suites)
+
+        def run_script(suite, *, webp_ok=True, os_name="posix"):
+            real_unittest = unittest
+            fake_loader = types.SimpleNamespace(discover=lambda _path: suite)
+            runner_err = io.StringIO()
+            fake_unittest = types.SimpleNamespace(
+                TestSuite=real_unittest.TestSuite,
+                defaultTestLoader=fake_loader,
+                TextTestRunner=lambda verbosity=2: real_unittest.TextTestRunner(stream=runner_err, verbosity=0),
+            )
+            fake_features = MagicMock()
+            fake_features.check.return_value = webp_ok
+            fake_pil = types.SimpleNamespace(Image=types.SimpleNamespace(__version__="12.1.1"), features=fake_features)
+            fake_sys = types.SimpleNamespace(flags=types.SimpleNamespace(isolated=1, utf8_mode=1))
+            modules = {
+                "sys": fake_sys,
+                "unittest": fake_unittest,
+                "bs4": types.SimpleNamespace(__version__="4.14.3"),
+                "httpx": types.SimpleNamespace(__version__="0.28.1"),
+                "PIL": fake_pil,
+            }
+            buf = io.StringIO()
+            with patch.object(os, "name", os_name), patch.object(sys, "stdout", buf), patch.dict(sys.modules, modules):
+                exec(compile(code, "ci_offline_runner", "exec"), {})
+            return buf.getvalue()
+
+        # 1. Normal tests all pass (Windows, 0 skips) -> PASS (exit 0).
+        out_win = run_script(build_suite(total_other=70, skip_junction=False), os_name="nt")
+        self.assertIn("OFFLINE_TESTS_PASS total=77 skipped=[]", out_win)
+
+        # 2. expectedFailure wrapping an actually failing test -> FAIL (non-zero).
+        with self.assertRaisesRegex(SystemExit, "Unexpected expectedFailures"):
+            run_script(build_suite(total_other=70, expected_failure=True), os_name="nt")
+
+        # 3. unexpectedSuccess -> FAIL (non-zero).
+        with self.assertRaises(SystemExit) as cm:
+            run_script(build_suite(total_other=70, unexpected_success=True), os_name="nt")
+        self.assertNotEqual(cm.exception.code, 0)
+
+        # 4. Simulated Linux with ONLY allowed Windows junction test skipped -> PASS (exit 0).
+        out_linux = run_script(build_suite(total_other=70, skip_junction=True), os_name="posix")
+        self.assertIn("OFFLINE_TESTS_PASS total=77 skipped=['test_sync_guards.Isolated.test_junction']", out_linux)
+
+        # 5. Simulated Linux with BOTH valid junction skip AND expectedFailure -> FAIL (non-zero).
+        with self.assertRaisesRegex(SystemExit, "Unexpected expectedFailures"):
+            run_script(build_suite(total_other=70, skip_junction=True, expected_failure=True), os_name="posix")
+
+        # 6. Original failure paths remain blocked.
+        with self.assertRaisesRegex(SystemExit, "WebP"):
+            run_script(build_suite(total_other=70, skip_junction=True), webp_ok=False, os_name="posix")
+        with self.assertRaisesRegex(SystemExit, "Unexpected skipped"):
+            run_script(build_suite(total_other=70, skip_junction=True, skip_offline=True), os_name="posix")
+        with self.assertRaisesRegex(SystemExit, "Unexpected skipped"):
+            run_script(build_suite(total_other=70, skip_junction=True), os_name="nt")
+        with self.assertRaisesRegex(SystemExit, "Missing expected offline"):
+            run_script(build_suite(total_other=76, skip_junction=True, include_offline=False), os_name="posix")
+        with self.assertRaises(SystemExit) as cm_low:
+            run_script(build_suite(total_other=60, skip_junction=False), os_name="nt")
+        self.assertNotEqual(cm_low.exception.code, 0)
 
 
 class IsolatedGitGate(unittest.TestCase):
@@ -552,13 +755,136 @@ class Baseline(unittest.TestCase):
         self.assertEqual(other["jsonSha256"], self.old["jsonSha256"])
 
     def test_private_and_unsafe_names(self):
+        self.assertTrue(backup.allowed("scripts/requirements-test.txt"))
         for name in ("inbox/1.csv", ".env", ".git/config", "private.key", ".edgeone/token",
-                     "public/images/cars/a.csv", "src/data/private.json", "scripts/private.zip"):
+                     "public/images/cars/a.csv", "src/data/private.json", "scripts/private.zip",
+                     "requirements.txt", "scripts/requirements-extra.txt"):
             self.assertFalse(backup.allowed(name))
         for name in ("../README.md", "/README.md", "C:/README.md", "src/../README.md",
                      "src\\..\\README.md", "NUL", "public/images/cars/a.webp:extra"):
             with self.assertRaises(ValueError):
                 backup.allowed(name)
+
+    @contextlib.contextmanager
+    def _lockfile_repo(self):
+        lock_path = "scripts/requirements-test.txt"
+        lock_bytes = Path(lock_path).read_bytes()
+        base_files = backup.source(guard.INITIAL)
+        base_files[lock_path] = lock_bytes
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = root / "bare.git"
+            out = root / "backups"
+            env = dict(os.environ, GIT_DIR=str(repo))
+
+            def git_cmd(*args, body=b""):
+                return subprocess.check_output(["git", *args], cwd=repo, env=env, input=body).decode().strip()
+
+            repo.mkdir()
+            git_cmd("init", "--bare", "--quiet")
+
+            def build_tree(node):
+                rows = []
+                for name, val in sorted(node.items()):
+                    if isinstance(val, dict):
+                        oid = build_tree(val)
+                        rows.append(f"040000 tree {oid}\t{name}\n")
+                    else:
+                        oid = git_cmd("hash-object", "-w", "--stdin", body=val)
+                        rows.append(f"100644 blob {oid}\t{name}\n")
+                return git_cmd("mktree", body="".join(rows).encode())
+
+            nested = {}
+            for path_str, content in base_files.items():
+                *dirs, leaf = path_str.split("/")
+                cur = nested
+                for part in dirs:
+                    cur = cur.setdefault(part, {})
+                cur[leaf] = content
+            tree_oid = build_tree(nested)
+            who = "Fixture <fixture@example.invalid> 1700000000 +0000"
+            rev = git_cmd(
+                "hash-object", "-t", "commit", "-w", "--stdin",
+                body=f"tree {tree_oid}\nauthor {who}\ncommitter {who}\n\nwith lockfile\n".encode(),
+            )
+            yield repo, rev, out
+
+    def _verify_lockfile_backup(self, rev, out):
+        lock_path = "scripts/requirements-test.txt"
+        lock_bytes = Path(lock_path).read_bytes()
+        archive_dir = backup.create(Path(out), rev)
+        with zipfile.ZipFile(archive_dir / "source.zip") as zf:
+            self.assertIn(lock_path, zf.namelist())
+            self.assertEqual(zf.read(lock_path), lock_bytes)
+        hashes = (archive_dir / "files.sha256").read_text(encoding="utf8").splitlines()
+        self.assertIn(f"{guard.digest(lock_bytes)}  {lock_path}", hashes)
+        backup.rehearse(archive_dir, rev)
+
+    @staticmethod
+    def _run_lockfile_backup(repo, rev, out):
+        # Only the worker receives the temporary repository. Never rewrite the caller's environment.
+        worker = ("import sys; sys.path.insert(0, 'scripts/tests'); "
+                  "from test_catalog_guard import Baseline; "
+                  "Baseline()._verify_lockfile_backup(*sys.argv[1:])")
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-X", "utf8", "-c", worker, rev, str(out)],
+            env=dict(os.environ, GIT_DIR=str(repo)), capture_output=True, check=True,
+        )
+        return result.stdout
+
+    def test_backup_and_restore_includes_requirements_lockfile(self):
+        with self._lockfile_repo() as (repo, rev, out):
+            self.assertIn(b"RESTORE_PASS", self._run_lockfile_backup(repo, rev, out))
+
+    def _check_git_inheritance(self, repo, rev, out):
+        # Inherit the native environment without passing Python's cached mapping back to the probe.
+        probe = ("import json, os; print(json.dumps([os.getenv(k) for k in "
+                 "('GIT_DIR', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0')]))")
+
+        def observe():
+            inherited = subprocess.check_output([sys.executable, "-I", "-B", "-X", "utf8", "-c", probe])
+            git = subprocess.run(["git", "rev-parse", "--git-dir"], capture_output=True)
+            return json.loads(inherited), git.returncode, git.stdout, git.stderr
+
+        original = os.environ.get("GIT_DIR")
+        before = observe()
+        self.assertEqual(before[0], [original, "1", "safecar.testMarker", ""])
+        if original != "":
+            self.assertEqual(before[1], 0, before[3])
+        self.assertIn(b"RESTORE_PASS", self._run_lockfile_backup(repo, rev, out))
+        self.assertEqual(observe(), before)
+        # A missing fixture revision must fail in the worker and propagate to its caller.
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            self._run_lockfile_backup(repo, "0" * 40, out)
+        self.assertNotEqual(failed.exception.returncode, 0)
+        self.assertEqual(observe(), before)
+        if original != "":
+            suite = unittest.TestSuite([Baseline("test_original_inventory")])
+            result = suite.run(unittest.TestResult())
+            self.assertEqual(result.testsRun, 1)
+            self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+        print("GIT_ENV_SUBPROCESS_OK", repr(original), before[1])
+
+    def test_backup_lockfile_preserves_git_env_in_subprocess(self):
+        script = ("import sys; sys.path.insert(0, 'scripts/tests'); "
+                  "from test_catalog_guard import Baseline; "
+                  "Baseline()._check_git_inheritance(*sys.argv[1:])")
+        project_git = guard.git("rev-parse", "--absolute-git-dir").decode().strip()
+        with self._lockfile_repo() as (repo, rev, out):
+            for original in (None, "", project_git):
+                with self.subTest(git_dir=original):
+                    env = dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="safecar.testMarker",
+                               GIT_CONFIG_VALUE_0="")
+                    if original is None:
+                        env.pop("GIT_DIR", None)
+                    else:
+                        env["GIT_DIR"] = original
+                    res = subprocess.run(
+                        [sys.executable, "-I", "-B", "-X", "utf8", "-c", script, str(repo), rev, str(out)],
+                        env=env, capture_output=True, encoding="utf8",
+                    )
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertIn(f"GIT_ENV_SUBPROCESS_OK {original!r} ", res.stdout)
 
     def test_exclusive_backups_and_corruption(self):
         with tempfile.TemporaryDirectory() as folder:
