@@ -1,0 +1,140 @@
+{
+  "policyVersion": 1,
+  "signatureNamespace": "safecar-atlas-catalog-approval",
+  "allowedKeyTypes": [
+    "ssh-ed25519"
+  ],
+  "maxTtlHours": 168,
+  "maxClockSkewSeconds": 300,
+  "maxBundleBytes": 32768,
+  "inlineItemsLimit": 20,
+  "requiredFileMode": "100644",
+  "neverApprovableBlockCodes": [
+    "CAR_REMOVED_OR_RENAMED",
+    "CAR_ADDED",
+    "VERIFICATION",
+    "IDENTITY",
+    "IMAGE_REFERENCE",
+    "LINK_REMOVED",
+    "EVIDENCE_REMOVED",
+    "REPORT_ORDER_OR_SET",
+    "PREFERRED_REPORT_CHANGED",
+    "REPORT_CHANGED",
+    "REPORT_REMOVED",
+    "REPORT_REASSIGNED",
+    "REPORT_ADDED",
+    "REPORT_URL_MISSING",
+    "UNRECOGNIZED_REPORT_URL",
+    "UNEXPLAINED_JSON_CHANGE",
+    "IMAGE_REMOVED",
+    "IMAGE_REPLACED"
+  ],
+  "scopes": {
+    "verified-safety-correction": {
+      "description": "Targeted human-reviewed safety hardware, tag, or advice correction on existing cars (forbids report, link, image, identity, verification, price, keyword, or order changes).",
+      "maxAffectedCars": 5,
+      "allowedBlockCodes": [
+        "VERIFIED_FIELD",
+        "SAFETY_FIELD_REMOVED",
+        "SAFETY_TYPE_CHANGED"
+      ],
+      "allowedInfoCodes": [
+        "CATALOG",
+        "SAFETY"
+      ],
+      "allowedCatalogMetadata": [
+        "updatedAt"
+      ],
+      "allowedCarFieldPaths": [
+        ["hardware", "airbags", "baseCount"],
+        ["hardware", "airbags", "testedCount"],
+        ["hardware", "airbags", "curtainStandard"],
+        ["hardware", "airbags", "curtainType"],
+        ["hardware", "airbags", "knee"],
+        ["hardware", "airbags", "center"],
+        ["hardware", "airbags", "rearSide"],
+        ["hardware", "airbags", "note"],
+        ["hardware", "activeSafety", "aebStandard"],
+        ["hardware", "activeSafety", "l2Standard"],
+        ["hardware", "activeSafety", "blindSpotWarning"],
+        ["hardware", "seatbelts", "front", "type"],
+        ["hardware", "seatbelts", "front", "dlt"],
+        ["hardware", "seatbelts", "front", "trimWarning"],
+        ["hardware", "seatbelts", "front", "note"],
+        ["hardware", "seatbelts", "rear", "type"],
+        ["hardware", "seatbelts", "rear", "dlt"],
+        ["hardware", "seatbelts", "rear", "trimWarning"],
+        ["hardware", "seatbelts", "rear", "note"],
+        ["hardware", "bodyStructure", "highStrengthSteelRatio"],
+        ["hardware", "bodyStructure", "hotFormedSteelRatio"],
+        ["hardware", "bodyStructure", "frontBumperMaterial"],
+        ["hardware", "bodyStructure", "rearBumperMaterial"],
+        ["hardware", "batterySafety"],
+        ["hardware", "batterySafety", "chemistry"],
+        ["hardware", "batterySafety", "packProtection"],
+        ["hardware", "batterySafety", "cellSupplier"],
+        ["hardware", "batterySafety", "note"],
+        ["safetyTags"],
+        ["groupAdvice", "oneLiner"],
+        ["groupAdvice", "consensusLevel"],
+        ["groupAdvice", "recommendedTrim"],
+        ["groupAdvice", "highlights"],
+        ["groupAdvice", "pitfalls"]
+      ],
+      "allowCarAdditions": false,
+      "allowCarRemovals": false,
+      "allowCarReorder": false,
+      "allowImageChanges": false
+    },
+    "stage03-unknown-migration": {
+      "description": "Stage 03 conservative unknown-configuration and de-inference correction across existing cars (forbids report, link, image, identity, verification, price, keyword, or order changes).",
+      "maxAffectedCars": null,
+      "allowedBlockCodes": [
+        "VERIFIED_FIELD",
+        "SAFETY_FIELD_REMOVED",
+        "SAFETY_TYPE_CHANGED",
+        "BULK_SAFETY",
+        "BULK_CLEAR"
+      ],
+      "allowedInfoCodes": [
+        "CATALOG",
+        "SAFETY"
+      ],
+      "allowedCatalogMetadata": [
+        "version",
+        "updatedAt"
+      ],
+      "allowedCarFieldPaths": [
+        ["hardware", "airbags", "baseCount"],
+        ["hardware", "airbags", "testedCount"],
+        ["hardware", "airbags", "curtainStandard"],
+        ["hardware", "airbags", "curtainType"],
+        ["hardware", "airbags", "knee"],
+        ["hardware", "airbags", "center"],
+        ["hardware", "airbags", "rearSide"],
+        ["hardware", "airbags", "note"],
+        ["hardware", "activeSafety", "aebStandard"],
+        ["hardware", "activeSafety", "l2Standard"],
+        ["hardware", "activeSafety", "blindSpotWarning"],
+        ["hardware", "seatbelts", "front", "type"],
+        ["hardware", "seatbelts", "front", "dlt"],
+        ["hardware", "seatbelts", "front", "trimWarning"],
+        ["hardware", "seatbelts", "front", "note"],
+        ["hardware", "seatbelts", "rear", "type"],
+        ["hardware", "seatbelts", "rear", "dlt"],
+        ["hardware", "seatbelts", "rear", "trimWarning"],
+        ["hardware", "seatbelts", "rear", "note"],
+        ["safetyTags"],
+        ["groupAdvice", "oneLiner"],
+        ["groupAdvice", "recommendedTrim"],
+        ["groupAdvice", "highlights"],
+        ["groupAdvice", "pitfalls"]
+      ],
+      "allowCarAdditions": false,
+      "allowCarRemovals": false,
+      "allowCarReorder": false,
+      "allowImageChanges": false
+    }
+  },
+  "approvers": {}
+}

@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import stat
@@ -18,8 +19,9 @@ PUBLIC_FILES = {
     ".gitignore", ".github/workflows/ci.yml", "DESIGN.md", "DEVELOPMENT.md", "LICENSE",
     "README.md", "AGENTS.md", "docs/HANDOFF.md", "edgeone.json", "index.html", "package.json",
     "package-lock.json", "public/_headers", "tsconfig.json", "tsconfig.node.json",
-    "vercel.json", "vite.config.ts", "scripts/discontinued_blacklist.json",
-    "scripts/requirements-test.txt", "src/data/cars.json",
+    "vercel.json", "vite.config.ts", "scripts/approval_policy.json",
+    "scripts/discontinued_blacklist.json", "scripts/requirements-test.txt",
+    "scripts/trusted_approvers.pub", "src/data/cars.json",
 }
 RESTORE_REQUIRED = {CATALOG, "scripts/validate_cars.py", "scripts/discontinued_blacklist.json"}
 
@@ -132,7 +134,8 @@ def rehearse(folder, rev):
             raise ValueError("restored record or image mismatch")
         # Only execute code verified byte-for-byte against the operator's trusted revision.
         subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "scripts/validate_cars.py"],
-                       check=True, cwd=dest)
+                       check=True, cwd=dest, stdin=subprocess.DEVNULL, timeout=180,
+                       env={k: v for k, v in os.environ.items() if k != "CATALOG_APPROVAL_BUNDLE"})
         print("RESTORE_PASS", len(trusted), "files", summary(restored), "archive", meta["archive"])
 
 

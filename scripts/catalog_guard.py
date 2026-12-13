@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import argparse
+import base64
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from urllib.parse import quote, urlsplit
 
@@ -17,6 +21,80 @@ CATALOG = "src/data/cars.json"
 IMAGES = "public/images/"
 SITE = "https://www.safecar.dpdns.org/"
 INITIAL = "9827e9cd0e247e1fcfec129e329d495dcb02342e"
+PR1_BOOTSTRAP_BASE = "3b6b572755dfcaaf26cd096172ad9f2393077a29"
+APPROVAL_POLICY_PATH = "scripts/approval_policy.json"
+APPROVAL_PUBKEYS_PATH = "scripts/trusted_approvers.pub"
+MAX_BUNDLE_BYTES = 32768
+MAX_TRANSPORT_BYTES = 4 * ((MAX_BUNDLE_BYTES + 2) // 3)
+SSH_VERIFY_TIMEOUT_SECONDS = 30
+GIT_SUBPROCESS_TIMEOUT_SECONDS = 60
+
+PRINCIPAL_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,63}$")
+CORRECTION = "verified-safety-correction"
+MIGRATION = "stage03-unknown-migration"
+ACTIVE_SCOPES = frozenset({CORRECTION, MIGRATION})
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+UTC_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
+ED25519_WIRE_PREFIX = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
+EVIDENCE_TYPES = frozenset({
+    "official-source", "unknown-deinference", "community-evidence", "rollback-reference",
+})
+CORE_NEVER_APPROVABLE = frozenset({
+    "CAR_REMOVED_OR_RENAMED", "CAR_ADDED", "VERIFICATION", "IDENTITY", "IMAGE_REFERENCE",
+    "LINK_REMOVED", "EVIDENCE_REMOVED", "REPORT_ORDER_OR_SET", "PREFERRED_REPORT_CHANGED",
+    "REPORT_CHANGED", "REPORT_REMOVED", "REPORT_REASSIGNED", "REPORT_ADDED",
+    "REPORT_URL_MISSING", "UNRECOGNIZED_REPORT_URL", "UNEXPLAINED_JSON_CHANGE",
+    "IMAGE_REMOVED", "IMAGE_REPLACED",
+})
+# The trusted implementation caps each policy at known v2 fields and exact JSON types.
+COMMON_FIELDS = {
+    ("hardware", "airbags", "baseCount"): (int,),
+    ("hardware", "airbags", "testedCount"): (int,),
+    **{("hardware", "airbags", k): (bool,) for k in ("curtainStandard", "knee", "center", "rearSide")},
+    **{("hardware", "airbags", k): (str,) for k in ("curtainType", "note")},
+    **{("hardware", "activeSafety", k): (bool,) for k in ("aebStandard", "l2Standard", "blindSpotWarning")},
+    **{("hardware", "seatbelts", row, k): (str,) for row in ("front", "rear")
+       for k in ("type", "dlt", "trimWarning", "note")},
+    ("safetyTags",): (list,),
+    ("groupAdvice", "oneLiner"): (str,),
+    ("groupAdvice", "recommendedTrim"): (str,),
+    ("groupAdvice", "highlights"): (list,),
+    ("groupAdvice", "pitfalls"): (list,),
+}
+SCOPE_FIELDS = {
+    MIGRATION: COMMON_FIELDS,
+    CORRECTION: {
+        **COMMON_FIELDS,
+        ("groupAdvice", "consensusLevel"): (str,),
+        **{("hardware", "bodyStructure", k): (int, float, type(None))
+           for k in ("highStrengthSteelRatio", "hotFormedSteelRatio")},
+        **{("hardware", "bodyStructure", k): (str,)
+           for k in ("frontBumperMaterial", "rearBumperMaterial")},
+        ("hardware", "batterySafety"): (dict, type(None)),
+        **{("hardware", "batterySafety", k): (str,)
+           for k in ("chemistry", "packProtection", "cellSupplier", "note")},
+    },
+}
+ALLOWED_METADATA_KEYS = frozenset({"version", "updatedAt"})
+
+
+class ApprovalError(ValueError):
+    def __init__(self, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
+def reject_nonfinite(token: str):
+    raise ValueError(f"non-finite JSON constant: {token}")
+
+
+def loads_strict(raw: bytes | str):
+    text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+    return json.loads(text, object_pairs_hook=unique_keys, parse_constant=reject_nonfinite)
 
 
 def digest(data: bytes) -> str:
@@ -38,12 +116,35 @@ def unique_keys(pairs):
 
 
 def git(*args, stdin=None) -> bytes:
-    return subprocess.run(["git", "--no-replace-objects", *args], input=stdin,
-                          stdout=subprocess.PIPE, check=True).stdout
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    env.pop("CATALOG_APPROVAL_BUNDLE", None)
+    kwargs = {"stdout": subprocess.PIPE, "env": env,
+              "timeout": GIT_SUBPROCESS_TIMEOUT_SECONDS, "check": True}
+    if stdin is None:
+        kwargs["stdin"] = subprocess.DEVNULL
+    else:
+        kwargs["input"] = stdin
+    return subprocess.run(["git", "--no-replace-objects", *args], **kwargs).stdout
 
 
 def commit(ref: str) -> str:
     return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
+
+
+def git_file_modes(rev: str, *paths: str) -> dict[str, str]:
+    """Read Git tree blob modes without checkout or filters."""
+    modes = {}
+    for row in git("ls-tree", "-rz", rev, "--", *paths).split(b"\0"):
+        if not row:
+            continue
+        info, name = row.split(b"\t", 1)
+        mode, kind, _oid = info.split()
+        if mode not in (b"100644", b"100755") or kind != b"blob":
+            raise ValueError(f"non-regular Git entry: {name!r}")
+        decoded = name.decode("utf-8")
+        check_path(decoded)
+        modes[decoded] = mode.decode("ascii")
+    return modes
 
 
 def git_files(rev: str, *paths: str) -> dict[str, bytes]:
@@ -203,7 +304,7 @@ def check_containers(car):
 
 def snapshot(files: dict[str, bytes], rev: str | None) -> dict:
     raw = files[CATALOG]
-    data = json.loads(raw, object_pairs_hook=unique_keys)
+    data = loads_strict(raw)
     cars, reports, verified, links, images = {}, {}, {}, {}, {}
     counts = Counter()
     for path, content in files.items():
@@ -422,12 +523,17 @@ def compare(old, new):
     return changes
 
 
-def display(old, new, changes, full):
+def display(old, new, changes, full, approval_result=None):
     blocked = any(row["block"] for row in changes)
-    result = "BLOCKED" if blocked else "PASS"
+    approved = blocked and approval_result is not None and approval_result.get("verified") is True
+    result = "PASS_APPROVED" if approved else ("BLOCKED" if blocked else "PASS")
+    exit_code = 0 if (not blocked or approved) else 1
     if full:
-        print(encoded({"base": summary(old), "candidate": summary(new),
-                       "result": result, "changes": changes}).decode())
+        payload = {"base": summary(old), "candidate": summary(new),
+                   "result": result, "changes": changes}
+        if approval_result is not None:
+            payload["approval"] = approval_result
+        print(encoded(payload).decode())
     else:
         print("base", summary(old))
         print("candidate", summary(new))
@@ -441,7 +547,831 @@ def display(old, new, changes, full):
             # JSON-escape untrusted fields for log output; never emit CI commands from the data.
             print("BLOCK" if row["block"] else "INFO", row["code"],
                   encoded([row["target"], row["path"]]).decode(), brief("before"), "->", brief("after"))
-    return int(blocked)
+        if approval_result is not None:
+            print("APPROVAL", encoded(approval_result).decode())
+    return exit_code
+
+
+def _is_strict_int(value) -> bool:
+    return type(value) is int
+
+
+def _parse_utc_timestamp(value: object, field_name: str) -> datetime:
+    if not isinstance(value, str) or not UTC_TS_RE.fullmatch(value):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", f"invalid UTC timestamp for {field_name}")
+    try:
+        dt = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", f"invalid calendar timestamp for {field_name}") from exc
+    if dt.strftime("%Y-%m-%dT%H:%M:%SZ") != value:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", f"non-canonical timestamp for {field_name}")
+    return dt
+
+
+def _strict_b64decode(text: object, field_name: str, max_decoded_bytes: int) -> bytes:
+    if not isinstance(text, str) or not text or text != text.strip():
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", f"{field_name} must be non-empty stripped ASCII base64")
+    try:
+        raw_ascii = text.encode("ascii")
+        decoded = base64.b64decode(raw_ascii, validate=True)
+    except Exception as exc:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", f"{field_name} invalid base64") from exc
+    if base64.b64encode(decoded).decode("ascii") != text:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", f"{field_name} non-canonical base64")
+    if not decoded or len(decoded) > max_decoded_bytes:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", f"{field_name} decoded size out of bounds")
+    return decoded
+
+
+def _check_no_control_chars(text: str, field_name: str, *, allow_newlines: bool = False):
+    for ch in text:
+        code = ord(ch)
+        if allow_newlines and ch in ("\n", "\r"):
+            continue
+        if code < 32 or code == 127:
+            raise ApprovalError("APPROVAL_FORMAT_ERROR", f"{field_name} contains control characters")
+
+
+def parse_approval_policy(raw_bytes: bytes) -> dict:
+    if not isinstance(raw_bytes, (bytes, bytearray)) or not raw_bytes or len(raw_bytes) > 65536:
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "policy file missing, empty, or oversized")
+    try:
+        policy = loads_strict(bytes(raw_bytes))
+    except Exception as exc:
+        raise ApprovalError("APPROVAL_POLICY_INVALID", f"policy JSON parse failed: {type(exc).__name__}") from exc
+    if not isinstance(policy, dict):
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "policy root must be an object")
+    expected_keys = {
+        "policyVersion", "signatureNamespace", "allowedKeyTypes", "maxTtlHours",
+        "maxClockSkewSeconds", "maxBundleBytes", "inlineItemsLimit", "requiredFileMode",
+        "neverApprovableBlockCodes", "scopes", "approvers",
+    }
+    if set(policy.keys()) != expected_keys:
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "policy keys do not match exact schema")
+    if policy["policyVersion"] != 1 or not _is_strict_int(policy["policyVersion"]):
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "unsupported policyVersion")
+    ns = policy["signatureNamespace"]
+    if ns != "safecar-atlas-catalog-approval":
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "invalid signatureNamespace")
+    if policy["allowedKeyTypes"] != ["ssh-ed25519"]:
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "allowedKeyTypes must be ['ssh-ed25519']")
+    for key, lo, hi in (("maxTtlHours", 1, 168), ("maxClockSkewSeconds", 0, 600),
+                        ("maxBundleBytes", 1024, MAX_BUNDLE_BYTES), ("inlineItemsLimit", 0, 100)):
+        val = policy[key]
+        if not _is_strict_int(val) or not (lo <= val <= hi):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"{key} out of allowed range")
+    if policy["requiredFileMode"] != "100644":
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "requiredFileMode must be '100644'")
+    never_list = policy["neverApprovableBlockCodes"]
+    if (not isinstance(never_list, list) or not never_list
+            or not all(isinstance(c, str) and re.fullmatch(r"[A-Z][A-Z0-9_]+", c) for c in never_list)
+            or len(set(never_list)) != len(never_list)):
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "invalid neverApprovableBlockCodes")
+    never_set = set(never_list)
+    if not CORE_NEVER_APPROVABLE.issubset(never_set):
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "missing core neverApprovableBlockCodes")
+    scopes = policy["scopes"]
+    if not isinstance(scopes, dict) or set(scopes) != ACTIVE_SCOPES:
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "expected only the two supported approval scopes")
+    scope_keys = {
+        "description", "maxAffectedCars", "allowedBlockCodes", "allowedInfoCodes",
+        "allowedCatalogMetadata", "allowedCarFieldPaths", "allowCarAdditions",
+        "allowCarRemovals", "allowCarReorder", "allowImageChanges",
+    }
+    for sname, sdef in scopes.items():
+        if not isinstance(sname, str) or not PRINCIPAL_RE.fullmatch(sname) or not isinstance(sdef, dict):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"invalid scope definition: {sname!r}")
+        if set(sdef.keys()) != scope_keys:
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname} keys mismatch")
+        if not isinstance(sdef["description"], str) or not sdef["description"].strip():
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname} missing description")
+        max_cars = sdef["maxAffectedCars"]
+        if max_cars is not None and (not _is_strict_int(max_cars) or max_cars < 1):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname} invalid maxAffectedCars")
+        for bkey in ("allowCarAdditions", "allowCarRemovals", "allowCarReorder", "allowImageChanges"):
+            if type(sdef[bkey]) is not bool:
+                raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname}.{bkey} must be bool")
+            if sdef[bkey]:
+                raise ApprovalError("APPROVAL_POLICY_INVALID", "unsupported scope capability")
+        if sname == CORRECTION and (max_cars is None or max_cars > 5):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", "correction limit exceeds five cars")
+        for list_key in ("allowedBlockCodes", "allowedInfoCodes"):
+            vals = sdef[list_key]
+            if (not isinstance(vals, list)
+                    or not all(isinstance(c, str) and re.fullmatch(r"[A-Z][A-Z0-9_]+", c) for c in vals)
+                    or len(set(vals)) != len(vals)):
+                raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname}.{list_key} invalid")
+        if not sdef["allowedBlockCodes"]:
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname}.allowedBlockCodes cannot be empty")
+        if never_set.intersection(sdef["allowedBlockCodes"]):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname} overlaps neverApprovableBlockCodes")
+        permitted = {"VERIFIED_FIELD", "SAFETY_FIELD_REMOVED", "SAFETY_TYPE_CHANGED"}
+        if sname == MIGRATION:
+            permitted.update({"BULK_SAFETY", "BULK_CLEAR"})
+        if set(sdef["allowedBlockCodes"]) - permitted or set(sdef["allowedInfoCodes"]) - {"CATALOG", "SAFETY"}:
+            raise ApprovalError("APPROVAL_POLICY_INVALID", "unsupported change code")
+        meta = sdef["allowedCatalogMetadata"]
+        if (not isinstance(meta, list) or not all(isinstance(k, str) for k in meta)
+                or (sname == CORRECTION and "version" in meta)
+                or len(set(meta)) != len(meta) or not set(meta).issubset(ALLOWED_METADATA_KEYS)):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname}.allowedCatalogMetadata invalid")
+        paths = sdef["allowedCarFieldPaths"]
+        if not isinstance(paths, list) or not paths:
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname}.allowedCarFieldPaths invalid")
+        for pat in paths:
+            if not isinstance(pat, list) or not pat or not all(isinstance(seg, str) for seg in pat):
+                raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname} invalid path pattern")
+            if tuple(pat) not in SCOPE_FIELDS[sname]:
+                raise ApprovalError("APPROVAL_POLICY_INVALID", "unsupported field path for scope")
+        if len(set(map(tuple, paths))) != len(paths):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", "duplicate scope field")
+    approvers = policy["approvers"]
+    if not isinstance(approvers, dict):
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "approvers must be an object")
+    for principal, allowed_scopes in approvers.items():
+        if not isinstance(principal, str) or not PRINCIPAL_RE.fullmatch(principal):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"invalid approver principal: {principal!r}")
+        if (not isinstance(allowed_scopes, list) or not allowed_scopes
+                or not all(isinstance(s, str) and s in scopes for s in allowed_scopes)
+                or len(set(allowed_scopes)) != len(allowed_scopes)):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", f"invalid scopes for approver {principal!r}")
+    return policy
+
+
+def parse_allowed_signers(raw_bytes: bytes, policy: dict) -> dict[str, str]:
+    if not isinstance(raw_bytes, (bytes, bytearray)) or len(raw_bytes) > 65536:
+        raise ApprovalError("APPROVAL_PUBKEYS_INVALID", "pubkeys file missing or oversized")
+    try:
+        text = bytes(raw_bytes).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ApprovalError("APPROVAL_PUBKEYS_INVALID", "pubkeys file is not valid UTF-8") from exc
+    expected_opt = f'namespaces="{policy["signatureNamespace"]}"'
+    allowed_types = set(policy["allowedKeyTypes"])
+    signers: dict[str, str] = {}
+    seen_keys: set[bytes] = set()
+    for lineno, raw_line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+        for ch in raw_line:
+            if ord(ch) < 32 or ord(ch) == 127:
+                raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"control character on line {lineno}")
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line != raw_line:
+            raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"unexpected whitespace on line {lineno}")
+        parts = line.split(" ")
+        if any(not p for p in parts) or len(parts) != 4:
+            raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"line {lineno} must have exactly 4 space-separated fields")
+        principal, options, key_type, key_b64 = parts
+        if not PRINCIPAL_RE.fullmatch(principal):
+            raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"invalid principal on line {lineno}")
+        if options != expected_opt:
+            raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"invalid options on line {lineno}")
+        if key_type not in allowed_types:
+            raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"disallowed key type on line {lineno}")
+        try:
+            wire = base64.b64decode(key_b64.encode("ascii"), validate=True)
+        except Exception as exc:
+            raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"invalid key base64 on line {lineno}") from exc
+        if base64.b64encode(wire).decode("ascii") != key_b64:
+            raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"non-canonical key base64 on line {lineno}")
+        if len(wire) != 51 or not wire.startswith(ED25519_WIRE_PREFIX):
+            raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"invalid ssh-ed25519 key payload on line {lineno}")
+        if principal in signers:
+            raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"duplicate principal on line {lineno}")
+        if wire in seen_keys:
+            raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"duplicate public key on line {lineno}")
+        seen_keys.add(wire)
+        signers[principal] = f"{principal} {options} {key_type} {key_b64}"
+    return signers
+
+
+def validate_registry(policy_bytes: bytes, pubkeys_bytes: bytes):
+    policy = parse_approval_policy(policy_bytes)
+    signers = parse_allowed_signers(pubkeys_bytes, policy)
+    if not pubkeys_bytes.strip() or signers.keys() != policy["approvers"].keys():
+        raise ApprovalError("APPROVAL_REGISTRY_INVALID", "expected matching signer and policy principals")
+    return policy, signers
+
+
+def validate_registration_commit(rev: str):
+    paths = (APPROVAL_POLICY_PATH, APPROVAL_PUBKEYS_PATH)
+    if git_file_modes(rev, *paths) != {p: "100644" for p in paths}:
+        raise ApprovalError("APPROVAL_INVALID_FILE_MODE", "registration requires two regular files")
+    files = git_files(rev, *paths)
+    validate_registry(*(files[p] for p in paths))
+
+
+def _expand_dict_leaves(obj: dict, path: tuple[str, ...], side: str):
+    for key in sorted(obj.keys()):
+        child_path = (*path, key)
+        val = obj[key]
+        if side == "before":
+            yield child_path, val, ABSENT
+        else:
+            yield child_path, ABSENT, val
+        if isinstance(val, dict):
+            yield from _expand_dict_leaves(val, child_path, side)
+
+
+def _walk_struct_diff(before, after, path: tuple[str, ...] = ()):
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in sorted(before.keys() | after.keys()):
+            yield from _walk_struct_diff(before.get(key, ABSENT), after.get(key, ABSENT), (*path, key))
+        return
+    if before is ABSENT or after is ABSENT or encoded(before) != encoded(after):
+        yield path, before, after
+        if isinstance(before, dict):
+            yield from _expand_dict_leaves(before, path, "before")
+        elif isinstance(after, dict):
+            yield from _expand_dict_leaves(after, path, "after")
+
+
+def structural_business_diffs(old: dict, new: dict, old_modes: dict[str, str],
+                              new_modes: dict[str, str]) -> list[dict]:
+    """Independent full structural diff covering metadata, order, cars, nested fields, lists, and images."""
+    diffs: list[dict] = []
+
+    def add(kind: str, target: str, path: tuple[str, ...], before=ABSENT, after=ABSENT):
+        item = {"kind": kind, "target": target, "path": list(path)}
+        if before is not ABSENT:
+            item["before"] = before
+        if after is not ABSENT:
+            item["after"] = after
+        diffs.append(item)
+
+    for path, before, after in _walk_struct_diff(old["metadata"], new["metadata"]):
+        add("metadata", "catalog", path, before, after)
+
+    old_cars, new_cars = old["cars"], new["cars"]
+    if [cid for cid in old["order"] if cid in new_cars] != [cid for cid in new["order"] if cid in old_cars]:
+        add("order", "cars", (), old["order"], new["order"])
+
+    for cid in sorted(old_cars.keys() - new_cars.keys()):
+        add("car_removed", cid, (), before=old_cars[cid]["record"])
+    for cid in sorted(new_cars.keys() - old_cars.keys()):
+        add("car_added", cid, (), after=new_cars[cid]["record"])
+
+    for cid in sorted(old_cars.keys() & new_cars.keys()):
+        if old_cars[cid]["sha256"] == new_cars[cid]["sha256"]:
+            continue
+        for path, before, after in _walk_struct_diff(old_cars[cid]["record"], new_cars[cid]["record"]):
+            add("car_field", cid, path, before, after)
+
+    for img_path in sorted(old["images"].keys() | new["images"].keys()):
+        o_img, n_img = old["images"].get(img_path), new["images"].get(img_path)
+        o_entry = (None if o_img is None else {
+            "sha256": o_img["sha256"], "size": o_img["size"], "mode": old_modes.get(img_path),
+        })
+        n_entry = (None if n_img is None else {
+            "sha256": n_img["sha256"], "size": n_img["size"], "mode": new_modes.get(img_path),
+        })
+        if o_entry != n_entry:
+            add("image", img_path, (img_path,),
+                before=ABSENT if o_entry is None else o_entry,
+                after=ABSENT if n_entry is None else n_entry)
+
+    diffs.sort(key=lambda item: (item["kind"], item["target"], tuple(item["path"]), encoded(item)))
+    return diffs
+
+
+def _match_path_pattern(path_segments: list[str], patterns: list[list[str]]) -> bool:
+    return path_segments in patterns
+
+
+def _check_field_values(scope_name, diff):
+    types = SCOPE_FIELDS[scope_name].get(tuple(diff["path"]), ())
+    for side in ("before", "after"):
+        if side not in diff:
+            continue  # ABSENT is distinct from a present JSON null.
+        value = diff[side]
+        # All v2 arrays in either scope are flat arrays of strings. The only object
+        # is batterySafety, whose children are emitted separately by _walk_struct_diff.
+        if type(value) not in types or (type(value) is list and not all(type(v) is str for v in value)):
+            raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "field type outside approval scope")
+
+
+def _validate_metadata_change(path: list[str], item: dict, allowed_keys: set[str]):
+    if len(path) != 1 or path[0] not in allowed_keys or "after" not in item:
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"unauthorized catalog metadata change: {path!r}")
+    key = path[0]
+    val = item["after"]
+    if key == "updatedAt":
+        if not isinstance(val, str) or not ISO_DATE_RE.fullmatch(val):
+            raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "catalog.updatedAt must be YYYY-MM-DD")
+        try:
+            datetime.strptime(val, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "catalog.updatedAt invalid calendar date") from exc
+    elif key == "version":
+        if not isinstance(val, str) or not SEMVER_RE.fullmatch(val):
+            raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "catalog.version must be semantic X.Y.Z")
+    else:
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"unsupported catalog metadata key: {key!r}")
+
+
+def canonical_changes(changes: list[dict]) -> list[dict]:
+    return sorted(changes, key=lambda row: (row["code"], row["target"], row["path"], encoded(row)))
+
+
+def blocking_items_summary(blocking_changes: list[dict]) -> list[dict]:
+    items = [
+        {"code": row["code"], "target": row["target"], "path": row["path"], "itemDigest": digest(encoded(row))}
+        for row in blocking_changes
+    ]
+    items.sort(key=lambda it: (it["code"], it["target"], it["path"], it["itemDigest"]))
+    return items
+
+
+def images_manifest(snap: dict, modes: dict[str, str], required_mode: str) -> list[list]:
+    rows = []
+    for path in sorted(snap["images"].keys()):
+        mode = modes.get(path)
+        if mode != required_mode:
+            raise ApprovalError("APPROVAL_INVALID_FILE_MODE", f"invalid Git mode for {path}: {mode!r}")
+        entry = snap["images"][path]
+        rows.append([path, mode, entry["sha256"], entry["size"]])
+    return rows
+
+
+def collect_affected_cars(old: dict, new: dict, all_changes: list[dict], struct_diffs: list[dict]) -> list[str]:
+    known_cars = old["cars"].keys() | new["cars"].keys()
+    affected = set()
+    for sdiff in struct_diffs:
+        if sdiff["kind"] in ("car_field", "car_added", "car_removed"):
+            affected.add(sdiff["target"])
+    for row in all_changes:
+        if row["target"] in known_cars:
+            affected.add(row["target"])
+    return sorted(affected)
+
+
+def check_scope_authorization(policy: dict, scope_name: str, all_changes: list[dict],
+                              struct_diffs: list[dict], affected_cars: list[str]):
+    if scope_name not in ACTIVE_SCOPES or scope_name not in policy["scopes"]:
+        raise ApprovalError("APPROVAL_SCOPE_DENIED", "unknown scope")
+    scope = policy["scopes"][scope_name]
+    never_set = set(policy["neverApprovableBlockCodes"])
+    allowed_blocks = set(scope["allowedBlockCodes"])
+    allowed_infos = set(scope["allowedInfoCodes"])
+    allowed_meta = set(scope["allowedCatalogMetadata"])
+    allowed_paths = scope["allowedCarFieldPaths"]
+
+    for row in all_changes:
+        code = row["code"]
+        if row["block"]:
+            if code in never_set or code not in allowed_blocks:
+                raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"blocking code {code} not allowed in scope {scope_name}")
+            if code == "BULK_CLEAR":
+                segs = row["path"].split(".") if row["path"] else []
+                if not _match_path_pattern(segs, allowed_paths):
+                    raise ApprovalError("APPROVAL_DISALLOWED_CHANGE",
+                                        f"BULK_CLEAR path {row['path']!r} not allowed in scope {scope_name}")
+        else:
+            if code not in allowed_infos:
+                raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"info code {code} not allowed in scope {scope_name}")
+
+    for sdiff in struct_diffs:
+        kind = sdiff["kind"]
+        if kind == "metadata":
+            _validate_metadata_change(sdiff["path"], sdiff, allowed_meta)
+        elif kind == "order":
+            if not scope["allowCarReorder"]:
+                raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"car reorder not allowed in scope {scope_name}")
+        elif kind == "car_added":
+            if not scope["allowCarAdditions"]:
+                raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"car addition not allowed in scope {scope_name}")
+        elif kind == "car_removed":
+            if not scope["allowCarRemovals"]:
+                raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"car removal not allowed in scope {scope_name}")
+        elif kind == "image":
+            if not scope["allowImageChanges"]:
+                raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"image change not allowed in scope {scope_name}")
+        elif kind == "car_field":
+            _check_field_values(scope_name, sdiff)
+            if not _match_path_pattern(sdiff["path"], allowed_paths):
+                raise ApprovalError("APPROVAL_DISALLOWED_CHANGE",
+                                    f"car field path {'.'.join(sdiff['path'])!r} not allowed in scope {scope_name}")
+        else:
+            raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"unknown structural diff kind: {kind!r}")
+
+    max_cars = scope["maxAffectedCars"]
+    if max_cars is not None and len(affected_cars) > max_cars:
+        raise ApprovalError("APPROVAL_SCOPE_LIMIT_EXCEEDED",
+                            f"affected cars ({len(affected_cars)}) exceed scope limit ({max_cars})")
+
+
+def find_ssh_keygen() -> str:
+    found = shutil.which("ssh-keygen")
+    if found:
+        return found
+    if os.name == "nt":
+        win_default = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "OpenSSH" / "ssh-keygen.exe"
+        if win_default.is_file():
+            return str(win_default)
+    raise ApprovalError("APPROVAL_SSH_KEYGEN_MISSING", "ssh-keygen executable not found")
+
+
+def _minimal_subprocess_env() -> dict[str, str]:
+    keep = ("PATH", "SYSTEMROOT", "SYSTEMDRIVE", "PROGRAMDATA", "WINDIR", "COMSPEC",
+            "TEMP", "TMP", "HOME", "USERPROFILE", "LANG", "LC_ALL")
+    return {k: os.environ[k] for k in keep if k in os.environ}
+
+
+def _validate_ssh_signature_pem(sig_bytes: bytes):
+    try:
+        text = sig_bytes.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "signature must be ASCII PEM armor") from exc
+    norm = text.replace("\r\n", "\n")
+    if not norm.startswith("-----BEGIN SSH SIGNATURE-----\n") or not norm.endswith("-----END SSH SIGNATURE-----\n"):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "signature missing valid OpenSSH PEM boundaries or has trailing data")
+    if norm.count("-----BEGIN SSH SIGNATURE-----") != 1 or norm.count("-----END SSH SIGNATURE-----") != 1:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "signature must contain exactly one OpenSSH PEM block")
+
+
+def _verify_ssh_signature(payload_bytes: bytes, sig_bytes: bytes, signer_line: str,
+                          approver_id: str, namespace: str):
+    ssh_keygen = find_ssh_keygen()
+    with tempfile.TemporaryDirectory(prefix="safecar-verify-") as tmp:
+        tmp_dir = Path(tmp)
+        try:
+            os.chmod(tmp_dir, 0o700)
+        except OSError:
+            pass
+        signers_file = tmp_dir / "allowed_signers"
+        sig_file = tmp_dir / "payload.sig"
+        signers_file.write_bytes((signer_line + "\n").encode("utf-8"))
+        sig_file.write_bytes(sig_bytes)
+        try:
+            proc = subprocess.run(
+                [ssh_keygen, "-Y", "verify", "-f", str(signers_file), "-I", approver_id,
+                 "-n", namespace, "-s", str(sig_file)],
+                input=payload_bytes, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=_minimal_subprocess_env(), timeout=SSH_VERIFY_TIMEOUT_SECONDS, check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ApprovalError(
+                "APPROVAL_SIGNATURE_TIMEOUT",
+                f"OpenSSH signature verification timed out after {SSH_VERIFY_TIMEOUT_SECONDS}s",
+            ) from exc
+    expected_marker = f'Good "{namespace}" signature for {approver_id}'.encode("utf-8")
+    if proc.returncode != 0 or expected_marker not in proc.stdout:
+        raise ApprovalError("APPROVAL_SIGNATURE_INVALID", "OpenSSH signature verification failed")
+
+
+def _validate_evidence_refs(refs: object):
+    if not isinstance(refs, list) or not refs or len(refs) > 50:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "evidenceRefs must be a non-empty list (1..50)")
+    for idx, item in enumerate(refs):
+        if not isinstance(item, dict) or set(item.keys()) != {"type", "ref", "summary"}:
+            raise ApprovalError("APPROVAL_FORMAT_ERROR", f"evidenceRefs[{idx}] must have exact keys type/ref/summary")
+        if not isinstance(item["type"], str) or item["type"] not in EVIDENCE_TYPES:
+            raise ApprovalError("APPROVAL_FORMAT_ERROR", f"evidenceRefs[{idx}].type invalid")
+        for key, max_len in (("ref", 300), ("summary", 300)):
+            val = item[key]
+            if not isinstance(val, str) or not val.strip() or len(val) > max_len:
+                raise ApprovalError("APPROVAL_FORMAT_ERROR", f"evidenceRefs[{idx}].{key} invalid")
+            _check_no_control_chars(val, f"evidenceRefs[{idx}].{key}")
+
+
+def build_approval_payload(old: dict, new: dict, old_modes: dict[str, str], new_modes: dict[str, str],
+                           policy_bytes: bytes, *, approver_id: str, scope_name: str, reason: str,
+                           evidence_refs: list[dict], ttl_hours: int,
+                           now: datetime | None = None) -> tuple[dict, dict]:
+    policy = parse_approval_policy(policy_bytes)
+    if not old.get("commit") or not new.get("commit"):
+        raise ApprovalError("APPROVAL_GIT_COMMIT_REQUIRED", "base and candidate must be Git commits, never WORKTREE")
+    if not isinstance(approver_id, str) or not PRINCIPAL_RE.fullmatch(approver_id):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid approverId")
+    if approver_id not in policy["approvers"] or scope_name not in policy["approvers"][approver_id]:
+        raise ApprovalError("APPROVAL_SCOPE_DENIED", "approver not authorized for scope")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 500:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "reason must be non-empty string <= 500 chars")
+    _check_no_control_chars(reason, "reason")
+    _validate_evidence_refs(evidence_refs)
+    if not _is_strict_int(ttl_hours) or not (1 <= ttl_hours <= policy["maxTtlHours"]):
+        raise ApprovalError("APPROVAL_TTL_EXCEEDED", f"ttl_hours must be 1..{policy['maxTtlHours']}")
+
+    req_mode = policy["requiredFileMode"]
+    cat_mode = new_modes.get(CATALOG)
+    if cat_mode != req_mode:
+        raise ApprovalError("APPROVAL_INVALID_FILE_MODE", f"invalid Git mode for {CATALOG}: {cat_mode!r}")
+    img_manifest = images_manifest(new, new_modes, req_mode)
+
+    all_changes = canonical_changes(compare(old, new))
+    blocking_changes = [row for row in all_changes if row["block"]]
+    if not blocking_changes:
+        raise ApprovalError("APPROVAL_NOT_REQUIRED", "no blocking changes detected; approval is not required")
+
+    struct_diffs = structural_business_diffs(old, new, old_modes, new_modes)
+    affected_cars = collect_affected_cars(old, new, all_changes, struct_diffs)
+    check_scope_authorization(policy, scope_name, all_changes, struct_diffs, affected_cars)
+
+    items = blocking_items_summary(blocking_changes)
+    inline_items = items if len(items) <= policy["inlineItemsLimit"] else None
+    code_counts = dict(sorted(Counter(row["code"] for row in blocking_changes).items()))
+    issued = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
+    expires = issued + timedelta(hours=ttl_hours)
+
+    payload = {
+        "schemaVersion": 1,
+        "policyVersion": policy["policyVersion"],
+        "policySha256": digest(policy_bytes),
+        "baseCommit": old["commit"],
+        "candidateCatalogMode": cat_mode,
+        "candidateRawCatalogSha256": new["rawSha256"],
+        "candidateCanonicalCatalogSha256": new["jsonSha256"],
+        "candidateImagesCount": len(img_manifest),
+        "candidateImagesManifestSha256": digest(encoded(img_manifest)),
+        "allDiffCount": len(all_changes),
+        "allDiffSha256": digest(encoded(all_changes)),
+        "blockingDiffCount": len(blocking_changes),
+        "blockingDiffSha256": digest(encoded(blocking_changes)),
+        "blockingCodeCounts": code_counts,
+        "approvedItemsDigest": digest(encoded(items)),
+        "approvedItems": inline_items,
+        "structuralDiffCount": len(struct_diffs),
+        "structuralDiffSha256": digest(encoded(struct_diffs)),
+        "affectedCarCount": len(affected_cars),
+        "affectedCarsSha256": digest(encoded(affected_cars)),
+        "approverId": approver_id,
+        "scope": scope_name,
+        "reason": reason.strip(),
+        "evidenceRefs": evidence_refs,
+        "issuedAt": issued.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "expiresAt": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    manifest = {
+        "baseCommit": old["commit"],
+        "candidateCommit": new["commit"],
+        "scope": scope_name,
+        "approverId": approver_id,
+        "affectedCars": affected_cars,
+        "blockingItems": items,
+        "blockingChanges": blocking_changes,
+        "allChanges": all_changes,
+        "structuralDiffs": struct_diffs,
+    }
+    return payload, manifest
+
+
+def _canonical_payload(payload_bytes: bytes) -> dict:
+    try:
+        parsed = loads_strict(payload_bytes)
+        canonical = encoded(parsed)
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid payload JSON or encoding") from None
+    if not isinstance(parsed, dict) or payload_bytes != canonical:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "expected canonical approval object")
+    if not isinstance(parsed.get("scope"), str) or parsed["scope"] not in ACTIVE_SCOPES:
+        raise ApprovalError("APPROVAL_SCOPE_DENIED", "unsupported approval scope")
+    return parsed
+
+
+def encode_transport(raw: bytes) -> bytes:
+    if not raw or len(raw) > MAX_BUNDLE_BYTES:
+        raise ApprovalError("APPROVAL_EXCEEDS_MAX_SIZE", "invalid bundle length")
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid bundle encoding") from None
+    wire = base64.b64encode(raw)
+    if len(wire) > MAX_TRANSPORT_BYTES:
+        raise ApprovalError("APPROVAL_EXCEEDS_MAX_SIZE", "transport exceeds limit")
+    return wire
+
+
+def bundle_digests(raw: bytes) -> dict[str, str]:
+    # The gate accepts only wire == b64encode(raw), so this recovers the exact input.
+    return {"approvalBundleSha256": digest(raw), "transportSha256": digest(encode_transport(raw))}
+
+
+def write_bundle_files(target: Path, raw: bytes):
+    transport = encode_transport(raw)
+    sidecar = Path(str(target) + ".b64")
+    _check_outside_repo(target)
+    _check_outside_repo(sidecar)
+
+    def private_file(path, flags):
+        return os.open(path, flags, 0o600)
+
+    created = []
+    try:
+        for path, data in ((target, raw), (sidecar, transport)):
+            with open(path, "xb", opener=private_file) as f:
+                created.append(path)
+                f.write(data)
+    except BaseException:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
+
+
+def create_approval_bundle(payload_bytes: bytes, sig_bytes: bytes, max_bundle_bytes: int = MAX_BUNDLE_BYTES) -> bytes:
+    _canonical_payload(payload_bytes)
+    _validate_ssh_signature_pem(sig_bytes)
+    bundle = {
+        "bundleVersion": 1,
+        "payloadBase64": base64.b64encode(payload_bytes).decode("ascii"),
+        "signatureBase64": base64.b64encode(sig_bytes).decode("ascii"),
+    }
+    raw = encoded(bundle)
+    if len(raw) > min(max_bundle_bytes, MAX_BUNDLE_BYTES):
+        raise ApprovalError("APPROVAL_EXCEEDS_MAX_SIZE", "approval bundle exceeds limit")
+    return raw
+
+
+def _validate_payload_schema(payload: object, policy: dict, now: datetime) -> dict:
+    if not isinstance(payload, dict):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "approval payload must be a JSON object")
+    expected_keys = {
+        "schemaVersion", "policyVersion", "policySha256", "baseCommit",
+        "candidateCatalogMode", "candidateRawCatalogSha256", "candidateCanonicalCatalogSha256",
+        "candidateImagesCount", "candidateImagesManifestSha256",
+        "allDiffCount", "allDiffSha256", "blockingDiffCount", "blockingDiffSha256",
+        "blockingCodeCounts", "approvedItemsDigest", "approvedItems",
+        "structuralDiffCount", "structuralDiffSha256",
+        "affectedCarCount", "affectedCarsSha256",
+        "approverId", "scope", "reason", "evidenceRefs", "issuedAt", "expiresAt",
+    }
+    if set(payload.keys()) != expected_keys:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "approval payload keys do not match exact schema")
+    if payload["schemaVersion"] != 1 or not _is_strict_int(payload["schemaVersion"]):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "unsupported approval schemaVersion")
+    if not _is_strict_int(payload["policyVersion"]):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid policyVersion type")
+    if not isinstance(payload["baseCommit"], str) or not COMMIT_RE.fullmatch(payload["baseCommit"]):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid baseCommit")
+    for hkey in ("policySha256", "candidateRawCatalogSha256", "candidateCanonicalCatalogSha256",
+                 "candidateImagesManifestSha256", "allDiffSha256", "blockingDiffSha256",
+                 "approvedItemsDigest", "structuralDiffSha256", "affectedCarsSha256"):
+        if not isinstance(payload[hkey], str) or not SHA256_RE.fullmatch(payload[hkey]):
+            raise ApprovalError("APPROVAL_FORMAT_ERROR", f"invalid sha256 field: {hkey}")
+    if payload["candidateCatalogMode"] not in ("100644", "100755"):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid candidateCatalogMode")
+    for ckey in ("candidateImagesCount", "allDiffCount", "blockingDiffCount",
+                 "structuralDiffCount", "affectedCarCount"):
+        if not _is_strict_int(payload[ckey]) or payload[ckey] < 0:
+            raise ApprovalError("APPROVAL_FORMAT_ERROR", f"invalid count field: {ckey}")
+    counts = payload["blockingCodeCounts"]
+    if (not isinstance(counts, dict) or not counts
+            or not all(isinstance(k, str) and _is_strict_int(v) and v > 0 for k, v in counts.items())):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid blockingCodeCounts")
+    if sum(counts.values()) != payload["blockingDiffCount"]:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "blockingCodeCounts sum mismatches blockingDiffCount")
+    approved_items = payload["approvedItems"]
+    if approved_items is not None:
+        if not isinstance(approved_items, list) or len(approved_items) != payload["blockingDiffCount"]:
+            raise ApprovalError("APPROVAL_FORMAT_ERROR", "approvedItems length mismatches blockingDiffCount")
+        for idx, it in enumerate(approved_items):
+            if not isinstance(it, dict) or set(it.keys()) != {"code", "target", "path", "itemDigest"}:
+                raise ApprovalError("APPROVAL_FORMAT_ERROR", f"approvedItems[{idx}] schema invalid")
+            if (not isinstance(it["code"], str) or not isinstance(it["target"], str)
+                    or not isinstance(it["path"], str) or not isinstance(it["itemDigest"], str)
+                    or not SHA256_RE.fullmatch(it["itemDigest"])):
+                raise ApprovalError("APPROVAL_FORMAT_ERROR", f"approvedItems[{idx}] field types invalid")
+    if not isinstance(payload["approverId"], str) or not PRINCIPAL_RE.fullmatch(payload["approverId"]):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid approverId")
+    if not isinstance(payload["scope"], str) or not PRINCIPAL_RE.fullmatch(payload["scope"]):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid scope")
+    if not isinstance(payload["reason"], str) or not payload["reason"].strip() or len(payload["reason"]) > 500:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid reason")
+    _check_no_control_chars(payload["reason"], "reason")
+    _validate_evidence_refs(payload["evidenceRefs"])
+    issued = _parse_utc_timestamp(payload["issuedAt"], "issuedAt")
+    expires = _parse_utc_timestamp(payload["expiresAt"], "expiresAt")
+    if expires <= issued:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "expiresAt must be after issuedAt")
+    if expires - issued > timedelta(hours=policy["maxTtlHours"]):
+        raise ApprovalError("APPROVAL_TTL_EXCEEDED", "approval TTL exceeds policy maxTtlHours")
+    now_utc = now.astimezone(timezone.utc)
+    if issued > now_utc + timedelta(seconds=policy["maxClockSkewSeconds"]):
+        raise ApprovalError("APPROVAL_FUTURE_ISSUED", "approval issuedAt is in the future")
+    if now_utc > expires:
+        raise ApprovalError("APPROVAL_EXPIRED", "approval has expired")
+    return payload
+
+
+def verify_approval(old: dict, new: dict, old_modes: dict[str, str], new_modes: dict[str, str],
+                    all_changes: list[dict], *, policy_bytes: bytes, pubkeys_bytes: bytes,
+                    bundle_raw: bytes | None, now: datetime | None = None) -> dict:
+    policy, signers = validate_registry(policy_bytes, pubkeys_bytes)
+
+    if not old.get("commit") or not new.get("commit"):
+        raise ApprovalError("APPROVAL_GIT_COMMIT_REQUIRED", "approval verification requires Git commits")
+    req_mode = policy["requiredFileMode"]
+    cat_mode = new_modes.get(CATALOG)
+    if cat_mode != req_mode:
+        raise ApprovalError("APPROVAL_INVALID_FILE_MODE", f"invalid Git mode for {CATALOG}: {cat_mode!r}")
+    img_manifest = images_manifest(new, new_modes, req_mode)
+
+    if not signers or not policy["approvers"]:
+        raise ApprovalError("APPROVAL_NO_TRUSTED_APPROVERS",
+                            "no formal approver public keys are registered in trusted baseline")
+    if not bundle_raw or bundle_raw.isspace():
+        raise ApprovalError("APPROVAL_MISSING", "high-risk catalog changes require a signed approval bundle")
+    if len(bundle_raw) > policy["maxBundleBytes"]:
+        raise ApprovalError("APPROVAL_EXCEEDS_MAX_SIZE", "approval bundle exceeds policy maxBundleBytes")
+
+    try:
+        bundle = loads_strict(bundle_raw)
+        canonical = encoded(bundle)
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid approval bundle encoding") from None
+    if canonical != bundle_raw:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "non-canonical approval bundle")
+    if not isinstance(bundle, dict) or set(bundle.keys()) != {"bundleVersion", "payloadBase64", "signatureBase64"}:
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "approval bundle keys do not match exact schema")
+    if bundle["bundleVersion"] != 1 or not _is_strict_int(bundle["bundleVersion"]):
+        raise ApprovalError("APPROVAL_FORMAT_ERROR", "unsupported bundleVersion")
+
+    payload_bytes = _strict_b64decode(bundle["payloadBase64"], "payloadBase64", policy["maxBundleBytes"])
+    sig_bytes = _strict_b64decode(bundle["signatureBase64"], "signatureBase64", 4096)
+    _validate_ssh_signature_pem(sig_bytes)
+
+    parsed_payload = _canonical_payload(payload_bytes)
+    check_now = now or datetime.now(timezone.utc)
+    payload = _validate_payload_schema(parsed_payload, policy, check_now)
+
+    approver_id = payload["approverId"]
+    scope_name = payload["scope"]
+    if approver_id not in signers or approver_id not in policy["approvers"]:
+        raise ApprovalError("APPROVAL_UNTRUSTED_APPROVER", "approver is not trusted")
+    if scope_name not in policy["scopes"] or scope_name not in policy["approvers"][approver_id]:
+        raise ApprovalError("APPROVAL_SCOPE_DENIED", "approver not authorized for scope")
+
+    # Verify cryptographic signature over the EXACT payload_bytes buffer parsed above.
+    _verify_ssh_signature(payload_bytes, sig_bytes, signers[approver_id], approver_id, policy["signatureNamespace"])
+
+    if payload["policyVersion"] != policy["policyVersion"] or payload["policySha256"] != digest(policy_bytes):
+        raise ApprovalError("APPROVAL_POLICY_MISMATCH", "approval policy version or digest mismatch")
+
+    ordered_all = canonical_changes(all_changes)
+    blocking_changes = [row for row in ordered_all if row["block"]]
+    struct_diffs = structural_business_diffs(old, new, old_modes, new_modes)
+    affected_cars = collect_affected_cars(old, new, ordered_all, struct_diffs)
+
+    # Enforce minimal scope authorization across ALL changes (BLOCK + INFO) and full structural diffs.
+    check_scope_authorization(policy, scope_name, ordered_all, struct_diffs, affected_cars)
+
+    if payload["baseCommit"] != old["commit"]:
+        raise ApprovalError("APPROVAL_BASE_MISMATCH", "approval baseCommit does not match trusted BASE_SHA")
+    if payload["candidateCatalogMode"] != cat_mode:
+        raise ApprovalError("APPROVAL_INVALID_FILE_MODE", "candidateCatalogMode mismatch")
+    if payload["candidateRawCatalogSha256"] != new["rawSha256"]:
+        raise ApprovalError("APPROVAL_RAW_CATALOG_MISMATCH", "raw Git blob SHA-256 of cars.json changed after signing")
+    if payload["candidateCanonicalCatalogSha256"] != new["jsonSha256"]:
+        raise ApprovalError("APPROVAL_CANONICAL_CATALOG_MISMATCH", "canonical JSON SHA-256 mismatch")
+    if (payload["candidateImagesCount"] != len(img_manifest)
+            or payload["candidateImagesManifestSha256"] != digest(encoded(img_manifest))):
+        raise ApprovalError("APPROVAL_IMAGES_MISMATCH", "candidate images manifest changed after signing")
+    if (payload["allDiffCount"] != len(ordered_all)
+            or payload["allDiffSha256"] != digest(encoded(ordered_all))):
+        raise ApprovalError("APPROVAL_ALL_DIFF_MISMATCH", "full diff summary changed after signing")
+
+    items = blocking_items_summary(blocking_changes)
+    expected_inline = items if len(items) <= policy["inlineItemsLimit"] else None
+    expected_code_counts = dict(sorted(Counter(row["code"] for row in blocking_changes).items()))
+    if (payload["blockingDiffCount"] != len(blocking_changes)
+            or payload["blockingDiffSha256"] != digest(encoded(blocking_changes))
+            or payload["blockingCodeCounts"] != expected_code_counts
+            or payload["approvedItemsDigest"] != digest(encoded(items))
+            or payload["approvedItems"] != expected_inline):
+        raise ApprovalError("APPROVAL_BLOCKING_DIFF_MISMATCH", "blocking diff items changed after signing")
+    if (payload["structuralDiffCount"] != len(struct_diffs)
+            or payload["structuralDiffSha256"] != digest(encoded(struct_diffs))):
+        raise ApprovalError("APPROVAL_STRUCTURAL_DIFF_MISMATCH", "structural business diff changed after signing")
+    if (payload["affectedCarCount"] != len(affected_cars)
+            or payload["affectedCarsSha256"] != digest(encoded(affected_cars))):
+        raise ApprovalError("APPROVAL_TARGETS_MISMATCH", "affected cars set changed after signing")
+
+    return {
+        "verified": True,
+        **bundle_digests(bundle_raw),
+        "approverId": approver_id,
+        "scope": scope_name,
+        "policyVersion": payload["policyVersion"],
+        "baseCommit": payload["baseCommit"],
+        "blockingDiffCount": payload["blockingDiffCount"],
+        "blockingDiffSha256": payload["blockingDiffSha256"],
+        "expiresAt": payload["expiresAt"],
+    }
+
+
+def _check_outside_repo(target: Path) -> Path:
+    repo_root = Path(__file__).resolve().parents[1]
+    if not target.is_absolute() or ".." in target.parts or target.drive.startswith("\\\\"):
+        raise ValueError("output path must be an absolute local path without '..'")
+    check_path("/".join(target.parts[1:]))
+    for parent in reversed(target.parents):
+        if parent.exists():
+            regular(parent)
+            if parent.samefile(repo_root):
+                raise ValueError("output path must be outside the repository")
+    resolved = target.resolve()
+    if resolved.is_relative_to(repo_root) or repo_root.is_relative_to(resolved):
+        raise ValueError("output path overlaps repository")
+    return resolved
 
 
 def main():
@@ -456,13 +1386,147 @@ def main():
     diff.add_argument("ref", help="trusted previous Git revision")
     diff.add_argument("candidate", nargs="?", default="WORKTREE")
     diff.add_argument("--json", action="store_true", help="full machine-readable report")
+    diff.add_argument("--approval-policy", type=Path, help="trusted approval policy JSON file from BASE_SHA")
+    diff.add_argument("--approval-pubkeys", type=Path, help="trusted allowed_signers file from BASE_SHA")
+    delivery = diff.add_mutually_exclusive_group()
+    delivery.add_argument("--approval-bundle-file", type=Path, help="optional signed approval bundle file")
+    delivery.add_argument("--invalid-approval-transport", action="store_true", help=argparse.SUPPRESS)
+
+    diff.add_argument("--check-registration", action="store_true", help="validate candidate registry with trusted code")
+
+    prep = sub.add_parser("prepare-approval")
+    prep.add_argument("ref", help="trusted base Git commit")
+    prep.add_argument("candidate", help="candidate Git commit (WORKTREE rejected)")
+    prep.add_argument("--out-dir", type=Path, required=True, help="new directory outside repository")
+    prep.add_argument("--approver", required=True, help="opaque approver principal ID")
+    prep.add_argument("--scope", required=True, help="policy scope name")
+    prep.add_argument("--reason", required=True, help="non-sensitive reason for high-risk correction")
+    prep.add_argument("--evidence-file", type=Path, required=True, help="JSON file containing evidenceRefs array")
+    prep.add_argument("--policy", type=Path, help="optional policy file path (defaults to BASE:scripts/approval_policy.json)")
+    prep.add_argument("--ttl-hours", type=int, default=72, help="approval validity window in hours (default 72)")
+
+    bundle_cmd = sub.add_parser("bundle-approval")
+    bundle_cmd.add_argument("--payload", type=Path, required=True, help="canonical approval-payload.json")
+    bundle_cmd.add_argument("--sig", type=Path, required=True, help="OpenSSH .sig file produced by ssh-keygen -Y sign")
+    bundle_cmd.add_argument("--out", type=Path, required=True, help="new raw bundle outside repository, plus a .b64 sidecar")
+    bundle_cmd.add_argument("--verify-base", help="optional trusted base Git commit for offline self-verification")
+    bundle_cmd.add_argument("--verify-candidate", help="optional candidate Git commit for offline self-verification")
+    bundle_cmd.add_argument("--policy", type=Path, help="optional policy file for offline self-verification")
+    bundle_cmd.add_argument("--pubkeys", type=Path, help="optional allowed_signers file for offline self-verification")
+
     args = parser.parse_args()
+    os.environ.pop("CATALOG_APPROVAL_BUNDLE", None)
+    if args.command == "prepare-approval":
+        if args.ref == "WORKTREE" or args.candidate == "WORKTREE":
+            parser.error("prepare-approval requires committed Git revisions, never WORKTREE")
+        base_rev = commit(args.ref)
+        cand_rev = commit(args.candidate)
+        old = read_snapshot(base_rev)
+        new = read_snapshot(cand_rev)
+        old_modes = git_file_modes(base_rev, CATALOG, IMAGES)
+        new_modes = git_file_modes(cand_rev, CATALOG, IMAGES)
+        policy_bytes = (args.policy.read_bytes() if args.policy
+                        else git("show", base_rev + ":" + APPROVAL_POLICY_PATH))
+        evidence_refs = loads_strict(args.evidence_file.read_bytes())
+        payload, manifest = build_approval_payload(
+            old, new, old_modes, new_modes, policy_bytes,
+            approver_id=args.approver, scope_name=args.scope,
+            reason=args.reason, evidence_refs=evidence_refs, ttl_hours=args.ttl_hours,
+        )
+        _check_outside_repo(args.out_dir)
+        args.out_dir.mkdir(mode=0o700, exist_ok=False)
+        regular(args.out_dir)
+        payload_bytes = encoded(payload)
+        manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+        with (args.out_dir / "approval-payload.json").open("xb") as f:
+            f.write(payload_bytes)
+        with (args.out_dir / "diff-manifest.json").open("xb") as f:
+            f.write(manifest_bytes)
+        print("APPROVAL_PREPARED", encoded({
+            "baseCommit": payload["baseCommit"],
+            "scope": payload["scope"],
+            "approverId": payload["approverId"],
+            "affectedCarCount": payload["affectedCarCount"],
+            "blockingDiffCount": payload["blockingDiffCount"],
+            "blockingCodeCounts": payload["blockingCodeCounts"],
+            "blockingDiffSha256": payload["blockingDiffSha256"],
+            "expiresAt": payload["expiresAt"],
+            "payloadBytes": len(payload_bytes),
+        }).decode())
+        return 0
+
+    if args.command == "bundle-approval":
+        _check_outside_repo(args.out)
+        payload_bytes = args.payload.read_bytes()
+        sig_bytes = args.sig.read_bytes()
+        max_bytes = MAX_BUNDLE_BYTES
+        policy_bytes = None
+        if args.policy:
+            policy_bytes = args.policy.read_bytes()
+            max_bytes = parse_approval_policy(policy_bytes)["maxBundleBytes"]
+        bundle_bytes = create_approval_bundle(payload_bytes, sig_bytes, max_bundle_bytes=max_bytes)
+        if args.verify_base or args.verify_candidate:
+            if not (args.verify_base and args.verify_candidate):
+                parser.error("--verify-base and --verify-candidate must be provided together")
+            if args.verify_base == "WORKTREE" or args.verify_candidate == "WORKTREE":
+                parser.error("verification requires Git commits, never WORKTREE")
+            base_rev = commit(args.verify_base)
+            cand_rev = commit(args.verify_candidate)
+            old = read_snapshot(base_rev)
+            new = read_snapshot(cand_rev)
+            old_modes = git_file_modes(base_rev, CATALOG, IMAGES)
+            new_modes = git_file_modes(cand_rev, CATALOG, IMAGES)
+            p_bytes = policy_bytes if policy_bytes is not None else git("show", base_rev + ":" + APPROVAL_POLICY_PATH)
+            k_bytes = args.pubkeys.read_bytes() if args.pubkeys else git("show", base_rev + ":" + APPROVAL_PUBKEYS_PATH)
+            changes = compare(old, new)
+            res = verify_approval(old, new, old_modes, new_modes, changes,
+                                  policy_bytes=p_bytes, pubkeys_bytes=k_bytes, bundle_raw=bundle_bytes)
+        write_bundle_files(args.out, bundle_bytes)
+        if args.verify_base:
+            print("LOCAL_APPROVAL_VERIFY_PASS", encoded(res).decode())
+        print("APPROVAL_BUNDLED", encoded({"bytes": len(bundle_bytes), **bundle_digests(bundle_bytes)}).decode())
+        return 0
+
     if args.command != "snapshot" and args.ref == "WORKTREE":
         parser.error("a trusted Git revision is required")
     s = read_snapshot(args.ref)
     if args.command == "compare":
+        has_delivery = args.approval_bundle_file is not None or args.invalid_approval_transport
+        approval_flags = has_delivery or args.approval_policy is not None or args.approval_pubkeys is not None
+        if approval_flags and not (args.approval_policy and args.approval_pubkeys):
+            parser.error("--approval-policy and --approval-pubkeys must both be provided")
         current = read_snapshot(args.candidate)
-        return display(s, current, compare(s, current), args.json)
+        if args.check_registration:
+            if not approval_flags or not current["commit"]:
+                parser.error("registration requires a trusted policy and candidate commit")
+            validate_registration_commit(current["commit"])
+        changes = compare(s, current)
+        approval_result = None
+        if approval_flags:
+            policy_bytes = args.approval_policy.read_bytes()
+            pubkeys_bytes = args.approval_pubkeys.read_bytes()
+            validate_registry(policy_bytes, pubkeys_bytes)
+            blocked = any(row["block"] for row in changes)
+            if not blocked:
+                if has_delivery:
+                    approval_result = {"verified": False, "status": "IGNORED_NO_BLOCKING_CHANGES"}
+            elif args.invalid_approval_transport:
+                approval_result = {"verified": False, "code": "APPROVAL_TRANSPORT_INVALID"}
+            else:
+                if args.candidate == "WORKTREE":
+                    raise ApprovalError("APPROVAL_GIT_COMMIT_REQUIRED", "approval verification requires a Git commit")
+                old_modes = git_file_modes(s["commit"], CATALOG, IMAGES)
+                new_modes = git_file_modes(current["commit"], CATALOG, IMAGES)
+                bundle_raw = (args.approval_bundle_file.read_bytes()
+                              if args.approval_bundle_file is not None else None)
+                try:
+                    approval_result = verify_approval(
+                        s, current, old_modes, new_modes, changes,
+                        policy_bytes=policy_bytes, pubkeys_bytes=pubkeys_bytes, bundle_raw=bundle_raw,
+                    )
+                except ApprovalError as exc:
+                    approval_result = {"verified": False, "code": exc.code}
+        return display(s, current, changes, args.json, approval_result=approval_result)
     if args.command == "snapshot":
         print(encoded(s if args.full else summary(s)).decode())
         return 0
@@ -474,5 +1538,11 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
-        sys.exit(f"BLOCKED: cannot establish integrity: {exc!r}")
+    except ApprovalError as exc:
+        sys.exit(f"BLOCKED: {exc.code}")
+    except subprocess.TimeoutExpired:
+        sys.exit("BLOCKED: GIT_TIMEOUT")
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        sys.exit("BLOCKED: APPROVAL_FORMAT_ERROR")
+    except (OSError, KeyError, subprocess.CalledProcessError):
+        sys.exit("BLOCKED: INTEGRITY_CHECK_FAILED")
