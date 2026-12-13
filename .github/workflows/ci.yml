@@ -29,14 +29,58 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           TARGET_SHA: ${{ github.sha }}
+          CATALOG_APPROVAL_BUNDLE: ${{ secrets.CATALOG_APPROVAL_BUNDLE }}
         run: |
           python -I -B -X utf8 - <<'PY'
-          import os, re, subprocess, sys
+          import base64, json, os, re, subprocess, sys, tempfile
+          from pathlib import Path
 
           def git(*args):
-              return subprocess.check_output(["git", "--no-replace-objects", *args])
+              return subprocess.check_output(["git", "--no-replace-objects", *args],
+                                             stdin=subprocess.DEVNULL, timeout=60, env=child_env())
+
+          def child_env():
+              env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+              env.pop("CATALOG_APPROVAL_BUNDLE", None)
+              return env
+
+          def require_files(rev, expected):
+              rows = git("ls-tree", "-z", rev, "--", *sorted(expected))
+              files = set()
+              for row in filter(None, rows.split(b"\0")):
+                  info, name = row.split(b"\t", 1)
+                  if info.split()[:2] != [b"100644", b"blob"]:
+                      raise SystemExit("Expected regular 100644 policy files")
+                  files.add(name.decode("utf8"))
+              if files != expected:
+                  raise SystemExit("Missing required policy files")
+
+          def unique(pairs):
+              if len(dict(pairs)) != len(pairs):
+                  raise SystemExit("Duplicate bootstrap policy field")
+              return dict(pairs)
+
+          def decode_transport(text):
+              if not text or len(text) > 43692 or not text.isascii():
+                  return None
+              wire = text.encode("ascii")
+              try:
+                  raw = base64.b64decode(wire, validate=True)
+                  if not raw or len(raw) > 32768 or base64.b64encode(raw) != wire:
+                      return None
+                  raw.decode("utf-8")
+              except ValueError:
+                  return None
+              return raw
+
+          def private_write(path, data):
+              with open(path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as f:
+                  if os.name == "posix":
+                      os.fchmod(f.fileno(), 0o600)
+                  f.write(data)
 
           def gate(base, head):
+              transport = os.environ.pop("CATALOG_APPROVAL_BUNDLE", "")
               for revision in (base, head):
                   if not re.fullmatch("[0-9a-f]{40}", revision) or revision == "0" * 40:
                       raise SystemExit("Missing comparison revision")
@@ -46,6 +90,8 @@ jobs:
               changed = git("diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", base, head)
               paths = set(filter(None, changed.decode("utf8").split("\0")))
               guard = "scripts/catalog_guard.py"
+              policy_path = "scripts/approval_policy.json"
+              pubkeys_path = "scripts/trusted_approvers.pub"
               if base == "9827e9cd0e247e1fcfec129e329d495dcb02342e":
                   # One-time introduction. No changes to application, build config or data.
                   allowed = {"AGENTS.md", "README.md", "DEVELOPMENT.md", "docs/HANDOFF.md",
@@ -67,18 +113,79 @@ jobs:
                   return path == "src/data/cars.json" or re.fullmatch(
                       r"public/images/(?:cars/|evidence/(?!(?:tests|__tests__)/)[a-z0-9_-]+/)[a-z0-9_-]+\.webp", path)
 
+              if base == "3b6b572755dfcaaf26cd096172ad9f2393077a29":
+                  # One-time PR-1 approval-mechanism bootstrap. Exact 8-file policy-only scope.
+                  pr1_allowed = {guard, policy_path, pubkeys_path, ".github/workflows/ci.yml",
+                                 "scripts/backup_catalog.py", "scripts/tests/test_catalog_guard.py",
+                                 "DEVELOPMENT.md", "docs/HANDOFF.md"}
+                  if paths != pr1_allowed:
+                      raise SystemExit("PR-1 approval bootstrap requires exact 8-file policy-only scope")
+                  require_files(head, pr1_allowed)
+                  initial = json.loads(git("show", head + ":" + policy_path).decode("utf8"), object_pairs_hook=unique)
+                  lines = git("show", head + ":" + pubkeys_path).decode("utf8").splitlines()
+                  if initial.get("approvers") != {} or not any(line.strip() for line in lines) or any(
+                          line.strip() and not line.lstrip().startswith("#") for line in lines):
+                      raise SystemExit("Expected empty initial approval registry")
+                  source = git("show", base + ":" + guard)
+                  if not source.strip():
+                      raise SystemExit("Missing trusted guard")
+                  print("::warning::PR-1 approval bootstrap: manually review workflow, guard, policy, and empty pubkeys.")
+                  subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-", "compare", base, head],
+                                 input=source, check=True, env=child_env(), timeout=300)
+                  return
+
+              registry = {policy_path, pubkeys_path}
+              def registration_path(path):
+                  normalized = path.replace("\\", "/").casefold()
+                  return any(normalized == name or normalized.startswith(name + "/") for name in registry)
+
+              registration = any(map(registration_path, paths))
               if any(map(touches_catalog, paths)):
                   if not all(map(data_file, paths)):
                       raise SystemExit("Separate policy and catalog changes; use only approved data paths")
+              elif registration:
+                  if paths - registry:
+                      raise SystemExit("Registration changes must contain only policy and public keys")
+                  require_files(head, registry)
               elif paths:
                   print("::warning::Non-catalog changes. Independently review any impact on protection or release.")
+              require_files(base, registry | {guard})
               source = git("show", base + ":" + guard)
-              if not source.strip():
-                  raise SystemExit("Missing trusted guard")
-              subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-", "compare", base, head],
-                             input=source, check=True)
+              policy_bytes = git("show", base + ":" + policy_path)
+              pubkeys_bytes = git("show", base + ":" + pubkeys_path)
+              if not source.strip() or not policy_bytes.strip() or not pubkeys_bytes.strip():
+                  raise SystemExit("Missing trusted guard, approval policy, or approver pubkeys")
+              with tempfile.TemporaryDirectory(prefix="safecar-gate-") as tmp:
+                  tmp_dir = Path(tmp)
+                  if os.name == "posix":
+                      os.chmod(tmp_dir, 0o700)
+                  pfile = tmp_dir / "approval_policy.json"
+                  kfile = tmp_dir / "trusted_approvers.pub"
+                  private_write(pfile, policy_bytes)
+                  private_write(kfile, pubkeys_bytes)
+                  cmd = [sys.executable, "-I", "-B", "-X", "utf8", "-", "compare", base, head,
+                         "--approval-policy", str(pfile), "--approval-pubkeys", str(kfile)]
+                  if registration:
+                      cmd.append("--check-registration")
+                  elif transport:
+                      raw = decode_transport(transport)
+                      if raw is None:
+                          # Only the trusted comparator can decide if approval is required.
+                          cmd.append("--invalid-approval-transport")
+                      else:
+                          bfile = tmp_dir / "approval_bundle.json"
+                          private_write(bfile, raw)
+                          cmd.extend(["--approval-bundle-file", str(bfile)])
+                  subprocess.run(cmd, input=source, env=child_env(), check=True, timeout=300)
 
-          gate(os.environ["BASE_SHA"], os.environ["TARGET_SHA"])
+          try:
+              gate(os.environ["BASE_SHA"], os.environ["TARGET_SHA"])
+          except subprocess.CalledProcessError:
+              raise SystemExit("CATALOG_GATE_FAILED") from None
+          except subprocess.TimeoutExpired:
+              raise SystemExit("CATALOG_GATE_TIMEOUT") from None
+          except (OSError, KeyError, ValueError):
+              raise SystemExit("CATALOG_GATE_ERROR") from None
           PY
 
       - name: Test protection logic and isolated collectors (stdlib)
@@ -95,7 +202,7 @@ jobs:
             -r scripts/requirements-test.txt
           "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 -m pip check
           "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 - <<'OFFLINE_PY'
-          import os, sys, unittest
+          import os, shutil, sys, unittest
           import bs4, httpx
           from PIL import Image, features
 
@@ -103,6 +210,8 @@ jobs:
               raise SystemExit("Expected isolated UTF-8 Python runtime")
           if not features.check("webp"):
               raise SystemExit("Pillow WebP codec unavailable")
+          if not shutil.which("ssh-keygen"):
+              raise SystemExit("OpenSSH ssh-keygen unavailable")
 
           def iter_cases(node):
               for item in node:
@@ -117,15 +226,17 @@ jobs:
               sum(".OfflineCiasi." in cid for cid in case_ids) < 5
               or sum(".OfflineCiasiEndToEnd." in cid for cid in case_ids) < 20
               or sum(".OfflineWebP." in cid for cid in case_ids) < 1
+              or sum(".TrustedApprovalEndToEnd." in cid for cid in case_ids) < 20
+              or sum(".ApprovalTransport." in cid for cid in case_ids) < 7
           ):
-              raise SystemExit("Missing expected offline parser or WebP tests")
+              raise SystemExit("Missing expected offline parser, WebP, or approval signature tests")
 
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           if result.expectedFailures:
               raise SystemExit(
                   f"Unexpected expectedFailures: {[case.id() for case, _ in result.expectedFailures]}"
               )
-          if not result.wasSuccessful() or result.testsRun < 118:
+          if not result.wasSuccessful() or result.testsRun < 158:
               raise SystemExit(1)
 
           expected_skips = set() if os.name == "nt" else {"test_sync_guards.Isolated.test_junction"}

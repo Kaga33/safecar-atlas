@@ -4,13 +4,78 @@
 
 ## 当前状态
 
-2026-12-13，阶段 0（PR #1，合并提交 `47afec26c556b49d6dd9abd11d62a849448a156e`）与阶段 1A-PR1（PR #2，合并提交 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`）均已正式验收、合并并上线，本地 `main` 已同步至 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`。
+2026-12-13，阶段 0（PR #1，合并提交 `47afec26c556b49d6dd9abd11d62a849448a156e`）、阶段 1A-PR1（PR #2，合并提交 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`）与阶段 1A-PR2（PR #3，合并提交 `3b6b572755dfcaaf26cd096172ad9f2393077a29`）均已正式验收、合并并成功部署。
 
-阶段 1A-PR2 第二轮专项修复已完成本地实施与自检，等待独立专项复验。分支 `fix/stage-1a-ciasi-sync`，HEAD 为 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`。上一轮独立复验未通过，负责人未批准 Commit、Push 或远端 PR。
+- 最新可信 `main`：`3b6b572755dfcaaf26cd096172ad9f2393077a29`（`main push` CI `49088607800`，Python 完整依赖测试 118 项发现、117 项通过、1 项合法平台跳过）。
+- EdgeOne 生产核验：负责人已核对生产部署截图，`3b6b572` 生产部署成功，历史可信部署 `8ae63d9`、`47afec2`、`9827e9c` 均保留。
+- 阶段 03 PR-1（分支 `feat/stage-03-trusted-approval`，基线 `3b6b572755dfcaaf26cd096172ad9f2393077a29`）已完成凭证投递方案 A 的本地实施。负责人通报上一轮 SEC-01 至 SEC-08 独立专项复验本地通过。此次变更本地自检 **PASS**，远端尤其 SEC-03 日志隔离 **NOT VERIFIED**，待负责人审阅。工作区 6 修改 + 2 未跟踪，暂存区为空。正式密钥未注册，尚未提交或上线。
 
-基线为 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`（目录内容与原基线 `9827e9cd0e247e1fcfec129e329d495dcb02342e` 一致），数据 v2.0.0。161 台车，已核验 14 台，待核验 147 台。236 条碰撞报告关联涉及 235 个独立报告身份（中保研 93 台车 95 条报告、C-NCAP 80、Euro-NCAP 34、IIHS 27），保留 248 条参考链接、161 张车型图及 50 张证据图（共 211 张正式图片），规范化 JSON SHA-256 为 `0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6`。正式 JSON、图片、公开 ID、前端、`catalog_guard.py` 核心逻辑与其他机构同步算法均未改动。
+正式目录数据仍保持与可信基线 `3b6b572755dfcaaf26cd096172ad9f2393077a29`（及 `9827e9cd0e247e1fcfec129e329d495dcb02342e`）在统一 JSON 换行后逐字节一致，数据 v2.0.0：161 台车，已核验 14 台，待核验 147 台；236 条碰撞报告关联涉及 235 个独立报告身份（中保研 93 台车 95 条报告、C-NCAP 80、Euro-NCAP 34、IIHS 27）；保留 248 条参考链接、161 张车型图及 50 张证据图（共 211 张正式图片），规范化 JSON SHA-256 为 `0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6`。正式 JSON、图片、公开 ID、前端、采集脚本、`validate_cars.py` 及锁文件均未改动。
 
-## 2026-12-13 阶段 1A-PR2 第二轮专项修复（本地实施自检）
+## 2026-12-13 阶段 03 PR-1 审批凭证投递方案 A
+
+恢复时核对原仓外快照和上一轮八文件 SHA-256，全部一致。中断前改动限于比较器、策略、工作流和测试，未发现残留测试进程。续做测试及两份文档，累计只改授权六文件。公钥说明和备份脚本原字节保留，整体仍是精确八文件引导，正式注册为空。下方历史记录中的旧投递方式和测试门槛已被本节取代。
+
+- **契约**。只接受 Repository Secret `CATALOG_APPROVAL_BUNDLE`，停用 Repository Variable。规范 UTF-8 bundle 最大 32 KiB（32768 字节），仓外 `--out` 另附同名追加 `.b64` 的单行 ASCII 文件，最多 43692 字节。严格解码前后限长、重编码一致性与原始规范字节检查，签名规则不变。分别核对原始字节的 `approvalBundleSha256` 与单行 ASCII 字节的 `transportSha256`。Base64 不提供加密。正式私钥永远离线，禁止上传或交由 AI、CI 读取。凭证禁止个人信息、私有证据及其他敏感内容。
+- **隔离**。仅可信基础门禁步骤绑定 Secret，入口移除环境值，子进程无凭证继承。受限临时目录及文件随正常或异常退出清理，POSIX 要求 0700 / 0600，Windows ACL 需单独确认。异常只报脱敏错误码。Fork PR 默认和 Dependabot 触发的工作流无法使用该 Actions Secret。普通无阻断变更和纯注册不受无关凭证影响，高风险缺失或无效审批拒绝。
+- **HARDEN-01**。负责人按[第 7.5 节](../DEVELOPMENT.md#75-高风险变更可信人工审批机制阶段-03-pr-1)逐笔人工复核。设置临时 Secret 后须以全新 PR 事件核对新 Run ID，不依赖旧运行重跑。合并前复核有效期、可信 main 与 BASE_SHA、PR HEAD 和合成候选全部差异、范围、双摘要、PASS_APPROVED 及最新必需检查。出现变化即停止重审。待 main push CI 通过和生产验收完成后删除临时审批 Secret。
+- **远端待验**。不能依赖自动脱敏。经另行授权后以无敏感内容的测试凭证检查新建、替换、删除、过期、损坏、启动与下载日志、PR 和 main push、Linux 权限及精确锁定依赖。保留同仓库恶意工作流、过期绿色检查、管理员误操作和 EdgeOne 独立部署窗口风险。扩大协作写权限前必须进一步解决工作流信任边界。
+
+### 此次本地结果
+
+- 保留原 148 项，新增 7 项传输测试和 3 项真实门禁端到端测试。CI 总数至少 158，真实审批端到端至少 20，传输至少 7，原离线 20/5/1 门槛不变。门禁及传输专项 24/24 通过（7.330 秒），覆盖容量、非法编码、签名篡改、脱敏、清理、子进程隔离及工作流引用位置。
+- Windows Python 3.12.13 标准库发现 158、通过 132、预期跳过 26（120.188 秒）。3.14.2 现有完整依赖 158/158（126.623 秒），实际工作流 OFFLINE_PY 158/158（126.406 秒），两者均无跳过。anyio、certifi、idna、soupsieve、typing-extensions 与锁文件版本不同，未安装或调整依赖。
+- 两个版本的 validate_cars.py、verify、compare 均通过，仅既有两条指导价提醒和 JSON 换行差异。3.14 报告现有 is_reserved 弃用提示。正式数据、211 张图片和前端 Git 对象不变，未重复前端构建。可信基线 262/262、完整仓外候选 264/264 文件备份及隔离恢复通过。git diff --check 通过。
+- 未生成、读取或注册正式密钥，未设置远端 Secret 或变量，未调整平台配置，未暂存、提交、推送、创建 PR、合并、部署或进入下一阶段。等待负责人审阅。
+
+## 2026-12-13 阶段 03 PR-1 独立审查后专项修复（历史记录）
+
+负责人接受首轮独立审查 FAIL（P1 一项、P2 四项、P3 三项）。本轮先核实分支、可信基础和八份原始字节指纹，仓外保存八文件、状态及摘要。修复前快照复现全部八项本地反例。仅改授权集合内七份文件，公钥注释文件原字节保留，正式 approvers 仍为空。
+
+| 编号 | 本轮处理及复测 |
+|---|---|
+| PR1-SEC-01 | 禁用 data-rollback，策略重声明、审核人分配、准备、打包和验签均拒绝。六台新备注和真实历史值均不能用该权限审批。备份恢复与平台部署回滚不变。 |
+| PR1-SEC-02 | 对照 v2 类型和 161 条记录，纠偏限定 34 条路径、迁移限定 24 条。未知字段和对象数组拒绝，字符串数组仍可用。29 个阻断项的有效批量审批通过，附加价格或关键词均拒绝。 |
+| PR1-SEC-03 | 首次子进程前清除凭证，临时文件传递，输出凭证摘要。实际引导、普通比较及签名审批各观察到 8 个 Git 和 1 个比较器进程，继承均为 0。Runner 启动日志可能打印步骤环境，远端隔离 NOT VERIFIED，正式投递暂缓，待负责人决定。 |
+| PR1-SEC-04 | 注册单独修改策略、公钥之一或两者，可信 BASE 校验候选普通文件、模式、完整性和映射，混入其他路径拒绝。 |
+| PR1-SEC-05 | Git 60 秒、比较器 300 秒、验签 30 秒，补齐新增与历史测试调用超时。受控超时明确失败，原签名排他目录与固定时间戳回归通过。 |
+| PR1-SEC-06 | 异常 Unicode、数值溢出及证据类型错误被拒绝，输出无原因、证据测试标记或签名原文。 |
+| PR1-SEC-07 | 精确基础、八路径完全相等、普通 100644 blob、初始空注册。三文件、缺件、第九文件、业务变化、链接、可执行模式及非空注册均拒绝。 |
+| PR1-SEC-08 | 固定空注册夹具，保留正式清单一致性检查。真实临时注册、未注册者拒绝、轮换及撤销回归通过。 |
+
+### 本地自检及下一步
+
+- 保留原 118 项及修复前全部 138 项，新增 10 项。CI 总门槛 148、TrustedApprovalEndToEnd 17，原离线 20/5/1 门槛不变。Windows Python 3.12.13 标准库发现 148、通过 122、预期跳过 26。3.14.2 现有完整依赖执行实际 OFFLINE_PY，当前空注册与仓外合法注册候选各通过 148/148。首次注册夹具缺少本地 .git，清空 GIT_DIR 的原回归失败。补齐独立仓库环境后全套通过，未放宽断言。未安装依赖，anyio、certifi、idna、soupsieve、typing-extensions 与锁文件版本仍有差异。
+- 两个 Python 版本的 validate_cars.py 通过，保留两条指导价提醒。verify / compare 通过，仅原有 CRLF/LF 差异。可信基础 262/262、完整仓外候选 264/264 文件备份恢复通过。正式目录统计及摘要同上，211 张图片字节一致，前端未变，未重复构建。git diff --check 通过。
+- 未注册正式密钥，未请求真实机构接口，未调整任何平台设置。未暂存、提交、推送、创建 PR、合并、部署或回滚。真实 Linux 锁定环境、GitHub 新运行及旧运行的变量新鲜度、日志和 main push 全链均 NOT VERIFIED。按开发文档第 7.5 节使用新 PR 事件并核对 Run ID、实际内容、凭证摘要和有效期，保留人工并发窗口、工作流自改、跨策略 PR、管理员操作和 EdgeOne 独立部署风险。下一步等待负责人授权独立专项复验。
+
+## 2026-12-13 阶段 03 PR-1 初次实施自检（历史记录，已由上方专项修复记录更新）
+
+- **授权范围与决策落实**：仅修改/新增 8 个授权文件（`scripts/catalog_guard.py`、`scripts/approval_policy.json`、`scripts/trusted_approvers.pub`、`.github/workflows/ci.yml`、`scripts/backup_catalog.py`、`scripts/tests/test_catalog_guard.py`、`DEVELOPMENT.md`、`docs/HANDOFF.md`）。严格落实 G-01（B：正式公钥清单初始为空，仅含格式说明，不含任何真实或测试公钥）与 G-02（A：仅支持单份 `CATALOG_APPROVAL_BUNDLE`，采用串行高风险审批流程）。本轮未生成或读取正式私钥、未注册正式公钥、未修改任何平台配置。
+- **核心能力（SEC-01 至 SEC-06 / HARDEN-01 至 HARDEN-06）**：
+  - `scripts/catalog_guard.py` 新增离线 Ed25519 OpenSSH 签名审批引擎（固定命名空间 `safecar-atlas-catalog-approval`）、`prepare-approval`、`bundle-approval`、`verify_approval`、独立全结构差异检查 `structural_business_diffs` 与精确段边界路径匹配（禁止裸 `startswith`）。
+  - 审批载荷严格绑定 `policyVersion`、`policySha256`、`baseCommit`、`candidateCatalogMode`（强制 `100644`）、`candidateRawCatalogSha256`（Git 原始 LF blob，拒绝 `WORKTREE`）、`candidateCanonicalCatalogSha256`、`candidateImagesCount`、`candidateImagesManifestSha256`、`allDiffCount`/`allDiffSha256`、`blockingDiffCount`/`blockingDiffSha256`、`blockingCodeCounts`、`approvedItemsDigest`（≤20 条内联 `approvedItems`）、`structuralDiffCount`/`structuralDiffSha256`、`affectedCarCount`/`affectedCarsSha256`、匿名 `approverId`、`scope`、`reason`、`evidenceRefs`、`issuedAt`、`expiresAt`（TTL ≤ 168h），并确保 `ssh-keygen -Y verify` 校验的字节与解析载荷字节严格一致。
+  - 最小授权覆盖全部 `BLOCK` 与 `INFO` 变化及完整结构差异：即使签名合法，夹带任何超 `scope` 的 `INFO` 变化或 1 项禁止差异均整份失败。空公钥初始状态以 `APPROVAL_NO_TRUSTED_APPROVERS` fail-closed 拦截高风险变更，不影响普通低风险 PR（忽略过期/无关变量）。
+  - `.github/workflows/ci.yml` 保持 `permissions: contents: read`、`persist-credentials: false`、无 `pull_request_target`、无 `: write`。初版步骤级变量投递已废止。工作流从 `BASE_SHA` 读取比较器、策略与公钥；保留 `3b6b572` 一次性 8 文件纯策略引导（禁止数据/图片改动）；非引导基线缺少策略或公钥 fail-closed；`OFFLINE_PY` 强制要求 `ssh-keygen` 可用、`TrustedApprovalEndToEnd >= 11`、最低总测试数提至 `138`（保留原 `OfflineCiasi >= 5`、`OfflineCiasiEndToEnd >= 20`、`OfflineWebP >= 1`）。
+  - `scripts/backup_catalog.py` 仅将 `scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub` 加入 `PUBLIC_FILES`（不改 `RESTORE_REQUIRED`，保持历史基线恢复兼容）。
+  - `DEVELOPMENT.md` 新增第 7.5 节，明确 Repository Variable 非秘密属性、HARDEN-01 合并前 6 步人工补偿流程、EdgeOne 独立部署窗口与密钥全生命周期管理。
+- **阻塞专项修复（HANG-01 至 HANG-04）**：
+  - 诊断并安全终止了因同秒 `.sig` 同名覆盖提示而卡死的后台任务 `task-163`（PID `23636`/`47228`/`44576`，已全部退出并清理 2 个确认临时目录）。
+  - 修复测试签名辅助函数在每次调用均创建独立排他临时子目录（杜绝同秒同 payload `.sig` 冲突），全部测试子进程补充非交互 `stdin=subprocess.DEVNULL`（无 `input` 时）与有限超时；`catalog_guard.py` 中 `_verify_ssh_signature` 增加 30s 超时 fail-closed（`APPROVAL_SIGNATURE_TIMEOUT`），`git()` 增加 `GIT_TERMINAL_PROMPT=0` 与 60s 超时；新增 2 项确定性回归测试（固定时间戳重复签同一载荷、签名/测试超时 fail-closed）。
+- **本地离线自检实测（Windows，OpenSSH_for_Windows_9.5p2）**：
+  - Python 3.12.13 标准库（`-I -B -X utf8`）：发现 **138** 项，通过 **112** 项，预期跳过 **26** 项（5 `OfflineCiasi` + 20 `OfflineCiasiEndToEnd` + 1 `OfflineWebP`），0 失败/错误（耗时 99.2s）。
+  - Python 3.14 现有完整依赖 + 实际 `ci.yml` 内嵌 `OFFLINE_PY`：通过 **138/138**，0 跳过（`OFFLINE_TESTS_PASS total=138 skipped=[] bs4=4.14.3 httpx=0.28.1 pillow=12.1.1`，耗时 106.0s；注：本机 3.14 环境的 `anyio`/`certifi`/`idna`/`soupsieve`/`typing-extensions` 与 `requirements-test.txt` 锁定版本存在差异，精确锁定依赖环境留待远端 CI 验证）。
+  - `validate_cars.py`（3.12 与 3.14）、`catalog_guard.py verify/compare 3b6b572` 通过（保留既有 2 条指导价提醒与工作区 CRLF/LF 差异）；`backup_catalog.py` 针对 `3b6b572` 归档与隔离恢复 262/262 文件通过，且单元测试验证包含新增策略与公钥文件的归档及恢复通过。
+  - 前端 `npm.cmd run typecheck`、`npm.cmd test`（14/14）、仓外 `vite build`（562.00 kB 数据分块不变）均通过；`src/data/cars.json`、`public/images/`、`src/` 相对 `3b6b572` 均为零变更。
+- **未验证事项与后续步骤**：远端 Linux `ubuntu-latest` CI（精确锁定依赖 + Ubuntu OpenSSH `ssh-keygen -Y verify`）、真实 GitHub Repo Variable 传递、`pull_request` + `main push` 远端全链及正式公钥注册均尚未验证（NOT VERIFIED）；保留既有的候选工作流自改、策略 PR 串联、管理员误操作及 EdgeOne 独立部署窗口风险。下一步等待独立安全审查，审查通过后再由负责人授权提交、推送、PR 远端验证，并另起独立策略 PR 注册正式公钥。
+
+## 2026-12-13 阶段 1A-PR2 最终结项记录
+
+- PR #3（`fix/stage-1a-ciasi-sync` → `main`）已于 2026-12-13 正式合并并完成生产部署，合并提交为 `3b6b572755dfcaaf26cd096172ad9f2393077a29`。
+- `main push` CI Run `49088607800` 通过（Python 完整锁定依赖测试 118 项发现、117 项通过、1 项合法平台跳过）。
+- EdgeOne 生产部署核验通过：`3b6b572` 上线成功，历史可信版本 `8ae63d9`、`47afec2`、`9827e9c` 均保留。既有 P3 观测项 `R3-OBS-01`、`R3-OBS-02`、真实中保研接口兼容性及上游静默截断风险保留至后续专项处理。
+
+## 2026-12-13 阶段 1A-PR2 第二轮专项修复（历史归档）
 
 上一轮实施记录曾宣称 15 项已全部关闭。后续独立复验结论为 FAIL，6 项通过，9 项需补修。该结论取代上一轮完成声明。以下是第二轮本地实施结果，尚未经过下一轮独立复验。
 
@@ -164,3 +229,15 @@ Windows，Python 3.12.13，Node.js 22.23.5。
 - R3-OBS-02 同一细分评级单元格混有未识别证据与合法评级时，`subRatings` 可能保留合法评级而 `rawSubObservations` 的 `grade` 为 null。当前仍阻止判为一致并送审。
 
 本次已授权提交、推送开发分支、创建 PR 及验证 GitHub Actions。待远端核对候选合并 SHA、可信基础比较器、十项锁定依赖、Linux 测试与跳过清单、构建和 Protect main 必需检查。真实机构接口兼容性与自洽静默截断仍未验证。未授权合并或生产部署。
+
+## 2026-12-13 阶段 03 PR-1 独立增量复验与远端验收边界
+
+TR-01 至 TR-07 独立增量复验通过，完整 OFFLINE_PY 158/158、定向安全回归 26/26 通过。新增两项 P3 观察，涉及纯空白凭证的错误码归类，以及离线生成器的文件权限与 Windows ACL 隔离差异。两项均暂缓，正式审批投入使用前须复核凭证保存环境。
+
+远端验收分三阶段执行。
+
+- 阶段 A 验证旧可信比较器引导、新工作流投递与 Linux 候选代码测试。A1 验证无 Secret 引导，A2 用无敏感临时探针检查投递与日志隔离。
+- 阶段 B 验证新版比较器作为可信 BASE_SHA 中的程序实际运行。
+- 阶段 C 验证正式注册及真实签名审批。
+
+PR-1 合并触发的 main push CI 仍以合并前的旧 main 为可信基础，不能据此判定新版可信比较器已完成远端验收。扩大协作写权限前必须解决工作流信任边界。

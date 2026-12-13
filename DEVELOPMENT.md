@@ -378,7 +378,7 @@ python -I -B -X utf8 scripts/validate_cars.py
 - 已有报告的车型新增报告时同时比较卡片主成绩和对比页首选成绩。前者按机构优先级和年份降序选取，同年保持数组顺序，后者优先取首份中保研报告。改变任一既有选择时阻断，首次补充报告或保持选择不变的新增仍按其他规则检查。
 - 删除、身份改变、已有碰撞成绩变化、已核验记录修改、核验变化及原图替换均会拦截。改动已有车型安全字段达到 10 台或原总数的 5%，或至少 5 台同一字段改成同一空值、否定值或零时也会拦截。低于阈值仍输出变化。通过检查不代表真实配置已经核实。
 - 报告重排计入上述批量统计。数字零包括 `0`、`0.0` 和 `-0.0`。布尔否定、删除、null、空字符串、空数组、空对象分别统计。可空比例的 null 不代表零，清除已有电池安全对象需复核。
-- 新的安全事实必须有人工确认和原始依据。高风险纠错暂时保持阻断，不要修改保护程序、基线或提交信息来绕过。
+- 新的安全事实必须有人工确认和原始依据。高风险纠错默认阻断，适用的人工签名审批见第 7.5 节。不要修改保护程序、基线或提交信息来绕过。
 
 ### 7.2 隔离候选
 
@@ -442,6 +442,89 @@ CI 仅取只读仓库权限。面向 main 的 PR 比较 base SHA 与候选合并
 
 文件名主体和车型目录仅使用小写英文字母、数字、短横线和下划线，不得使用测试目录。检查以不区分大小写的方式识别数据目录，再严格核对路径拼写。重命名按删除和新增两端检查。可在同一 PR 更新目录和新增规范图片，删除、替换等操作仍需通过基础版本比较。说明文字可写在 PR 描述中。代码、文档、响应头、审核规则、测试及配置等文件另提 PR。新增合法路径前单独审查工作流、备份允许范围和正反例测试，保持首次引入范围不变。
 
-CI 的 Python 命令全部启用隔离、禁写字节码和显式 UTF-8（`-I -B -X utf8`）。现有 `validate-test-build` 作业严格按顺序先以纯标准库执行可信基础版本比较、标准库保护回归和 `scripts/validate_cars.py`，再在仓库外临时目录（`$RUNNER_TEMP/test-venv`）创建隔离虚拟环境，使用 `--no-deps --require-hashes --only-binary=:all:` 按 `scripts/requirements-test.txt` 安装 `beautifulsoup4`、`httpx`、`pillow` 及其传递依赖，并通过 `pip check` 与离线测试套件验收真实 HTML 解析与 WebP 编解码能力。Linux CI 中仅允许 Windows 专属 `test_junction` 跳过，任何第三方依赖缺失、WebP 编解码不可用或非预期跳过均直接失败。哈希锁定仅校验下载产物与 PyPI 元数据的一致性，不代表第三方包代码本身绝对安全；工作流自身修改与跨 PR 信任链风险仍依赖人工审查与平台强制保护。`scripts/requirements-test.txt` 属于策略/测试依赖文件，已纳入 `scripts/backup_catalog.py` 公开允许清单，且不可与正式目录数据同 PR 修改。
+CI 的 Python 命令全部启用隔离、禁写字节码和显式 UTF-8（`-I -B -X utf8`）。现有 `validate-test-build` 作业严格按顺序先以纯标准库执行可信基础版本比较、标准库保护回归和 `scripts/validate_cars.py`，再在仓库外临时目录（`$RUNNER_TEMP/test-venv`）创建隔离虚拟环境，使用 `--no-deps --require-hashes --only-binary=:all:` 按 `scripts/requirements-test.txt` 安装 `beautifulsoup4`、`httpx`、`pillow` 及其传递依赖，并通过 `pip check` 与离线测试套件验收真实 HTML 解析、WebP 编解码及 OpenSSH `ssh-keygen` 真实签名审批能力。Linux CI 中仅允许 Windows 专属 `test_junction` 跳过，任何第三方依赖缺失、WebP 编解码不可用、`ssh-keygen` 缺失或非预期跳过均直接失败。哈希锁定仅校验下载产物与 PyPI 元数据的一致性，不代表第三方包代码本身绝对安全；工作流自身修改与跨 PR 信任链风险仍依赖人工审查与平台强制保护。`scripts/requirements-test.txt`、`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub` 属于策略/保护文件，已纳入 `scripts/backup_catalog.py` 公开允许清单，且不可与正式目录数据同 PR 修改。
 
-下一阶段正式发布前解决合法高风险审批。计划使用可信审核人复核纠错原因、来源、基础及候选 SHA 和差异摘要，绑定当次运行。内容或基础版本变化后重审，并重新执行完整检查。当前未启用 GitHub Environment，也没有放行参数。
+### 7.5 高风险变更可信人工审批机制（阶段 03 PR-1）
+
+高风险正式数据变更（触发 `catalog_guard.py` 阻断项，如已核验记录修改、批量安全字段改动、批量清空、安全字段删除或类型变化）默认拒绝，严禁通过放宽保护阈值、关闭保护程序、临时跳过 CI 或在候选 PR 内自声明 `approved=true` 绕过。
+
+#### 安全边界与投递契约
+- **可信基线**。除历史初始化外，比较器从 BASE_SHA 取得。仅在 BASE 为 3b6b572755dfcaaf26cd096172ad9f2393077a29 时允许本次引导。实际变更集合必须恰好为工作流列出的八个文件，均须存在且为 100644 普通 blob，审核人映射须为空，公钥文件仅含注释与空行。引导执行旧 BASE 比较器，负责人还需独立审查全部八个文件。
+- **正式注册**。引导后，普通比较只使用 BASE 的策略和公钥。任一注册文件变化时，只允许修改 scripts/approval_policy.json 和 scripts/trusted_approvers.pub 中一个或两个文件。BASE 比较器从候选 Git 树读取两份文件作为数据，校验模式、字段和审核人映射。禁止混入任何其他路径。注册内容不能授权本次审批。注册、轮换或撤销应由负责人单独审批，合入后才会成为后续比较的可信基础。
+- **空注册**。初始及全部撤销后，策略 approvers 为 {}，公钥文件保留说明注释。无阻断变化正常比较，高风险变化返回 APPROVAL_NO_TRUSTED_APPROVERS。缺少文件、注册表不对应、重复公钥或格式异常均失败。每个匿名标识对应一把不同的 Ed25519 公钥和非空的授权范围列表。
+- **唯一投递入口**。只使用 GitHub Actions Repository Secret `CATALOG_APPROVAL_BUNDLE`，一次一份，停用 Repository Variable。仅可信基础门禁步骤的 `env` 绑定该 Secret。保留 `contents: read`、`persist-credentials: false`，禁止改用 `pull_request_target`、PAT、GitHub Environment 或新增写权限。
+- **内容限制**。Base64 只编码，不提供加密。凭证仅用匿名标识和可公开的证据摘要，不含姓名、邮箱、问卷、私有证据、附件路径或其他凭据。详细审核记录仅存仓外。签名真实性取决于离线 Ed25519 私钥及可信基础中的公钥，权限取决于基础策略。
+- **精确绑定与全量业务差异最小授权**：
+  - 审批载荷同时绑定 `policyVersion`、`policySha256`、`baseCommit`、`candidateCatalogMode`（强制 `100644`）、`candidateRawCatalogSha256`（Git 原始 LF blob 字节，拒绝 `WORKTREE`）、`candidateCanonicalCatalogSha256`、`candidateImagesCount`、`candidateImagesManifestSha256`（路径、模式 `100644`、字节摘要与大小）、`allDiffCount`/`allDiffSha256`、`blockingDiffCount`/`blockingDiffSha256`、`blockingCodeCounts`、`approvedItemsDigest`（≤ 20 条时内联 `approvedItems`）、`structuralDiffCount`/`structuralDiffSha256`、`affectedCarCount`/`affectedCarsSha256`、匿名 `approverId`、`scope`、`reason`、`evidenceRefs`、`issuedAt` 与 `expiresAt`（TTL 上限 168 小时）。
+  - 签名采用 OpenSSH Ed25519 与固定命名空间 `safecar-atlas-catalog-approval`，验证的字节流与解析使用的规范化载荷字节严格一致。
+  - 除对全部 `BLOCK` 项实施白名单校验（未知代码与永久红线代码默认拒绝）外，同步对全部 `INFO` 项与独立完整结构差异（含嵌套对象、数组、父级对象替换、元数据语义与精确字段边界段匹配）执行 `scope` 授权检查：即使合法签名覆盖了超范围 `INFO` 变化或 1 项禁止差异，整份候选仍强制失败。无阻断普通 PR 忽略过期或无关凭证。
+
+#### 阶段 03 PR-1 字段边界
+
+仅支持以下两种 scope。策略与可信比较器同时限制路径，新增未定义字段、使用字段允许类型以外的值或把对象放入字符串数组都会拒绝。两个车身比例字段允许数字或 null，电池安全字段允许对象或 null。字段缺失、null、false 与 0 分别比较。两个范围均禁止车型增删和重排、图片、碰撞报告、链接、车型身份、核验历史、价格、介绍和关键词变化。
+
+| 路径 | 两个范围共有的 24 条车型字段路径 |
+|---|---|
+| hardware.airbags | baseCount、testedCount、curtainStandard、curtainType、knee、center、rearSide、note |
+| hardware.activeSafety | aebStandard、l2Standard、blindSpotWarning |
+| hardware.seatbelts.front 和 hardware.seatbelts.rear | 每排分别允许 type、dlt、trimWarning、note |
+| safetyTags | 字符串数组 |
+| groupAdvice | oneLiner、recommendedTrim、highlights、pitfalls，后两项为字符串数组 |
+
+- **verified-safety-correction** 最多影响 5 台车。除共同字段，允许 hardware.bodyStructure 下 highStrengthSteelRatio、hotFormedSteelRatio、frontBumperMaterial、rearBumperMaterial，hardware.batterySafety 本身及 chemistry、packProtection、cellSupplier、note，还有 groupAdvice.consensusLevel，共 34 条路径。目录元数据只允许 updatedAt。整份电池对象变更会同时检查子字段。
+- **stage03-unknown-migration** 仅允许共同字段，可审查批量安全变化和批量清空。目录元数据允许 version 与 updatedAt。范围以现有 v2 模型为限，不包含未定义的 market、applicableModelYear 等未来字段。范围通过不证明数据含义正确，正式迁移须另经负责人复核和授权。
+- **data-rollback 暂停**。策略、授权映射、准备、打包和验签均拒绝。未来如启用正式数据签名回滚，必须绑定可信历史提交、历史字段值、恢复范围和完整差异。本项不影响备份恢复演练及 EdgeOne 部署版本回滚。
+
+#### 投递限制与远端验收
+
+规范 UTF-8 JSON bundle 上限为 **32 KiB（32768 字节）**。外层只接受标准单行 ASCII Base64，最大 **43692 字节**。先查传输长度，再严格解码、检查实际字节长度、重编码逐字节比对并校验 UTF-8。拒绝空白、换行、错误填充、非规范编码或非规范 bundle，不裁剪、不修复、不分片。超限停止并交负责人重新审查。签名仍覆盖原有规范 payload 字节。
+
+| 字段 | SHA-256 输入 |
+|---|---|
+| `approvalBundleSha256` | `--out` 写出的规范 bundle 原始字节 |
+| `transportSha256` | `--out` 路径追加 `.b64` 所得文件的实际单行 ASCII 字节，无 BOM、无末尾换行 |
+
+门禁入口立即取出并移除凭证，子进程环境不含凭证。解码后仅以受限临时文件交给 BASE 比较器，命令行仅传路径。POSIX 临时目录 0700、文件 0600，正常结束与异常退出均清理。Windows 需单独核实临时目录和输出目录的 ACL，chmod 无法保证完整隔离。凭证不得写入命令行、日志、GITHUB_ENV、GITHUB_OUTPUT、缓存或构建产物。Git 非交互且限时 60 秒，比较器 300 秒，OpenSSH 验签 30 秒，异常仅报告脱敏错误码。
+
+[GitHub 的 Secret 可用性说明](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)指出，来自 Fork 的 PR 在默认配置下及 Dependabot 触发的工作流无法使用该 Actions Secret。空值视为缺失。无阻断普通 PR 照常比较，纯注册只检查注册内容，高风险变更缺少有效审批则拒绝。禁止为绕过限制改用高权限事件或在 PR 中携带凭证。
+
+**SEC-03 远端隔离 NOT VERIFIED**。[GitHub 日志脱敏](https://docs.github.com/en/actions/reference/security/secure-use)无法保证覆盖所有结构化或转换后的值。另获授权后仅用无敏感内容的临时测试标记，分别核查新增、替换、删除、过期、损坏及缺失凭证的结果。覆盖新 PR 运行和 main push，检查步骤启动信息、正常与异常日志、下载日志和获准的调试日志，确认没有传输串、解码内容、原因、证据或签名泄漏。泄漏时停止投递。另验 Linux 锁定依赖下至少 158 项测试，其中真实审批端到端至少 20 项、传输专项至少 7 项，仅允许 Windows junction 跳过。
+
+#### 负责人离线审批操作步骤（人工补偿控制）
+正式审批私钥永远离线，禁止上传，AI 和 CI 均不得读取。仅由负责人本机独立生成与保管（明确指定独立存放路径，禁止覆盖既有密钥。建议带强口令、`ssh-keygen -t ed25519 -C ""` 无邮箱注释，与日常 Git SSH 密钥隔离），**严禁交给 AI Agent 或由 AI 自动签名**。
+
+```text
+# 1. 基于真实已提交的 BASE_SHA 与 PR_HEAD_SHA 生成待签载荷与仓外完整差异清单（拒绝 WORKTREE）
+python -I -B -X utf8 scripts/catalog_guard.py prepare-approval BASE_SHA PR_HEAD_SHA \
+  --out-dir D:\Temp\approval-review-new \
+  --approver <匿名主标识> --scope <scope> \
+  --reason "<非敏感变更原因>" --evidence-file D:\Temp\evidence.json --ttl-hours 72
+
+# 2. 人工复核 D:\Temp\approval-review-new\diff-manifest.json 后，本机离线签名（人工输入口令）
+ssh-keygen -Y sign -f "<本地私钥路径>" -n safecar-atlas-catalog-approval D:\Temp\approval-review-new\approval-payload.json
+
+# 3. 打包并离线自检，确认输出 LOCAL_APPROVAL_VERIFY_PASS 且 bundle 不超过 32768 字节
+python -I -B -X utf8 scripts/catalog_guard.py bundle-approval \
+  --payload D:\Temp\approval-review-new\approval-payload.json \
+  --sig D:\Temp\approval-review-new\approval-payload.json.sig \
+  --out D:\Temp\approval-review-new\approval-bundle.txt \
+  --verify-base BASE_SHA --verify-candidate PR_HEAD_SHA
+```
+
+上例在仓外排他新建 `approval-bundle.txt` 和 `approval-bundle.txt.b64`。本地分别对两个文件按原始字节计算 SHA-256，与打包结果核对。不要把完整凭证打印到终端，仅手工复制后者的完整单行内容。
+
+#### HARDEN-01 合并前强制人工复核
+
+已成功的检查可能在凭证过期、替换或删除后仍显示绿色。EdgeOne 独立监听 main push，可能先于 push CI 完成部署。负责人必须串行处理每份高风险审批。
+
+1. 复核可信 main、`BASE_SHA` 与签名中的 `baseCommit`、PR HEAD、实际合成候选、全量差异和范围，确认有效期覆盖合并及 main push CI。
+2. 确认上一笔已验收并删除临时 Secret。保存本次双摘要，手工将单行文件内容粘贴到唯一 Repository Secret。
+3. 设置后以[全新 pull_request 事件](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)触发，例如适用时重新打开 PR。核对新 Run ID、事件类型和候选提交。[仓库 Secret 在运行排队时读取](https://docs.github.com/en/actions/reference/security/secrets)，[重跑沿用原 SHA 与 REF](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)，不得依赖旧运行重跑证明凭证新鲜度。
+4. 核对新门禁的 `PASS_APPROVED`、可信基础、实际候选、范围、有效期和两项摘要，确认最新 `validate-test-build` Required Check 成功。普通 merge 和 squash 仅完成本地内容一致性模拟。
+5. 临合并再次核对当前 main、候选差异、凭证双摘要和有效期。发生变化或无法确认则停止并重新审核。通过后由负责人及时人工合并。
+6. 分别确认 main push CI 通过和 EdgeOne 生产验收完成，随后删除临时审批 Secret，仓外归档审核记录。
+
+#### 密钥生命周期与信任边界
+
+- 轮换、撤销或丢失恢复均通过独立策略 PR 更新公钥及策略。私钥只用于审批签名。疑似泄露时立即停止审批、删除临时 Secret 并撤销对应公钥。
+- 步骤级绑定无法防止同仓库恶意工作流另行读取 Secret。跨策略 PR、过期绿色检查、管理员误操作和 EdgeOne 独立部署窗口仍有风险。继续逐行审查工作流和策略变更，保留生产回滚能力。**扩大协作写权限前必须进一步解决工作流信任边界**，确保未经信任的工作流无法获得审批 Secret。

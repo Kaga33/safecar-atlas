@@ -1,8 +1,15 @@
+import base64
+from collections import Counter
 import contextlib
+import hashlib
+import re
+import textwrap
 import copy
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import shlex
 import subprocess
@@ -15,6 +22,43 @@ import zipfile
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 import backup_catalog as backup
 import catalog_guard as guard
+
+
+def empty_registry():
+    policy = json.loads(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
+    policy["approvers"] = {}
+    return guard.encoded(policy), b"# empty fixture registry\n"
+
+
+def assert_secret_boundary(case, text):
+    # Pin the actual job/step/env hierarchy of this workflow's block-style YAML.
+    # Reject every other secrets context (including bracket syntax and toJSON).
+    lines = text.splitlines()
+    def block(parent, header):
+        case.assertEqual(parent.count(header), 1)
+        start = parent.index(header) + 1
+        indent = len(header) - len(header.lstrip())
+        end = next((i for i in range(start, len(parent))
+                    if parent[i].strip() and len(parent[i]) - len(parent[i].lstrip()) <= indent), len(parent))
+        return parent[start:end]
+
+    job = block(block(lines, "jobs:"), "  validate-test-build:")
+    steps = block(job, "    steps:")
+    gate = block(steps, "      - name: Check catalog against trusted Git history")
+    mapping = block(gate, "        env:")
+    binding = "          CATALOG_APPROVAL_BUNDLE: ${{ secrets.CATALOG_APPROVAL_BUNDLE }}"
+    case.assertEqual(mapping, [
+        "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}",
+        "          TARGET_SHA: ${{ github.sha }}", binding,
+    ])
+    run = block(gate, "        run: |")
+    case.assertIn('              gate(os.environ["BASE_SHA"], os.environ["TARGET_SHA"])', run)
+    case.assertEqual([line for line in lines if re.search(r"(?i)\bsecrets\b", line)], [binding])
+    case.assertNotRegex(text, r"(?i)\bvars\b|\bGITHUB_(?:ENV|OUTPUT)\b|(?m:^\s*environment:)")
+    case.assertEqual([line for line in lines if "CATALOG_APPROVAL_BUNDLE" in line], [
+        binding, '              env.pop("CATALOG_APPROVAL_BUNDLE", None)',
+        '              transport = os.environ.pop("CATALOG_APPROVAL_BUNDLE", "")',
+    ])
 
 
 class WorkflowGate(unittest.TestCase):
@@ -30,8 +74,9 @@ class WorkflowGate(unittest.TestCase):
         code = Path(self.workflow).read_text(encoding="utf8").split("<<'PY'\n", 1)[1]
         code = textwrap.dedent(code.split("\n          PY\n", 1)[0])
         namespace = {}
-        exec(code.split('\ngate(os.environ', 1)[0], namespace)
+        exec(code.split('\ntry:\n    gate(os.environ', 1)[0], namespace)
         self.gate = namespace["gate"]
+        self.real_git = namespace["git"]
         self.paths = []
         self.run = Mock()
         namespace["subprocess"] = Mock(run=self.run)
@@ -41,9 +86,20 @@ class WorkflowGate(unittest.TestCase):
         if args[0] == "diff":
             self.assertEqual(args[-2:], (self.base, self.head))
             return "\0".join(self.paths).encode()
+        if args[0] == "ls-tree":
+            return b"".join(f"100644 blob {'a' * 40}\t{name}\0".encode() for name in args[4:])
         if args[0] == "show":
-            self.assertEqual(args[1], self.base + ":" + self.policy)
-            return b"trusted base program"
+            if args[1] == self.head + ":" + guard.APPROVAL_POLICY_PATH:
+                return empty_registry()[0]
+            if args[1] == self.head + ":" + guard.APPROVAL_PUBKEYS_PATH:
+                return empty_registry()[1]
+            if args[1] == self.base + ":" + self.policy:
+                return b"trusted base program"
+            if args[1] == self.base + ":" + guard.APPROVAL_POLICY_PATH:
+                return Path(guard.APPROVAL_POLICY_PATH).read_bytes()
+            if args[1] == self.base + ":" + guard.APPROVAL_PUBKEYS_PATH:
+                return Path(guard.APPROVAL_PUBKEYS_PATH).read_bytes()
+            raise AssertionError(f"unexpected git show: {args[1]!r}")
         self.assertIn(args[0], ("cat-file", "merge-base"))
 
     def test_bootstrap_exact_base(self):
@@ -56,11 +112,123 @@ class WorkflowGate(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.gate(self.base, self.head)
 
+    def test_pr1_bootstrap_exact_base_and_8_files(self):
+        self.base = guard.PR1_BOOTSTRAP_BASE
+        self.paths = [self.policy, guard.APPROVAL_POLICY_PATH, guard.APPROVAL_PUBKEYS_PATH,
+                      self.workflow, "scripts/backup_catalog.py", "scripts/tests/test_catalog_guard.py",
+                      "DEVELOPMENT.md", "docs/HANDOFF.md"]
+        self.gate(self.base, self.head)
+        self.run.assert_called_once()
+        self.assertEqual(self.run.call_args.args[0][1:], ["-I", "-B", "-X", "utf8", "-", "compare", self.base, self.head])
+        self.assertEqual(self.run.call_args.kwargs, {
+            "input": b"trusted base program", "check": True, "timeout": 300,
+            "env": self.gate.__globals__["child_env"](),
+        })
+        self.run.reset_mock()
+        for bad_paths in (
+            self.paths[:3], self.paths[:-1], self.paths + ["README.md"],
+            [self.policy, guard.APPROVAL_POLICY_PATH, guard.APPROVAL_PUBKEYS_PATH, guard.CATALOG],
+            [self.policy, guard.APPROVAL_POLICY_PATH, guard.APPROVAL_PUBKEYS_PATH, "public/images/cars/a.webp"],
+            [self.policy, guard.APPROVAL_POLICY_PATH, guard.APPROVAL_PUBKEYS_PATH, "src/App.tsx"],
+            [self.policy, guard.APPROVAL_POLICY_PATH, guard.APPROVAL_PUBKEYS_PATH, "scripts/validate_cars.py"],
+            [self.policy, guard.APPROVAL_POLICY_PATH],
+            [self.policy, guard.APPROVAL_PUBKEYS_PATH],
+        ):
+            with self.subTest(bad_paths=bad_paths), self.assertRaisesRegex(SystemExit, "PR-1 approval bootstrap"):
+                self.paths = bad_paths
+                self.gate(self.base, self.head)
+        self.run.assert_not_called()
+
+    def test_bootstrap_files_and_empty_enrollment(self):
+        self.base = guard.PR1_BOOTSTRAP_BASE
+        self.paths = [self.policy, guard.APPROVAL_POLICY_PATH, guard.APPROVAL_PUBKEYS_PATH,
+                      self.workflow, "scripts/backup_catalog.py", "scripts/tests/test_catalog_guard.py",
+                      "DEVELOPMENT.md", "docs/HANDOFF.md"]
+        for bad in ("missing", "mode", "link", "key", "approver", "duplicate"):
+            def altered(*args):
+                value = self.git(*args)
+                if args[0] == "ls-tree":
+                    if bad == "missing":
+                        return b""
+                    if bad in ("mode", "link"):
+                        return value.replace(b"100644", b"100755" if bad == "mode" else b"120000", 1)
+                if args[0] == "show" and args[1].startswith(self.head):
+                    if bad == "key" and args[1].endswith(".pub"):
+                        return b"active line"
+                    if args[1].endswith(".json"):
+                        if bad == "approver":
+                            return b'{"approvers":{"qa":[]}}'
+                        if bad == "duplicate":
+                            return b'{"approvers":{},"approvers":{}}'
+                return value
+            with self.subTest(bad=bad), patch.dict(self.gate.__globals__, {"git": altered}):
+                with self.assertRaises(SystemExit):
+                    self.gate(self.base, self.head)
+        self.run.assert_not_called()
+
+    def test_gate_git_and_comparator_timeouts(self):
+        expired = subprocess.TimeoutExpired("git", 60)
+        child = self.gate.__globals__["subprocess"]
+        child.DEVNULL = subprocess.DEVNULL
+        child.check_output.side_effect = expired
+        with patch.dict(os.environ, {"CATALOG_APPROVAL_BUNDLE": "qa"}):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.real_git("rev-parse", "HEAD")
+        kw = child.check_output.call_args.kwargs
+        self.assertEqual((kw["timeout"], kw["stdin"]), (60, subprocess.DEVNULL))
+        self.assertNotIn("CATALOG_APPROVAL_BUNDLE", kw["env"])
+        self.assertEqual(kw["env"]["GIT_TERMINAL_PROMPT"], "0")
+        self.run.side_effect = subprocess.TimeoutExpired("python", 300)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.gate(self.base, self.head)
+        self.assertEqual(self.run.call_args.kwargs["timeout"], 300)
+        with patch.object(subprocess, "run", side_effect=expired) as call:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                guard.git("rev-parse", "HEAD")
+            self.assertEqual(call.call_args.kwargs["timeout"], 60)
+
+    def test_non_bootstrap_missing_policy_or_pubkeys_fails_closed(self):
+        from unittest.mock import Mock
+        for missing_path in (guard.APPROVAL_POLICY_PATH, guard.APPROVAL_PUBKEYS_PATH):
+            with self.subTest(missing=missing_path):
+                def fail_show(*args, _target=missing_path):
+                    if args[0] == "show" and args[1].endswith(":" + _target):
+                        raise subprocess.CalledProcessError(1, "git")
+                    return self.git(*args)
+                with patch.dict(self.gate.__globals__, {"git": Mock(side_effect=fail_show)}):
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        self.gate(self.base, self.head)
+                def empty_show(*args, _target=missing_path):
+                    if args[0] == "show" and args[1].endswith(":" + _target):
+                        return b"   \n"
+                    return self.git(*args)
+                with patch.dict(self.gate.__globals__, {"git": Mock(side_effect=empty_show)}):
+                    with self.assertRaisesRegex(SystemExit, "Missing trusted guard"):
+                        self.gate(self.base, self.head)
+        self.run.assert_not_called()
+
+    def test_approval_bundle_scoped_to_gate_step_only(self):
+        text = Path(self.workflow).read_text(encoding="utf8")
+        gate_section, after_gate = text.split("- name: Test protection logic", 1)
+        assert_secret_boundary(self, text)
+        self.assertNotIn("CATALOG_APPROVAL_BUNDLE", after_gate)
+        self.assertNotIn("vars.", after_gate)
+        self.assertNotIn("CATALOG_APPROVAL_BUNDLE", text.split("- name: Check catalog", 1)[0])
+
     def test_candidate_baseline_ignored(self):
         self.paths = ["baseline.json"]
-        self.gate(self.base, self.head)
-        self.assertEqual(self.run.call_args.kwargs, {"input": b"trusted base program", "check": True})
-        self.assertEqual(self.run.call_args.args[0][1:], ["-I", "-B", "-X", "utf8", "-", "compare", self.base, self.head])
+        with patch.dict(os.environ, {"CATALOG_APPROVAL_BUNDLE": base64.b64encode(b"dummy-bundle").decode()}):
+            self.gate(self.base, self.head)
+        self.assertEqual(self.run.call_args.kwargs["input"], b"trusted base program")
+        self.assertTrue(self.run.call_args.kwargs["check"])
+        self.assertNotIn("CATALOG_APPROVAL_BUNDLE", self.run.call_args.kwargs["env"])
+        self.assertEqual(self.run.call_args.kwargs["timeout"], 300)
+        cmd = self.run.call_args.args[0][1:]
+        self.assertEqual(cmd[:7], ["-I", "-B", "-X", "utf8", "-", "compare", self.base])
+        self.assertEqual(cmd[7], self.head)
+        self.assertEqual(cmd[8], "--approval-policy")
+        self.assertEqual(cmd[10], "--approval-pubkeys")
+        self.assertEqual(cmd[12], "--approval-bundle-file")
         self.paths.append(guard.CATALOG)
         with self.assertRaisesRegex(SystemExit, "Separate policy"):
             self.gate(self.base, self.head)
@@ -165,7 +333,7 @@ class WorkflowGate(unittest.TestCase):
                 with self.subTest(command=cmd):
                     self.assertEqual(cmd[1:5], ["-I", "-B", "-X", "utf8"])
                     result = subprocess.run([sys.executable, *cmd[1:]], cwd=root, env=env,
-                                            input=probe.encode(), capture_output=True)
+                                            input=probe.encode(), capture_output=True, timeout=60)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn(b"isolated-ok", result.stdout)
                     if "unittest" in cmd:
@@ -179,7 +347,7 @@ class WorkflowGate(unittest.TestCase):
         self.assertIn("permissions:\n  contents: read", text)
         self.assertIn("persist-credentials: false", text)
         self.assertNotIn("pull_request_target", text)
-        self.assertNotIn("secrets.", text)
+        assert_secret_boundary(self, text)
         self.assertIsNone(re.search(r":\s*write\b", text))
 
         # Trusted base comparison must execute before candidate tests, validator, venv, pip, or npm.
@@ -230,13 +398,14 @@ class WorkflowGate(unittest.TestCase):
         code = text.split("<<'OFFLINE_PY'\n", 1)[1]
         code = textwrap.dedent(code.split("\n          OFFLINE_PY", 1)[0])
 
-        def build_suite(*, total_other=91, e2e_count=20, skip_junction=False, skip_offline=False,
-                        expected_failure=False, unexpected_success=False, include_offline=True):
+        def build_suite(*, total_other=104, e2e_count=20, approval_count=20, transport_count=7, skip_junction=False,
+                        skip_offline=False, expected_failure=False, unexpected_success=False, include_offline=True):
             loader = unittest.TestLoader()
             suites = []
             if include_offline:
                 ciasi_attrs = {}
                 e2e_attrs = {}
+                approval_attrs = {}
                 for i in range(5):
                     def _ok(self):
                         pass
@@ -245,6 +414,13 @@ class WorkflowGate(unittest.TestCase):
                     ciasi_attrs[f"test_{i}"] = _ok
                 for i in range(e2e_count):
                     e2e_attrs[f"test_e2e_{i}"] = lambda self: None
+                for i in range(approval_count):
+                    approval_attrs[f"test_approval_{i}"] = lambda self: None
+                ApprovalTransport = type("ApprovalTransport", (unittest.TestCase,), {
+                    "__module__": "test_catalog_guard",
+                    "__qualname__": "ApprovalTransport",
+                    **{f"test_wire_{i}": lambda self: None for i in range(transport_count)},
+                })
                 OfflineCiasi = type("OfflineCiasi", (unittest.TestCase,), {
                     "__module__": "test_sync_guards",
                     "__qualname__": "OfflineCiasi",
@@ -260,10 +436,17 @@ class WorkflowGate(unittest.TestCase):
                     "__qualname__": "OfflineWebP",
                     "test_real_conversion_and_decode": lambda self: None,
                 })
+                TrustedApprovalEndToEnd = type("TrustedApprovalEndToEnd", (unittest.TestCase,), {
+                    "__module__": "test_catalog_guard",
+                    "__qualname__": "TrustedApprovalEndToEnd",
+                    **approval_attrs,
+                })
                 suites.extend([
                     loader.loadTestsFromTestCase(OfflineCiasi),
                     loader.loadTestsFromTestCase(OfflineCiasiEndToEnd),
                     loader.loadTestsFromTestCase(OfflineWebP),
+                    loader.loadTestsFromTestCase(TrustedApprovalEndToEnd),
+                    loader.loadTestsFromTestCase(ApprovalTransport),
                 ])
 
             def _junction(self):
@@ -299,7 +482,7 @@ class WorkflowGate(unittest.TestCase):
             suites.append(loader.loadTestsFromTestCase(Other))
             return unittest.TestSuite(suites)
 
-        def run_script(suite, *, webp_ok=True, os_name="posix"):
+        def run_script(suite, *, webp_ok=True, ssh_keygen_ok=True, os_name="posix"):
             real_unittest = unittest
             fake_loader = types.SimpleNamespace(discover=lambda _path: suite)
             runner_err = io.StringIO()
@@ -312,8 +495,10 @@ class WorkflowGate(unittest.TestCase):
             fake_features.check.return_value = webp_ok
             fake_pil = types.SimpleNamespace(Image=types.SimpleNamespace(__version__="12.1.1"), features=fake_features)
             fake_sys = types.SimpleNamespace(flags=types.SimpleNamespace(isolated=1, utf8_mode=1))
+            fake_shutil = types.SimpleNamespace(which=lambda name: "/usr/bin/ssh-keygen" if ssh_keygen_ok else None)
             modules = {
                 "sys": fake_sys,
+                "shutil": fake_shutil,
                 "unittest": fake_unittest,
                 "bs4": types.SimpleNamespace(__version__="4.14.3"),
                 "httpx": types.SimpleNamespace(__version__="0.28.1"),
@@ -325,40 +510,46 @@ class WorkflowGate(unittest.TestCase):
             return buf.getvalue()
 
         # 1. Normal tests all pass (Windows, 0 skips) -> PASS (exit 0).
-        out_win = run_script(build_suite(total_other=91, skip_junction=False), os_name="nt")
-        self.assertIn("OFFLINE_TESTS_PASS total=118 skipped=[]", out_win)
+        out_win = run_script(build_suite(total_other=104, skip_junction=False), os_name="nt")
+        self.assertIn("OFFLINE_TESTS_PASS total=158 skipped=[]", out_win)
 
         with self.assertRaisesRegex(SystemExit, "Missing expected offline"):
-            run_script(build_suite(total_other=92, e2e_count=19), os_name="nt")
+            run_script(build_suite(total_other=105, e2e_count=19), os_name="nt")
+        with self.assertRaisesRegex(SystemExit, "Missing expected offline"):
+            run_script(build_suite(total_other=105, approval_count=19), os_name="nt")
+        with self.assertRaisesRegex(SystemExit, "Missing expected offline"):
+            run_script(build_suite(total_other=105, transport_count=6), os_name="nt")
+        with self.assertRaisesRegex(SystemExit, "ssh-keygen"):
+            run_script(build_suite(total_other=104), ssh_keygen_ok=False, os_name="nt")
         with self.assertRaises(SystemExit):
-            run_script(build_suite(total_other=90), os_name="nt")
+            run_script(build_suite(total_other=103), os_name="nt")
 
         # 2. expectedFailure wrapping an actually failing test -> FAIL (non-zero).
         with self.assertRaisesRegex(SystemExit, "Unexpected expectedFailures"):
-            run_script(build_suite(total_other=91, expected_failure=True), os_name="nt")
+            run_script(build_suite(total_other=104, expected_failure=True), os_name="nt")
 
         # 3. unexpectedSuccess -> FAIL (non-zero).
         with self.assertRaises(SystemExit) as cm:
-            run_script(build_suite(total_other=91, unexpected_success=True), os_name="nt")
+            run_script(build_suite(total_other=104, unexpected_success=True), os_name="nt")
         self.assertNotEqual(cm.exception.code, 0)
 
         # 4. Simulated Linux with ONLY allowed Windows junction test skipped -> PASS (exit 0).
-        out_linux = run_script(build_suite(total_other=91, skip_junction=True), os_name="posix")
-        self.assertIn("OFFLINE_TESTS_PASS total=118 skipped=['test_sync_guards.Isolated.test_junction']", out_linux)
+        out_linux = run_script(build_suite(total_other=104, skip_junction=True), os_name="posix")
+        self.assertIn("OFFLINE_TESTS_PASS total=158 skipped=['test_sync_guards.Isolated.test_junction']", out_linux)
 
         # 5. Simulated Linux with BOTH valid junction skip AND expectedFailure -> FAIL (non-zero).
         with self.assertRaisesRegex(SystemExit, "Unexpected expectedFailures"):
-            run_script(build_suite(total_other=91, skip_junction=True, expected_failure=True), os_name="posix")
+            run_script(build_suite(total_other=104, skip_junction=True, expected_failure=True), os_name="posix")
 
         # 6. Original failure paths remain blocked.
         with self.assertRaisesRegex(SystemExit, "WebP"):
-            run_script(build_suite(total_other=91, skip_junction=True), webp_ok=False, os_name="posix")
+            run_script(build_suite(total_other=104, skip_junction=True), webp_ok=False, os_name="posix")
         with self.assertRaisesRegex(SystemExit, "Unexpected skipped"):
-            run_script(build_suite(total_other=91, skip_junction=True, skip_offline=True), os_name="posix")
+            run_script(build_suite(total_other=104, skip_junction=True, skip_offline=True), os_name="posix")
         with self.assertRaisesRegex(SystemExit, "Unexpected skipped"):
-            run_script(build_suite(total_other=91, skip_junction=True), os_name="nt")
+            run_script(build_suite(total_other=104, skip_junction=True), os_name="nt")
         with self.assertRaisesRegex(SystemExit, "Missing expected offline"):
-            run_script(build_suite(total_other=108, skip_junction=True, include_offline=False), os_name="posix")
+            run_script(build_suite(total_other=126, skip_junction=True, include_offline=False), os_name="posix")
         with self.assertRaises(SystemExit) as cm_low:
             run_script(build_suite(total_other=70, skip_junction=False), os_name="nt")
         self.assertNotEqual(cm_low.exception.code, 0)
@@ -374,7 +565,8 @@ class IsolatedGitGate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
             def git(*args, body=b""):
-                return subprocess.check_output(["git", *args], cwd=folder, env=env, input=body).decode().strip()
+                return subprocess.check_output(["git", *args], cwd=folder, env=dict(env, GIT_TERMINAL_PROMPT="0"),
+                                               input=body, timeout=60).decode().strip()
 
             git("init", "--bare", "--quiet")
             def tree(content):
@@ -390,8 +582,14 @@ class IsolatedGitGate(unittest.TestCase):
                 return git("mktree", body="".join(lines).encode())
 
             def fixture(label, parents=(), policy=Path(guard.__file__).read_bytes(), extra=None):
-                content = {"scripts": {"catalog_guard.py": policy},
-                           "src": {"data": {"cars.json": guard.encoded(data)}}}
+                content = {
+                    "scripts": {
+                        "catalog_guard.py": policy,
+                        "approval_policy.json": Path(guard.APPROVAL_POLICY_PATH).read_bytes(),
+                        "trusted_approvers.pub": Path(guard.APPROVAL_PUBKEYS_PATH).read_bytes(),
+                    },
+                    "src": {"data": {"cars.json": guard.encoded(data)}},
+                }
                 for path, blob in (extra or {}).items():
                     *dirs, name = path.split("/")
                     dest = content
@@ -407,7 +605,7 @@ class IsolatedGitGate(unittest.TestCase):
             def gate(base, head):
                 return subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-"], cwd=folder,
                                       env=dict(env, BASE_SHA=base, TARGET_SHA=head),
-                                      input=program, capture_output=True)
+                                      input=program, capture_output=True, timeout=360)
 
             base = fixture("base")
             head = fixture("head", [base])
@@ -492,6 +690,7 @@ class Differences(unittest.TestCase):
             # Resolve only the reference via Git. Read the candidate from the temporary copy.
             result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", guard.__file__, "compare",
                                      guard.INITIAL, "--json"], cwd=root, capture_output=True,
+                                    stdin=subprocess.DEVNULL, timeout=300,
                                     env={**os.environ, "GIT_DIR": guard.git("rev-parse", "--absolute-git-dir").decode().strip()})
             self.assertEqual(result.returncode, 1, result.stderr)
             report = json.loads(result.stdout)
@@ -770,14 +969,81 @@ class Baseline(unittest.TestCase):
 
     def test_private_and_unsafe_names(self):
         self.assertTrue(backup.allowed("scripts/requirements-test.txt"))
+        self.assertTrue(backup.allowed("scripts/approval_policy.json"))
+        self.assertTrue(backup.allowed("scripts/trusted_approvers.pub"))
         for name in ("inbox/1.csv", ".env", ".git/config", "private.key", ".edgeone/token",
                      "public/images/cars/a.csv", "src/data/private.json", "scripts/private.zip",
-                     "requirements.txt", "scripts/requirements-extra.txt"):
+                     "requirements.txt", "scripts/requirements-extra.txt", "scripts/approver.key"):
             self.assertFalse(backup.allowed(name))
         for name in ("../README.md", "/README.md", "C:/README.md", "src/../README.md",
                      "src\\..\\README.md", "NUL", "public/images/cars/a.webp:extra"):
             with self.assertRaises(ValueError):
                 backup.allowed(name)
+
+    def test_backup_and_restore_includes_approval_policy_and_pubkeys(self):
+        policy_bytes = Path(guard.APPROVAL_POLICY_PATH).read_bytes()
+        pubkeys_bytes = Path(guard.APPROVAL_PUBKEYS_PATH).read_bytes()
+        base_files = backup.source(guard.INITIAL)
+        base_files["scripts/requirements-test.txt"] = Path("scripts/requirements-test.txt").read_bytes()
+        base_files[guard.APPROVAL_POLICY_PATH] = policy_bytes
+        base_files[guard.APPROVAL_PUBKEYS_PATH] = pubkeys_bytes
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = root / "bare.git"
+            out = root / "backups"
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env["GIT_DIR"] = str(repo)
+            repo.mkdir()
+            env["GIT_TERMINAL_PROMPT"] = "0"
+            subprocess.check_output(["git", "init", "--bare", "--quiet"], cwd=repo, env=env,
+                                    stdin=subprocess.DEVNULL, timeout=60)
+
+            def git_cmd(*args, body=b""):
+                return subprocess.check_output(["git", *args], cwd=repo, env=dict(env, GIT_TERMINAL_PROMPT="0"),
+                                               input=body, timeout=60).decode().strip()
+
+            def build_tree(node):
+                rows = []
+                for name, val in sorted(node.items()):
+                    if isinstance(val, dict):
+                        oid = build_tree(val)
+                        rows.append(f"040000 tree {oid}\t{name}\n")
+                    else:
+                        oid = git_cmd("hash-object", "-w", "--stdin", body=val)
+                        rows.append(f"100644 blob {oid}\t{name}\n")
+                return git_cmd("mktree", body="".join(rows).encode())
+
+            nested = {}
+            for path_str, content in base_files.items():
+                *dirs, leaf = path_str.split("/")
+                cur = nested
+                for part in dirs:
+                    cur = cur.setdefault(part, {})
+                cur[leaf] = content
+            tree_oid = build_tree(nested)
+            who = "Fixture <fixture@example.invalid> 1700000000 +0000"
+            rev = git_cmd(
+                "hash-object", "-t", "commit", "-w", "--stdin",
+                body=f"tree {tree_oid}\nauthor {who}\ncommitter {who}\n\nwith approval files\n".encode(),
+            )
+            worker = (
+                "import sys, zipfile; from pathlib import Path; "
+                "sys.path.insert(0, 'scripts'); "
+                "import backup_catalog as b, catalog_guard as g; "
+                "rev, out = sys.argv[1], Path(sys.argv[2]); "
+                "arc = b.create(out, rev); "
+                "zf = zipfile.ZipFile(arc / 'source.zip'); "
+                "assert g.APPROVAL_POLICY_PATH in zf.namelist(); "
+                "assert g.APPROVAL_PUBKEYS_PATH in zf.namelist(); "
+                "assert zf.read(g.APPROVAL_POLICY_PATH) == Path(g.APPROVAL_POLICY_PATH).read_bytes(); "
+                "assert zf.read(g.APPROVAL_PUBKEYS_PATH) == Path(g.APPROVAL_PUBKEYS_PATH).read_bytes(); "
+                "zf.close(); b.rehearse(arc, rev)"
+            )
+            res = subprocess.run(
+                [sys.executable, "-I", "-B", "-X", "utf8", "-c", worker, rev, str(out)],
+                env=env, capture_output=True, check=True, stdin=subprocess.DEVNULL, timeout=300,
+            )
+            self.assertIn(b"RESTORE_PASS", res.stdout)
 
     @contextlib.contextmanager
     def _lockfile_repo(self):
@@ -792,7 +1058,8 @@ class Baseline(unittest.TestCase):
             env = dict(os.environ, GIT_DIR=str(repo))
 
             def git_cmd(*args, body=b""):
-                return subprocess.check_output(["git", *args], cwd=repo, env=env, input=body).decode().strip()
+                return subprocess.check_output(["git", *args], cwd=repo, env=dict(env, GIT_TERMINAL_PROMPT="0"),
+                                               input=body, timeout=60).decode().strip()
 
             repo.mkdir()
             git_cmd("init", "--bare", "--quiet")
@@ -843,6 +1110,7 @@ class Baseline(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, "-I", "-B", "-X", "utf8", "-c", worker, rev, str(out)],
             env=dict(os.environ, GIT_DIR=str(repo)), capture_output=True, check=True,
+            stdin=subprocess.DEVNULL, timeout=300,
         )
         return result.stdout
 
@@ -856,8 +1124,10 @@ class Baseline(unittest.TestCase):
                  "('GIT_DIR', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0')]))")
 
         def observe():
-            inherited = subprocess.check_output([sys.executable, "-I", "-B", "-X", "utf8", "-c", probe])
-            git = subprocess.run(["git", "rev-parse", "--git-dir"], capture_output=True)
+            inherited = subprocess.check_output([sys.executable, "-I", "-B", "-X", "utf8", "-c", probe],
+                                                stdin=subprocess.DEVNULL, timeout=60)
+            git = subprocess.run(["git", "rev-parse", "--git-dir"], capture_output=True,
+                                 env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), stdin=subprocess.DEVNULL, timeout=60)
             return json.loads(inherited), git.returncode, git.stdout, git.stderr
 
         original = os.environ.get("GIT_DIR")
@@ -895,7 +1165,7 @@ class Baseline(unittest.TestCase):
                         env["GIT_DIR"] = original
                     res = subprocess.run(
                         [sys.executable, "-I", "-B", "-X", "utf8", "-c", script, str(repo), rev, str(out)],
-                        env=env, capture_output=True, encoding="utf8",
+                        env=env, capture_output=True, encoding="utf8", stdin=subprocess.DEVNULL, timeout=420,
                     )
                     self.assertEqual(res.returncode, 0, res.stderr)
                     self.assertIn(f"GIT_ENV_SUBPROCESS_OK {original!r} ", res.stdout)
@@ -945,3 +1215,1246 @@ class Baseline(unittest.TestCase):
                     stream.writestr(info, b"evil")
                 with self.assertRaises(ValueError):
                     backup.extract(archive, Path(folder), {"README.md": b"good"})
+
+
+class TrustedApprovalPolicyAndParsing(unittest.TestCase):
+    def test_formal_policy_and_empty_pubkeys_files_valid(self):
+        policy_bytes = Path(guard.APPROVAL_POLICY_PATH).read_bytes()
+        pubkeys_bytes = Path(guard.APPROVAL_PUBKEYS_PATH).read_bytes()
+        policy = guard.parse_approval_policy(policy_bytes)
+        signers = guard.parse_allowed_signers(pubkeys_bytes, policy)
+        self.assertEqual(policy["policyVersion"], 1)
+        self.assertEqual(policy["signatureNamespace"], "safecar-atlas-catalog-approval")
+        self.assertEqual(set(policy["approvers"]), set(signers))
+        guard.validate_registry(policy_bytes, pubkeys_bytes)
+        empty_policy, empty_signers = guard.validate_registry(*empty_registry())
+        self.assertEqual(empty_policy["approvers"], {})
+        self.assertEqual(empty_signers, {})
+        self.assertTrue(guard.CORE_NEVER_APPROVABLE.issubset(set(policy["neverApprovableBlockCodes"])))
+        self.assertNotIn("testMode", policy)
+        self.assertNotIn("bypass", policy)
+
+    def test_scope_and_registry_contract(self):
+        raw, keys = empty_registry()
+        policy, _ = guard.validate_registry(raw, keys)
+        self.assertEqual(set(policy["scopes"]), {guard.CORRECTION, guard.MIGRATION})
+        for name, fields in guard.SCOPE_FIELDS.items():
+            self.assertEqual(set(map(tuple, policy["scopes"][name]["allowedCarFieldPaths"])), set(fields))
+        for mutate in (
+            lambda p: p["scopes"].update({"data-rollback": p["scopes"][guard.CORRECTION]}),
+            lambda p: p["approvers"].update({"reviewer": ["data-rollback"]}),
+            lambda p: p["scopes"][guard.MIGRATION]["allowedCarFieldPaths"].append(["hardware", "market"]),
+            lambda p: p["scopes"][guard.MIGRATION]["allowedCarFieldPaths"].append(["groupAdvice", "consensusLevel"]),
+            lambda p: p["scopes"][guard.CORRECTION]["allowedCarFieldPaths"].append(["hardware", "airbags", "*"]),
+        ):
+            obj = copy.deepcopy(policy)
+            mutate(obj)
+            with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_POLICY_INVALID"):
+                guard.parse_approval_policy(guard.encoded(obj))
+
+    def test_typed_fields_and_diff_boundaries(self):
+        for a, b in (({}, {"k": None}), ({"k": None}, {"k": False}), ({"k": False}, {"k": 0}), ({"k": 0}, {})):
+            self.assertEqual(len(list(guard._walk_struct_diff(a, b))), 1)
+        for path, value in ((["safetyTags"], [{}]), (["groupAdvice", "highlights"], [False]),
+                            (["hardware", "airbags", "note"], []), (["hardware", "airbags", "center"], 0),
+                            (["hardware", "airbags", "baseCount"], True)):
+            with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                guard._check_field_values(guard.CORRECTION, {"path": path, "after": value})
+
+    def test_policy_validation_rejects_tampering(self):
+        base_policy = json.loads(Path(guard.APPROVAL_POLICY_PATH).read_text(encoding="utf8"))
+
+        def assert_bad(mutator_or_raw):
+            if isinstance(mutator_or_raw, bytes):
+                raw = mutator_or_raw
+            else:
+                obj = copy.deepcopy(base_policy)
+                mutator_or_raw(obj)
+                raw = json.dumps(obj).encode("utf8")
+            with self.assertRaises(guard.ApprovalError) as cm:
+                guard.parse_approval_policy(raw)
+            self.assertEqual(cm.exception.code, "APPROVAL_POLICY_INVALID")
+
+        assert_bad(b"")
+        assert_bad(b'{"policyVersion": 1, "policyVersion": 1}')
+        assert_bad(b'{"policyVersion": NaN}')
+        assert_bad(lambda o: o.update({"testMode": True}))
+        assert_bad(lambda o: o.update({"policyVersion": 2}))
+        assert_bad(lambda o: o.update({"signatureNamespace": "other-namespace"}))
+        assert_bad(lambda o: o.update({"policyVersion": True}))
+        assert_bad(lambda o: o.update({"maxTtlHours": 169}))
+        assert_bad(lambda o: o.update({"maxBundleBytes": 50000}))
+        assert_bad(lambda o: o.update({"allowedKeyTypes": ["ssh-rsa"]}))
+        assert_bad(lambda o: o.update({"requiredFileMode": "100755"}))
+        assert_bad(lambda o: o["scopes"]["verified-safety-correction"]["allowedBlockCodes"].append("REPORT_REMOVED"))
+        assert_bad(lambda o: o["scopes"]["verified-safety-correction"]["allowedBlockCodes"].append("*"))
+        assert_bad(lambda o: o["scopes"]["verified-safety-correction"]["allowedInfoCodes"].append("*"))
+        assert_bad(lambda o: o["scopes"]["verified-safety-correction"]["allowedCarFieldPaths"].append(["crashTests"]))
+        assert_bad(lambda o: o["scopes"]["verified-safety-correction"]["allowedCarFieldPaths"].append(["*"]))
+        assert_bad(lambda o: o["scopes"]["verified-safety-correction"]["allowedCarFieldPaths"].append(["hardware.airbags"]))
+        assert_bad(lambda o: o["scopes"]["verified-safety-correction"]["allowedCatalogMetadata"].append("disclaimer"))
+        assert_bad(lambda o: o["approvers"].update({"bad@email.com": ["verified-safety-correction"]}))
+        assert_bad(lambda o: o["approvers"].update({"approver-1": ["nonexistent-scope"]}))
+
+    def test_pubkeys_validation_distinguishes_invalid_empty_untrusted(self):
+        policy = guard.parse_approval_policy(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
+        valid_wire = guard.ED25519_WIRE_PREFIX + b"\x11" * 32
+        valid_b64 = base64.b64encode(valid_wire).decode("ascii")
+        ns_opt = f'namespaces="{policy["signatureNamespace"]}"'
+        good_line = f"approver-k1 {ns_opt} ssh-ed25519 {valid_b64}"
+        self.assertEqual(guard.parse_allowed_signers(b"# comment only\n\n", policy), {})
+        self.assertEqual(guard.parse_allowed_signers((good_line + "\n").encode("utf8"), policy),
+                         {"approver-k1": good_line})
+
+        for bad in (
+            (good_line + " user@example.com\n").encode("utf8"),
+            f'approver-k1 namespaces="other-ns" ssh-ed25519 {valid_b64}\n'.encode("utf8"),
+            f"approver-k1 {ns_opt} ssh-rsa {valid_b64}\n".encode("utf8"),
+            f"bad@email {ns_opt} ssh-ed25519 {valid_b64}\n".encode("utf8"),
+            f"* {ns_opt} ssh-ed25519 {valid_b64}\n".encode("utf8"),
+            f"approver-k1 {ns_opt} ssh-ed25519 not-base64!!!\n".encode("utf8"),
+            f"approver-k1 {ns_opt} ssh-ed25519 {base64.b64encode(b'short').decode()}\n".encode("utf8"),
+            f"approver-k1\t{ns_opt} ssh-ed25519 {valid_b64}\n".encode("utf8"),
+            (good_line + "\n" + good_line + "\n").encode("utf8"),
+            (good_line + "\n" + good_line.replace("approver-k1", "approver-k2") + "\n").encode("utf8"),
+            b"\xff\xfe",
+        ):
+            with self.subTest(bad=bad[:40]), self.assertRaises(guard.ApprovalError) as cm:
+                guard.parse_allowed_signers(bad, policy)
+            self.assertEqual(cm.exception.code, "APPROVAL_PUBKEYS_INVALID")
+
+    def test_bundle_and_payload_input_hardening(self):
+        policy_obj = json.loads(Path(guard.APPROVAL_POLICY_PATH).read_text(encoding="utf8"))
+        policy_obj["approvers"] = {"approver-k1": ["verified-safety-correction"]}
+        policy_bytes = guard.encoded(policy_obj)
+        valid_wire = guard.ED25519_WIRE_PREFIX + b"\x22" * 32
+        pubkeys_bytes = (
+            f'approver-k1 namespaces="{policy_obj["signatureNamespace"]}" '
+            f'ssh-ed25519 {base64.b64encode(valid_wire).decode("ascii")}\n'
+        ).encode("utf8")
+        files = guard.git_files(guard.INITIAL, guard.CATALOG, guard.IMAGES)
+        old = guard.snapshot(files, guard.INITIAL)
+        data = json.loads(files[guard.CATALOG])
+        data["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
+        new_files = dict(files)
+        new_files[guard.CATALOG] = guard.encoded(data)
+        new = guard.snapshot(new_files, "a" * 40)
+        modes = {p: "100644" for p in files}
+        changes = guard.compare(old, new)
+        now = datetime(2026, 12, 13, 12, 0, 0, tzinfo=timezone.utc)
+        payload, _ = guard.build_approval_payload(
+            old, new, modes, modes, policy_bytes,
+            approver_id="approver-k1", scope_name="verified-safety-correction",
+            reason="fix verified airbag count",
+            evidence_refs=[{"type": "official-source", "ref": "https://example.com/spec", "summary": "spec"}],
+            ttl_hours=24, now=now,
+        )
+        fake_sig = b"-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n"
+
+        def verify_raw(raw_bundle, expected_code):
+            with self.assertRaises(guard.ApprovalError) as cm:
+                guard.verify_approval(old, new, modes, modes, changes,
+                                      policy_bytes=policy_bytes, pubkeys_bytes=pubkeys_bytes,
+                                      bundle_raw=raw_bundle, now=now)
+            self.assertEqual(cm.exception.code, expected_code)
+
+        verify_raw(None, "APPROVAL_MISSING")
+        verify_raw(b"   ", "APPROVAL_MISSING")
+        verify_raw(b"x" * (policy_obj["maxBundleBytes"] + 1), "APPROVAL_EXCEEDS_MAX_SIZE")
+        verify_raw(b'{"bundleVersion":1,"bundleVersion":1,"payloadBase64":"QQ==","signatureBase64":"QQ=="}',
+                   "APPROVAL_FORMAT_ERROR")
+        verify_raw(b'{"bundleVersion":1,"payloadBase64":"QQ==","signatureBase64":"QQ=="} trailing',
+                   "APPROVAL_FORMAT_ERROR")
+        verify_raw(b'{"bundleVersion":true,"payloadBase64":"QQ==","signatureBase64":"QQ=="}',
+                   "APPROVAL_FORMAT_ERROR")
+        verify_raw(b'{"bundleVersion":1,"payloadBase64":"QQ==","signatureBase64":"QQ==","extra":1}',
+                   "APPROVAL_FORMAT_ERROR")
+        verify_raw(b'{"bundleVersion":1,"payloadBase64":"!!!","signatureBase64":"QQ=="}',
+                   "APPROVAL_FORMAT_ERROR")
+
+        def bundle_of(p_bytes, s_bytes=fake_sig):
+            return guard.encoded({
+                "bundleVersion": 1,
+                "payloadBase64": base64.b64encode(p_bytes).decode("ascii"),
+                "signatureBase64": base64.b64encode(s_bytes).decode("ascii"),
+            })
+
+        # Non-canonical signed bytes (whitespace) must be rejected before signature check.
+        verify_raw(bundle_of(json.dumps(payload, indent=2).encode("utf8")), "APPROVAL_FORMAT_ERROR")
+        verify_raw(bundle_of(guard.encoded(payload), fake_sig + b"trailing"), "APPROVAL_FORMAT_ERROR")
+        verify_raw(bundle_of(b'{"a":NaN}'), "APPROVAL_FORMAT_ERROR")
+
+        for mut, expected in (
+            (lambda p: p.update({"extraKey": 1}), "APPROVAL_FORMAT_ERROR"),
+            (lambda p: p.update({"issuedAt": "2026-02-30T00:00:00Z"}), "APPROVAL_FORMAT_ERROR"),
+            (lambda p: p.update({"expiresAt": p["issuedAt"]}), "APPROVAL_FORMAT_ERROR"),
+            (lambda p: p.update({"expiresAt": "2027-01-01T00:00:00Z"}), "APPROVAL_TTL_EXCEEDED"),
+            (lambda p: p.update({"issuedAt": "2026-12-13T12:10:00Z"}), "APPROVAL_FUTURE_ISSUED"),
+            (lambda p: p.update({"blockingDiffCount": 99}), "APPROVAL_FORMAT_ERROR"),
+            (lambda p: p.update({"reason": "bad\nline"}), "APPROVAL_FORMAT_ERROR"),
+            (lambda p: p.update({"evidenceRefs": []}), "APPROVAL_FORMAT_ERROR"),
+        ):
+            bad_p = copy.deepcopy(payload)
+            mut(bad_p)
+            verify_raw(bundle_of(guard.encoded(bad_p)), expected)
+
+    def test_structural_diff_catches_nested_parent_and_boundary_attacks(self):
+        policy = guard.parse_approval_policy(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
+        files = guard.git_files(guard.INITIAL, guard.CATALOG, guard.IMAGES)
+        old = guard.snapshot(files, guard.INITIAL)
+        modes = {p: "100644" for p in files}
+
+        # 1. Exact field-boundary check: 'hardware.airbagsEvil.x' must NOT match ['hardware', 'airbags', '*'].
+        self.assertFalse(guard._match_path_pattern(["hardware", "airbagsEvil", "x"], [["hardware", "airbags", "*"]]))
+        self.assertFalse(guard._match_path_pattern(["hardware", "airbags"], [["hardware", "airbags", "*"]]))
+        self.assertFalse(guard._match_path_pattern(["hardware", "airbags", "a", "b"], [["hardware", "airbags", "*"]]))
+        path = ["hardware", "airbags", "baseCount"]
+        self.assertFalse(guard._match_path_pattern(path, [["hardware", "airbags", "*"]]))
+        self.assertTrue(guard._match_path_pattern(path, [path]))
+
+        # 2. Parent replacement (batterySafety dict -> None) disallowed in stage03-unknown-migration.
+        data = json.loads(files[guard.CATALOG])
+        ev_car = next(c for c in data["cars"] if c["hardware"]["batterySafety"] is not None)
+        ev_car["hardware"]["batterySafety"] = None
+        new_files = dict(files)
+        new_files[guard.CATALOG] = guard.encoded(data)
+        new = guard.snapshot(new_files, "b" * 40)
+        sdiffs = guard.structural_business_diffs(old, new, modes, modes)
+        paths = [tuple(d["path"]) for d in sdiffs if d["kind"] == "car_field"]
+        self.assertIn(("hardware", "batterySafety"), paths)
+        self.assertIn(("hardware", "batterySafety", "chemistry"), paths)
+        with self.assertRaises(guard.ApprovalError) as cm:
+            guard.check_scope_authorization(policy, "stage03-unknown-migration", guard.compare(old, new),
+                                            sdiffs, [ev_car["id"]])
+        self.assertEqual(cm.exception.code, "APPROVAL_DISALLOWED_CHANGE")
+
+        # 3. Nested dict smuggled under hardware.airbags leaf rejected by depth check.
+        data2 = json.loads(files[guard.CATALOG])
+        data2["cars"][0]["hardware"]["airbags"]["smuggled"] = {"nested": True}
+        new_files2 = dict(files)
+        new_files2[guard.CATALOG] = guard.encoded(data2)
+        new2 = guard.snapshot(new_files2, "c" * 40)
+        sdiffs2 = guard.structural_business_diffs(old, new2, modes, modes)
+        self.assertIn(("hardware", "airbags", "smuggled", "nested"),
+                      [tuple(d["path"]) for d in sdiffs2 if d["kind"] == "car_field"])
+        with self.assertRaises(guard.ApprovalError) as cm2:
+            guard.check_scope_authorization(policy, "verified-safety-correction", guard.compare(old, new2),
+                                            sdiffs2, [data2["cars"][0]["id"]])
+        self.assertEqual(cm2.exception.code, "APPROVAL_DISALLOWED_CHANGE")
+
+        # 4. Metadata semantic validation rejects bad date, unauthorized disclaimer, and approved flag.
+        for bad_meta in ({"updatedAt": "2026-02-30"}, {"updatedAt": "not-a-date"},
+                         {"disclaimer": "changed"}, {"approved": True}):
+            data3 = json.loads(files[guard.CATALOG])
+            data3.update(bad_meta)
+            nf3 = dict(files)
+            nf3[guard.CATALOG] = guard.encoded(data3)
+            n3 = guard.snapshot(nf3, "d" * 40)
+            with self.subTest(bad_meta=bad_meta), self.assertRaises(guard.ApprovalError) as cm3:
+                guard.check_scope_authorization(policy, "verified-safety-correction", guard.compare(old, n3),
+                                                guard.structural_business_diffs(old, n3, modes, modes), [])
+            self.assertEqual(cm3.exception.code, "APPROVAL_DISALLOWED_CHANGE")
+
+
+class TrustedApprovalEndToEnd(unittest.TestCase):
+    """Real OpenSSH ssh-keygen + real bare Git repository approval tests (never skipped)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ssh_keygen = guard.find_ssh_keygen()
+        cls.base_files = guard.git_files(guard.INITIAL, guard.CATALOG, guard.IMAGES)
+        cls.base_catalog = json.loads(cls.base_files[guard.CATALOG])
+        import textwrap
+        code = Path(WorkflowGate.workflow).read_text(encoding="utf8").split("<<'PY'\n", 1)[1]
+        cls.gate_program = textwrap.dedent(code.split("\n          PY\n", 1)[0]).encode("utf8")
+        cls.guard_source = Path(guard.__file__).read_bytes()
+
+    def _gen_temp_key(self, folder: Path, name: str = "approver") -> tuple[Path, str]:
+        key_dir = Path(tempfile.mkdtemp(prefix=f"key-{name}-", dir=folder))
+        key_path = key_dir / "id_ed25519"
+        subprocess.run(
+            [self.ssh_keygen, "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", str(key_path)],
+            stdin=subprocess.DEVNULL, check=True, capture_output=True,
+            env=guard._minimal_subprocess_env(), timeout=30,
+        )
+        pub_parts = (key_dir / "id_ed25519.pub").read_text(encoding="ascii").strip().split()
+        self.assertEqual(pub_parts[0], "ssh-ed25519")
+        return key_path, pub_parts[1]
+
+    def _sign_payload(self, key_path: Path, payload_file: Path, namespace: str) -> Path:
+        # Always sign inside a fresh exclusive directory so .sig can never collide or prompt to overwrite.
+        sign_dir = Path(tempfile.mkdtemp(prefix="sign-", dir=payload_file.parent))
+        isolated_payload = sign_dir / "payload.json"
+        with isolated_payload.open("xb") as f:
+            f.write(payload_file.read_bytes())
+        sig_path = Path(str(isolated_payload) + ".sig")
+        self.assertFalse(sig_path.exists())
+        subprocess.run(
+            [self.ssh_keygen, "-Y", "sign", "-f", str(key_path), "-n", namespace, str(isolated_payload)],
+            stdin=subprocess.DEVNULL, check=True, capture_output=True,
+            env=guard._minimal_subprocess_env(), timeout=30,
+        )
+        self.assertTrue(sig_path.is_file())
+        return sig_path
+
+    @contextlib.contextmanager
+    def _bare_repo(self, policy_bytes: bytes, pubkeys_bytes: bytes):
+        with tempfile.TemporaryDirectory(prefix="safecar-e2e-") as tmp:
+            root = Path(tmp)
+            repo = root / "bare.git"
+            repo.mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env["GIT_DIR"] = str(repo)
+            env["GIT_TERMINAL_PROMPT"] = "0"
+            subprocess.check_output(
+                ["git", "init", "--bare", "--quiet"],
+                cwd=repo, env=env, stdin=subprocess.DEVNULL, timeout=60,
+            )
+
+            def git_cmd(*args, body=None):
+                kwargs = {"cwd": repo, "env": env, "timeout": 60}
+                if body is None:
+                    kwargs["stdin"] = subprocess.DEVNULL
+                else:
+                    kwargs["input"] = body
+                return subprocess.check_output(["git", *args], **kwargs).decode().strip()
+
+            blob_cache: dict[tuple[str, str], str] = {}
+            tree_cache: dict[tuple, str] = {}
+
+            def hash_blob(blob: bytes) -> str:
+                key = ("blob", guard.digest(blob))
+                oid = blob_cache.get(key)
+                if oid is None:
+                    oid = git_cmd("hash-object", "-w", "--stdin", body=blob)
+                    blob_cache[key] = oid
+                return oid
+
+            def build_tree(node):
+                rows = []
+                sig = []
+                for name, val in sorted(node.items()):
+                    if isinstance(val, dict):
+                        oid = build_tree(val)
+                        rows.append(f"040000 tree {oid}\t{name}\n")
+                        sig.append(("t", name, oid))
+                    else:
+                        mode, blob = val if isinstance(val, tuple) else ("100644", val)
+                        oid = hash_blob(blob)
+                        rows.append(f"{mode} blob {oid}\t{name}\n")
+                        sig.append(("b", mode, name, oid))
+                tkey = tuple(sig)
+                toid = tree_cache.get(tkey)
+                if toid is None:
+                    toid = git_cmd("mktree", body="".join(rows).encode())
+                    tree_cache[tkey] = toid
+                return toid
+
+            def commit_tree(label, catalog_bytes, parents=(), *, extra=None, cat_mode="100644",
+                            p_bytes=policy_bytes, k_bytes=pubkeys_bytes, img_overrides=None):
+                files_map = dict(self.base_files)
+                files_map[guard.CATALOG] = (cat_mode, catalog_bytes)
+                for p, v in (img_overrides or {}).items():
+                    if v is None:
+                        files_map.pop(p, None)
+                    else:
+                        files_map[p] = v
+                files_map["scripts/catalog_guard.py"] = self.guard_source
+                files_map[guard.APPROVAL_POLICY_PATH] = p_bytes
+                files_map[guard.APPROVAL_PUBKEYS_PATH] = k_bytes
+                for p, v in (extra or {}).items():
+                    files_map[p] = v
+                nested = {}
+                for path_str, val in files_map.items():
+                    *dirs, leaf = path_str.split("/")
+                    cur = nested
+                    for part in dirs:
+                        cur = cur.setdefault(part, {})
+                    cur[leaf] = val
+                tree_oid = build_tree(nested)
+                who = "Fixture <fixture@example.invalid> 1700000000 +0000"
+                header = f"tree {tree_oid}\n" + "".join(f"parent {p}\n" for p in parents)
+                return git_cmd(
+                    "hash-object", "-t", "commit", "-w", "--stdin",
+                    body=f"{header}author {who}\ncommitter {who}\n\n{label}\n".encode(),
+                )
+
+            def run_gate(base_sha, head_sha, bundle_str="", *, transport=None):
+                run_env = dict(env, BASE_SHA=base_sha, TARGET_SHA=head_sha)
+                if transport is not None:
+                    run_env["CATALOG_APPROVAL_BUNDLE"] = transport
+                elif bundle_str:
+                    run_env["CATALOG_APPROVAL_BUNDLE"] = base64.b64encode(bundle_str.encode("utf8")).decode("ascii")
+                else:
+                    run_env.pop("CATALOG_APPROVAL_BUNDLE", None)
+                return subprocess.run(
+                    [sys.executable, "-I", "-B", "-X", "utf8", "-"],
+                    cwd=repo, env=run_env, input=self.gate_program, capture_output=True, timeout=360,
+                )
+
+            yield root, repo, env, commit_tree, run_gate
+
+    def _make_policy_and_keys(self, tmp_dir: Path, approver_id="approver-test-k1",
+                              scopes=("verified-safety-correction", "stage03-unknown-migration")):
+        key_path, pub_b64 = self._gen_temp_key(tmp_dir, approver_id)
+        policy = json.loads(Path(guard.APPROVAL_POLICY_PATH).read_text(encoding="utf8"))
+        policy["approvers"] = {approver_id: list(scopes)}
+        policy_bytes = guard.encoded(policy)
+        ns = policy["signatureNamespace"]
+        pubkeys_bytes = f'{approver_id} namespaces="{ns}" ssh-ed25519 {pub_b64}\n'.encode("utf8")
+        return key_path, policy, policy_bytes, pubkeys_bytes
+
+    def _cli_sign_and_bundle(self, root: Path, env: dict, base_sha: str, cand_sha: str,
+                             key_path: Path, approver_id: str, scope: str, name: str = "a1") -> bytes:
+        ev_file = root / f"{name}-evidence.json"
+        ev_file.write_text(json.dumps([
+            {"type": "official-source", "ref": "https://example.com/official-spec", "summary": "verified spec"}
+        ]), encoding="utf8")
+        out_dir = root / f"{name}-prep"
+        bundle_out = root / f"{name}-bundle.txt"
+        prep = subprocess.run(
+            [sys.executable, "-I", "-B", "-X", "utf8", guard.__file__, "prepare-approval",
+             base_sha, cand_sha, "--out-dir", str(out_dir), "--approver", approver_id,
+             "--scope", scope, "--reason", "Stage 03 verified safety correction",
+             "--evidence-file", str(ev_file), "--ttl-hours", "24"],
+            cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+        )
+        self.assertEqual(prep.returncode, 0, prep.stderr.decode("utf8", "replace"))
+        self.assertIn(b"APPROVAL_PREPARED", prep.stdout)
+        self.assertTrue((out_dir / "diff-manifest.json").is_file())
+        sig_file = self._sign_payload(key_path, out_dir / "approval-payload.json", "safecar-atlas-catalog-approval")
+        bun = subprocess.run(
+            [sys.executable, "-I", "-B", "-X", "utf8", guard.__file__, "bundle-approval",
+             "--payload", str(out_dir / "approval-payload.json"), "--sig", str(sig_file),
+             "--out", str(bundle_out), "--verify-base", base_sha, "--verify-candidate", cand_sha],
+            cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+        )
+        self.assertEqual(bun.returncode, 0, bun.stderr.decode("utf8", "replace"))
+        self.assertIn(b"LOCAL_APPROVAL_VERIFY_PASS", bun.stdout)
+        raw = bundle_out.read_bytes()
+        wire = Path(str(bundle_out) + ".b64").read_bytes()
+        self.assertEqual(wire, base64.b64encode(raw))
+        for value in (raw, wire):
+            self.assertNotIn(value, bun.stdout + bun.stderr)
+            self.assertIn(hashlib.sha256(value).hexdigest().encode(), bun.stdout)
+        return raw
+
+    def test_e2e_real_ssh_sign_pr_merge_and_main_merge_and_squash(self):
+        with tempfile.TemporaryDirectory(prefix="safecar-keys-") as kdir:
+            key_path, _policy, p_bytes, k_bytes = self._make_policy_and_keys(Path(kdir))
+            with self._bare_repo(p_bytes, k_bytes) as (root, _repo, env, commit_tree, run_gate):
+                base_sha = commit_tree("base", self.base_files[guard.CATALOG])
+                mod = copy.deepcopy(self.base_catalog)
+                mod["updatedAt"] = "2026-12-13"
+                mod["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
+                mod_bytes = guard.encoded(mod)
+                pr_head = commit_tree("pr-head", mod_bytes, parents=[base_sha])
+                synthetic_pr_merge = commit_tree("pr-merge", mod_bytes, parents=[base_sha, pr_head])
+                main_merge = commit_tree("main-merge", mod_bytes, parents=[base_sha, pr_head])
+                main_squash = commit_tree("main-squash", mod_bytes, parents=[base_sha])
+
+                # Without bundle -> BLOCKED.
+                no_bundle = run_gate(base_sha, synthetic_pr_merge)
+                self.assertNotEqual(no_bundle.returncode, 0)
+                self.assertIn(b"APPROVAL_MISSING", no_bundle.stdout)
+
+                bundle = self._cli_sign_and_bundle(
+                    root, env, base_sha, pr_head, key_path, "approver-test-k1", "verified-safety-correction"
+                )
+                bundle_str = bundle.decode("utf8")
+                # Same bundle passes synthetic PR merge, regular main merge, and main squash merge.
+                for label, target in (("pr_merge", synthetic_pr_merge),
+                                      ("main_merge", main_merge),
+                                      ("main_squash", main_squash)):
+                    with self.subTest(mode=label):
+                        res = run_gate(base_sha, target, bundle_str)
+                        self.assertEqual(res.returncode, 0, res.stderr.decode("utf8", "replace") + res.stdout.decode("utf8", "replace"))
+                        self.assertIn(b"PASS_APPROVED", res.stdout)
+                        self.assertNotIn(bundle, res.stdout)
+                        self.assertNotIn(bundle, res.stderr)
+                        self.assertNotIn(b"BEGIN SSH SIGNATURE", res.stdout)
+
+    def test_e2e_empty_formal_pubkeys_blocks_high_risk_allows_ordinary_pr(self):
+        p_bytes, k_bytes = empty_registry()
+        with self._bare_repo(p_bytes, k_bytes) as (_root, _repo, _env, commit_tree, run_gate):
+            base_sha = commit_tree("base", self.base_files[guard.CATALOG])
+            # 1. Ordinary low-risk PR passes even when stale/garbage bundle env is present.
+            low = copy.deepcopy(self.base_catalog)
+            unv = next(c for c in low["cars"] if c["verificationStatus"] == "unverified")
+            unv["keywords"].append("ordinary-pr-ok")
+            low_sha = commit_tree("low-risk", guard.encoded(low), parents=[base_sha])
+            res_low = run_gate(base_sha, low_sha, "stale-or-garbage-bundle")
+            self.assertEqual(res_low.returncode, 0, res_low.stderr)
+            self.assertIn(b"PASS", res_low.stdout)
+            self.assertIn(b"IGNORED_NO_BLOCKING_CHANGES", res_low.stdout)
+
+            # 2. High-risk change is BLOCKED with APPROVAL_NO_TRUSTED_APPROVERS (empty formal pubkey list).
+            high = copy.deepcopy(self.base_catalog)
+            high["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
+            high_sha = commit_tree("high-risk", guard.encoded(high), parents=[base_sha])
+            res_high = run_gate(base_sha, high_sha, '{"bundleVersion":1}')
+            self.assertNotEqual(res_high.returncode, 0)
+            self.assertIn(b"APPROVAL_NO_TRUSTED_APPROVERS", res_high.stdout)
+
+    def test_e2e_raw_git_blob_drift_invalidates_approval(self):
+        with tempfile.TemporaryDirectory(prefix="safecar-keys-") as kdir:
+            key_path, _policy, p_bytes, k_bytes = self._make_policy_and_keys(Path(kdir))
+            with self._bare_repo(p_bytes, k_bytes) as (root, _repo, env, commit_tree, run_gate):
+                base_sha = commit_tree("base", self.base_files[guard.CATALOG])
+                mod = copy.deepcopy(self.base_catalog)
+                mod["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
+                compact_bytes = guard.encoded(mod)
+                pretty_bytes = (json.dumps(mod, ensure_ascii=False, indent=2) + "\n").encode("utf8")
+                self.assertNotEqual(guard.digest(compact_bytes), guard.digest(pretty_bytes))
+                pr_head = commit_tree("pr-compact", compact_bytes, parents=[base_sha])
+                drifted = commit_tree("pr-pretty", pretty_bytes, parents=[base_sha])
+                bundle = self._cli_sign_and_bundle(
+                    root, env, base_sha, pr_head, key_path, "approver-test-k1", "verified-safety-correction"
+                )
+                self.assertEqual(run_gate(base_sha, pr_head, bundle.decode("utf8")).returncode, 0)
+                res_drift = run_gate(base_sha, drifted, bundle.decode("utf8"))
+                self.assertNotEqual(res_drift.returncode, 0)
+                self.assertIn(b"APPROVAL_RAW_CATALOG_MISMATCH", res_drift.stdout)
+
+    def test_e2e_post_approval_commit_and_base_advance_and_bundle_delete_replace(self):
+        with tempfile.TemporaryDirectory(prefix="safecar-keys-") as kdir:
+            key_path, _policy, p_bytes, k_bytes = self._make_policy_and_keys(Path(kdir))
+            with self._bare_repo(p_bytes, k_bytes) as (root, _repo, env, commit_tree, run_gate):
+                base1 = commit_tree("base1", self.base_files[guard.CATALOG])
+                mod1 = copy.deepcopy(self.base_catalog)
+                mod1["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
+                pr1 = commit_tree("pr1", guard.encoded(mod1), parents=[base1])
+                b1 = self._cli_sign_and_bundle(
+                    root, env, base1, pr1, key_path, "approver-test-k1", "verified-safety-correction", "p1"
+                )
+                # (a) Post-approval extra commit changing another field.
+                mod1_after = copy.deepcopy(mod1)
+                mod1_after["cars"][0]["hardware"]["airbags"]["note"] = "edited after sign"
+                pr1_after = commit_tree("pr1-after", guard.encoded(mod1_after), parents=[pr1])
+                res_post = run_gate(base1, pr1_after, b1.decode("utf8"))
+                self.assertNotEqual(res_post.returncode, 0)
+                self.assertIn(b"APPROVAL_RAW_CATALOG_MISMATCH", res_post.stdout)
+
+                # (b) main advances to base2 -> original approval fails with APPROVAL_BASE_MISMATCH.
+                base2_cat = copy.deepcopy(self.base_catalog)
+                base2_cat["updatedAt"] = "2026-12-12"
+                base2 = commit_tree("base2", guard.encoded(base2_cat), parents=[base1])
+                pr1_on_base2 = commit_tree("pr1-on-base2", guard.encoded(mod1), parents=[base2])
+                res_base = run_gate(base2, pr1_on_base2, b1.decode("utf8"))
+                self.assertNotEqual(res_base.returncode, 0)
+                self.assertIn(b"APPROVAL_BASE_MISMATCH", res_base.stdout)
+
+                # (c) Bundle deleted -> APPROVAL_MISSING.
+                res_del = run_gate(base1, pr1, "")
+                self.assertNotEqual(res_del.returncode, 0)
+                self.assertIn(b"APPROVAL_MISSING", res_del.stdout)
+
+                # (d) Bundle replaced with another PR's valid bundle -> BLOCKED.
+                mod2 = copy.deepcopy(self.base_catalog)
+                mod2["cars"][1]["hardware"]["airbags"]["baseCount"] += 1
+                pr2 = commit_tree("pr2", guard.encoded(mod2), parents=[base1])
+                b2 = self._cli_sign_and_bundle(
+                    root, env, base1, pr2, key_path, "approver-test-k1", "verified-safety-correction", "p2"
+                )
+                res_rep = run_gate(base1, pr1, b2.decode("utf8"))
+                self.assertNotEqual(res_rep.returncode, 0)
+                self.assertIn(b"APPROVAL_RAW_CATALOG_MISMATCH", res_rep.stdout)
+
+    def _manually_sign_exact_candidate(self, root: Path, old: dict, new: dict, old_modes: dict, new_modes: dict,
+                                       policy: dict, policy_bytes: bytes, key_path: Path,
+                                       approver_id: str, scope: str, *, ttl_hours: int = 24,
+                                       now: datetime | None = None, namespace_override: str | None = None) -> bytes:
+        all_changes = guard.canonical_changes(guard.compare(old, new))
+        blocking = [r for r in all_changes if r["block"]]
+        sdiffs = guard.structural_business_diffs(old, new, old_modes, new_modes)
+        affected = guard.collect_affected_cars(old, new, all_changes, sdiffs)
+        items = guard.blocking_items_summary(blocking)
+        img_m = guard.images_manifest(new, new_modes, policy["requiredFileMode"])
+        issued = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
+        expires = issued + timedelta(hours=ttl_hours)
+        payload = {
+            "schemaVersion": 1,
+            "policyVersion": policy["policyVersion"],
+            "policySha256": guard.digest(policy_bytes),
+            "baseCommit": old["commit"],
+            "candidateCatalogMode": new_modes[guard.CATALOG],
+            "candidateRawCatalogSha256": new["rawSha256"],
+            "candidateCanonicalCatalogSha256": new["jsonSha256"],
+            "candidateImagesCount": len(img_m),
+            "candidateImagesManifestSha256": guard.digest(guard.encoded(img_m)),
+            "allDiffCount": len(all_changes),
+            "allDiffSha256": guard.digest(guard.encoded(all_changes)),
+            "blockingDiffCount": len(blocking),
+            "blockingDiffSha256": guard.digest(guard.encoded(blocking)),
+            "blockingCodeCounts": dict(sorted(Counter(r["code"] for r in blocking).items())),
+            "approvedItemsDigest": guard.digest(guard.encoded(items)),
+            "approvedItems": items if len(items) <= policy["inlineItemsLimit"] else None,
+            "structuralDiffCount": len(sdiffs),
+            "structuralDiffSha256": guard.digest(guard.encoded(sdiffs)),
+            "affectedCarCount": len(affected),
+            "affectedCarsSha256": guard.digest(guard.encoded(affected)),
+            "approverId": approver_id,
+            "scope": scope,
+            "reason": "adversarial signed test",
+            "evidenceRefs": [{"type": "official-source", "ref": "https://example.com/a", "summary": "test"}],
+            "issuedAt": issued.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "expiresAt": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        call_dir = Path(tempfile.mkdtemp(prefix="manual-", dir=root))
+        pfile = call_dir / "payload.json"
+        p_raw = guard.encoded(payload)
+        with pfile.open("xb") as f:
+            f.write(p_raw)
+        sfile = self._sign_payload(key_path, pfile, namespace_override or policy["signatureNamespace"])
+        if scope in guard.ACTIVE_SCOPES:
+            return guard.create_approval_bundle(p_raw, sfile.read_bytes(), max_bundle_bytes=policy["maxBundleBytes"])
+        # The production packer refuses disabled scopes. Exercise the verifier independently.
+        return guard.encoded({"bundleVersion": 1, "payloadBase64": base64.b64encode(p_raw).decode(),
+                              "signatureBase64": base64.b64encode(sfile.read_bytes()).decode()})
+
+    def test_e2e_signed_out_of_scope_info_change_rejected_atomically(self):
+        with tempfile.TemporaryDirectory(prefix="safecar-keys-") as kdir:
+            key_path, policy, p_bytes, k_bytes = self._make_policy_and_keys(Path(kdir))
+            with self._bare_repo(p_bytes, k_bytes) as (root, _repo, env, commit_tree, run_gate):
+                base_sha = commit_tree("base", self.base_files[guard.CATALOG])
+                sample_img = "public/images/cars/aito-m7-2022.webp"
+                img_blob = self.base_files[sample_img]
+
+                def make_case(label, mutator, img_extra=None):
+                    mod = copy.deepcopy(self.base_catalog)
+                    mod["cars"][0]["hardware"]["airbags"]["baseCount"] += 1  # legal verified safety change
+                    mutator(mod)  # out-of-scope INFO change!
+                    cand_sha = commit_tree(label, guard.encoded(mod), parents=[base_sha], img_overrides=img_extra)
+                    old_s = guard.snapshot(self.base_files, base_sha)
+                    new_files = dict(self.base_files)
+                    new_files[guard.CATALOG] = guard.encoded(mod)
+                    for k, v in (img_extra or {}).items():
+                        new_files[k] = v
+                    new_s = guard.snapshot(new_files, cand_sha)
+                    old_m = {p: "100644" for p in self.base_files}
+                    new_m = {p: "100644" for p in new_files}
+                    bundle = self._manually_sign_exact_candidate(
+                        root, old_s, new_s, old_m, new_m, policy, p_bytes,
+                        key_path, "approver-test-k1", "verified-safety-correction",
+                    )
+                    res = run_gate(base_sha, cand_sha, bundle.decode("utf8"))
+                    self.assertNotEqual(res.returncode, 0, label)
+                    self.assertIn(b"APPROVAL_DISALLOWED_CHANGE", res.stdout, label)
+
+                make_case("info-keywords", lambda m: next(c for c in m["cars"] if c["verificationStatus"] == "unverified")["keywords"].append("sneak"))
+                make_case("info-price", lambda m: next(c for c in m["cars"] if c["verificationStatus"] == "unverified")["price"].update({"msrpMin": 99}))
+                make_case("info-ref-link", lambda m: next(c for c in m["cars"] if c["verificationStatus"] == "unverified")["referenceLinks"].append({"label": "x", "url": "https://example.com/x", "type": "other"}))
+                make_case("info-order", lambda m: m["cars"].reverse())
+                make_case("info-disclaimer", lambda m: m.update({"disclaimer": "tampered"}))
+                make_case("info-image-add", lambda _m: None, img_extra={"public/images/cars/sneak-extra.webp": img_blob})
+                make_case("info-report-add", lambda m: next(c for c in m["cars"] if c["verificationStatus"] == "unverified" and not c["crashTests"])["crashTests"].append({
+                    "agency": "C-NCAP", "testYear": 2025, "protocolVersion": "2024版规程",
+                    "testedTrim": "sneak", "reportUrl": "https://www.c-ncap.org.cn/evaluation/sneak123",
+                    "ncapScores": {"stars": 5, "occupantRate": 90, "pedestrianRate": 80, "activeSafetyRate": 90},
+                }))
+
+    def test_e2e_signed_forbidden_report_or_parent_change_rejected_atomically(self):
+        with tempfile.TemporaryDirectory(prefix="safecar-keys-") as kdir:
+            key_path, policy, p_bytes, k_bytes = self._make_policy_and_keys(Path(kdir))
+            with self._bare_repo(p_bytes, k_bytes) as (root, _repo, _env, commit_tree, run_gate):
+                base_sha = commit_tree("base", self.base_files[guard.CATALOG])
+                old_s = guard.snapshot(self.base_files, base_sha)
+                old_m = {p: "100644" for p in self.base_files}
+
+                def check_forbidden(label, mutator, scope="stage03-unknown-migration", img_overrides=None):
+                    mod = copy.deepcopy(self.base_catalog)
+                    mod["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
+                    mutator(mod)
+                    cand_sha = commit_tree(label, guard.encoded(mod), parents=[base_sha], img_overrides=img_overrides)
+                    nf = dict(self.base_files)
+                    nf[guard.CATALOG] = guard.encoded(mod)
+                    for k, v in (img_overrides or {}).items():
+                        nf[k] = v
+                    new_s = guard.snapshot(nf, cand_sha)
+                    new_m = {p: "100644" for p in nf}
+                    bundle = self._manually_sign_exact_candidate(
+                        root, old_s, new_s, old_m, new_m, policy, p_bytes,
+                        key_path, "approver-test-k1", scope,
+                    )
+                    res = run_gate(base_sha, cand_sha, bundle.decode("utf8"))
+                    self.assertNotEqual(res.returncode, 0, label)
+                    self.assertIn(b"APPROVAL_DISALLOWED_CHANGE", res.stdout, label)
+
+                check_forbidden("report-removed", lambda m: m["cars"][0]["crashTests"].pop())
+                check_forbidden("report-changed", lambda m: m["cars"][0]["crashTests"][0].update({"protocolVersion": "altered"}))
+                check_forbidden("report-reorder", lambda m: next(c for c in m["cars"] if len(c["crashTests"]) > 1 and c["verificationStatus"] == "community-verified")["crashTests"].reverse())
+                check_forbidden("car-removed", lambda m: m["cars"].pop())
+                check_forbidden("battery-wiped", lambda m: next(c for c in m["cars"] if c["hardware"]["batterySafety"] is not None)["hardware"].update({"batterySafety": None}))
+                check_forbidden("image-replaced", lambda _m: None, img_overrides={"public/images/cars/aito-m7-2022.webp": b"not-same"})
+
+    def test_e2e_unauthorized_key_wrong_namespace_wrong_scope_expired_mode_and_tamper(self):
+        with tempfile.TemporaryDirectory(prefix="safecar-keys-") as kdir:
+            kpath = Path(kdir)
+            key_path, policy, p_bytes, k_bytes = self._make_policy_and_keys(
+                kpath, scopes=("verified-safety-correction",)
+            )
+            rogue_key, _ = self._gen_temp_key(kpath, "rogue")
+            with self._bare_repo(p_bytes, k_bytes) as (root, _repo, _env, commit_tree, run_gate):
+                base_sha = commit_tree("base", self.base_files[guard.CATALOG])
+                mod = copy.deepcopy(self.base_catalog)
+                mod["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
+                mod_bytes = guard.encoded(mod)
+                cand_sha = commit_tree("cand", mod_bytes, parents=[base_sha])
+                old_s = guard.snapshot(self.base_files, base_sha)
+                nf = dict(self.base_files)
+                nf[guard.CATALOG] = mod_bytes
+                new_s = guard.snapshot(nf, cand_sha)
+                modes = {p: "100644" for p in self.base_files}
+
+                # (a) Rogue key not in trusted_approvers.pub.
+                b_rogue = self._manually_sign_exact_candidate(
+                    root, old_s, new_s, modes, modes, policy, p_bytes,
+                    rogue_key, "approver-test-k1", "verified-safety-correction",
+                )
+                r1 = run_gate(base_sha, cand_sha, b_rogue.decode("utf8"))
+                self.assertNotEqual(r1.returncode, 0)
+                self.assertIn(b"APPROVAL_SIGNATURE_INVALID", r1.stdout)
+
+                # (b) Authorized key signed with wrong OpenSSH namespace ('git').
+                b_ns = self._manually_sign_exact_candidate(
+                    root, old_s, new_s, modes, modes, policy, p_bytes,
+                    key_path, "approver-test-k1", "verified-safety-correction",
+                    namespace_override="git",
+                )
+                r2 = run_gate(base_sha, cand_sha, b_ns.decode("utf8"))
+                self.assertNotEqual(r2.returncode, 0)
+                self.assertIn(b"APPROVAL_SIGNATURE_INVALID", r2.stdout)
+
+                # (c) Authorized key signing a scope not granted to this approver.
+                b_scope = self._manually_sign_exact_candidate(
+                    root, old_s, new_s, modes, modes, policy, p_bytes,
+                    key_path, "approver-test-k1", "stage03-unknown-migration",
+                )
+                r3 = run_gate(base_sha, cand_sha, b_scope.decode("utf8"))
+                self.assertNotEqual(r3.returncode, 0)
+                self.assertIn(b"APPROVAL_SCOPE_DENIED", r3.stdout)
+
+                # (d) Expired approval.
+                past = datetime.now(timezone.utc) - timedelta(hours=48)
+                b_exp = self._manually_sign_exact_candidate(
+                    root, old_s, new_s, modes, modes, policy, p_bytes,
+                    key_path, "approver-test-k1", "verified-safety-correction",
+                    ttl_hours=1, now=past,
+                )
+                r4 = run_gate(base_sha, cand_sha, b_exp.decode("utf8"))
+                self.assertNotEqual(r4.returncode, 0)
+                self.assertIn(b"APPROVAL_EXPIRED", r4.stdout)
+
+                # (e) Executable Git blob mode 100755 on cars.json rejected.
+                exec_sha = commit_tree("exec-mode", mod_bytes, parents=[base_sha], cat_mode="100755")
+                b_ok = self._manually_sign_exact_candidate(
+                    root, old_s, new_s, modes, modes, policy, p_bytes,
+                    key_path, "approver-test-k1", "verified-safety-correction",
+                )
+                r5 = run_gate(base_sha, exec_sha, b_ok.decode("utf8"))
+                self.assertNotEqual(r5.returncode, 0)
+                self.assertIn(b"APPROVAL_INVALID_FILE_MODE", r5.stdout)
+
+                # (f) Candidate tampering with trusted_approvers.pub in same PR as cars.json blocked by path gate.
+                tamper_sha = commit_tree("tamper-pub", mod_bytes, parents=[base_sha], k_bytes=b"# tampered\n")
+                r6 = run_gate(base_sha, tamper_sha, b_ok.decode("utf8"))
+                self.assertNotEqual(r6.returncode, 0)
+                self.assertIn(b"Separate policy", r6.stderr)
+
+    def test_e2e_bulk_migration_exceeds_inline_limit_and_stays_under_40kb(self):
+        with tempfile.TemporaryDirectory(prefix="safecar-keys-") as kdir:
+            key_path, policy, p_bytes, k_bytes = self._make_policy_and_keys(Path(kdir))
+            with self._bare_repo(p_bytes, k_bytes) as (root, _repo, env, commit_tree, run_gate):
+                base_sha = commit_tree("base", self.base_files[guard.CATALOG])
+                mod = copy.deepcopy(self.base_catalog)
+                mod["updatedAt"] = "2026-12-13"
+                # Touch all 14 verified cars (2 fields each = 28 VERIFIED_FIELD > inlineItemsLimit=20) + BULK_SAFETY.
+                for car in mod["cars"]:
+                    if car["verificationStatus"] == "community-verified":
+                        car["hardware"]["airbags"]["baseCount"] += 1
+                        car["hardware"]["airbags"]["note"] = "stage03 bulk test"
+                cand_sha = commit_tree("bulk-28", guard.encoded(mod), parents=[base_sha])
+                bundle = self._cli_sign_and_bundle(
+                    root, env, base_sha, cand_sha, key_path, "approver-test-k1", "stage03-unknown-migration", "bulk"
+                )
+                self.assertLess(len(bundle), policy["maxBundleBytes"])
+                outer = json.loads(bundle)
+                payload = json.loads(base64.b64decode(outer["payloadBase64"]))
+                self.assertGreater(payload["blockingDiffCount"], policy["inlineItemsLimit"])
+                self.assertIsNone(payload["approvedItems"])
+                res = run_gate(base_sha, cand_sha, bundle.decode("utf8"))
+                self.assertEqual(res.returncode, 0, res.stderr.decode("utf8", "replace") + res.stdout.decode("utf8", "replace"))
+                self.assertIn(b"PASS_APPROVED", res.stdout)
+
+    def test_e2e_prepare_approval_rejects_worktree_and_repo_output_and_missing_ssh_keygen(self):
+        with tempfile.TemporaryDirectory(prefix="safecar-prep-") as tmp:
+            tmp_dir = Path(tmp)
+            ev = tmp_dir / "ev.json"
+            ev.write_text('[{"type":"official-source","ref":"https://example.com","summary":"s"}]', encoding="utf8")
+            # Rejects WORKTREE candidate.
+            bad_wt = subprocess.run(
+                [sys.executable, "-I", "-B", "-X", "utf8", guard.__file__, "prepare-approval",
+                 guard.INITIAL, "WORKTREE", "--out-dir", str(tmp_dir / "out"),
+                 "--approver", "approver-1", "--scope", "verified-safety-correction",
+                 "--reason", "r", "--evidence-file", str(ev)],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+            )
+            self.assertNotEqual(bad_wt.returncode, 0)
+            # Rejects output path inside repo.
+            with self.assertRaisesRegex(ValueError, "outside|overlaps"):
+                guard._check_outside_repo(Path.cwd().resolve() / "inside-approval")
+            # Missing ssh-keygen fails closed.
+            with patch.object(shutil, "which", return_value=None), patch.object(os, "name", "posix"):
+                with self.assertRaises(guard.ApprovalError) as cm:
+                    guard.find_ssh_keygen()
+                self.assertEqual(cm.exception.code, "APPROVAL_SSH_KEYGEN_MISSING")
+
+    def test_e2e_deterministic_repeat_sign_same_payload_and_fixed_timestamp(self):
+        """HANG-04: repeated signing of identical payload bytes in the same UTC second never collides."""
+        fixed_now = datetime(2026, 12, 13, 12, 0, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory(prefix="safecar-repeat-") as tmp:
+            root = Path(tmp)
+            key_ok, policy, p_bytes, k_bytes = self._make_policy_and_keys(root, "approver-test-k1")
+            key_rogue, _ = self._gen_temp_key(root, "rogue")
+            mod = copy.deepcopy(self.base_catalog)
+            mod["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
+            mod_bytes = guard.encoded(mod)
+            old_s = guard.snapshot(self.base_files, guard.INITIAL)
+            nf = dict(self.base_files)
+            nf[guard.CATALOG] = mod_bytes
+            new_s = guard.snapshot(nf, "a" * 40)
+            modes = {p: "100644" for p in self.base_files}
+            changes = guard.compare(old_s, new_s)
+
+            # All 3 calls sign byte-for-byte identical payload (fixed_now -> identical issuedAt/expiresAt).
+            b_valid = self._manually_sign_exact_candidate(
+                root, old_s, new_s, modes, modes, policy, p_bytes,
+                key_ok, "approver-test-k1", "verified-safety-correction", now=fixed_now,
+            )
+            b_rogue = self._manually_sign_exact_candidate(
+                root, old_s, new_s, modes, modes, policy, p_bytes,
+                key_rogue, "approver-test-k1", "verified-safety-correction", now=fixed_now,
+            )
+            b_wrong_ns = self._manually_sign_exact_candidate(
+                root, old_s, new_s, modes, modes, policy, p_bytes,
+                key_ok, "approver-test-k1", "verified-safety-correction", now=fixed_now,
+                namespace_override="git",
+            )
+            # Confirm all 3 bundles wrap the exact same payload bytes.
+            p1 = json.loads(b_valid)["payloadBase64"]
+            self.assertEqual(p1, json.loads(b_rogue)["payloadBase64"])
+            self.assertEqual(p1, json.loads(b_wrong_ns)["payloadBase64"])
+
+            # Direct repeat calls to _sign_payload on the exact same payload file also never collide.
+            shared_payload = root / "same-payload.json"
+            shared_payload.write_bytes(base64.b64decode(p1))
+            sig_a = self._sign_payload(key_ok, shared_payload, policy["signatureNamespace"])
+            sig_b = self._sign_payload(key_ok, shared_payload, "git")
+            self.assertNotEqual(sig_a, sig_b)
+
+            ok_res = guard.verify_approval(
+                old_s, new_s, modes, modes, changes,
+                policy_bytes=p_bytes, pubkeys_bytes=k_bytes, bundle_raw=b_valid, now=fixed_now,
+            )
+            self.assertTrue(ok_res["verified"])
+            for bad_bundle in (b_rogue, b_wrong_ns):
+                with self.assertRaises(guard.ApprovalError) as cm:
+                    guard.verify_approval(
+                        old_s, new_s, modes, modes, changes,
+                        policy_bytes=p_bytes, pubkeys_bytes=k_bytes, bundle_raw=bad_bundle, now=fixed_now,
+                    )
+                self.assertEqual(cm.exception.code, "APPROVAL_SIGNATURE_INVALID")
+
+    def test_e2e_subprocess_and_verify_timeout_fail_closed(self):
+        """HANG-04: verify timeout fails closed without leaking payload; test subprocess timeout fails loudly."""
+        self.assertEqual(guard.SSH_VERIFY_TIMEOUT_SECONDS, 30)
+        fixed_now = datetime(2026, 12, 13, 12, 0, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory(prefix="safecar-timeout-") as tmp:
+            root = Path(tmp)
+            key_ok, policy, p_bytes, k_bytes = self._make_policy_and_keys(root, "approver-test-k1")
+            mod = copy.deepcopy(self.base_catalog)
+            mod["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
+            mod_bytes = guard.encoded(mod)
+            old_s = guard.snapshot(self.base_files, guard.INITIAL)
+            nf = dict(self.base_files)
+            nf[guard.CATALOG] = mod_bytes
+            new_s = guard.snapshot(nf, "b" * 40)
+            modes = {p: "100644" for p in self.base_files}
+            changes = guard.compare(old_s, new_s)
+            bundle = self._manually_sign_exact_candidate(
+                root, old_s, new_s, modes, modes, policy, p_bytes,
+                key_ok, "approver-test-k1", "verified-safety-correction", now=fixed_now,
+            )
+
+            # (a) Formal verification timeout fails closed with APPROVAL_SIGNATURE_TIMEOUT and passes timeout=30.
+            seen_timeout = []
+
+            def fake_timeout(*args, **kwargs):
+                seen_timeout.append(kwargs.get("timeout"))
+                raise subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs.get("timeout", 30))
+
+            with patch.object(guard.subprocess, "run", side_effect=fake_timeout):
+                with self.assertRaises(guard.ApprovalError) as cm:
+                    guard.verify_approval(
+                        old_s, new_s, modes, modes, changes,
+                        policy_bytes=p_bytes, pubkeys_bytes=k_bytes, bundle_raw=bundle, now=fixed_now,
+                    )
+            self.assertEqual(cm.exception.code, "APPROVAL_SIGNATURE_TIMEOUT")
+            self.assertEqual(seen_timeout, [30])
+            self.assertNotIn("payloadBase64", str(cm.exception))
+            self.assertNotIn("BEGIN SSH SIGNATURE", str(cm.exception))
+
+            # (b) Test signing subprocess timeout fails explicitly (never swallowed).
+            pfile = root / "p.json"
+            pfile.write_bytes(b"{}")
+            with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired(cmd="ssh-keygen", timeout=30)):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    self._sign_payload(key_ok, pfile, policy["signatureNamespace"])
+
+    @contextlib.contextmanager
+    def _registry_fixture(self):
+        # Keep the real catalog and omit unchanged image blobs in these registry-only fixtures.
+        with tempfile.TemporaryDirectory(prefix="registry-test-") as tmp:
+            self.base_files = {guard.CATALOG: self.base_files[guard.CATALOG]}
+            key, policy, pb, kb = self._make_policy_and_keys(Path(tmp))
+            with self._bare_repo(pb, kb) as (root, repo, env, commit, gate):
+                raw = self.base_files[guard.CATALOG]
+                ep, ek = empty_registry()
+                empty = commit("empty", raw, p_bytes=ep, k_bytes=ek)
+                base = commit("register", raw, [empty])
+                data = copy.deepcopy(self.base_catalog)
+                data["cars"][0]["hardware"]["airbags"]["note"] = "fixture correction"
+                candidate = commit("candidate", guard.encoded(data), [base])
+                modes = {guard.CATALOG: "100644"}
+
+                def sign(after=data, scope=guard.CORRECTION, *, signer=key, rev=base, principal="approver-test-k1"):
+                    old = guard.snapshot(self.base_files, rev)
+                    new = guard.snapshot({guard.CATALOG: guard.encoded(after)}, candidate)
+                    return self._manually_sign_exact_candidate(
+                        root, old, new, modes, modes, policy, pb, signer, principal, scope).decode()
+
+                yield root, env, commit, gate, empty, base, candidate, data, sign, pb, kb
+
+    def _expect_gate(self, result, marker=None):
+        output = result.stdout + result.stderr
+        if marker is None:
+            self.assertEqual(result.returncode, 0)
+            self.assertIn(b"PASS", result.stdout)
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(marker.encode(), output)
+
+    def test_disabled_rollback_real_signatures_and_cli(self):
+        with self._registry_fixture() as (root, env, commit, gate, empty, base, cand, data, sign, pb, kb):
+            scope = "data-rollback"
+            raw = self.base_files[guard.CATALOG]
+            for car in [c for c in data["cars"] if c["verificationStatus"] == "community-verified"][:6]:
+                car["hardware"]["airbags"]["note"] = "six new fixture notes"
+            six = commit("new notes", guard.encoded(data), [base])
+            self._expect_gate(gate(base, six, sign(data)), "APPROVAL_SCOPE_LIMIT_EXCEEDED")
+            bundle = sign(data, scope)
+            self._expect_gate(gate(base, six, bundle), "APPROVAL_SCOPE_DENIED")
+            restored = commit("existing history value", raw, [six])
+            self._expect_gate(gate(six, restored, sign(self.base_catalog, scope, rev=six)), "APPROVAL_SCOPE_DENIED")
+            ev = root / "ev"
+            ev.write_bytes(guard.encoded([{"type": "official-source", "ref": "fixture", "summary": "fixture"}]))
+            obj = json.loads(bundle)
+            payload, sig = root / "payload", root / "sig"
+            payload.write_bytes(base64.b64decode(obj["payloadBase64"]))
+            sig.write_bytes(base64.b64decode(obj["signatureBase64"]))
+            guard._verify_ssh_signature(payload.read_bytes(), sig.read_bytes(), kb.decode().strip(),
+                                        "approver-test-k1", "safecar-atlas-catalog-approval")
+            out = root / "denied"
+            for args in (["prepare-approval", base, six, "--out-dir", str(out), "--scope", scope,
+                          "--approver", "approver-test-k1", "--reason", "fixture", "--evidence-file", str(ev)],
+                         ["bundle-approval", "--payload", str(payload), "--sig", str(sig), "--out", str(out)]):
+                proc = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", guard.__file__, *args],
+                                      cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
+                self._expect_gate(proc, "APPROVAL_SCOPE_DENIED")
+                self.assertFalse(out.exists())
+
+    def test_signed_field_types_parent_and_arrays(self):
+        with self._registry_fixture() as (_, _, commit, gate, _, base, cand, data, sign, pb, kb):
+            modes = {guard.CATALOG: "100644"}
+            old = guard.snapshot(self.base_files, base)
+            for scope in (guard.CORRECTION, guard.MIGRATION):
+                def verify(obj):
+                    new = guard.snapshot({guard.CATALOG: guard.encoded(obj)}, cand)
+                    return guard.verify_approval(old, new, modes, modes, guard.compare(old, new),
+                                                 policy_bytes=pb, pubkeys_bytes=kb, bundle_raw=sign(obj, scope).encode())
+                for field, value in (("undefined", 0), ("undefined", []), ("undefined", {}),
+                                     ("undefined", [{"label": "fixture"}]), ("note", [{"label": "fixture"}])):
+                    bad = copy.deepcopy(data)
+                    bad["cars"][0]["hardware"]["airbags"][field] = value
+                    with self.subTest(scope=scope, field=field, value=value):
+                        with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                            verify(bad)
+                bad = copy.deepcopy(data)
+                car = next(c for c in bad["cars"] if c["hardware"]["batterySafety"] is None)
+                car["hardware"]["batterySafety"] = {"chemistry": "fixture", "packProtection": "fixture",
+                                                    "unknown": [{"label": "fixture"}]}
+                with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                    verify(bad)
+                good = copy.deepcopy(data)
+                good["cars"][0]["groupAdvice"]["highlights"].append("fixture")
+                self.assertTrue(verify(good)["verified"])
+                target = commit("array", guard.encoded(good), [base])
+                self._expect_gate(gate(base, target, sign(good, scope)))
+
+    def test_registration_rotation_and_revocation(self):
+        with self._registry_fixture() as (root, _, commit, gate, empty, base, cand, data, sign, pb, kb):
+            raw = self.base_files[guard.CATALOG]
+            ep, ek = empty_registry()
+            self._expect_gate(gate(empty, base))
+            signed = sign()
+            self._expect_gate(gate(base, cand, signed))
+            self._expect_gate(gate(base, cand, sign(principal="not-registered")), "APPROVAL_UNTRUSTED_APPROVER")
+            new_key, _, new_policy, new_keys = self._make_policy_and_keys(root)
+            self.assertEqual(new_policy, pb)
+            rotated = commit("rotate", raw, [base], k_bytes=new_keys)
+            self._expect_gate(gate(base, rotated))
+            after = commit("after rotation", guard.encoded(data), [rotated], k_bytes=new_keys)
+            self._expect_gate(gate(rotated, after, signed), "APPROVAL_SIGNATURE_INVALID")
+            self._expect_gate(gate(rotated, after, sign(rev=rotated)), "APPROVAL_SIGNATURE_INVALID")
+            fresh = sign(signer=new_key, rev=rotated)
+            self._expect_gate(gate(rotated, after, fresh))
+            revoked = commit("revoke", raw, [rotated], p_bytes=ep, k_bytes=ek)
+            self._expect_gate(gate(rotated, revoked))
+            final = commit("after revoke", guard.encoded(data), [revoked], p_bytes=ep, k_bytes=ek)
+            self._expect_gate(gate(revoked, final, fresh), "APPROVAL_NO_TRUSTED_APPROVERS")
+
+    def test_trusted_registration_gate_rejects_mixed_and_invalid_entries(self):
+        with self._registry_fixture() as (_, _, commit, gate, empty, base, _, _, _, pb, kb):
+            raw = self.base_files[guard.CATALOG]
+            ep, ek = empty_registry()
+            reduced = json.loads(pb)
+            reduced["approvers"]["approver-test-k1"] = [guard.CORRECTION]
+            self._expect_gate(gate(base, commit("narrow", raw, [base], p_bytes=guard.encoded(reduced))))
+            for path in ("src/App.tsx", ".github/workflows/ci.yml", "scripts/tests/test_catalog_guard.py",
+                         "edgeone.json", "scripts/catalog_guard.py", "README.md", "Scripts/Approval_Policy.json"):
+                with self.subTest(path=path):
+                    mixed = commit("mixed", raw, [empty], extra={path: b"fixture"})
+                    self._expect_gate(gate(empty, mixed), "Registration changes")
+            for policy, keys, marker in (
+                (pb, ek, "APPROVAL_REGISTRY_INVALID"), (ep, kb, "APPROVAL_REGISTRY_INVALID"),
+                (pb, kb + kb, "APPROVAL_PUBKEYS_INVALID"), (pb, b"bad", "APPROVAL_PUBKEYS_INVALID"),
+                (("100755", pb), kb, "regular 100644"), (pb, ("120000", kb), "regular 100644"),
+                (guard.encoded(dict(reduced, approvers={"approver-test-k1": ["data-rollback"]})),
+                 kb, "APPROVAL_POLICY_INVALID"),
+            ):
+                target = commit("invalid", raw, [empty], p_bytes=policy, k_bytes=keys)
+                self._expect_gate(gate(empty, target), marker)
+
+    def test_approval_errors_never_print_payload(self):
+        with self._registry_fixture() as (_, _, _, gate, _, base, cand, _, sign, _, _):
+            obj = json.loads(sign())
+            original = json.loads(base64.b64decode(obj["payloadBase64"]))
+            for case in ("unicode", "overflow", "type"):
+                payload = copy.deepcopy(original)
+                payload["reason"] = "QA_REDACTION_CHECK"
+                payload["evidenceRefs"][0]["summary"] = "QA_EVIDENCE_CHECK"
+                if case == "unicode":
+                    payload["evidenceRefs"][0]["summary"] += chr(0xd800)
+                if case == "type":
+                    payload["evidenceRefs"][0]["type"] = []
+                buf = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+                if case == "overflow":
+                    buf = buf.replace(b'"schemaVersion":1', b'"schemaVersion":1e9999')
+                obj["payloadBase64"] = base64.b64encode(buf).decode()
+                result = gate(base, cand, guard.encoded(obj).decode())
+                self._expect_gate(result, "APPROVAL_FORMAT_ERROR")
+                for marker in (b"QA_REDACTION_CHECK", b"QA_EVIDENCE_CHECK", obj["signatureBase64"].encode(),
+                               obj["payloadBase64"].encode(), b"BEGIN SSH SIGNATURE"):
+                    self.assertNotIn(marker, result.stdout + result.stderr)
+
+    def test_real_gate_children_do_not_inherit_bundle(self):
+        audit = b"""import sys, os
+def audit(event, args):
+    if event == 'subprocess.Popen':
+        env = args[3] if args[3] is not None else os.environ
+        if 'CATALOG_APPROVAL_BUNDLE' in env:
+            raise RuntimeError('unexpected approval environment')
+        print('child checked')
+sys.addaudithook(audit)
+"""
+        self.gate_program = audit + self.gate_program
+        with self._registry_fixture() as (_, _, _, gate, _, base, cand, _, sign, _, _):
+            bundle = sign()
+            result = gate(base, cand, bundle)
+            self._expect_gate(result)
+            self.assertGreaterEqual(result.stdout.count(b"child checked"), 8)
+            self.assertNotIn(bundle.encode(), result.stdout + result.stderr)
+            self.assertNotIn(base64.b64encode(bundle.encode()), result.stdout + result.stderr)
+            self.assertIn(guard.digest(bundle.encode()).encode(), result.stdout)
+        with patch.dict(os.environ, {"CATALOG_APPROVAL_BUNDLE": "fixture"}):
+            self.assertNotIn("CATALOG_APPROVAL_BUNDLE", guard._minimal_subprocess_env())
+            with patch.object(guard.subprocess, "run") as call:
+                guard.git("status")
+                self.assertNotIn("CATALOG_APPROVAL_BUNDLE", call.call_args.kwargs["env"])
+
+    def test_wire_signed_digests_and_tampering(self):
+        with self._registry_fixture() as (_, _, _, gate, _, base, cand, _, sign, _, _):
+            raw = sign().encode()
+            wire = base64.b64encode(raw)
+            result = gate(base, cand, transport=wire.decode())
+            self._expect_gate(result)
+            self.assertIn(b"PASS_APPROVED", result.stdout)
+            for key, value in (("approvalBundleSha256", raw), ("transportSha256", wire)):
+                self.assertIn(key.encode(), result.stdout)
+                self.assertIn(hashlib.sha256(value).hexdigest().encode(), result.stdout)
+                self.assertNotIn(value, result.stdout + result.stderr)
+            obj = json.loads(raw)
+            payload = json.loads(base64.b64decode(obj["payloadBase64"]))
+            payload["reason"] = "QA_TRANSPORT_TAMPER"
+            obj["payloadBase64"] = base64.b64encode(guard.encoded(payload)).decode()
+            changed = guard.encoded(obj)
+            for buf, code in ((changed, "APPROVAL_SIGNATURE_INVALID"), (raw + b"\n", "APPROVAL_FORMAT_ERROR")):
+                wire = base64.b64encode(buf)
+                result = gate(base, cand, transport=wire.decode())
+                self._expect_gate(result, code)
+                for marker in (buf, wire, obj["signatureBase64"].encode(), obj["payloadBase64"].encode(),
+                               b"QA_TRANSPORT_TAMPER", b"Traceback"):
+                    self.assertNotIn(marker, result.stdout + result.stderr)
+
+    def test_wire_invalid_fails_closed_without_echo(self):
+        with self._registry_fixture() as (_, _, _, gate, _, base, cand, _, _, _, _):
+            for bad in ("QA_SECRET_DO_NOT_LOG!", "QR==", base64.b64encode(b"QA_PRIVATE\xff").decode()):
+                result = gate(base, cand, transport=bad)
+                self._expect_gate(result, "APPROVAL_TRANSPORT_INVALID")
+                for marker in (bad.encode(), b"QA_SECRET", b"QA_PRIVATE", b"Traceback"):
+                    self.assertNotIn(marker, result.stdout + result.stderr)
+
+    def test_wire_missing_empty_and_irrelevant_on_registration_and_ordinary_pr(self):
+        with self._registry_fixture() as (_, _, commit, gate, empty, base, cand, _, _, _, _):
+            data = copy.deepcopy(self.base_catalog)
+            next(c for c in data["cars"] if c["verificationStatus"] == "unverified")["keywords"].append("qa")
+            low = commit("ordinary", guard.encoded(data), [base])
+            for wire in (None, ""):
+                self._expect_gate(gate(base, low, transport=wire))
+                self._expect_gate(gate(base, cand, transport=wire), "APPROVAL_MISSING")
+            for wire in ("malformed !", "e30="):
+                result = gate(base, low, transport=wire)
+                self._expect_gate(result)
+                self.assertIn(b"IGNORED_NO_BLOCKING_CHANGES", result.stdout)
+                self._expect_gate(gate(empty, base, transport=wire))
+
+
+class ApprovalTransport(unittest.TestCase):
+    def setUp(self):
+        self.workflow = Path(WorkflowGate.workflow).read_text(encoding="utf8")
+        self.fixture = WorkflowGate()
+        self.fixture.setUp()
+        self.decode = self.fixture.gate.__globals__["decode_transport"]
+
+    def test_wire_exact_bytes_and_digests(self):
+        raw = guard.encoded({"qa": "\u6d4b\u8bd5"})
+        wire = guard.encode_transport(raw)
+        self.assertEqual(wire, base64.b64encode(raw))
+        self.assertEqual(self.decode(wire.decode("ascii")), raw)
+        self.assertEqual(guard.bundle_digests(raw), {
+            "approvalBundleSha256": hashlib.sha256(raw).hexdigest(),
+            "transportSha256": hashlib.sha256(wire).hexdigest(),
+        })
+
+    def test_capacity_before_and_after_decoding(self):
+        self.assertEqual((guard.MAX_BUNDLE_BYTES, guard.MAX_TRANSPORT_BYTES), (32768, 43692))
+        raw = b"x" * 32768
+        wire = guard.encode_transport(raw)
+        self.assertEqual(len(wire), 43692)
+        self.assertEqual(self.decode(wire.decode()), raw)
+        larger = base64.b64encode(raw + b"x")
+        self.assertEqual(len(larger), len(wire))
+        self.assertIsNone(self.decode(larger.decode()))
+        with self.assertRaises(guard.ApprovalError):
+            guard.encode_transport(raw + b"x")
+        with patch.object(base64, "b64decode") as decoder:
+            self.assertIsNone(self.decode("A" * 43693))
+            decoder.assert_not_called()
+
+    def test_strict_alphabet_padding_whitespace_and_utf8(self):
+        self.assertEqual(self.decode("QQ=="), b"A")
+        for value in ("", "QR==", "QUJ=", "QQ=", "QQ===", "=QQ=", "QUJD=", "QQ==QQ==", "Q-Q_",
+                      "QQ!=", "QQ== ", " QQ==", "Q\tQ==", "QQ==\n", "QQ==\r\n", "\ufeffQQ==", "/w=="):
+            with self.subTest(value=value):
+                self.assertIsNone(self.decode(value))
+        with self.assertRaises(guard.ApprovalError):
+            guard.encode_transport(b"\xff")
+
+    def test_policy_and_generator_hard_limit(self):
+        import inspect
+        policy = guard.parse_approval_policy(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
+        self.assertEqual(policy["maxBundleBytes"], 32768)
+        with self.assertRaises(guard.ApprovalError) as error:
+            guard.parse_approval_policy(guard.encoded(dict(policy, maxBundleBytes=32769)))
+        self.assertEqual(error.exception.code, "APPROVAL_POLICY_INVALID")
+        create = guard.create_approval_bundle
+        self.assertEqual(inspect.signature(create).parameters["max_bundle_bytes"].default, 32768)
+        payload = guard.encoded({"scope": guard.CORRECTION, "qa": "x" * 25000})
+        sig = b"-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n"
+        for args in ((), (65536,)):
+            with self.assertRaises(guard.ApprovalError) as error:
+                create(payload, sig, *args)
+            self.assertEqual(error.exception.code, "APPROVAL_EXCEEDS_MAX_SIZE")
+
+    def test_sidecar_no_newline_and_no_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "bundle.json"
+            sidecar = Path(str(target) + ".b64")
+            raw = b'{"qa":1}'
+            guard.write_bundle_files(target, raw)
+            self.assertEqual(target.read_bytes(), raw)
+            self.assertEqual(sidecar.read_bytes(), base64.b64encode(raw))
+            if os.name == "posix":
+                for path in (target, sidecar):
+                    self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            target.unlink()
+            with self.assertRaises((FileExistsError, guard.ApprovalError, ValueError)):
+                guard.write_bundle_files(target, b"{}")
+            self.assertFalse(target.exists())
+            self.assertEqual(sidecar.read_bytes(), base64.b64encode(raw))
+
+    def test_workflow_rejects_misplaced_or_additional_secret(self):
+        text = self.workflow
+        assert_secret_boundary(self, text)
+        line = next(row for row in text.splitlines() if "secrets." in row)
+        removed = text.replace(line + "\n", "")
+        for bad in (removed, removed.replace("    steps:", "    env:\n" + line[4:] + "\n    steps:"),
+                    removed.replace("      - name: Test protection", "      - name: Other\n        env:\n" +
+                                    line + "\n        run: true\n      - name: Test protection"),
+                    text.replace("        env:", "        with:"),
+                    text.replace("secrets.", "vars."), text.replace("secrets.", "secrets.EXTRA_"),
+                    text + "\nenv:\n  OTHER: ${{ secrets['OTHER'] }}\n",
+                    text + "\nenv:\n  OTHER: ${{ toJSON(secrets) }}\n"):
+            with self.assertRaises(AssertionError):
+                assert_secret_boundary(self, bad)
+
+    def test_private_temp_cleanup_and_no_child_inheritance(self):
+        wf = self.fixture
+        raw = b'{"qa":"temporary_secret"}'
+        wire = base64.b64encode(raw).decode()
+        seen = []
+
+        def inspect_child(cmd, **kwargs):
+            self.assertNotIn("CATALOG_APPROVAL_BUNDLE", os.environ)
+            self.assertNotIn("CATALOG_APPROVAL_BUNDLE", kwargs["env"])
+            for secret in (wire, raw.decode()):
+                self.assertNotIn(secret, repr(cmd))
+                self.assertNotIn(secret, repr(kwargs["env"]))
+                self.assertNotIn(secret.encode(), kwargs["input"])
+            path = Path(cmd[cmd.index("--approval-bundle-file") + 1])
+            seen.append(path)
+            self.assertEqual(path.read_bytes(), raw)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+            if failure:
+                raise failure
+
+        wf.run.side_effect = inspect_child
+        for failure in (None, subprocess.TimeoutExpired("python", 300), subprocess.CalledProcessError(1, "python")):
+            with patch.dict(os.environ, {"CATALOG_APPROVAL_BUNDLE": wire}):
+                with self.assertRaises(type(failure)) if failure else contextlib.nullcontext():
+                    wf.gate(wf.base, wf.head)
+                self.assertNotIn("CATALOG_APPROVAL_BUNDLE", os.environ)
+            self.assertFalse(seen[-1].parent.exists())
+        self.assertEqual(len(seen), 3)
