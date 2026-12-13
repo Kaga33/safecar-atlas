@@ -18,7 +18,8 @@ PUBLIC_FILES = {
     ".gitignore", ".github/workflows/ci.yml", "DESIGN.md", "DEVELOPMENT.md", "LICENSE",
     "README.md", "AGENTS.md", "docs/HANDOFF.md", "edgeone.json", "index.html", "package.json",
     "package-lock.json", "public/_headers", "tsconfig.json", "tsconfig.node.json",
-    "vercel.json", "vite.config.ts", "scripts/discontinued_blacklist.json", "src/data/cars.json",
+    "vercel.json", "vite.config.ts", "scripts/discontinued_blacklist.json",
+    "scripts/requirements-test.txt", "src/data/cars.json",
 }
 RESTORE_REQUIRED = {CATALOG, "scripts/validate_cars.py", "scripts/discontinued_blacklist.json"}
 

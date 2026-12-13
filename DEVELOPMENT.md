@@ -42,7 +42,8 @@
 | `scripts/import_survey_csv.py` | 腾讯问卷原始导出 CSV 解析、同人/同车合并去重、`=Hyperlink` 提取与歧义提醒脚本 |
 | `scripts/validate_cars.py` | 全库四组硬性验收脚本（`npm.cmd run validate`） |
 | `src/utils/__tests__/` | `carFilters` 与 `urlState` 单元测试，及真实 `cars.json` 默认排序不变量验证 |
-| `.github/workflows/ci.yml` | GitHub Actions 自动校验（`validate_cars.py`）、`typecheck`、`test` 与 `build` |
+| `scripts/requirements-test.txt` | 离线解析与 WebP 回归测试所需的最小第三方依赖锁文件（精确版本 + wheel SHA-256 哈希，供 CI 隔离虚拟环境使用） |
+| `.github/workflows/ci.yml` | GitHub Actions 自动校验（可信基础版本比较、标准库保护回归、`validate_cars.py`、隔离虚拟环境离线解析/WebP 测试、`typecheck`、`test` 与 `build`） |
 | `edgeone.json` | EdgeOne Pages 构建命令、输出目录 `dist`、SPA 回退重写与缓存/安全响应头配置 |
 
 ---
@@ -420,6 +421,6 @@ CI 仅取只读仓库权限。面向 main 的 PR 比较 base SHA 与候选合并
 
 文件名主体和车型目录仅使用小写英文字母、数字、短横线和下划线，不得使用测试目录。检查以不区分大小写的方式识别数据目录，再严格核对路径拼写。重命名按删除和新增两端检查。可在同一 PR 更新目录和新增规范图片，删除、替换等操作仍需通过基础版本比较。说明文字可写在 PR 描述中。代码、文档、响应头、审核规则、测试及配置等文件另提 PR。新增合法路径前单独审查工作流、备份允许范围和正反例测试，保持首次引入范围不变。
 
-CI 的 Python 命令启用隔离、禁写字节码和显式 UTF-8。标准库回归可独立运行，第三方离线测试使用已有的 BeautifulSoup、HTTPX MockTransport 和 Pillow。缺少对应库或 WebP 解码能力时显示跳过，不能据此认定真实解析测试通过。CI 未增加依赖安装步骤。
+CI 的 Python 命令全部启用隔离、禁写字节码和显式 UTF-8（`-I -B -X utf8`）。现有 `validate-test-build` 作业严格按顺序先以纯标准库执行可信基础版本比较、标准库保护回归和 `scripts/validate_cars.py`，再在仓库外临时目录（`$RUNNER_TEMP/test-venv`）创建隔离虚拟环境，使用 `--no-deps --require-hashes --only-binary=:all:` 按 `scripts/requirements-test.txt` 安装 `beautifulsoup4`、`httpx`、`pillow` 及其传递依赖，并通过 `pip check` 与离线测试套件验收真实 HTML 解析与 WebP 编解码能力。Linux CI 中仅允许 Windows 专属 `test_junction` 跳过，任何第三方依赖缺失、WebP 编解码不可用或非预期跳过均直接失败。哈希锁定仅校验下载产物与 PyPI 元数据的一致性，不代表第三方包代码本身绝对安全；工作流自身修改与跨 PR 信任链风险仍依赖人工审查与平台强制保护。`scripts/requirements-test.txt` 属于策略/测试依赖文件，已纳入 `scripts/backup_catalog.py` 公开允许清单，且不可与正式目录数据同 PR 修改。
 
 下一阶段正式发布前解决合法高风险审批。计划使用可信审核人复核纠错原因、来源、基础及候选 SHA 和差异摘要，绑定当次运行。内容或基础版本变化后重审，并重新执行完整检查。当前未启用 GitHub Environment，也没有放行参数。

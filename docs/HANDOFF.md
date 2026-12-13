@@ -4,11 +4,46 @@
 
 ## 当前状态
 
-2026-12-13，阶段 0 本地最终独立复验六组全部 PASS，负责人已批准本地验收及在 `chore/stage-0-data-protection` 创建本地提交。Python 3.14 真实依赖环境 73/73 通过，Python 3.12 通过 67 项，因缺少第三方依赖明确跳过 6 项。正式数据与可信基线一致。
+2026-12-13，阶段 0 已正式验收通过：PR #1 合并至 `main`（最终合并提交 `47afec26c556b49d6dd9abd11d62a849448a156e`），GitHub Ruleset 分支保护已配置，EdgeOne 生产部署及实际浏览器测试已通过（由负责人确认）。
 
-阶段 0 仍待授权后验证 GitHub 分支保护、必要检查、独立审核及远端 CI，核实 EdgeOne 部署权限、触发条件和恢复入口。后续加固 WebP 文件头校验及 Git 可执行位限制。正式发布涉及高风险数据纠错的变更前，必须建立并验证可信人工审批机制。本次仅授权本地提交。
+当前处于**阶段 1A 第一份独立 PR** 的本地编码与验证完成态（分支 `chore/stage-1a-ci-offline-deps`，基于 `47afec26c556b49d6dd9abd11d62a849448a156e`）：已新增哈希锁定测试依赖 `scripts/requirements-test.txt`，在 `.github/workflows/ci.yml` 的 `validate-test-build` 作业中于可信基础版本比较与标准库校验之后补齐隔离虚拟环境离线解析/WebP 测试覆盖，同步更新 `scripts/backup_catalog.py`、`scripts/tests/test_catalog_guard.py`、`DEVELOPMENT.md` 与本交接记录。正式数据与图片零改动，尚未创建提交或推送，等待负责人复核授权。
 
-基线为 `9827e9cd0e247e1fcfec129e329d495dcb02342e`，数据 v2.0.0。161 台车，已核验 14 台，待核验 147 台。236 条关联涉及 235 份报告，中保研 95、C-NCAP 80、Euro NCAP 34、IIHS 27。保留 248 条参考链接、161 张车型图及 50 张证据图。正式 JSON、图片、公开 ID 和前端未改动。
+基线为 `47afec26c556b49d6dd9abd11d62a849448a156e`（目录内容与原基线 `9827e9cd0e247e1fcfec129e329d495dcb02342e` 一致），数据 v2.0.0。161 台车，已核验 14 台，待核验 147 台。236 条关联涉及 235 份报告，中保研 95、C-NCAP 80、Euro NCAP 34、IIHS 27。保留 248 条参考链接、161 张车型图及 50 张证据图。正式 JSON、图片、公开 ID、前端与同步算法均未改动。
+
+## 2026-12-13 阶段 1A-PR1：远端 CI 第三方离线测试依赖覆盖（本地待审）
+
+- 分支：`chore/stage-1a-ci-offline-deps`（基线 `main` `47afec26c556b49d6dd9abd11d62a849448a156e`）。
+- 实际修改文件：新增 `scripts/requirements-test.txt`；修改 `.github/workflows/ci.yml`、`scripts/backup_catalog.py`、`scripts/tests/test_catalog_guard.py`、`DEVELOPMENT.md`、`docs/HANDOFF.md`。未修改 `scripts/catalog_guard.py`、`scripts/sync_ciasi.py`、正式目录、图片或前端代码。
+- 依赖与安全边界：`scripts/requirements-test.txt` 精确锁定 `beautifulsoup4==4.14.3`、`httpx==0.28.1`、`pillow==12.1.1` 及全部 7 个传递依赖（共 10 个包、21 个 wheel 哈希）的官方 PyPI wheel SHA-256 哈希（不含 sdist）。CI 保留 `validate-test-build` 名称、`permissions: contents: read`、`persist-credentials: false` 及可信基础版本比较置顶顺序；在标准库测试与 `validate_cars.py` 之后，于 `$RUNNER_TEMP/test-venv` 使用 `-I -B -X utf8` 与 `--no-deps --require-hashes --only-binary=:all:` 安装并执行 `pip check` 及离线完整测试，Linux 上仅允许 `test_sync_guards.Isolated.test_junction` 跳过，显式拒绝非空 `result.expectedFailures`、`unexpectedSuccess`、依赖缺失、WebP 不可用、测试数不足或任何非预期跳过。哈希锁定仅校验下载产物与 PyPI 元数据一致，不代表上游代码绝对安全。
+- 独立审查问题修复（Codex 专项审查：P0 0 项、P1 1 项、P2 1 项、P3 1 项）：
+  - **PR1-01（P1）**：`.github/workflows/ci.yml` 中 `OFFLINE_PY` 新增对非空 `result.expectedFailures` 的显式失败拦截，并将最低测试数同步更新至 77；`test_catalog_guard.py` 改为使用真实 `unittest.TestCase`/`TestSuite`/`TextTestRunner` 回归验证正常通过、`expectedFailure`、`unexpectedSuccess`、模拟 Linux 仅跳过 `test_junction`、模拟 Linux 同时含合法跳过与 `expectedFailure` 及全部既有失败路径。
+  - **PR1-02（P2，最终本地复验通过）**：本轮仅修改 `scripts/tests/test_catalog_guard.py` 与本记录。Windows 上原先用 `try/finally` 恢复空字符串时，后续子进程实际丢失 `GIT_DIR`，Git 退出码由 128 变为 0。现用显式 `env` 将临时仓库路径传给独立备份恢复进程，调用进程环境保持原样。保留归档内容与恢复检查，增加锁文件摘要断言。
+    - Windows Python 3.12.13、3.14.2 均在解释器启动时注入三种 `GIT_DIR` 状态及空值动态配置 `safecar.testMarker`。正常恢复和无效版本引发的非零退出后，实际继承值及 `git rev-parse --git-dir` 的退出码、标准输出和错误输出均与操作前一致。未设置、空字符串、有效仓库路径分别保持 0、128、0。有效环境下后续 `test_original_inventory` 通过。
+    - 保留全部 77 项。带上述动态配置复跑，3.12 标准库通过 71 项、预期跳过 6 项，3.14 现有依赖环境运行原始 `OFFLINE_PY` 通过 77 项，均无失败。可信门禁和工作流未改，`verify HEAD` 与 `git diff --check` 通过。本轮未重装依赖、重跑 npm 或执行远端 CI。等待负责人授权提交、推送与远端 PR 验证。
+  - **PR1-03（P3）**：本交接记录明确补回阶段 0 遗留的「WebP 文件头校验待后续加固」与「Git 可执行位限制待后续加固」，不提前实施。
+- 本地验证（Windows）：
+  - Python 3.12.13 独立临时 venv 经 `--no-deps --require-hashes --only-binary=:all:` 安装 10 个包通过，`pip check` 通过；真实执行 `.github/workflows/ci.yml` 内嵌 `OFFLINE_PY` 脚本通过（`OFFLINE_TESTS_PASS total=77 skipped=[] bs4=4.14.3 httpx=0.28.1 pillow=12.1.1`）。
+  - Python 3.12.13 通过 `pip download --platform manylinux_2_28_x86_64 --python-version 312 --implementation cp --abi cp312 --no-deps --require-hashes --only-binary=:all:` 验证了全部 10 个 Linux `cp312` wheel 下载与 SHA-256 校验通过（未在真实 Linux 执行）。
+  - Python 3.12.13 纯标准库隔离模式运行 `unittest` 发现 77 项，通过 71 项，因缺三方库预期跳过 6 项；Python 3.14.2 现有完整依赖环境隔离模式 77/77 全部通过（0 跳过）。原有 76 项全部保留，新增 1 项子进程 Git 环境隔离回归测试。
+  - `scripts/validate_cars.py` 通过（保留原有 2 条指导价提醒）；`npm.cmd run typecheck`、`npm.cmd test`（14/14）、`npm.cmd run build` 通过（562.00 kB 数据分块提醒保留）。
+  - `catalog_guard.py verify 47afec26c556b49d6dd9abd11d62a849448a156e` 与 `compare` 通过（仅工作区 CRLF/LF 差异，规范化 JSON SHA-256 仍为 `0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6`，211 张正式图片一致）；临时裸 Git 仓库真实门禁比较 `47afec26` -> 候选树通过（`PASS {}`）；新版本备份与隔离恢复演练 261/261 文件通过（含 `scripts/requirements-test.txt`）；`git diff --check` 通过。
+- 远端待验证与风险：
+  - Linux `ubuntu-latest`（Python 3.12）上真实 venv 安装、`Pillow` WebP 编解码及 77 项测试（预期仅跳过 1 项 `test_junction`）尚未在远端运行。
+  - 阶段 0 合并后的首个普通非初始化 PR 在 GitHub Actions 上真实执行 `BASE_SHA:scripts/catalog_guard.py compare` 尚未远端验证。
+  - 本次修改涉及 `.github/workflows/ci.yml` 自身，合入前必须人工逐行审查工作流差异；绿色 CI 不能替代对工作流修改与跨 PR 信任链的人工审查。
+  - 后续待加固项（本阶段不提前实施）：WebP 文件头校验待后续加固、Git 可执行位限制待后续加固。
+- 下一阶段衔接（待 PR 1 合并并本地同步 `main` 后再建分支）：
+  - 第二份 PR `fix/stage-1a-ciasi-sync`：按负责人五项决策与补充约束实施中保研同步算法安全修复（旧断言 `missing > 0` 升级为 `missing == 0` 并补独立丢失检测测试；既有车型新报告全部入 `audit.pendingReview` 不自动修改既有车；未知安全配置不写虚假 `False`/`0`，新增车型与新增报告先入独立候选审核队列不自动写入 `proposedCatalog`；不单凭年份定规程、不单凭名称定身份；保证确定性与重复运行无副作用）。
+
+## 2026-12-13 阶段 0 最终验收与上线记录
+
+- PR #1（`chore/stage-0-data-protection` -> `main`）已于 2026-12-13 正式验收并合并，合并提交为 `47afec26c556b49d6dd9abd11d62a849448a156e`（内容提交 `72e7e66`）。
+- 已完成 GitHub Ruleset 分支保护配置、EdgeOne 生产环境部署及线上实际浏览器测试验证，阶段 0 正式结项。
+- 遗留至后续阶段独立处理的事项保持不变：WebP 文件头校验待后续加固、Git 可执行位限制待后续加固、高风险纠错可信人工审批机制、未知配置语义改造、同步算法安全修复（阶段 1A-PR2 起）、前端 `getCiasiCrashTest()` 选择规则与 Python 3.15 `PurePath.is_reserved()` 兼容替换。
+
+## 2026-12-13 阶段 0 本地最终复验记录（历史归档）
+
+2026-12-13，阶段 0 本地最终独立复验六组全部 PASS，负责人批准本地验收及在 `chore/stage-0-data-protection` 创建本地提交。Python 3.14 真实依赖环境 73/73 通过，Python 3.12 通过 67 项，因缺少第三方依赖明确跳过 6 项。正式数据与可信基线一致。
 
 ## 2026-12-13 第二轮独立复验后修复
 
