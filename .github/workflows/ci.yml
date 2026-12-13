@@ -113,7 +113,11 @@ jobs:
 
           suite = unittest.defaultTestLoader.discover("scripts/tests")
           case_ids = [case.id() for case in iter_cases(suite)]
-          if sum(".OfflineCiasi." in cid for cid in case_ids) < 5 or sum(".OfflineWebP." in cid for cid in case_ids) < 1:
+          if (
+              sum(".OfflineCiasi." in cid for cid in case_ids) < 5
+              or sum(".OfflineCiasiEndToEnd." in cid for cid in case_ids) < 20
+              or sum(".OfflineWebP." in cid for cid in case_ids) < 1
+          ):
               raise SystemExit("Missing expected offline parser or WebP tests")
 
           result = unittest.TextTestRunner(verbosity=2).run(suite)
@@ -121,7 +125,7 @@ jobs:
               raise SystemExit(
                   f"Unexpected expectedFailures: {[case.id() for case, _ in result.expectedFailures]}"
               )
-          if not result.wasSuccessful() or result.testsRun < 77:
+          if not result.wasSuccessful() or result.testsRun < 118:
               raise SystemExit(1)
 
           expected_skips = set() if os.name == "nt" else {"test_sync_guards.Isolated.test_junction"}
