@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime
 import json
 import random
@@ -20,6 +21,8 @@ from typing import Any
 
 import httpx
 from bs4 import BeautifulSoup, Tag
+
+from candidate_output import Candidates, add_options
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
@@ -458,7 +461,12 @@ def parse_list_entries(
         params={"year_id": "0", "rule_id": "0", "brand_id": "0"},
         headers={"X-Requested-With": "XMLHttpRequest", "Referer": LIST_REFERER},
     )
+    if resp.status_code != 200:
+        raise ValueError(f"C-IASI HTTP {resp.status_code}")
     payload = resp.json()
+    if (not isinstance(payload, dict) or not isinstance(payload.get("data"), dict)
+            or not isinstance(payload["data"].get("views"), str) or payload.get("success") is False):
+        raise ValueError("C-IASI 列表业务响应异常")
     views_html = payload["data"]["views"]
     soup = BeautifulSoup(views_html, "html.parser")
 
@@ -467,10 +475,13 @@ def parse_list_entries(
 
     tits = soup.select(".tableTit")
     tables = soup.select("table")
+    if not tits or len(tits) != len(tables):
+        raise ValueError("C-IASI 年份标题与结果表不匹配")
+    seen = set()
     for tit, tbl in zip(tits, tables):
         year_m = re.search(r"(\d{4})", tit.get_text())
         if not year_m:
-            continue
+            raise ValueError("C-IASI 无法识别列表年份")
         year = int(year_m.group(1))
         if year < min_year or year > max_year:
             continue
@@ -478,7 +489,7 @@ def parse_list_entries(
         for tr in tbl.select("tr")[1:]:
             tds = tr.find_all("td", recursive=False)
             if len(tds) < 10:
-                continue
+                raise ValueError("C-IASI 列表列数不足")
 
             show_id: int | None = None
             for td in tds[:4]:
@@ -493,8 +504,9 @@ def parse_list_entries(
                     if m2:
                         show_id = int(m2.group(1))
                         break
-            if show_id is None:
-                continue
+            if show_id is None or show_id in seen:
+                raise ValueError("C-IASI 报告 ID 缺失或重复")
+            seen.add(show_id)
 
             raw_brand = clean_text(tds[1].get_text())
             raw_model = clean_text(tds[2].get_text())
@@ -515,6 +527,8 @@ def parse_list_entries(
                 "pedestrianSafety": parse_grade_from_cell(tds[8]),
                 "safetyAssist": parse_grade_from_cell(tds[9]),
             }
+            if not any(g in {"G+", "G", "A", "M", "P"} for g in summary.values()):
+                raise ValueError("C-IASI 列表无有效评级")
             nev_grade = parse_grade_from_cell(tds[10]) if len(tds) > 10 else "N/A"
             has_high_trim_star = "*" in tr.get_text()
 
@@ -653,6 +667,8 @@ def parse_detail_page(html_text: str) -> dict[str, Any]:
         re.S,
     )
 
+    if not sub_ratings and not (assist_rate_m or ped_rate_m):
+        raise ValueError("C-IASI 详情无有效评级或得分率")
     return {
         "is_new_template": is_new,
         "tested_msrp": tested_msrp,
@@ -1037,20 +1053,24 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="采集 C-IASI 中保研官方碰撞结果并安全合并入库")
     parser.add_argument("--min-year", type=int, default=2021, help="最早收录测评年份（默认 2021，含2020/2023规程）")
     parser.add_argument("--max-year", type=int, default=2026, help="最新收录测评年份（默认 2026）")
-    parser.add_argument("--limit", type=int, default=None, help="仅抓取前 N 条列表记录用于冒烟测试")
-    parser.add_argument("--dry-run", action="store_true", help="仅打印抓取统计与差异，不回写 cars.json")
     parser.add_argument("--delay-min", type=float, default=0.4, help="详情页请求最小间隔（秒）")
     parser.add_argument("--delay-max", type=float, default=0.9, help="详情页请求最大间隔（秒）")
-    return parser.parse_args()
+    add_options(parser)
+    args = parser.parse_args()
+    if args.min_year > args.max_year:
+        parser.error("最早年份不能晚于最新年份")
+    return args
 
 
 def main() -> None:
     args = parse_args()
+    output = Candidates(args.candidate_dir)
     if not CARS_JSON.exists():
         print(f"找不到 {CARS_JSON}")
         sys.exit(1)
 
     catalog = json.loads(CARS_JSON.read_text(encoding="utf-8"))
+    original = copy.deepcopy(catalog)
     existing_cars: list[dict[str, Any]] = catalog["cars"]
     black_ids, black_models, black_show_ids = load_blacklist()
     today_iso = datetime.date.today().isoformat()
@@ -1058,8 +1078,11 @@ def main() -> None:
     with httpx.Client(headers=BASE_HEADERS, follow_redirects=True) as client:
         print(f"[1/4] 正在请求 C-IASI 官方列表接口（{args.min_year}–{args.max_year}）...")
         entries, skipped_pickups = parse_list_entries(client, args.min_year, args.max_year)
+        excluded = sum(e["show_id"] in black_show_ids for e in entries)
         entries = [e for e in entries if e["show_id"] not in black_show_ids]
-        if args.limit is not None and args.limit >= 0:
+        if not entries:
+            raise SystemExit("C-IASI 筛选后结果为空，未生成候选。")
+        if args.limit is not None:
             entries = entries[: args.limit]
         print(f"  共获取有效乘用车记录 {len(entries)} 条，跳过皮卡 {len(skipped_pickups)} 条。")
 
@@ -1073,6 +1096,8 @@ def main() -> None:
             entry_by_show_id[sid] = entry
             try:
                 resp = request_with_retry(client, entry["report_url"])
+                if resp.status_code != 200:
+                    raise ValueError(f"HTTP {resp.status_code}")
                 detail = parse_detail_page(resp.text)
                 detail_by_show_id[sid] = detail
                 trim_cnt = len(detail["trims"])
@@ -1086,6 +1111,9 @@ def main() -> None:
 
             if idx < len(entries) - 1:
                 time.sleep(random.uniform(args.delay_min, args.delay_max))
+
+    if failed_shows or not detail_by_show_id:
+        raise SystemExit("中保研详情缺失或请求失败，未生成候选。")
 
     print("\n[3/4] 正在执行去重分组、已有车型核对合并与无依据记录清理...")
     matched_show_ids: set[int] = set()
@@ -1217,17 +1245,12 @@ def main() -> None:
             print("  !", err)
         sys.exit(1)
 
-    if args.dry_run:
-        print("\n[--dry-run] 未写入 src/data/cars.json。")
-        return
-
     catalog["updatedAt"] = today_iso
     catalog["cars"] = merged_cars
-    CARS_JSON.write_text(
-        json.dumps(catalog, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    print(f"\n已安全写入 {CARS_JSON}（共 {len(merged_cars)} 台车型）。")
+    years = [args.min_year, args.max_year]
+    output.finish(catalog, original, scope={"agencies": ["C-IASI"], "yearRange": years,
+                  "limit": args.limit}, successes={"C-IASI": len(detail_by_show_id)},
+                  failed=len(failed_shows), restricted=years != [2021, 2026], skipped=len(skipped_pickups) + excluded)
 
 
 if __name__ == "__main__":

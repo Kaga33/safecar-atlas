@@ -233,11 +233,11 @@
   - `IIHS` / `Euro-NCAP`：仅收录 `2023–2026 年` 且国内在售（含国产/进口）的同系车型，**强制填写 `domesticDiffNote`** 提示轴距、气囊与主动安全差异。
 - **零幻觉铁律与精修保护**：
   - 严禁填机构首页 URL，所有 `reportUrl` 与 `referenceLinks` 必须为具体车型直达报告页（如 C-IASI `/products/show-<id>.html`、C-NCAP `/evaluation/<id>`、IIHS `/ratings/vehicle/...`、Euro-NCAP `/assessments/...`）。
-  - 官网报告未披露的硬件/价格字段必须标记为 `"待核实"` / `"unknown"` / `"未知（待群友补充）"` / `null` / `0`，严禁模型猜测补全；脚本合入既有车型时仅更新对应机构 `crashTests[]` 与 `referenceLinks[]`，完整保留原有精修硬件、行情线索与避坑指南。
+  - 官网报告未披露的硬件/价格字段必须标记为 `"待核实"` / `"unknown"` / `"未知（待群友补充）"` / `null` / `0`，严禁模型猜测补全；历史脚本可能使用 0 或 false 占位，不可视作明确结论。候选可能包含覆盖、错误归并或移除历史报告的提议，逐项核实后再由维护者录入。
   - **`referenceLinks[].type` 严格区分**：`teardown`（拆车实测）**仅限实体拆车或白车身切割实测**；基于维修手册、官方配置表或白车身宣传图制作的视频/图文解析一律使用 `other`（参考资料）。
   - **同代同平台气囊红线**：严禁将老平台/经典版（如老平台经典轩逸 2 气囊）混填入新一代车型（如第 14 代轩逸 4 气囊）的 `hardware.airbags.baseCount`。
   - **完整贯穿侧气帘口径**：仅全系标配**完整覆盖前后排车窗的贯穿式侧气帘**时 `curtainStandard` 填 `true` 并挂 `standard-curtain-airbag`；虽全系 6 气囊但已证实为「短气帘/无法覆盖车窗前部」（如伊兰特、星瑞）的车型，`curtainStandard` 填 `false` 且**必须显式填写 `hardware.airbags.curtainType: "short"`**（不挂 `standard-curtain-airbag` 并在备注与避坑中写明），无侧气帘填 `"none"`，高配才有填 `"high-trim-only"`，仅高配选测 `*` 待核实可省略或填 `"unknown"`。前端卡片、详情抽屉与 PK 矩阵统一通过 `getCurtainAirbagStatus` 区分展示「短气帘」「低配减配」「无侧气帘」与「待核实」。
-- **常用同步命令**（均支持 `--dry-run` 演练与 `--limit N` 冒烟）：
+- **联网预览命令**（默认不落盘，保留 `--dry-run` 与 `--limit N`，候选导出见第 7 节）：
   - `python scripts/sync_ciasi.py`
   - `python scripts/sync_cncap.py`
   - `python scripts/sync_overseas.py`
@@ -265,15 +265,15 @@
      - **有驾主源**：预热会话 Cookie 后搜索 SSR 页面 `window.__INITIAL_STATE__.search.aladdin`，自动展开 `BRAND_SEARCH_ALIASES` 品牌全称别名（如 `昊铂` → `广汽昊铂`、`大通` → `上汽大通MAXUS`）；并通过 `_aladdin_title_matches` 校验命中卡标题是否真正包含目标子车系，若父车系覆盖子车系（如 `朗逸新锐` 命中 `大众朗逸`）则拒绝误用父系官图，自动下钻 `/pic/s-<series_id>` 与 `/m-<mid>` 检索在售最新车款无水印原图。
      - **汽车之家透明图备用**：通过 `AjaxIndexCarFind` 精确匹配完整车系/子车系（不回退父车系，跳过 `96x96` 品牌标）并自动将 4:3 透明图居中裁切规整为 `600×400` 白底 WebP。
      - **Bing CN 兜底**：过滤图库水印/无关域名并校验结果 `t` 标题关键词相关性。
-   - **防风控与容错**：复用 `httpx.Client` 会话，默认单车间隔 `2.0–4.5s` 随机延时（支持 `--delay-min` / `--delay-max` 调参）；每保存 `15` 台自动阶段性回写 `src/data/cars.json` 检查点；遇 `403`/`429`/`5xx`/网络超时按指数退避最多重试 2 次，单车失败仅跳过并打印原因，不中断整体流程。
+   - **防风控与容错**：复用 `httpx.Client` 会话，默认单车间隔 `2.0–4.5s` 随机延时（支持 `--delay-min` / `--delay-max` 调参）；仅在内存转换图片，指定隔离目录才写候选，已移除正式目录检查点；遇 `403`/`429`/`5xx`/网络超时按指数退避最多重试 2 次，单车失败仅跳过并打印原因，不中断整体流程。
    - **图片处理与非白底提醒**：过滤动图、竖图、过小图（`< 400×220`）及异常宽高比（非 `1.1–2.6`），通过 `alpha_composite` 铺纯白底 `(255, 255, 255)`、最大宽度 `800px` 等比缩放存为 `quality=85` 的 `.webp`；若保存后四角存在非纯白像素（`min(rgb) < 245`，常见于车款实拍兜底），输出提示提醒先抠图铺纯白底再提交。
    - **常用命令**：
      - `python scripts/fetch_car_images.py`：默认增量抓取（跳过 `imageUrl` 非空且本地 `.webp` 已存在的车型）
-     - `python scripts/fetch_car_images.py --id vw-lavida-xr-2023`：仅定向重抓指定 `car.id`（自动覆盖本地已有文件）
+     - `python scripts/fetch_car_images.py --id vw-lavida-xr-2023`：仅定向重抓指定 `car.id`（不会覆盖原图）
      - `python scripts/fetch_car_images.py --id maxus-g90-2024 --source autohome`：指定单一数据源定向重抓
      - `python scripts/fetch_car_images.py --limit 3`：仅抓取前 3 台待更新车型（用于冒烟测试）
      - `python scripts/fetch_car_images.py --delay-min 0.8 --delay-max 1.5`：批量补图时自定义随机延时区间
-     - `python scripts/fetch_car_images.py --force`：强制重新抓取全部车型官图
+     - `python scripts/fetch_car_images.py --force`：强制重新抓取全部车型官图，仍只预览或导出候选
 5. **静态图片缓存与原地替换约定**：`public/images/` 下的静态图片不带文件名哈希，[edgeone.json](./edgeone.json)、[public/_headers](./public/_headers) 与 [vercel.json](./vercel.json) 已统一为 `/images/*` 配置 `Cache-Control: public, max-age=0, must-revalidate`（基于 `ETag` 走 304 协商缓存，避免 EdgeOne 默认下发 1 年 `max-age=31536000` 强缓存导致旧图长期不更新）。**若对已上线发布的 `public/images/cars/` 或 `public/images/evidence/` 图片执行同名原地覆盖替换**，必须在 `src/data/cars.json` 对应图片路径末尾追加或递增查询版本号（如 `"?v=2"`，或直接改用新文件名），立即穿透已访问端与边缘节点的历史缓存。
 
 ---
@@ -309,6 +309,8 @@
 ## 6. 腾讯问卷纠错/补录工作流与四组硬性验收标准
 
 ### 6.1 腾讯问卷纠错/补录标准操作（防重复、防错车、防脑补）
+
+注意：问卷脚本独立于采集保护。清理会涉及整批 CSV、ZIP 和解压目录，未获独立批准不得执行。
 1. **源头带 ID**：群友从详情抽屉点击「本车纠错 / 补录（自动带ID）」时，自动复制 `[车安图鉴纠错] ID: <car.id> | <品牌> <车型>` 并打开问卷。
 2. **必须导出「原始数据 CSV」**：从腾讯问卷后台「回收数据 → 导出原始数据」下载 CSV（勿用统计分析导出，否则丢失附件图片超链接与单条提交类型），放入已加入 `.gitignore` 的 `inbox/` 目录。
 3. **先跑解析去重脚本再审核落盘**：
@@ -349,4 +351,75 @@
      npm.cmd run build
      ```
    - 若调整了交互组件或新增实车图，启动 `npm.cmd run dev` 在 **桌面端 `1440×900`** 与 **移动端 `390×844`** 实测确认：无横向溢出、折叠底表与抽屉/PK 弹窗操作正常。
-   - **CI 与线上发布（EdgeOne Pages）**：推送 `main` 或发起 PR 时由 [.github/workflows/ci.yml](./.github/workflows/ci.yml) 自动执行 `validate_cars.py`、`typecheck`、`test` 与 `build`；EdgeOne Pages 直接执行 `npm run build`（不依赖 Python）自动发布。若修改 `edgeone.json`，提交前执行 `edgeone.cmd validate` 确认无报错；若原地覆盖替换了已发布的 `public/images/` 图片，同步在 `src/data/cars.json` 递增 `?v=N` 以穿透已有缓存。
+   - **CI 与线上发布（EdgeOne Pages）**：推送 `main` 或发起 PR 时由 [.github/workflows/ci.yml](./.github/workflows/ci.yml) 执行版本差异检查、保护回归测试、`validate_cars.py`、`typecheck`、`test` 与 `build`；EdgeOne Pages 直接执行 `npm run build`（不依赖 Python）自动发布。若修改 `edgeone.json`，提交前执行 `edgeone.cmd validate` 确认无报错；若原地覆盖替换了已发布的 `public/images/` 图片，同步在 `src/data/cars.json` 递增 `?v=N` 以穿透已有缓存。
+
+## 7. 阶段 0 数据保护
+
+### 7.1 版本对比
+
+从仓库根目录运行，使用 Git 和 Python 3.10+。保护工具只依赖标准库。将下列命令中的 BASE 替换为经确认的完整 Git 提交。检查已提交的分支时不要把当前分支 HEAD 当作变更前版本。
+
+```text
+python scripts/catalog_guard.py snapshot BASE
+python scripts/catalog_guard.py snapshot BASE --full
+python scripts/catalog_guard.py compare BASE
+python scripts/catalog_guard.py compare BASE HEAD --json
+python scripts/catalog_guard.py verify BASE
+python -I -B -X utf8 -m unittest discover -s scripts/tests -v
+python -I -B -X utf8 scripts/validate_cars.py
+```
+
+- `snapshot` 生成概要，`--full` 输出完整记录、核验信息、关联和链接。Git 原始摘要与工作区字节摘要可能因 CRLF 不同，规范化 JSON 摘要保留数组顺序。输出清单不要提交。
+- `verify` 进行严格的内容及图片一致性验证，`compare` 默认对比工作区。高风险或无法建立可信比较时退出码非零。文本预览会截断长值，`--json` 可查看完整变化。
+- 报告按机构与官方 ID 标识，IIHS 使用包含年款的评测路径。另以车型 ID 记录每份报告的归属。允许原有共享关联，未知 URL、缺失链接和重复身份需复核。
+- 比较器独立检查关键容器、报告结构及安全对象。只有规范化摘要相同才算格式变化。已核验车型报告重排、同机构历史报告相对顺序变化均阻断。IIHS 路径只解码非保留字符，拒绝异常路径、查询和片段，保留原始链接。
+- IIHS 域名按大小写不敏感处理，路径中出现大写字母（含解码后出现）需人工复核。非空电池安全对象必须提供字符串 `chemistry` 和 `packProtection`，可选的 `cellSupplier` 和 `note` 出现时也须为字符串。
+- 已有报告的车型新增报告时同时比较卡片主成绩和对比页首选成绩。前者按机构优先级和年份降序选取，同年保持数组顺序，后者优先取首份中保研报告。改变任一既有选择时阻断，首次补充报告或保持选择不变的新增仍按其他规则检查。
+- 删除、身份改变、已有碰撞成绩变化、已核验记录修改、核验变化及原图替换均会拦截。改动已有车型安全字段达到 10 台或原总数的 5%，或至少 5 台同一字段改成同一空值、否定值或零时也会拦截。低于阈值仍输出变化。通过检查不代表真实配置已经核实。
+- 报告重排计入上述批量统计。数字零包括 `0`、`0.0` 和 `-0.0`。布尔否定、删除、null、空字符串、空数组、空对象分别统计。可空比例的 null 不代表零，清除已有电池安全对象需复核。
+- 新的安全事实必须有人工确认和原始依据。高风险纠错暂时保持阻断，不要修改保护程序、基线或提交信息来绕过。
+
+### 7.2 隔离候选
+
+三个机构脚本和抓图脚本默认只预览，仍会联网。沿用各脚本声明的采集依赖。需保存时加 `--candidate-dir` 和仓库外全新目录的绝对路径，父目录须已存在。路径不得含父级跳转、符号链接或 Windows junction。使用本人控制、无其他进程写入的目录。示例仅示意命令，实际采集前需确认授权。
+
+```text
+python scripts/sync_ciasi.py --limit 1 --candidate-dir D:\Temp\safecar-review-new
+```
+
+四个脚本的 `--limit N` 只接受正整数，零和负数均在请求和创建目录前拒绝。省略参数表示不额外限制数量。海外脚本按机构分别应用上限。
+
+`candidate.json` 始终带有 `reviewRequired=true`。查看 `scope` 中对应脚本的机构、规程、年份、来源、指定 ID 和数量限制，以及 `counts` 中的成功、失败、跳过、缺失历史关联数和 `missingAssignments` 详情。成功数按实际采集的报告或图片计，缺失数按车型与报告的历史关联计。主动缩小范围会设置 `limited=true`，范围受限或丢失历史关联时 `incomplete=true`。默认范围仍受现有机构映射、黑名单和增量策略约束。
+
+无法确认分页完整、没有有效评级、选定范围无结果或有采集失败时不生成正常清单。无清单的残留图片视为不完整，脚本不会删除这些文件。原合并算法仍可产生错误，不能直接使用候选中的整份目录。问卷脚本不属于这四个脚本。
+
+### 7.3 备份与恢复演练
+
+```text
+python scripts/backup_catalog.py backup BACKUP_ROOT --ref BASE
+python scripts/backup_catalog.py restore-check BACKUP_FOLDER --ref BASE
+```
+
+BACKUP_ROOT 为仓库外本地目录。第二条命令使用第一条输出的新目录。只归档可信提交中的已允许项目文件。遇新增文件类型，先人工检查允许清单。归档不含 Git 历史、未提交修改、私人资料目录、运行依赖或云配置。代码内不得包含密钥。另行保存可信提交和归档摘要，同盘备份无法应对整盘损坏。
+
+创建前检查正式 JSON、验证器、黑名单和引用图片。`ARCHIVE_CREATED` 只说明归档创建成功。运行 `restore-check` 后，`ARCHIVE_VERIFIED` 表示归档和解压文件摘要校验通过，`RESTORE_PASS` 表示记录、图片及目标版本验证器也已通过。
+
+演练从指定可信 Git 对象核对归档、路径、逐文件摘要和完整记录，在独立临时目录验证通过后才执行目标版本原有校验器。演练需要可信 Git 对象，归档本身可独立取回源码。不要对不可信提交运行恢复演练。实际恢复使用独立恢复分支和经过审批的恢复 PR，禁止覆盖工作区或改写历史。
+
+### 7.4 发布边界
+
+CI 仅取只读仓库权限。面向 main 的 PR 比较 base SHA 与候选合并结果，main push 比较 before 与 after。非祖先、缺少历史或缺少可信保护程序会失败。首次从 `9827e9c` 引入时只允许指定保护工具、采集脚本、工作流及文档变更，必须人工审查。后续由基础提交提供独立 Python 程序，不读取候选基线文件。禁止保护程序或工作流与正式目录数据同改。
+
+控制工作流本身仍受候选 PR 影响。保护逻辑单独变更时需要独立审查，当前警告不强制审批。负责人需在平台启用 main 保护、必要检查及工作流审查，限制绕过与直接部署。push 后的 CI 无法撤回已触发的 EdgeOne 发布。检查生产部署 Commit、构建配置及产物摘要。平台历史产物可用时优先恢复已验证版本，否则走恢复 PR。
+
+非初始化检查按变更范围隔离。普通数据 PR 或 main 推送一旦触及 `src/data/` 或 `public/images/`，全部改动仅可包含以下路径。
+
+- `src/data/cars.json`
+- `public/images/cars/<文件名>.webp`
+- `public/images/evidence/<车型 ID>/<文件名>.webp`
+
+文件名主体和车型目录仅使用小写英文字母、数字、短横线和下划线，不得使用测试目录。检查以不区分大小写的方式识别数据目录，再严格核对路径拼写。重命名按删除和新增两端检查。可在同一 PR 更新目录和新增规范图片，删除、替换等操作仍需通过基础版本比较。说明文字可写在 PR 描述中。代码、文档、响应头、审核规则、测试及配置等文件另提 PR。新增合法路径前单独审查工作流、备份允许范围和正反例测试，保持首次引入范围不变。
+
+CI 的 Python 命令启用隔离、禁写字节码和显式 UTF-8。标准库回归可独立运行，第三方离线测试使用已有的 BeautifulSoup、HTTPX MockTransport 和 Pillow。缺少对应库或 WebP 解码能力时显示跳过，不能据此认定真实解析测试通过。CI 未增加依赖安装步骤。
+
+下一阶段正式发布前解决合法高风险审批。计划使用可信审核人复核纠错原因、来源、基础及候选 SHA 和差异摘要，绑定当次运行。内容或基础版本变化后重审，并重新执行完整检查。当前未启用 GitHub Environment，也没有放行参数。

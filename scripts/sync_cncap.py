@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime
 import json
 import random
@@ -18,6 +19,8 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+
+from candidate_output import Candidates, add_options
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
@@ -308,6 +311,23 @@ def infer_energy_type(car_info: dict[str, Any], brand: str, model: str) -> str:
     return "ice"
 
 
+def response_data(resp):
+    if resp.status_code != 200:
+        raise ValueError(f"C-NCAP HTTP {resp.status_code}")
+    payload = resp.json()
+    if (not isinstance(payload, dict) or not isinstance(payload.get("data"), dict)
+            or payload.get("success", True) is not True or payload.get("error")
+            or ("code" in payload and str(payload["code"]) not in {"0", "200", "0000", "000000"})):
+        raise ValueError("C-NCAP 业务响应异常或缺少 data")
+    return payload["data"]
+
+
+def page_number(value):
+    if not re.fullmatch("[0-9]+", str(value)):
+        raise ValueError("C-NCAP 分页信息缺失或无效")
+    return int(value)
+
+
 def fetch_cncap_list(client: httpx.Client, rule_years: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     entries: list[dict[str, Any]] = []
     skipped_pickups: list[dict[str, Any]] = []
@@ -315,6 +335,8 @@ def fetch_cncap_list(client: httpx.Client, rule_years: list[str]) -> tuple[list[
 
     for ry in rule_years:
         page_no = 1
+        received = 0
+        ids = set()
         while True:
             resp = request_with_retry(
                 client,
@@ -328,12 +350,26 @@ def fetch_cncap_list(client: httpx.Client, rule_years: list[str]) -> tuple[list[
                     "pageSize": 200,
                 },
             )
-            payload = resp.json()
-            data = payload.get("data") or {}
-            records = data.get("records") or []
+            data = response_data(resp)
+            records = data.get("records")
+            pages = page_number(data.get("pages"))
+            total = page_number(data["total"]) if "total" in data else None
+            if page_no == 1:
+                expected_pages, expected_total = pages, total
+            if (not isinstance(records, list) or (pages, total) != (expected_pages, expected_total)
+                    or any(page_number(data[k]) != page_no for k in ("current", "pageNo") if k in data)
+                    or (not records and (pages > 1 or total not in (None, 0)))
+                    or (records and not pages)):
+                raise ValueError(f"C-NCAP {ry} 第 {page_no} 页缺失或分页不一致")
+            received += len(records)
             for rec in records:
+                if not isinstance(rec, dict):
+                    raise ValueError("C-NCAP 列表记录结构异常")
                 eid = str(rec.get("evaluationId") or "").strip()
-                if not eid or eid in seen_eids:
+                if not re.fullmatch("[A-Za-z0-9]+", eid) or eid in ids:
+                    raise ValueError("C-NCAP 记录 ID 缺失、异常或页内/跨页重复")
+                ids.add(eid)
+                if eid in seen_eids:
                     continue
                 seen_eids.add(eid)
                 kind = clean_text(rec.get("carKind"))
@@ -357,10 +393,13 @@ def fetch_cncap_list(client: httpx.Client, rule_years: list[str]) -> tuple[list[
                         "listTargets": rec.get("targetList") or [],
                     }
                 )
-            pages = int(data.get("pages") or 1)
-            if page_no >= pages:
+            if page_no == max(1, expected_pages):
                 break
             page_no += 1
+        if expected_total is not None and received != expected_total:
+            raise ValueError(f"C-NCAP {ry} 记录数与声明总数不符")
+        if not received and len(rule_years) > 1:
+            raise SystemExit(f"C-NCAP {ry} 返回空列表，无法确认全部规程完整，未生成候选。")
 
     return entries, skipped_pickups
 
@@ -681,21 +720,26 @@ def validate_catalog(cars: list[dict[str, Any]]) -> list[str]:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="采集 C-NCAP 官方 2024/2021 规程碰撞成绩并安全合并入库")
     parser.add_argument("--rules", default="2024,2021", help="要抓取的规程年份列表，逗号分隔（默认 2024,2021）")
-    parser.add_argument("--limit", type=int, default=None, help="仅抓取前 N 条详情用于冒烟测试")
-    parser.add_argument("--dry-run", action="store_true", help="仅打印抓取统计与差异，不写入 cars.json")
     parser.add_argument("--delay-min", type=float, default=0.2, help="详情页请求最小间隔（秒）")
     parser.add_argument("--delay-max", type=float, default=0.5, help="详情页请求最大间隔（秒）")
-    return parser.parse_args()
+    add_options(parser)
+    args = parser.parse_args()
+    args.rules = [r.strip() for r in args.rules.split(",")]
+    if not all(re.fullmatch("[0-9]{4}", r) for r in args.rules) or len(set(args.rules)) != len(args.rules):
+        parser.error("规程年份必须为不重复的四位数字")
+    return args
 
 
 def main() -> None:
     args = parse_args()
+    output = Candidates(args.candidate_dir)
     if not CARS_JSON.exists():
         print(f"找不到 {CARS_JSON}")
         sys.exit(1)
 
-    rule_years = [r.strip() for r in args.rules.split(",") if r.strip()]
+    rule_years = args.rules
     catalog = json.loads(CARS_JSON.read_text(encoding="utf-8"))
+    original = copy.deepcopy(catalog)
     existing_cars: list[dict[str, Any]] = catalog["cars"]
     black_ids, black_models, black_eval_ids = load_blacklist()
     today_iso = datetime.date.today().isoformat()
@@ -703,8 +747,11 @@ def main() -> None:
     with httpx.Client(headers=BASE_HEADERS, follow_redirects=True) as client:
         print(f"[1/4] 正在请求 C-NCAP 官方列表接口（规程：{rule_years}）...")
         entries, skipped_pickups = fetch_cncap_list(client, rule_years)
+        excluded = sum(e["eid"] in black_eval_ids for e in entries)
         entries = [e for e in entries if e["eid"] not in black_eval_ids]
-        if args.limit is not None and args.limit >= 0:
+        if not entries:
+            raise SystemExit("C-NCAP 筛选后结果为空，未生成候选。")
+        if args.limit is not None:
             entries = entries[: args.limit]
         print(f"  共获取有效乘用车记录 {len(entries)} 条，跳过皮卡/货车 {len(skipped_pickups)} 条。")
 
@@ -716,8 +763,7 @@ def main() -> None:
             eid = entry["eid"]
             try:
                 resp = request_with_retry(client, "GET", DETAIL_URL_TEMPLATE.format(eid=eid))
-                payload = resp.json()
-                detail_data = payload.get("data") or {}
+                detail_data = response_data(resp)
                 parsed = parse_detail_record(eid, detail_data, entry)
                 parsed_records.append(parsed)
                 ns = parsed["crash_record"]["ncapScores"]
@@ -731,6 +777,9 @@ def main() -> None:
 
             if idx < len(entries) - 1:
                 time.sleep(random.uniform(args.delay_min, args.delay_max))
+
+    if failed_eids or not parsed_records:
+        raise SystemExit("C-NCAP 详情缺失或请求失败，未生成候选。")
 
     print("\n[3/4] 正在执行已有车型匹配合并与新车型入库...")
     by_id = {c["id"]: c for c in existing_cars}
@@ -830,17 +879,12 @@ def main() -> None:
             print("  !", err)
         sys.exit(1)
 
-    if args.dry_run:
-        print("\n[--dry-run] 未写入 src/data/cars.json。")
-        return
-
     catalog["updatedAt"] = today_iso
     catalog["cars"] = merged_cars
-    CARS_JSON.write_text(
-        json.dumps(catalog, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    print(f"\n已安全写入 {CARS_JSON}（共 {len(merged_cars)} 台车型）。")
+    output.finish(catalog, original, scope={"agencies": ["C-NCAP"], "rules": rule_years,
+                  "limit": args.limit}, successes={"C-NCAP": len(parsed_records)},
+                  failed=len(failed_eids), restricted=set(rule_years) != {"2024", "2021"},
+                  skipped=len(skipped_pickups) + excluded)
 
 
 if __name__ == "__main__":

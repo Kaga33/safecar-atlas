@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   validate-test-build:
@@ -11,14 +15,77 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
+      # Run before any candidate programs. Protect this workflow via GitHub review rules.
+      - name: Check catalog against trusted Git history
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          python -I -B -X utf8 - <<'PY'
+          import os, re, subprocess, sys
+
+          def git(*args):
+              return subprocess.check_output(["git", "--no-replace-objects", *args])
+
+          def gate(base, head):
+              for revision in (base, head):
+                  if not re.fullmatch("[0-9a-f]{40}", revision) or revision == "0" * 40:
+                      raise SystemExit("Missing comparison revision")
+                  git("cat-file", "-e", revision + "^{commit}")
+              git("merge-base", "--is-ancestor", base, head)
+              # Keep both sides of renames, including case-only moves and deletions.
+              changed = git("diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", base, head)
+              paths = set(filter(None, changed.decode("utf8").split("\0")))
+              guard = "scripts/catalog_guard.py"
+              if base == "9827e9cd0e247e1fcfec129e329d495dcb02342e":
+                  # One-time introduction. No changes to application, build config or data.
+                  allowed = {"AGENTS.md", "README.md", "DEVELOPMENT.md", "docs/HANDOFF.md",
+                             ".github/workflows/ci.yml", guard, "scripts/backup_catalog.py",
+                             "scripts/candidate_output.py", "scripts/sync_ciasi.py",
+                             "scripts/sync_cncap.py", "scripts/sync_overseas.py",
+                             "scripts/fetch_car_images.py", "scripts/tests/test_catalog_guard.py",
+                             "scripts/tests/test_sync_guards.py"}
+                  if guard not in paths or paths - allowed:
+                      raise SystemExit("Bootstrap requires a protection-only change")
+                  print("Bootstrap: review workflow and initial guard manually")
+                  return
+              # Detect the data roots conservatively, but admit only exact canonical names.
+              def touches_catalog(path):
+                  normalized = path.replace("\\", "/").casefold()
+                  return (normalized + "/").startswith(("src/data/", "public/images/"))
+
+              def data_file(path):
+                  return path == "src/data/cars.json" or re.fullmatch(
+                      r"public/images/(?:cars/|evidence/(?!(?:tests|__tests__)/)[a-z0-9_-]+/)[a-z0-9_-]+\.webp", path)
+
+              if any(map(touches_catalog, paths)):
+                  if not all(map(data_file, paths)):
+                      raise SystemExit("Separate policy and catalog changes; use only approved data paths")
+              elif paths:
+                  print("::warning::Non-catalog changes. Independently review any impact on protection or release.")
+              source = git("show", base + ":" + guard)
+              if not source.strip():
+                  raise SystemExit("Missing trusted guard")
+              subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-", "compare", base, head],
+                             input=source, check=True)
+
+          gate(os.environ["BASE_SHA"], os.environ["TARGET_SHA"])
+          PY
+
+      - name: Test protection logic and isolated collectors
+        run: python -I -B -X utf8 -m unittest discover -s scripts/tests -v
+
       - name: Validate cars.json data and assets
-        run: python scripts/validate_cars.py
+        run: python -I -B -X utf8 scripts/validate_cars.py
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -37,3 +104,8 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Record source and build hashes
+        run: |
+          git rev-parse HEAD
+          sha256sum src/data/cars.json dist/index.html dist/assets/*

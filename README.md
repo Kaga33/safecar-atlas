@@ -32,7 +32,9 @@ npm run build     # TypeScript 严格校验并生成 dist/ 纯静态产物
 
 ## 日常维护与数据录入
 
-- **增删与批量同步数据**：编辑 [src/data/cars.json](./src/data/cars.json)，数据结构严格受 [src/types/car.ts](./src/types/car.ts) 约束；批量同步官方测评数据可运行 `python scripts/sync_ciasi.py`、`python scripts/sync_cncap.py`、`python scripts/sync_overseas.py`（均自动跳过 [scripts/discontinued_blacklist.json](./scripts/discontinued_blacklist.json) 停售黑名单；完整字段模板、问卷 CSV 去重入库与四组验收标准见 [DEVELOPMENT.md](./DEVELOPMENT.md)）。
+- 开始维护前阅读 [协作规则](AGENTS.md)、[当前交接](docs/HANDOFF.md) 和 [数据保护流程](DEVELOPMENT.md#7-阶段-0-数据保护)。
+- 三个机构采集脚本及抓图脚本默认仅预览。显式使用 `--candidate-dir` 可导出到仓库外的全新目录，所有候选需人工核对。
+- 在仓库根目录执行 `python scripts/catalog_guard.py compare HEAD` 检查未提交变化。已提交的分支使用可信基础提交代替 HEAD。高风险变更默认拒绝。
 - **问卷纠错解析与清理**：将腾讯问卷原始导出 CSV 与附件 ZIP 放入 `inbox/`，先运行 `python scripts/import_survey_csv.py inbox/<file>.csv` 生成去重待审核清单；人工审核入库完成后再执行 `python scripts/import_survey_csv.py inbox/<file>.csv --mark-processed --cleanup` 标记已处理编号并清理原始文件与隐私字段。
 - **实车白底官图**：将左前 45° **纯白底（`#FFFFFF`）**图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），严禁直接入库带实景背景的实拍图（需先抠图铺纯白底并去水印），填 `null` 或加载失败时自动降级为工程蓝图；也可运行 `python scripts/fetch_car_images.py` 从有驾（备用汽车之家 / Bing）抓取并转为白底 WebP（支持 `--id` 定向重抓、`--source` 选源、`--limit N`、`--delay-min`/`--delay-max` 与 `--force`）。
 - **提交/纠错表单外链**：统一在 [src/config/links.ts](./src/config/links.ts) 中修改 `SUBMISSION_FORM_URL`。
