@@ -7,6 +7,7 @@
 # ///
 
 import argparse
+import copy
 import html
 import io
 import json
@@ -20,6 +21,8 @@ from urllib.parse import urlparse
 
 import httpx
 from PIL import Image
+
+from candidate_output import Candidates, add_options
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
@@ -642,7 +645,7 @@ def search_bing_images(
 def download_and_convert(
     client: httpx.Client,
     urls: list[str],
-    save_path: Path,
+    buffer: io.BytesIO,
     *,
     source: str,
 ) -> tuple[bool, str]:
@@ -713,8 +716,10 @@ def download_and_convert(
                     (max_width, new_height), Image.Resampling.LANCZOS
                 )
 
-            rgb_img.save(save_path, format="WEBP", quality=85, method=6)
-            size_bytes = save_path.stat().st_size
+            buffer.seek(0)
+            buffer.truncate()
+            rgb_img.save(buffer, format="WEBP", quality=85, method=6)
+            size_bytes = buffer.tell()
             w_out, h_out = rgb_img.size
             corners = [
                 rgb_img.getpixel((2, 2)),
@@ -762,19 +767,13 @@ def parse_args() -> argparse.Namespace:
         action="append",
         dest="ids",
         default=[],
-        help="仅抓取指定 car.id（可重复传入多个），并自动覆盖本地已有图片",
+        help="仅抓取指定 car.id（可重复传入多个），只生成候选",
     )
     parser.add_argument(
         "--source",
         choices=["auto", "yoojia", "autohome", "bing"],
         default="auto",
         help="指定图片来源顺序（默认 auto: 有驾 → 汽车之家 → Bing）",
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=None,
-        help="最多处理 N 台需要抓取的车型（用于小批量测试）",
     )
     parser.add_argument(
         "--delay-min",
@@ -788,22 +787,24 @@ def parse_args() -> argparse.Namespace:
         default=4.5,
         help="单台车型之间最大随机延时（秒，默认 4.5）",
     )
+    add_options(parser)
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    output = Candidates(args.candidate_dir)
 
     if not CARS_JSON.exists():
         print(f"找不到数据文件: {CARS_JSON}")
         sys.exit(1)
 
     raw_data = json.loads(CARS_JSON.read_text(encoding="utf-8"))
+    original = copy.deepcopy(raw_data)
     cars = extract_cars_list(raw_data)
     target_ids = {i.strip().lower() for i in args.ids if i.strip()}
 
-    pending: list[tuple[dict[str, Any], str, str, str, Path]] = []
+    pending: list[tuple[dict[str, Any], str, str, str]] = []
     skipped = 0
 
     for car in cars:
@@ -824,15 +825,20 @@ def main() -> None:
         if target_ids and car_id not in target_ids:
             continue
 
+        if not re.fullmatch(r"[a-z0-9_-]+", car_id):
+            raise ValueError("invalid image id")
         save_path = OUT_DIR / f"{car_id}.webp"
         if current_img and save_path.exists() and not args.force and not target_ids:
             print(f"[跳过] {name} 已有图片 ({save_path.name})")
             skipped += 1
             continue
 
-        pending.append((car, car_id, name, img_key, save_path))
+        pending.append((car, car_id, name, img_key))
 
-    if args.limit is not None and args.limit >= 0:
+    missing_ids = target_ids - {item[1] for item in pending}
+    if missing_ids:
+        raise SystemExit(f"未找到指定车型 {sorted(missing_ids)}，未生成候选。")
+    if args.limit is not None:
         pending = pending[: args.limit]
 
     if not pending:
@@ -856,7 +862,8 @@ def main() -> None:
             warmup_yoojia_session(client)
 
         total = len(pending)
-        for idx, (car, car_id, name, img_key, save_path) in enumerate(pending):
+        for idx, (car, car_id, name, img_key) in enumerate(pending):
+            buffer = io.BytesIO()
             brand = str(car.get("brand") or "").strip()
             queries = build_search_queries(car)
             print(f"\n[{idx + 1}/{total}] 抓取 {name} (查询词: {queries})")
@@ -872,7 +879,7 @@ def main() -> None:
                     )
                     if yoojia_urls:
                         ok, info = download_and_convert(
-                            client, yoojia_urls, save_path, source="yoojia"
+                            client, yoojia_urls, buffer, source="yoojia"
                         )
                         if ok:
                             saved = True
@@ -891,7 +898,7 @@ def main() -> None:
                     ah_urls = search_autohome_images(client, brand, name)
                     if ah_urls:
                         ok, info = download_and_convert(
-                            client, ah_urls, save_path, source="autohome"
+                            client, ah_urls, buffer, source="autohome"
                         )
                         if ok:
                             saved = True
@@ -913,7 +920,7 @@ def main() -> None:
                     )
                     if bing_urls:
                         ok, info = download_and_convert(
-                            client, bing_urls, save_path, source="bing"
+                            client, bing_urls, buffer, source="bing"
                         )
                         if ok:
                             saved = True
@@ -928,15 +935,10 @@ def main() -> None:
                     detail = f"Bing 请求失败 ({exc})"
 
             if saved:
+                output.write(f"{car_id}.webp", buffer.getvalue())
                 car[img_key] = f"/images/cars/{car_id}.webp"
                 updated += 1
-                print(f"  -> [{source_label}] 已保存: {car[img_key]} ({detail})")
-                if updated % 15 == 0:
-                    CARS_JSON.write_text(
-                        json.dumps(raw_data, ensure_ascii=False, indent=2) + "\n",
-                        encoding="utf-8",
-                    )
-                    print(f"  [检查点] 已累计保存 {updated} 台并阶段性回写 cars.json")
+                print(f"  -> [{source_label}] 已转换候选: {car[img_key]} ({detail})")
             else:
                 failed += 1
                 print(f"  -> [失败] 跳过 {name}: {detail}")
@@ -948,16 +950,15 @@ def main() -> None:
                 print(f"  [延时] 等待 {delay:.2f}s 后继续...")
                 time.sleep(delay)
 
-    if updated > 0:
-        CARS_JSON.write_text(
-            json.dumps(raw_data, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+    if failed or not updated:
+        raise SystemExit("图片结果不完整，未生成候选清单。已输出的独立图片仅供检查。")
+    output.finish(raw_data, original, scope={"source": args.source, "ids": sorted(target_ids),
+                  "force": args.force, "limit": args.limit}, successes={"images": updated},
+                  failed=failed, restricted=bool(target_ids) or args.source != "auto", skipped=skipped)
 
     print(
         f"\n完成！有驾成功 {yoojia_hits} 台，汽车之家成功 {autohome_hits} 台，Bing 备用成功 {bing_hits} 台，"
-        f"跳过 {skipped} 台，失败 {failed} 台，共更新 {updated} 台并"
-        f"{'已回写 cars.json' if updated > 0 else '未改动 cars.json'}。"
+        f"跳过 {skipped} 台，失败 {failed} 台，转换候选 {updated} 台，未改动正式数据。"
     )
 
 

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime
 import json
 import random
@@ -21,6 +22,8 @@ from urllib.parse import quote_plus
 
 import httpx
 from bs4 import BeautifulSoup
+
+from candidate_output import Candidates, add_options
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
@@ -241,6 +244,7 @@ def build_euroncap_url(item: dict[str, Any]) -> str:
 def fetch_euroncap_index(client: httpx.Client) -> dict[str, dict[str, Any]]:
     by_id: dict[str, dict[str, Any]] = {}
     offset = 0
+    seen = set()
     while True:
         resp = request_with_retry(
             client,
@@ -252,14 +256,28 @@ def fetch_euroncap_index(client: httpx.Client) -> dict[str, dict[str, Any]]:
                 "offset": offset,
             },
         )
+        if resp.status_code != 200:
+            raise ValueError(f"Euro-NCAP HTTP {resp.status_code}")
         data = resp.json()
-        items = data.get("items") or []
+        if (not isinstance(data, dict) or not isinstance(data.get("items"), list)
+                or not isinstance(data.get("meta"), dict)
+                or not re.fullmatch("[0-9]+", str(data["meta"].get("totalCount")))):
+            raise ValueError("Euro-NCAP 业务响应或分页信息异常")
+        items = data["items"]
+        total = int(data["meta"]["totalCount"])
+        if offset == 0:
+            expected = total
+        if total != expected or offset + len(items) > total or (not items and offset < total):
+            raise ValueError("Euro-NCAP 分页不完整")
         for it in items:
+            if not it.get("id") or str(it["id"]) in seen:
+                raise ValueError("Euro-NCAP 报告 ID 缺失或重复")
+            seen.add(str(it["id"]))
             yr = int(it.get("ratingYear") or it.get("publicationYear") or 0)
             if 2023 <= yr <= 2026:
                 by_id[str(it["id"])] = it
         offset += len(items)
-        if not items or offset >= int((data.get("meta") or {}).get("totalCount") or 0):
+        if offset == expected:
             break
     return by_id
 
@@ -279,7 +297,10 @@ def parse_euroncap_record(
     )
     tested_trim = f"欧规 {make_name} {model_name}" + (f"（{variant}）" if variant else "")
 
-    stars = int((item.get("carSafety") or {}).get("safetyRatingStars") or 0)
+    raw_stars = (item.get("carSafety") or {}).get("safetyRatingStars")
+    if not re.fullmatch("[0-5]", str(raw_stars)):
+        raise ValueError("Euro-NCAP 缺少有效星级")
+    stars = int(raw_stars)
     pillars = item.get("pillars") or {}
 
     if "adultOccupant" in pillars:
@@ -439,6 +460,8 @@ def parse_iihs_page(
     moderate_overlap = moderate_updated if moderate_updated != "N/A" else moderate_orig
     side_impact = side_updated if side_updated != "N/A" else side_orig
     crash_prev = fcp_v2v if fcp_v2v != "N/A" else fcp_ped
+    if all(g == "N/A" for g in (small_overlap, moderate_overlap, side_impact, crash_prev)):
+        raise ValueError("IIHS 详情没有有效核心评级")
 
     note_parts = [f"IIHS {test_year} 款美规实测（{award}）"]
     if small_overlap != "N/A":
@@ -516,21 +539,26 @@ def validate_catalog(cars: list[dict[str, Any]]) -> list[str]:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="采集 Euro-NCAP / IIHS 2023–2026 官方成绩并合并至国内在售车型")
     parser.add_argument("--agencies", default="euroncap,iihs", help="要采集的机构列表（默认 euroncap,iihs）")
-    parser.add_argument("--limit", type=int, default=None, help="每个机构最多处理 N 台车型（冒烟测试）")
-    parser.add_argument("--dry-run", action="store_true", help="仅统计并校验，不写入 cars.json")
     parser.add_argument("--delay-min", type=float, default=0.3, help="请求最小间隔（秒）")
     parser.add_argument("--delay-max", type=float, default=0.7, help="请求最大间隔（秒）")
-    return parser.parse_args()
+    add_options(parser)
+    args = parser.parse_args()
+    args.agencies = {a.strip().lower() for a in args.agencies.split(",")}
+    if not args.agencies <= {"euroncap", "iihs"}:
+        parser.error("仅支持 euroncap 和 iihs")
+    return args
 
 
 def main() -> None:
     args = parse_args()
+    output = Candidates(args.candidate_dir)
     if not CARS_JSON.exists():
         print(f"找不到 {CARS_JSON}")
         sys.exit(1)
 
-    agencies = {a.strip().lower() for a in args.agencies.split(",") if a.strip()}
+    agencies = args.agencies
     catalog = json.loads(CARS_JSON.read_text(encoding="utf-8"))
+    original = copy.deepcopy(catalog)
     cars: list[dict[str, Any]] = catalog["cars"]
     black_ids = load_blacklist_ids()
     by_id = {c["id"]: c for c in cars if c["id"] not in black_ids}
@@ -545,6 +573,8 @@ def main() -> None:
         if "euroncap" in agencies:
             print("[1/3] 正在拉取 Euro-NCAP 2023–2026 全量官方列表...")
             en_index = fetch_euroncap_index(client)
+            if not en_index:
+                raise SystemExit("Euro-NCAP 指定年份内结果为空，未生成候选。")
             print(f"  已索引 {len(en_index)} 条 2023–2026 Euro-NCAP 实测记录。")
 
             # 清理不在 2023-2026 映射内的过期/404 Euro-NCAP 占位记录（如 Volvo XC60 2017 版）
@@ -597,7 +627,11 @@ def main() -> None:
                 if cid in SPECIAL_DOMESTIC_DIFF_NOTES:
                     existing_diff = SPECIAL_DOMESTIC_DIFF_NOTES[cid]
 
-                rec = parse_euroncap_record(cid, item, final_url, existing_diff)
+                try:
+                    rec = parse_euroncap_record(cid, item, final_url, existing_diff)
+                except (ValueError, TypeError, KeyError) as exc:
+                    failed.append(f"Euro-NCAP {cid}: 解析失败 {exc}")
+                    continue
                 car["crashTests"] = sort_crash_tests(
                     [t for t in car.get("crashTests", []) if t.get("agency") != "Euro-NCAP"] + [rec]
                 )
@@ -662,7 +696,11 @@ def main() -> None:
                 if cid in SPECIAL_DOMESTIC_DIFF_NOTES:
                     existing_diff = SPECIAL_DOMESTIC_DIFF_NOTES[cid]
 
-                rec = parse_iihs_page(cid, final_url, resp.text, existing_diff)
+                try:
+                    rec = parse_iihs_page(cid, final_url, resp.text, existing_diff)
+                except (ValueError, TypeError, KeyError) as exc:
+                    failed.append(f"IIHS {cid}: 解析失败 {exc}")
+                    continue
                 car["crashTests"] = sort_crash_tests(
                     [t for t in car.get("crashTests", []) if t.get("agency") != "IIHS"] + [rec]
                 )
@@ -702,6 +740,10 @@ def main() -> None:
         for f in failed:
             print("    !", f)
 
+    if (failed or not agencies or not agencies <= {"euroncap", "iihs"}
+            or ("euroncap" in agencies and not en_updated)
+            or ("iihs" in agencies and not iihs_updated)):
+        raise SystemExit("海外机构无有效结果或请求不完整，未生成候选。")
     val_errors = validate_catalog(cars) if not args.limit else []
     if val_errors:
         print("\n[校验失败] 发现数据结构错误：")
@@ -709,17 +751,16 @@ def main() -> None:
             print("  !", err)
         sys.exit(1)
 
-    if args.dry_run:
-        print("\n[--dry-run] 未写入 src/data/cars.json。")
-        return
-
     catalog["updatedAt"] = today_iso
     catalog["cars"] = cars
-    CARS_JSON.write_text(
-        json.dumps(catalog, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    print(f"\n已安全写入 {CARS_JSON}（共 {len(cars)} 台车型）。")
+    successes = {}
+    if "euroncap" in agencies:
+        successes["Euro-NCAP"] = len(en_updated)
+    if "iihs" in agencies:
+        successes["IIHS"] = len(iihs_updated)
+    output.finish(catalog, original, scope={"agencies": list(successes), "yearRange": [2023, 2026],
+                  "limit": args.limit, "mappedCarsOnly": True}, successes=successes,
+                  failed=len(failed), restricted=agencies != {"euroncap", "iihs"})
 
 
 if __name__ == "__main__":
