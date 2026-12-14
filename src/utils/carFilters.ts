@@ -1,3 +1,4 @@
+import { hardwareEvidence, positive, reviewed } from './hardwareDisplay';
 import {
   BODY_LABELS,
   CONSENSUS_LABELS,
@@ -17,6 +18,7 @@ import {
   type PriceInfo,
   type PriceRangeId,
   type SafetyGrade,
+  type SafetyTagId,
   type SeatbeltRowSpec,
   type TestAgency,
 } from '../types/car';
@@ -350,6 +352,70 @@ export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarMo
   });
 }
 
+export interface FilterGap {
+  car: CarModel;
+  reasons: string[];
+}
+
+// 缺少标签与明确不满足分开处理。仅使用结构化证据排除，原注不做关键词判定。
+function missingTagReason(car: CarModel, tag: SafetyTagId): string | null {
+  const { airbags, seatbelts, bodyStructure } = car.hardware;
+  const label = SAFETY_TAG_LABELS[tag];
+  switch (tag) {
+    case 'standard-curtain-airbag':
+    case 'standard-center-airbag':
+    case 'standard-aeb': {
+      const field = tag === 'standard-curtain-airbag' ? 'curtainStandard'
+        : tag === 'standard-center-airbag' ? 'center' : 'aebStandard';
+      const evidence = hardwareEvidence(car, field);
+      if (evidence.state === 'absent' || evidence.state === 'present') return null;
+      return label + ' · ' + (evidence.reason === '见原注' ? '范围待核实' : evidence.reason);
+    }
+    case 'high-strength-steel-80': {
+      const ratio = bodyStructure.highStrengthSteelRatio;
+      if (ratio != null && Number.isFinite(ratio) && ratio >= 0 && ratio <= 80) return null;
+      break;
+    }
+    case 'rear-pretensioner':
+      if (['仅限力式', '普通锁止式'].includes(seatbelts.rear.type)) return null;
+      break;
+    case 'safety-parity':
+      if (positive(airbags.baseCount) && airbags.baseCount < airbags.testedCount) return null;
+      break;
+    case 'ciasi-core-all-g':
+    case 'ciasi-all-g-plus': {
+      const summary = getCiasiCrashTest(car)?.summary;
+      const threshold = tag === 'ciasi-all-g-plus' ? GRADE_WEIGHT['G+'] : GRADE_WEIGHT.G;
+      if (summary && [summary.occupantSafety, summary.pedestrianSafety, summary.safetyAssist]
+        .some(g => GRADE_WEIGHT[g] > 0 && GRADE_WEIGHT[g] < threshold)) return null;
+      break;
+    }
+  }
+  return label + ' · 标签资料待核实';
+}
+
+export function getFilterGaps(cars: CarModel[], filters: FilterState): FilterGap[] {
+  if (filters.priceRange === 'all' && filters.safetyTags.length === 0) return [];
+  const pool = filterAndSortCars(cars, { ...filters, priceRange: 'all', safetyTags: [] });
+  const gaps: FilterGap[] = [];
+  for (const car of pool) {
+    const reasons: string[] = [];
+    if (!matchesPriceRange(car, filters.priceRange)) {
+      if (positive(car.price.msrpMin) || positive(car.price.msrpMax)) continue;
+      reasons.push('指导价待补充');
+    }
+    const excluded = filters.safetyTags.some(tag => {
+      if (car.safetyTags.includes(tag)) return false;
+      const reason = missingTagReason(car, tag);
+      if (!reason) return true;
+      reasons.push(reason);
+      return false;
+    });
+    if (!excluded && reasons.length) gaps.push({ car, reasons });
+  }
+  return gaps;
+}
+
 export function countActiveFilters(filters: FilterState): number {
   let count = 0;
   if (filters.query.trim()) count += 1;
@@ -369,7 +435,7 @@ export function getBestGradeIds(
   const valid = cars
     .map((car) => ({ id: car.id, weight: GRADE_WEIGHT[getter(car)] }))
     .filter((item) => item.weight > 0);
-  if (valid.length < 2) return new Set();
+  if (valid.length !== cars.length) return new Set();
   const maxWeight = Math.max(...valid.map((w) => w.weight));
   const minWeight = Math.min(...valid.map((w) => w.weight));
   if (maxWeight <= 0 || maxWeight === minWeight) return new Set();
@@ -387,11 +453,11 @@ export function getBestSameAgencyGradeIds(
       const res = getter(car);
       if (!res) return null;
       const weight = GRADE_WEIGHT[res.grade];
-      if (weight <= 0) return null;
+      if (!Number.isFinite(weight) || weight <= 0) return null;
       return { id: car.id, agency: res.agency, weight };
     })
     .filter((item): item is { id: string; agency: TestAgency; weight: number } => item !== null);
-  if (valid.length < 2) return new Set();
+  if (valid.length !== cars.length) return new Set();
   if (new Set(valid.map((item) => item.agency)).size !== 1) return new Set();
   const maxWeight = Math.max(...valid.map((w) => w.weight));
   const minWeight = Math.min(...valid.map((w) => w.weight));
@@ -408,8 +474,8 @@ export function getBestNumberIds(
   if (cars.length < 2) return new Set();
   const valid = cars
     .map((car) => ({ id: car.id, val: getter(car) }))
-    .filter((item): item is { id: string; val: number } => typeof item.val === 'number');
-  if (valid.length < 2) return new Set();
+    .filter((item): item is { id: string; val: number } => Number.isFinite(item.val));
+  if (valid.length !== cars.length) return new Set();
   const values = valid.map((v) => v.val);
   const target = mode === 'max' ? Math.max(...values) : Math.min(...values);
   const opposite = mode === 'max' ? Math.min(...values) : Math.max(...values);
@@ -428,25 +494,15 @@ export function getBestBooleanIds(
   return new Set(trues.map((c) => c.id));
 }
 
-/** 计算约束安全带优胜项（综合约束类型权重与 DLT 动态锁舌） */
+/** 各排只比较已复核且无版本例外的约束类型。DLT 是独立字段。 */
 export function getBestSeatbeltIds(
   cars: CarModel[],
   getter: (car: CarModel) => SeatbeltRowSpec,
 ): Set<string> {
-  if (cars.length < 2) return new Set();
-  const valid = cars
-    .map((car) => {
-      const spec = getter(car);
-      const base = SEATBELT_WEIGHT[spec.type];
-      const dltBonus = spec.dlt === 'yes' ? 0.5 : 0;
-      return { id: car.id, score: base > 0 ? base + dltBonus : 0 };
-    })
-    .filter((item) => item.score > 0);
-  if (valid.length < 2) return new Set();
-  const maxScore = Math.max(...valid.map((v) => v.score));
-  const minScore = Math.min(...valid.map((v) => v.score));
-  if (maxScore === minScore) return new Set();
-  return new Set(valid.filter((v) => v.score === maxScore).map((v) => v.id));
+  return getBestNumberIds(cars, car => {
+    const spec = getter(car);
+    return reviewed(car) && !spec.trimWarning ? SEATBELT_WEIGHT[spec.type] || null : null;
+  });
 }
 
 /** 统一解析侧气帘覆盖形态与标配状态，避免将已核验短气帘与待核实底表混为一谈 */

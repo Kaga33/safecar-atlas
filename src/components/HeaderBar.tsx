@@ -121,7 +121,7 @@ export function HeaderBar({
                   type="button"
                   onClick={() => setLegendOpen(false)}
                   aria-label="关闭评级说明"
-                  className="w-8 h-8 -mr-1.5 inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  className="w-11 h-11 -mr-1.5 inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   <CloseIcon className="w-4 h-4" />
                 </button>
@@ -147,7 +147,7 @@ export function HeaderBar({
                 </div>
                 <div>
                   <strong className="text-[var(--text-primary)]">来源印记：</strong>
-                  绿标为权威完整实测，蓝标为同系配置推演，紫标为暂无官方实测的群友硬件共创。
+                  报告来源与车型核验分开标示。绿标为权威实测，蓝标为同系配置推演，紫标为暂无官方实测的群友硬件共创。
                 </div>
               </div>
             </div>

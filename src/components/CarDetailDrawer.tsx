@@ -1,4 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useDialogFocus } from '../utils/useDialogFocus';
+import { activeFields, airbagFields, airbagText, otdText, percentage, priceLabel, reviewed } from '../utils/hardwareDisplay';
+import { agencyName, euroProtocol } from '../utils/crashReportDisplay';
+import { HardwareFields, BatteryDetails } from './HardwareDetails';
+import { OverseasNotice, OfficialLink, NcapBreakdown, Stars } from './OverseasNotice';
+import { useEffect, useRef, useState } from 'react';
 import { SUBMISSION_FORM_URL } from '../config/links';
 import {
   BODY_LABELS,
@@ -13,7 +18,6 @@ import {
 import {
   formatMsrp,
   formatVerifiedAt,
-  getCurtainAirbagStatus,
   getSortedCrashTests,
   isOverseasAgency,
 } from '../utils/carFilters';
@@ -36,12 +40,11 @@ import {
   ConsensusBadge,
   DataSourceBadge,
   DltBadge,
-  formatNcapStars,
-  getNcapStarStyle,
 } from './SafetyMetaBadges';
 
 interface CarDetailDrawerProps {
   car: CarModel | null;
+  initialReport?: CrashTestRecord;
   isCompared: boolean;
   compareFull: boolean;
   onClose: () => void;
@@ -49,7 +52,7 @@ interface CarDetailDrawerProps {
 }
 
 function renderActiveTestOverview(test: CrashTestRecord) {
-  if (test.summary) {
+  if (test.agency === 'C-IASI' && test.summary) {
     const items = [
       { label: '耐撞与维修', grade: test.summary.crashworthinessAndRepair },
       { label: '车内乘员安全', grade: test.summary.occupantSafety },
@@ -76,7 +79,7 @@ function renderActiveTestOverview(test: CrashTestRecord) {
     );
   }
 
-  if (test.iihsSummary) {
+  if (test.agency === 'IIHS' && test.iihsSummary) {
     const awardBg =
       test.iihsSummary.award === 'TSP+'
         ? { bg: '#064E3B', fg: '#FEF3C7', text: 'Top Safety Pick+' }
@@ -119,81 +122,22 @@ function renderActiveTestOverview(test: CrashTestRecord) {
     );
   }
 
-  if (test.ncapScores) {
-    const ncap = test.ncapScores;
-    const starStyle = getNcapStarStyle(ncap.stars);
-    const rateCards = [
-      { label: '成人/乘员保护', value: ncap.occupantRate },
-      typeof ncap.childOccupantRate === 'number'
-        ? { label: '儿童乘员保护', value: ncap.childOccupantRate }
-        : { label: '综合得分率', value: ncap.overallRate ?? ncap.occupantRate },
-      { label: '车外行人/VRU', value: ncap.pedestrianRate },
-      { label: '主动安全辅助', value: ncap.activeSafetyRate },
-    ];
-
+  if (test.agency === 'Euro-NCAP' || test.agency === 'C-NCAP') {
     return (
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[var(--border-subtle)]">
-          <h3 className="text-sm font-bold text-[var(--text-primary)]">
-            {test.agency} 星级评定与分项得分率
-          </h3>
-          <div className="flex items-center gap-2">
-            <span
-              className="px-2 py-0.5 rounded-[2px] font-mono-num text-xs font-bold"
-              style={{
-                backgroundColor: starStyle.bg,
-                color: starStyle.fg,
-                border: starStyle.border ? `1px solid ${starStyle.border}` : undefined,
-              }}
-            >
-              {formatNcapStars(ncap.stars)}
-            </span>
-            {typeof ncap.overallRate === 'number' && (
-              <span className="font-mono-num text-xs font-bold text-[var(--text-primary)]">
-                综合 {ncap.overallRate}%
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {rateCards.map((card) => {
-            const barColor =
-              card.value >= 80
-                ? 'var(--grade-g-bg)'
-                : card.value >= 60
-                  ? 'var(--grade-a-bg)'
-                  : 'var(--grade-p-bg)';
-            return (
-              <div
-                key={card.label}
-                className="bg-[var(--bg-canvas)] rounded-[2px] p-2.5 space-y-1.5"
-              >
-                <div className="text-xs text-[var(--text-secondary)]">{card.label}</div>
-                <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
-                  {card.value}%
-                </div>
-                <div className="h-1.5 w-full bg-[var(--border-subtle)] rounded-[1px] overflow-hidden">
-                  <div
-                    className="h-full"
-                    style={{
-                      width: `${Math.min(100, Math.max(0, card.value))}%`,
-                      backgroundColor: barColor,
-                    }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      <div className="space-y-2">
+        <h3 className="text-sm font-bold">
+          {agencyName(test.agency)} 星级评定 {test.ncapScores && <Stars stars={test.ncapScores.stars} />}
+        </h3>
+        <NcapBreakdown test={test} />
       </div>
     );
   }
-
   return null;
 }
 
 export function CarDetailDrawer({
   car,
+  initialReport,
   isCompared,
   compareFull,
   onClose,
@@ -201,17 +145,26 @@ export function CarDetailDrawer({
 }: CarDetailDrawerProps) {
   const [copied, setCopied] = useState(false);
   const [correctionCopied, setCorrectionCopied] = useState(false);
-  const [activeAgencyIndex, setActiveAgencyIndex] = useState(0);
+  const [selection, selectReport] = useState(initialReport);
+  const reportSection = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (initialReport && car?.crashTests.includes(initialReport)) {
+      reportSection.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [car, initialReport]);
+  const dialog = useDialogFocus(Boolean(car));
   const [quotesExpanded, setQuotesExpanded] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  const preview = useDialogFocus(lightboxIndex !== null);
 
   useEffect(() => {
     setCopied(false);
     setCorrectionCopied(false);
-    setActiveAgencyIndex(0);
+    selectReport(initialReport);
     setQuotesExpanded(false);
     setLightboxIndex(null);
-  }, [car?.id]);
+  }, [car?.id, initialReport]);
 
   const evidenceImages = car?.evidenceImages ?? [];
 
@@ -250,17 +203,16 @@ export function CarDetailDrawer({
   if (!car) return null;
 
   const sortedTests = getSortedCrashTests(car);
-  const activeTest =
-    sortedTests[Math.min(activeAgencyIndex, Math.max(0, sortedTests.length - 1))] ?? null;
+  const activeTest = sortedTests.find(test => test === selection) ?? sortedTests[0];
+  const extraNotes = activeTest?.agency !== 'Euro-NCAP' || euroProtocol(activeTest) === 'traditional'
+    ? activeTest?.details?.additionalNotes : undefined;
   const { hardware, groupAdvice } = car;
   const consensus = CONSENSUS_META[groupAdvice.consensusLevel] ?? CONSENSUS_META['pending-review'];
-  const baseAirbags = typeof hardware.airbags.baseCount === 'number' ? hardware.airbags.baseCount : 0;
-  const testedAirbags = typeof hardware.airbags.testedCount === 'number' ? hardware.airbags.testedCount : 0;
   const compareDisabled = !isCompared && compareFull;
   const quotes = car.price.quotes ?? [];
   const msrp = formatMsrp(car.price);
 
-  const detailRows: { label: string; grade: SafetyGrade }[] = activeTest?.details
+  const detailRows: { label: string; grade: SafetyGrade }[] = activeTest?.agency === 'C-IASI' && activeTest.details
     ? (
         [
           { label: '主驾正面 25% 小偏置碰撞', grade: activeTest.details.driverSmallOverlap25 },
@@ -274,41 +226,6 @@ export function CarDetailDrawer({
       ).filter((item): item is { label: string; grade: SafetyGrade } => Boolean(item.grade))
     : [];
 
-  const curtainStatus = getCurtainAirbagStatus(hardware.airbags);
-  const curtainDisplay =
-    curtainStatus === 'full'
-      ? { valueText: '有', tone: 'positive' as const }
-      : curtainStatus === 'short'
-        ? { valueText: '短气帘', tone: 'danger' as const }
-        : curtainStatus === 'high-trim-only'
-          ? { valueText: '低配无', tone: 'danger' as const }
-          : curtainStatus === 'none'
-            ? { valueText: '无', tone: 'muted' as const }
-            : { valueText: '待核实', tone: 'muted' as const };
-
-  const airbagItems: {
-    label: string;
-    valueText: string;
-    tone: 'positive' | 'danger' | 'muted';
-  }[] = [
-    { label: '贯穿式侧气帘全系标配', ...curtainDisplay },
-    {
-      label: '前排远端中置气囊',
-      valueText: hardware.airbags.center ? '有' : '无',
-      tone: hardware.airbags.center ? 'positive' : 'muted',
-    },
-    {
-      label: '前排膝部气囊',
-      valueText: hardware.airbags.knee ? '有' : '无',
-      tone: hardware.airbags.knee ? 'positive' : 'muted',
-    },
-    {
-      label: '后排座椅侧气囊',
-      valueText: hardware.airbags.rearSide ? '有' : '无',
-      tone: hardware.airbags.rearSide ? 'positive' : 'muted',
-    },
-  ];
-
   const seatbeltRows = [
     { key: 'front', rowLabel: '前排', spec: hardware.seatbelts.front },
     { key: 'rear', rowLabel: '后排', spec: hardware.seatbelts.rear },
@@ -316,7 +233,8 @@ export function CarDetailDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-stretch sm:justify-end bg-[#111418]/65"
+      className="[overflow-wrap:anywhere] fixed inset-0 z-50 flex items-stretch sm:justify-end bg-[#111418]/65"
+      ref={dialog}
       role="dialog"
       aria-modal="true"
       aria-labelledby="detail-drawer-title"
@@ -332,7 +250,7 @@ export function CarDetailDrawer({
               <span className="font-mono-num text-xs font-semibold px-1.5 py-0.5 bg-[var(--bg-subtle)] text-[var(--text-secondary)] rounded-[2px]">
                 {car.code}
               </span>
-              <DataSourceBadge type={car.dataSourceType} />
+              <span className="text-xs">报告来源 <DataSourceBadge type={car.dataSourceType} /></span>
               <ConsensusBadge level={groupAdvice.consensusLevel} />
               <span className="text-xs text-[var(--text-muted)]">
                 {ENERGY_LABELS[car.energyType]} · {BODY_LABELS[car.bodyType]}
@@ -346,17 +264,12 @@ export function CarDetailDrawer({
             </h2>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono-num text-xs text-[var(--text-secondary)] mt-0.5">
               <span>
-                指导价 {msrp.rangeText}
+                {priceLabel(car.price)} {msrp.rangeText}
                 {msrp.hasUnit ? ' 万' : ''}
               </span>
-              {typeof car.price.referenceOtdMin === 'number' &&
-                typeof car.price.referenceOtdMax === 'number' && (
-                  <span>
-                    落地约 {car.price.referenceOtdMin.toFixed(1)}–{car.price.referenceOtdMax.toFixed(1)} 万
-                  </span>
-                )}
+              <span>{otdText(car.price)}</span>
               <span className="text-[var(--text-muted)]">
-                {car.verificationStatus === 'community-verified'
+                车型{car.verificationStatus === 'community-verified'
                   ? formatVerifiedAt(car.verifiedAt)
                   : '待核验'}
               </span>
@@ -389,7 +302,7 @@ export function CarDetailDrawer({
                 <span>待核验底表车型 · 尚未经群友复核</span>
               </div>
               <p className="text-[var(--text-primary)]">
-                当前条目仅收录公开碰撞成绩或基础档案，低配气囊减配、前后排安全带预紧/DLT 及年款改动尚未经群友核验。欢迎使用下方「本车纠错 / 补录」协助完善。
+                当前条目仅收录公开碰撞成绩或基础档案，低配气囊配置、前后排安全带预紧/DLT 及年款改动尚未经群友核验。欢迎使用下方「本车纠错 / 补录」协助完善。
               </p>
             </div>
           )}
@@ -403,7 +316,7 @@ export function CarDetailDrawer({
                     key={tag}
                     className="px-2 py-0.5 rounded-[2px] bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium"
                   >
-                    {SAFETY_TAG_LABELS[tag]}
+                    {!reviewed(car) && '待复核 · '}{SAFETY_TAG_LABELS[tag]}
                   </span>
                 ))}
               </div>
@@ -427,7 +340,7 @@ export function CarDetailDrawer({
                       data-testid="toggle-price-quotes"
                       onClick={() => setQuotesExpanded((v) => !v)}
                       aria-expanded={quotesExpanded}
-                      className="w-full min-h-[36px] flex items-center justify-between gap-2 text-left cursor-pointer"
+                      className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left cursor-pointer"
                     >
                       <span className="font-semibold text-[var(--text-primary)]">
                         近期群内行情线索（{quotes.length} 条 · 最新 {quotes[0].priceText}）
@@ -473,26 +386,30 @@ export function CarDetailDrawer({
 
           {/* 2. 多机构碰撞成绩切换 / 未测车型说明 */}
           {sortedTests.length > 0 && activeTest ? (
-            <section className="space-y-3">
-              {/* 机构切换 Tab */}
+            <section ref={reportSection} className="space-y-3 scroll-mt-3">
+              {/* 逐份报告切换 */}
               <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-default)] pb-2">
                 {sortedTests.map((test, idx) => {
-                  const selected = idx === activeAgencyIndex;
+                  const selected = activeTest === test;
+                  const duplicate = sortedTests.some(other => other !== test &&
+                    other.agency === test.agency && other.testYear === test.testYear);
                   const overseas = isOverseasAgency(test.agency);
                   return (
                     <button
                       key={`${test.agency}-${test.testYear}-${idx}`}
                       type="button"
-                      data-testid={`agency-tab-${test.agency}`}
-                      onClick={() => setActiveAgencyIndex(idx)}
-                      className={`min-h-[40px] px-3 rounded-[2px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      data-testid={`agency-tab-${test.agency}-${idx}`}
+                      aria-pressed={selected}
+                      aria-label={`${agencyName(test.agency)} ${test.testYear} ${overseas ? '海外' : '国内'} · ${test.testedTrim} · 第 ${idx + 1} 份`}
+                      onClick={() => selectReport(test)}
+                      className={`min-h-[44px] px-3 rounded-[2px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                         selected
                           ? 'bg-[#111418] text-white'
                           : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       <span className="font-mono-num">
-                        {test.agency} {test.testYear}
+                        {agencyName(test.agency)} {test.testYear}{duplicate && ` · #${idx + 1}`}
                       </span>
                       {overseas && (
                         <span
@@ -510,37 +427,13 @@ export function CarDetailDrawer({
                 })}
               </div>
 
-              {/* 海外版防误导警示 */}
-              {isOverseasAgency(activeTest.agency) && (
-                <div
-                  className="border-l-[3px] px-3.5 py-2.5 text-xs leading-relaxed space-y-1"
-                  style={{
-                    borderLeftColor: 'var(--overseas-warn-bar)',
-                    backgroundColor: 'var(--overseas-warn-bg)',
-                    color: 'var(--overseas-warn-fg)',
-                  }}
-                >
-                  <div className="font-bold flex items-center gap-1.5">
-                    <AlertIcon className="w-4 h-4 shrink-0" />
-                    <span>海外版成绩 · 请核对国产版差异（{activeTest.agency}）</span>
-                  </div>
-                  {activeTest.domesticDiffNote ? (
-                    <p className="text-[var(--text-primary)]">{activeTest.domesticDiffNote}</p>
-                  ) : (
-                    <p className="text-[var(--text-secondary)]">
-                      该成绩来自海外测试机构，购车前请务必核对国产版在轴距、气囊数、防撞梁及热成型钢比例上是否与海外同源。
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* 送测版本说明 */}
+              <p className="text-xs text-[var(--text-secondary)]">发布年份与评价规程可能不同，跨规程请分别查看。</p>
               <div className="bg-[var(--bg-subtle)] px-3.5 py-2.5 rounded-[2px] text-xs leading-relaxed space-y-1">
                 <div className="font-mono-num text-[var(--text-muted)]">
-                  {activeTest.agency} · {activeTest.testYear}测 · {activeTest.protocolVersion}
+                  {agencyName(activeTest.agency)} · {activeTest.testYear} 发布 · {activeTest.protocolVersion}
                 </div>
                 <div className="font-semibold text-[var(--text-primary)]">
-                  实测版本：{activeTest.testedTrim || '未知（待群友补充）'}
+                  实测版本 · {activeTest.testedTrim || '未知（待群友补充）'}
                 </div>
                 {activeTest.trimWarning && (
                   <p className="text-[#9A3412] flex items-start gap-1.5">
@@ -550,11 +443,12 @@ export function CarDetailDrawer({
                 )}
               </div>
 
-              {/* 机构主项概览 */}
+              <OverseasNotice test={activeTest} car={car} />
               {renderActiveTestOverview(activeTest)}
+              <OfficialLink test={activeTest} />
 
               {/* 细分项目拆解表 */}
-              {(detailRows.length > 0 || activeTest.details?.additionalNotes) && (
+              {(detailRows.length > 0 || extraNotes) && (
                 <div className="space-y-2">
                   {detailRows.length > 0 && (
                     <>
@@ -587,9 +481,9 @@ export function CarDetailDrawer({
                     </>
                   )}
 
-                  {activeTest.details?.additionalNotes && (
+                  {extraNotes && (
                     <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                      补充：{activeTest.details.additionalNotes}
+                      补充：{extraNotes}
                     </p>
                   )}
                 </div>
@@ -615,7 +509,7 @@ export function CarDetailDrawer({
           )}
 
           {/* 同系配置推演补充说明 */}
-          {car.dataSourceType === 'trim-inferred' && car.dataSourceNote && (
+          {(!activeTest || !isOverseasAgency(activeTest.agency)) && car.dataSourceType === 'trim-inferred' && car.dataSourceNote && (
             <div
               className="border-l-[3px] px-3.5 py-2.5 text-xs leading-relaxed"
               style={{
@@ -643,10 +537,13 @@ export function CarDetailDrawer({
                 群内实话与避坑指南（{consensus.label}）
               </h3>
             </div>
+            <p className="text-sm leading-relaxed">
+              {!reviewed(car) && '待复核线索 · '}{groupAdvice.oneLiner}
+            </p>
             <div className="text-xs leading-relaxed bg-white/85 px-3 py-2 rounded-[2px]">
               <span className="font-bold text-[var(--text-primary)]">推荐起买版本：</span>
               <span className="text-[var(--text-secondary)]">
-                {groupAdvice.recommendedTrim || '待群友补充'}
+                {!reviewed(car) && '待复核线索 · '}{groupAdvice.recommendedTrim || '待群友补充'}
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs leading-relaxed">
@@ -682,36 +579,10 @@ export function CarDetailDrawer({
                   安全气囊配置
                 </span>
                 <span className="font-mono-num text-xs font-semibold text-[var(--text-primary)]">
-                  {testedAirbags > 0
-                    ? baseAirbags <= 0
-                      ? `入门版未知 / 高配 ${testedAirbags} 个`
-                      : car.crashTests.length === 0
-                        ? baseAirbags === testedAirbags
-                          ? `全系 ${baseAirbags} 个`
-                          : `入门版 ${baseAirbags} 个 / 高配 ${testedAirbags} 个`
-                        : `入门版 ${baseAirbags} 个 / 送测版 ${testedAirbags} 个`
-                    : baseAirbags > 0
-                      ? `全系 ${baseAirbags} 个`
-                      : '未知（待核实）'}
+                  {airbagText(car)}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {airbagItems.map((item) => (
-                  <div
-                    key={item.label}
-                    className={`px-2.5 py-1.5 rounded-[2px] flex items-center justify-between gap-2 ${
-                      item.tone === 'positive'
-                        ? 'bg-[#ECFDF5] text-[#14532D]'
-                        : item.tone === 'danger'
-                          ? 'bg-[#FEF2F2] text-[#991B1B]'
-                          : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                    <span className="font-mono-num font-bold">{item.valueText}</span>
-                  </div>
-                ))}
-              </div>
+              <HardwareFields car={car} fields={airbagFields} />
               {hardware.airbags.note && (
                 <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
                   {hardware.airbags.note}
@@ -764,17 +635,13 @@ export function CarDetailDrawer({
               <div className="bg-[var(--bg-canvas)] p-3 rounded-[2px]">
                 <div className="text-[var(--text-muted)]">高强度钢（或钢铝）占比</div>
                 <div className="font-mono-num text-base font-bold text-[var(--text-primary)] mt-1">
-                  {typeof hardware.bodyStructure.highStrengthSteelRatio === 'number'
-                    ? `${hardware.bodyStructure.highStrengthSteelRatio}%`
-                    : '未公布'}
+                  {percentage(hardware.bodyStructure.highStrengthSteelRatio)}
                 </div>
               </div>
               <div className="bg-[var(--bg-canvas)] p-3 rounded-[2px]">
                 <div className="text-[var(--text-muted)]">热成型钢占比</div>
                 <div className="font-mono-num text-base font-bold text-[var(--text-primary)] mt-1">
-                  {typeof hardware.bodyStructure.hotFormedSteelRatio === 'number'
-                    ? `${hardware.bodyStructure.hotFormedSteelRatio}%`
-                    : '未公布'}
+                  {percentage(hardware.bodyStructure.hotFormedSteelRatio)}
                 </div>
               </div>
             </div>
@@ -794,35 +661,13 @@ export function CarDetailDrawer({
                   </span>
                 </div>
               )}
-              <div>
-                <span className="font-semibold text-[var(--text-primary)]">主动安全：</span>
-                <span className="text-[var(--text-secondary)]">
-                  AEB 自动刹车{hardware.activeSafety.aebStandard ? '全系标配' : '非全系标配'} · L2 辅助驾驶
-                  {hardware.activeSafety.l2Standard ? '全系标配' : '部分配置提供'}
-                </span>
-              </div>
+              <HardwareFields car={car} fields={activeFields} />
             </div>
 
-            {hardware.batterySafety && (
-              <div className="bg-[var(--bg-canvas)] p-3.5 rounded-[2px] space-y-1.5 text-xs leading-relaxed">
-                <div className="font-bold text-[var(--text-primary)]">
-                  三电与电池包防护（{hardware.batterySafety.chemistry}）
-                </div>
-                <div className="text-[var(--text-secondary)]">
-                  结构防护：{hardware.batterySafety.packProtection}
-                </div>
-                {hardware.batterySafety.cellSupplier && (
-                  <div className="text-[var(--text-secondary)]">
-                    电芯来源：{hardware.batterySafety.cellSupplier}
-                  </div>
-                )}
-                {hardware.batterySafety.note && (
-                  <div className="text-[var(--text-muted)]">
-                    说明：{hardware.batterySafety.note}
-                  </div>
-                )}
-              </div>
-            )}
+            <div className="bg-[var(--bg-canvas)] p-3.5 rounded-[2px] space-y-1.5 text-xs">
+              <strong>动力电池与电池包防护</strong>
+              <BatteryDetails car={car} />
+            </div>
           </section>
 
           {/* 4.5 实拍与白车身证据图（点击放大） */}
@@ -887,7 +732,7 @@ export function CarDetailDrawer({
                     }
                   });
                 }}
-                className="min-h-[36px] px-2.5 rounded-[2px] border border-[var(--accent)] bg-[var(--accent-soft)] hover:bg-[#BFDBFE] text-[var(--accent)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[44px] px-2.5 rounded-[2px] border border-[var(--accent)] bg-[var(--accent-soft)] hover:bg-[#BFDBFE] text-[var(--accent)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 {correctionCopied ? (
                   <>
@@ -916,7 +761,7 @@ export function CarDetailDrawer({
                       <span className="px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-surface)] text-[var(--text-muted)] font-mono-num shrink-0">
                         {REFERENCE_LINK_TYPE_LABELS[link.type]}
                       </span>
-                      <span className="truncate">{link.label}</span>
+                      <span className="min-w-0">{link.label}</span>
                     </span>
                     <ExternalLinkIcon className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                   </a>
@@ -1035,6 +880,7 @@ export function CarDetailDrawer({
       {lightboxIndex !== null && evidenceImages[lightboxIndex] && (
         <div
           data-testid="evidence-lightbox"
+          ref={preview}
           role="dialog"
           aria-modal="true"
           aria-label="证据图大图预览"

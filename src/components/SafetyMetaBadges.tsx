@@ -1,7 +1,7 @@
+import { dltEvidence, type Evidence } from '../utils/hardwareDisplay';
 import {
   CONSENSUS_LABELS,
   DATA_SOURCE_LABELS,
-  DLT_LABELS,
   type ConsensusLevel,
   type DataSourceType,
   type DltStatus,
@@ -97,7 +97,7 @@ export function ConsensusBadge({
   const meta = CONSENSUS_META[level] ?? CONSENSUS_META['pending-review'];
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-[2px] font-semibold whitespace-nowrap ${
+      className={`inline-flex max-w-full items-center gap-1 rounded-[2px] font-semibold ${
         compact ? 'px-1.5 py-0.5 text-xs' : 'px-2 py-0.5 text-xs'
       }`}
       style={{
@@ -125,7 +125,7 @@ export function DataSourceBadge({
   const meta = DATA_SOURCE_META[type] ?? DATA_SOURCE_META['community-untested'];
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-[2px] font-semibold whitespace-nowrap ${
+      className={`inline-flex max-w-full items-center gap-1 rounded-[2px] font-semibold ${
         compact ? 'px-1.5 py-0.5 text-xs' : 'px-2 py-0.5 text-xs'
       }`}
       style={{
@@ -143,21 +143,29 @@ export function DataSourceBadge({
   );
 }
 
-export function DltBadge({ status }: { status: DltStatus }) {
-  const styleMap: Record<DltStatus, { bg: string; fg: string; text: string }> = {
-    yes: { bg: '#DCFCE7', fg: '#14532D', text: DLT_LABELS.yes },
-    no: { bg: '#ECEFF3', fg: '#4B5563', text: DLT_LABELS.no },
-    unknown: { bg: '#FEF3C7', fg: '#78350F', text: DLT_LABELS.unknown },
-  };
-  const s = styleMap[status] ?? styleMap.unknown;
+const evidenceStyles = {
+  short: ['', 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'],
+  row: ['', 'bg-[#DCFCE7] text-[#14532D]'],
+  standard: ['✓ 已标配', 'bg-[#DCFCE7] text-[#14532D]'],
+  partial: ['◐ 选装 / 高配', 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'],
+  absent: ['⊖ 确认未配备', 'border border-[var(--border-strong)] text-[var(--text-primary)]'],
+  unknown: ['? 待核实', 'bg-[#FEF3C7] text-[#78350F]'],
+  na: ['— 不适用', 'text-[var(--text-muted)]'],
+};
+
+export function EvidenceBadge({ value }: { value: Evidence }) {
+  const kind = value.state === 'present' ? value.scope : value.state;
+  const [label, style] = evidenceStyles[kind];
+  // 形态和某排锁舌的存在均不等于全系标配或选装。
   return (
-    <span
-      className="inline-flex items-center px-1.5 py-0.5 rounded-[2px] font-mono-num text-xs font-semibold whitespace-nowrap"
-      style={{ backgroundColor: s.bg, color: s.fg }}
-    >
-      {s.text}
+    <span className={`inline-block px-1.5 py-0.5 rounded-[2px] text-xs font-semibold ${style}`}>
+      {!label ? value.reason : `${label}（${value.reason}）`}
     </span>
   );
+}
+
+export function DltBadge({ status }: { status: DltStatus }) {
+  return <EvidenceBadge value={dltEvidence(status)} />;
 }
 
 export function formatNcapStars(stars: number): string {
