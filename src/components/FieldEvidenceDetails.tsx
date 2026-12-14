@@ -21,7 +21,7 @@ function conclusion({ result: r, target }: SafetyClaim) {
   if (r.value === 'known') return r.count + ' 个';
   if (r.value === 'partial') return modes[r.mode];
   if (r.value === 'confirmed') return target.fieldKey === 'crashTests' ? '报告关联已核对' : '差异说明已核对';
-  return { standard: '已标配', absent: '确认未配备', short: '短气帘', full: '贯穿气帘', na: '不适用' }[r.value];
+  return { standard: '已标配', absent: '确认未配备', short: '短气帘', full: '贯穿气帘' }[r.value];
 }
 
 function Sources({ car, sources }: { car: CarModel; sources: SafetySource[] }) {

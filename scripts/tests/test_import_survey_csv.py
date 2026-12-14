@@ -194,6 +194,78 @@ def run_cli(
     return rc, out_text, err.getvalue()
 
 
+class SurveyInboxTests(unittest.TestCase):
+    def test_default_outputs_are_absolute_and_outside_repository(self) -> None:
+        inbox = ROOT.parent / ".safecar-atlas-survey-inbox"
+        self.assertEqual(mod.INBOX_DIR, inbox)
+        self.assertEqual(mod.PROCESSED_IDS_FILE, inbox / ".processed_ids.json")
+        lock = mod.state_lock_path(mod.PROCESSED_IDS_FILE)
+        self.assertEqual(lock, inbox / ".processed_ids.json.lock")
+        for path in (mod.INBOX_DIR / "attachments", mod.PROCESSED_IDS_FILE, lock):
+            with self.subTest(path=path):
+                self.assertTrue(path.is_absolute())
+                self.assertFalse(path.resolve().is_relative_to(ROOT.resolve()))
+
+    def test_inbox_override_keeps_preview_state_lock_and_cleanup_together(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            default = root / "unused"
+            inbox = root / "private"
+            state = inbox / ".processed_ids.json"
+            lock = mod.state_lock_path(state)
+            csv_path = write_csv(
+                root / "28964187_batch.csv", STANDARD_HEADERS,
+                [["1", "", "2026-12-10 10:00", "纠错", "理想 L6", "收件目录测试", "", "", "A"]],
+            )
+            package = make_zip(csv_path.with_suffix(".zip"), [("1_pic.jpg", b"TEST", None)])
+            args = [str(csv_path), "--attachments", str(package), "--inbox-dir", str(inbox)]
+
+            def invoke(*flags: str) -> tuple[int, str, str]:
+                return run_cli([*args, *flags], default, default / state.name)
+
+            self.assertEqual(invoke("--cleanup")[0], 2)
+            self.assertFalse(inbox.exists())
+            rc, _, err = invoke()
+            self.assertEqual(rc, 0, err)
+            attachments = inbox / "attachments"
+            self.assertEqual([p.read_bytes() for p in attachments.glob("*/1_pic.jpg")], [b"TEST"])
+            self.assertFalse(state.exists())
+            self.assertFalse(lock.exists())
+            rc, out, err = invoke("--mark-processed", "--cleanup")
+            self.assertEqual(rc, 0, err)
+            self.assertIn(str(state), out)
+            self.assertIn("28964187:1", mod.load_processed_state(state)["records"])
+            self.assertEqual(lock.read_bytes(), b"")
+            before = {p: capture_file_identity(p) for p in inbox.rglob("*") if p.is_file()}
+            rc, out, err = invoke("--cleanup")
+            self.assertEqual(rc, 0, err)
+            self.assertIn("待人工确认清理清单", out)
+            self.assertEqual({p: capture_file_identity(p) for p in inbox.rglob("*") if p.is_file()}, before)
+            self.assertFalse(default.exists())
+
+    def test_repository_and_redirected_inbox_are_rejected_before_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            csv_path = write_csv(root / "28964187_batch.csv", STANDARD_HEADERS, [])
+            inbox = root / "redirect"
+            linked = try_create_dir_link(inbox, repo)
+            with mock.patch.object(mod, "ROOT", repo.resolve()):
+                for flags in ([], ["--mark-processed"], ["--cleanup"]):
+                    args = [str(csv_path), *flags]
+                    rc, _, err = run_cli([*args, "--inbox-dir", str(repo / "private")],
+                                         inbox, inbox / ".processed_ids.json")
+                    self.assertEqual(rc, 1, err)
+                    self.assertIn("仓库外", err)
+                    with mock.patch.object(mod, "_is_reparse_or_symlink",
+                                           wraps=mod._is_reparse_or_symlink if linked else lambda p: p == inbox):
+                        rc, _, err = run_cli(args, inbox, inbox / ".processed_ids.json")
+                        self.assertEqual(rc, 1, err)
+                        self.assertIn("符号链接", err)
+            self.assertEqual(list(repo.iterdir()), [])
+
+
 class ExactCarIdRoutingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
