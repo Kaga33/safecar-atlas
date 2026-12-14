@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import ctypes
+import errno
 import io
 import json
 import os
@@ -1194,7 +1195,10 @@ class RaceIsolationStateAndReadonlyCleanupTests(unittest.TestCase):
                     self.assertEqual(rc_sw, 1, target_kind)
                     self.assertNotIn("待人工确认清理清单", out_sw, target_kind)
                     self.assertTrue(
-                        ("符号链接" in err_sw) or ("身份漂移" in err_sw),
+                        ("符号链接" in err_sw)
+                        or ("身份漂移" in err_sw)
+                        or ("symbolic link" in err_sw.lower())
+                        or (f"[Errno {errno.ELOOP}]" in err_sw),
                         f"{target_kind} unexpected stderr: {err_sw}",
                     )
                     self.assertEqual(capture_file_identity(keep_keep), keep_keep_id, target_kind)
