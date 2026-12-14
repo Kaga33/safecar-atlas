@@ -125,7 +125,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
 LINKS_TS = ROOT / "src" / "config" / "links.ts"
 BLACKLIST_JSON = ROOT / "scripts" / "discontinued_blacklist.json"
-INBOX_DIR = ROOT / "inbox"
+INBOX_DIR = ROOT.parent / ".safecar-atlas-survey-inbox"
 PROCESSED_IDS_FILE = INBOX_DIR / ".processed_ids.json"
 FALLBACK_SURVEY_ID = "28964187"
 
@@ -360,6 +360,16 @@ def _is_reparse_or_symlink(path: Path) -> bool:
     except OSError:
         return False
     return False
+
+
+def _validate_output_directory(directory: Path, error_type: type[SurveyImportError]) -> None:
+    """保留原路径逐级检查链接，禁止问卷输出经默认路径或显式覆盖写回仓库。"""
+    directory = directory.absolute()
+    for part in (*reversed(directory.parents), directory):
+        if _is_reparse_or_symlink(part):
+            raise error_type(f"问卷输出目录含符号链接/重解析点，拒绝使用：{part}")
+    if directory.resolve().is_relative_to(ROOT):
+        raise error_type("问卷输出目录必须位于仓库外，请用 --inbox-dir 指定仓外目录。")
 
 
 def _paths_refer_to_same_file(path_a: Path, path_b: Path) -> bool:
@@ -1024,10 +1034,9 @@ def _atomic_write_json_win32(target: Path, serialized_bytes: bytes) -> None:
 
 
 def _atomic_write_json(target: Path, payload: dict[str, Any]) -> None:
-    if _is_reparse_or_symlink(target.parent):
-        raise StateFileError(f"状态目录为符号链接/重解析点，拒绝写入：{target.parent}")
+    _validate_output_directory(target.parent, StateFileError)
     _validate_nonlink_regular_path(target, "内部状态文件", allow_missing=True)
-    target.parent.mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     serialized_bytes = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
     if os.name == "nt":
@@ -1133,6 +1142,7 @@ def _validate_v2_state_payload(data: dict[str, Any]) -> dict[str, Any]:
 
 def load_processed_state(state_file: Path | None = None) -> dict[str, Any]:
     target = state_file if state_file is not None else PROCESSED_IDS_FILE
+    _validate_output_directory(target.parent, StateFileError)
     fd = _open_regular_nonlink_fd(
         target, write_mode=False, create_if_missing=False, label="已处理状态文件"
     )
@@ -1221,10 +1231,9 @@ class StateFileLock:
     def __enter__(self) -> StateFileLock:
         fd: int | None = None
         try:
-            if _is_reparse_or_symlink(self.state_file.parent):
-                raise StateFileError(f"状态互斥锁目录为符号链接/重解析点，拒绝使用：{self.state_file.parent}")
+            _validate_output_directory(self.state_file.parent, StateFileError)
             if self.create_if_missing:
-                self.state_file.parent.mkdir(parents=True, exist_ok=True)
+                self.state_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             fd = _open_regular_nonlink_fd(
                 self.lock_path,
                 write_mode=True,
@@ -2774,9 +2783,9 @@ def extract_or_scan_attachments(
 
                     if extract_to_disk:
                         if extract_dir is None:
-                            if extract_root.exists() and _is_reparse_or_symlink(extract_root):
-                                raise AttachmentError(f"解压根目录为符号链接/目录联接，拒绝写入：{extract_root}")
-                            extract_root.mkdir(parents=True, exist_ok=True)
+                            _validate_output_directory(extract_root, AttachmentError)
+                            extract_root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                            extract_root.mkdir(mode=0o700, exist_ok=True)
                             extract_dir = Path(
                                 tempfile.mkdtemp(
                                     prefix=_safe_extract_dir_prefix(source, zip_sha256),
@@ -3920,6 +3929,11 @@ def build_arg_parser(default_survey_id: str) -> argparse.ArgumentParser:
         help="腾讯问卷导出的附件 ZIP 或解压目录（省略时仅自动匹配同目录精确同 stem 或明确分卷且无竞争的 <survey_id>_*.zip）",
     )
     parser.add_argument(
+        "--inbox-dir",
+        type=Path,
+        help="仓外收件目录，统一存放解压附件、处理状态和锁（默认在仓库同级的 .safecar-atlas-survey-inbox）",
+    )
+    parser.add_argument(
         "--mark-processed",
         action="store_true",
         help="在跨进程互斥锁内二次复核全部输入与状态并写入带内容指纹与附件摘要的 v2 状态",
@@ -3968,14 +3982,18 @@ def main(argv: list[str] | None = None) -> int:
     with contextlib.ExitStack() as lock_stack:
         try:
             survey_id = validate_survey_id(args.survey_id)
-            validate_csv_input_path(args.csv_path, survey_id, PROCESSED_IDS_FILE)
+            inbox_dir, state_file = INBOX_DIR, PROCESSED_IDS_FILE
+            if args.inbox_dir is not None:
+                inbox_dir = Path(os.path.abspath(args.inbox_dir))
+                state_file = inbox_dir / PROCESSED_IDS_FILE.name
+            validate_csv_input_path(args.csv_path, survey_id, state_file)
             # P1-4：M / M+C 与已有锁文件的单 C 在首次读状态前即进入同一连续 StateFileLock 并持续至最终写出完成；
             # 缺少锁文件的单 C（create_if_missing=False）保持零落盘，纯预览模式不建锁。
             if use_state_lock:
                 lock_stack.enter_context(
-                    StateFileLock(PROCESSED_IDS_FILE, create_if_missing=bool(args.mark_processed))
+                    StateFileLock(state_file, create_if_missing=bool(args.mark_processed))
                 )
-            processed_state = load_processed_state(PROCESSED_IDS_FILE)
+            processed_state = load_processed_state(state_file)
             cars = load_catalog_cars(CARS_JSON)
             blacklist_ids = load_blacklist_car_ids(BLACKLIST_JSON)
 
@@ -3993,7 +4011,7 @@ def main(argv: list[str] | None = None) -> int:
                 survey_id=survey_id,
                 processed_state=processed_state,
                 attachments_sources=att_sources,
-                extract_root=INBOX_DIR / "attachments",
+                extract_root=inbox_dir / "attachments",
                 unconfirmed_batch_zips=unconfirmed_zips,
                 attachments_mode=attachments_mode,
                 parent_batch_snapshot=parent_snap,
@@ -4031,7 +4049,7 @@ def main(argv: list[str] | None = None) -> int:
             codes = ", ".join(result["blockingCodes"])
             reasons = "；".join(result["blockingReasons"])
             print(
-                f"错误：检测到阻断项 [{codes}]（{reasons}），已拒绝写入 {PROCESSED_IDS_FILE} 或输出清理清单。",
+                f"错误：检测到阻断项 [{codes}]（{reasons}），已拒绝写入 {state_file} 或输出清理清单。",
                 file=sys.stderr,
             )
             return 2
@@ -4068,7 +4086,7 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             _reverify_all_inputs_toctou(result, attachments_arg=args.attachments)
-            latest_state = load_processed_state(PROCESSED_IDS_FILE)
+            latest_state = load_processed_state(state_file)
             latest_records = latest_state["records"]
             _verify_disk_state_records(latest_records, check_submissions=False)
 
@@ -4111,15 +4129,15 @@ def main(argv: list[str] | None = None) -> int:
                     marked_count > 0
                     or remaining_legacy != latest_state["legacyIds"]
                     or _validate_nonlink_regular_path(
-                        PROCESSED_IDS_FILE, "已处理状态文件", allow_missing=True
+                        state_file, "已处理状态文件", allow_missing=True
                     )
                     is None
                 )
                 if need_save:
-                    save_processed_state(next_state, PROCESSED_IDS_FILE)
+                    save_processed_state(next_state, state_file)
 
                 # P0-2：落盘后在同一锁内强制重读磁盘状态并核验全部记录（含历史保留与新记录双摘要）真实落盘
-                reloaded_state = load_processed_state(PROCESSED_IDS_FILE)
+                reloaded_state = load_processed_state(state_file)
                 reloaded_records = reloaded_state["records"]
                 if (
                     reloaded_records != next_state["records"]
@@ -4142,7 +4160,7 @@ def main(argv: list[str] | None = None) -> int:
                 state_committed = True
 
             if args.cleanup:
-                disk_state = load_processed_state(PROCESSED_IDS_FILE)
+                disk_state = load_processed_state(state_file)
                 unmarked = _verify_disk_state_records(disk_state["records"], check_submissions=True)
                 if unmarked:
                     if state_committed:
@@ -4160,13 +4178,13 @@ def main(argv: list[str] | None = None) -> int:
                 _reverify_all_inputs_toctou(result, attachments_arg=args.attachments)
                 cleanup_checklist = build_manual_cleanup_checklist(
                     result=result,
-                    state_file=PROCESSED_IDS_FILE,
+                    state_file=state_file,
                     browser_downloads=args.browser_downloads,
                 )
                 _reverify_checklist_targets(result, cleanup_checklist, args.attachments)
 
                 # 最终落盘状态与双摘要二次复核（同时保护无锁单 C 场景）
-                final_disk_state = load_processed_state(PROCESSED_IDS_FILE)
+                final_disk_state = load_processed_state(state_file)
                 final_unmarked = _verify_disk_state_records(
                     final_disk_state["records"], check_submissions=True
                 )
@@ -4183,10 +4201,10 @@ def main(argv: list[str] | None = None) -> int:
             tail_parts: list[str] = []
             if args.mark_processed:
                 tail_parts.append(
-                    f"\n已记录 {marked_count} 条已处理记录（含问卷 ID、内容指纹与附件摘要）至 {PROCESSED_IDS_FILE}。\n"
+                    f"\n已记录 {marked_count} 条已处理记录（含问卷 ID、内容指纹与附件摘要）至 {state_file}。\n"
                 )
             if cleanup_checklist is not None:
-                tail_parts.append(render_manual_cleanup_checklist(cleanup_checklist, PROCESSED_IDS_FILE))
+                tail_parts.append(render_manual_cleanup_checklist(cleanup_checklist, state_file))
             if tail_parts:
                 try:
                     _write_all_stdout("".join(tail_parts))

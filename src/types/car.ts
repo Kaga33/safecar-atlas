@@ -507,7 +507,7 @@ export type SafetyClaimTarget =
   | { fieldKey: Exclude<SafetyHardwareKey, 'hardware.airbags.testedCount'>; reportKey?: never }
   | { fieldKey: 'hardware.airbags.testedCount' | 'crashTests' | 'crashTests.domesticDiffNote'; reportKey: string };
 export type SafetyClaimResult =
-  | { kind: 'availability'; value: 'standard' | 'absent' | 'unknown' | 'na' }
+  | { kind: 'availability'; value: 'standard' | 'absent' | 'unknown' }
   | { kind: 'availability'; value: 'partial'; mode: 'high_trim' | 'option' | 'package' }
   | { kind: 'shape'; value: 'full' | 'short' | 'unknown' }
   | { kind: 'count'; value: 'known'; count: number }

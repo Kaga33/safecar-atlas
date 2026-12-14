@@ -118,7 +118,8 @@ describe('独立版本和字段证据', () => {
     claim.appliesTo.scope = { kind: 'all' };
     claim.result = { kind: 'availability', value: 'absent' };
     expect(resolveFieldEvidence(car, center)?.state).toBe('absent');
-    claim.result.value = 'na';
+    // @ts-expect-error SafetyClaimResult 的 V1 配备声明不接受仅供界面展示的 na
+    claim.result = { kind: 'availability', value: 'na' };
     expect(resolveFieldEvidence(car, center)?.entries).toEqual([]);
     claim.result = { kind: 'shape', value: 'short' };
     claim.target = { fieldKey: 'hardware.airbags.curtainType' };
