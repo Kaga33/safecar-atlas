@@ -182,3 +182,75 @@ describe('筛选和 PK', () => {
     expect(compare({ ...primary, crashTests: [unknown] }, cars[0])).toContain('指标口径待核实');
   });
 });
+
+it('卡片、抽屉和 PK 同步降级，原文只读，禁止私有 URL 和 HTML 进入页面', () => {
+  const car = structuredClone(cars[0]);
+  car.hardware.activeSafety.aebStandard = true;
+  car.safetyTags = ['standard-aeb'];
+  const url = 'https://www.miit.gov.cn/synthetic/spec.pdf';
+  car.referenceLinks = [{ url, label: '合成资料', type: 'official-spec' }];
+  car.safetyProfile = {
+    schemaVersion: 1, seriesId: 'series-a', currentVersionId: 'v-1',
+    versions: { 'v-1': { market: 'CN', modelYear: 2026, generationId: 'unknown', revisionId: 'unknown',
+      trims: { 't-a': '示例版' }, basisSourceIds: ['s-a'] } },
+    sources: { 's-a': { kind: 'spec', locator: { page: 14, section: '合成定位' }, credit: 'official',
+      ref: { type: 'link', url, linkType: 'official-spec' }, review: { status: 'pending' },
+      subject: { kind: 'sale', versionId: 'v-1', scope: { kind: 'all' } } } },
+    claims: { 'c-a': { target: { fieldKey: 'hardware.activeSafety.aebStandard' },
+      appliesTo: { versionId: 'v-1', scope: { kind: 'all' } }, review: { status: 'pending' },
+      sourceIds: ['s-a'], result: { kind: 'availability', value: 'unknown' } } },
+  };
+  expect(text(drawer(car))).toContain('第 14 页 · 合成定位');
+  expect(drawer(car)).toContain('href="' + url + '"');
+  expect(text(drawer(car))).toContain('中国大陆 · 2026 款 · 全系');
+  for (const html of [card(car), drawer(car), compare(car, cars[1])]) {
+    expect(text(html)).not.toContain('全系标配AEB');
+    expect(text(html)).toContain('待核实');
+  }
+  car.safetyProfile.sources['s-a'].locator.excerpt = '<script>private-secret</script>';
+  expect(drawer(car)).not.toContain('private-secret');
+  for (const unsafe of ['https://localhost/a', 'https://www.miit.gov.cn/a?token=private', 'file:///secret']) {
+    car.referenceLinks[0].url = unsafe;
+    Object.assign(car.safetyProfile.sources['s-a'].ref, { url: unsafe });
+    expect(drawer(car)).not.toContain(unsafe);
+  }
+});
+
+it('抽屉按选中报告读取来源，不借同机构另一份报告的页码', () => {
+  const car = structuredClone(cars[0]);
+  const url = 'https://www.miit.gov.cn/synthetic/spec.pdf';
+  car.referenceLinks = [{ url, label: '合成资料', type: 'official-spec' }];
+  car.safetyProfile = {
+    schemaVersion: 1, seriesId: 'series-a', currentVersionId: 'v-1',
+    versions: { 'v-1': { market: 'CN', modelYear: 2026, generationId: 'unknown', revisionId: 'unknown',
+      trims: { 't-a': '示例版' }, basisSourceIds: ['s-a'] } },
+    sources: { 's-a': { kind: 'spec', locator: { page: 14, section: '合成定位' }, credit: 'official',
+      ref: { type: 'link', url, linkType: 'official-spec' }, review: { status: 'pending' },
+      subject: { kind: 'sale', versionId: 'v-1', scope: { kind: 'all' } } } },
+    claims: { 'c-a': { target: { fieldKey: 'hardware.activeSafety.aebStandard' },
+      appliesTo: { versionId: 'v-1', scope: { kind: 'all' } }, review: { status: 'pending' },
+      sourceIds: ['s-a'], result: { kind: 'availability', value: 'unknown' } } },
+  };
+  car.crashTests = [];
+  car.safetyProfile.reports = {};
+  for (const n of [42, 43]) {
+    const reportKey = 'C-IASI:' + n;
+    car.crashTests.push({
+      agency: 'C-IASI', protocolVersion: '合成规程', testedTrim: '合成版', testYear: 2025,
+      reportUrl: 'https://www.ciasi.org.cn/products/show-' + n + '.html',
+    });
+    car.safetyProfile.sources['s-' + n] = {
+      kind: 'crash', ref: { type: 'report', reportKey }, credit: 'agency',
+      subject: { kind: 'sample', reportKey }, review: { status: 'pending' }, locator: { page: n },
+    };
+    car.safetyProfile.reports['r-' + n] = {
+      reportKey, testMarket: 'CN', sampleModelYear: 2025, sampleTrim: '样车' + n,
+      comparedTo: { versionId: 'v-1', scope: { kind: 'all' } }, relation: 'unknown',
+      comparedFields: [], sourceIds: ['s-' + n],
+    };
+  }
+  car.crashTests.reverse();
+  const html = text(drawer(car, car.crashTests[0]));
+  expect(html).toContain('第 43 页');
+  expect(html).not.toContain('第 42 页');
+});

@@ -1,4 +1,5 @@
-import type { CarModel, DltStatus, PriceInfo, SafetyTagId } from '../types/car';
+import { resolveFieldEvidence } from './fieldEvidence';
+import type { SafetyHardwareKey, CarModel, DltStatus, PriceInfo, SafetyTagId } from '../types/car';
 
 export type Evidence =
   | { state: 'present'; scope: 'standard' | 'partial' | 'short' | 'row'; reason: string }
@@ -31,7 +32,27 @@ function unknown(reason: string): Evidence {
   return { state: 'unknown', reason };
 }
 
+export function hardwareKey(field: HardwareField): SafetyHardwareKey {
+  return field === 'aebStandard' || field === 'l2Standard' || field === 'blindSpotWarning'
+    ? `hardware.activeSafety.${field}` : `hardware.airbags.${field}`;
+}
+
 export function hardwareEvidence(car: CarModel, field: HardwareField): Evidence {
+  const old = legacyEvidence(car, field);
+  const evidence = resolveFieldEvidence(car, hardwareKey(field));
+  const shape = field === 'curtainStandard' && resolveFieldEvidence(car, 'hardware.airbags.curtainType');
+  if (shape && shape.state === 'unknown') return unknown(shape.reason);
+  if (!evidence) return old;
+  if (evidence.state === 'unknown') return unknown(evidence.reason);
+  // Only details expose new conclusions. Summary badges can only retain or
+  // weaken an existing assertion, never promote a boolean.
+  if (old.state === 'absent' && evidence.state === 'absent') return old;
+  if (old.state === 'present' && (old.scope === evidence.state ||
+      (old.scope === 'short' && evidence.state === 'partial'))) return old;
+  return unknown('具体配置范围见字段证据');
+}
+
+function legacyEvidence(car: CarModel, field: HardwareField): Evidence {
   const { airbags, activeSafety } = car.hardware;
   const value = field === 'aebStandard' || field === 'l2Standard' || field === 'blindSpotWarning'
     ? activeSafety[field] : airbags[field];
@@ -83,8 +104,16 @@ export function airbagCount(n: number) {
   return positive(n) ? `${n} 个` : '未知';
 }
 
-export function airbagText(car: CarModel) {
+export function visibleCounts(car: CarModel) {
   const { baseCount, testedCount } = car.hardware.airbags;
+  return {
+    baseCount: resolveFieldEvidence(car, 'hardware.airbags.baseCount')?.state === 'unknown' ? 0 : baseCount,
+    testedCount: resolveFieldEvidence(car, 'hardware.airbags.testedCount') ? 0 : testedCount,
+  };
+}
+
+export function airbagText(car: CarModel) {
+  const { baseCount, testedCount } = visibleCounts(car);
   if (!positive(baseCount) && !positive(testedCount)) return '未知';
   return `最低配 ${airbagCount(baseCount)} · 档案记录 ${airbagCount(testedCount)}`;
 }

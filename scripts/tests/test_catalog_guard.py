@@ -2840,3 +2840,139 @@ class ApprovalTransport(unittest.TestCase):
                 self.assertNotIn("CATALOG_APPROVAL_BUNDLE", os.environ)
             self.assertFalse(seen[-1].parent.exists())
         self.assertEqual(len(seen), 3)
+
+
+class ProfileGuard(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from test_validate_cars import profile_car, add_photo, add_sample
+        cls.photo = staticmethod(add_photo)
+        cls.sample = staticmethod(add_sample)
+        cls.template = profile_car()
+        cls.template.update({
+            "keywords": [], "price": {}, "groupAdvice": {"highlights": [], "pitfalls": []},
+        })
+        cls.template["hardware"]["airbags"].update(knee=False, rearSide=False)
+        row = {"type": "待核实", "dlt": "unknown"}
+        cls.template["hardware"].update(
+            activeSafety={"aebStandard": False, "l2Standard": False}, seatbelts={"front": row, "rear": row},
+            bodyStructure={"highStrengthSteelRatio": None, "hotFormedSteelRatio": None}, batterySafety=None)
+
+    def setUp(self):
+        self.car = copy.deepcopy(self.template)
+        self.p = self.car["safetyProfile"]
+        self.images = {}
+
+    def snap(self, cars=None):
+        data = {"cars": cars if cars is not None else [self.car], "version": "2.0.0", "updatedAt": "2026-01-01"}
+        return guard.snapshot({guard.CATALOG: guard.encoded(data), **self.images}, None)
+
+    def protected(self, old):
+        changes = guard.compare(old, self.snap())
+        self.assertIn("PROFILE_PROTECTED_CHANGE", [c["code"] for c in changes if c["block"]])
+        return changes
+
+    def test_existing_format_identity_and_stdin(self):
+        snap = guard.read_snapshot("HEAD")
+        self.assertEqual(snap["format"], 1)
+        self.assertEqual(snap["jsonSha256"], "0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6")
+        self.assertEqual(snap["rawSha256"], hashlib.sha256(guard.git("show", "HEAD:" + guard.CATALOG)).hexdigest())
+        for item in snap["cars"].values():
+            self.assertEqual(item["sha256"], hashlib.sha256(guard.encoded(item["record"])).hexdigest())
+        for args in (["verify"], ["compare", "HEAD"]):
+            result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-", *args],
+                                    input=Path(guard.__file__).read_bytes(), capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        for path in ["src/utils/fieldEvidence.ts", "src/components/FieldEvidenceDetails.tsx",
+                     "scripts/tests/test_validate_cars.py", "src/utils/__tests__/fieldEvidence.test.ts"]:
+            self.assertTrue(backup.allowed(path))
+
+    def test_pending_increment_and_bulk_edges(self):
+        for size, limit in [(161, 9), (300, 10)]:
+            cars = [dict(self.car, id=f"car-{i}") for i in range(size)]
+            for car in cars:
+                del car["safetyProfile"]
+            old = self.snap(cars)
+            for i in range(limit):
+                cars[i]["safetyProfile"] = self.p
+                if i + 1 in (1, limit - 1, limit):
+                    diff = guard.compare(old, self.snap(cars))
+                    self.assertEqual([x["code"] for x in diff if x["block"]],
+                                     [] if i + 1 < limit else ["BULK_SAFETY"])
+                    self.assertEqual(sum(x["code"] == "SAFETY" for x in diff), i + 1)
+
+    def test_new_car_verified_and_conclusions(self):
+        new = self.protected(self.snap([]))
+        self.assertIn("NEW_SAFETY", [x["code"] for x in new if x["path"] == "safetyProfile"])
+        base = dict(self.car)
+        del base["safetyProfile"]
+        self.car["verificationStatus"] = base["verificationStatus"] = "community-verified"
+        self.assertIn("VERIFIED_FIELD", [x["code"] for x in self.protected(self.snap([base]))])
+        self.car["verificationStatus"] = base["verificationStatus"] = "unverified"
+        old = self.snap([base])
+        for entity in [self.p["claims"]["c-a"], self.p["sources"]["s-a"]]:
+            with patch.dict(entity, review={"status": "checked", "checkedAt": "2026-02-01"}):
+                self.protected(old)
+        self.p["claims"]["c-a"]["result"]["value"] = "standard"
+        changes = self.protected(old)
+        policy = guard.parse_approval_policy(empty_registry()[0])
+        self.assertEqual(policy["approvers"], {})
+        for scope in guard.ACTIVE_SCOPES:
+            with self.assertRaises(guard.ApprovalError):
+                guard.check_scope_authorization(policy, scope, changes, [], ["test-car"])
+
+    def test_old_entities_and_new_nested_assertions(self):
+        old = self.snap()
+        p = self.p
+        for obj, change in [(p, {"seriesId": "series-z"}),
+                            (p["versions"]["v-1"], {"modelYear": 2027}),
+                            (p["sources"]["s-a"], {"locator": {"page": 8}}),
+                            (p["claims"]["c-a"], {"target": {"fieldKey": "hardware.airbags.knee"}}),
+                            (self.car["referenceLinks"][0], {"label": "更改图注"}),
+                            (self.car["hardware"]["airbags"], {"center": False}),
+                            (self.car, {"safetyTags": ["standard-center-airbag"]})]:
+            with patch.dict(obj, change):
+                self.protected(old)
+        p["sources"]["s-b"] = copy.deepcopy(p["sources"]["s-a"])
+        p["sources"]["s-b"]["subject"]["versionId"] = "v-2"
+        p["versions"]["v-2"] = dict(p["versions"]["v-1"], basisSourceIds=["s-b"])
+        self.assertNotIn("PROFILE_PROTECTED_CHANGE", [r["code"] for r in guard.compare(old, self.snap())])
+        with patch.dict(p, currentVersionId="v-2"):
+            self.protected(old)
+        with patch.dict(p["sources"]["s-b"], review={"status": "checked", "checkedAt": "2026-02-01"}):
+            self.protected(old)
+        p["claims"]["c-new"] = p["claims"].pop("c-a")
+        self.protected(old)
+        del self.car["safetyProfile"]
+        self.protected(old)
+
+    def test_reference_boundaries_and_same_url_replacement(self):
+        url = self.photo(self.car, b"photo")
+        self.images["public" + url] = b"photo"
+        self.sample(self.car)
+        old = self.snap()
+        for row, change in [(self.car["evidenceImages"][0], {"caption": "不同描述"}),
+                            (self.car["crashTests"][0], {"testedTrim": "换版"}),
+                            (self.p["reports"]["r-a"], {"sampleTrim": "重新绑定"})]:
+            with patch.dict(row, change):
+                self.protected(old)
+        self.images["public" + url] = b"other"
+        self.protected(old)
+        for key in ["evidenceImages", "referenceLinks", "crashTests"]:
+            with patch.dict(self.car, {key: []}), self.assertRaisesRegex(ValueError, "PROFILE_PROTECTED_CHANGE"):
+                self.snap()
+        for change in [{"schemaVersion": True}, {"extra": 1}, {"claims": {"constructor": {}}}]:
+            with patch.dict(self.p, change), self.assertRaisesRegex(ValueError, "PROFILE_PROTECTED_CHANGE"):
+                self.snap()
+
+    def test_clear_aggregates_different_ids_by_field(self):
+        cars = [dict(copy.deepcopy(self.car), id=f"car-{i}") for i in range(161)]
+        for i, car in enumerate(cars[:5]):
+            claims = car["safetyProfile"]["claims"]
+            claims[f"c-{i}"] = dict(claims["c-a"], target={"fieldKey": "hardware.airbags.knee"})
+        old = self.snap(cars)
+        for i in range(5):
+            del cars[i]["safetyProfile"]["claims"][f"c-{i}"]
+            rows = [r for r in guard.compare(old, self.snap(cars)) if r["code"] == "BULK_CLEAR"]
+            self.assertEqual(bool(rows), i == 4)
+        self.assertTrue(any(r["path"] == "safetyProfile.claims.hardware.airbags.knee" for r in rows))

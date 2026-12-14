@@ -547,3 +547,27 @@ describe('getCurtainAirbagStatus', () => {
     expect(getCurtainAirbagStatus(lavidaXr!.hardware.airbags)).toBe('full');
   });
 });
+
+it('待核 AEB 同时撤下标配标签和裸布尔搜索注入', () => {
+  const car = makeCar({ safetyTags: ['standard-aeb'] });
+  car.hardware.activeSafety.aebStandard = true;
+  const filtered = () => filterAndSortCars([car], { ...DEFAULT_FILTERS, safetyTags: ['standard-aeb'] });
+  const searched = () => filterAndSortCars([car], { ...DEFAULT_FILTERS, query: 'AEB 标配' });
+  expect(filtered()).toHaveLength(1);
+  expect(searched()).toHaveLength(1);
+  const url = 'https://www.miit.gov.cn/synthetic/spec.pdf';
+  car.referenceLinks = [{ url, label: '合成资料', type: 'official-spec' }];
+  car.safetyProfile = {
+    schemaVersion: 1, seriesId: 'series-a', currentVersionId: 'v-1',
+    versions: { 'v-1': { market: 'CN', modelYear: 2026, generationId: 'unknown', revisionId: 'unknown',
+      trims: { 't-a': '示例版' }, basisSourceIds: ['s-a'] } },
+    sources: { 's-a': { kind: 'spec', locator: { page: 14, section: '合成定位' }, credit: 'official',
+      ref: { type: 'link', url, linkType: 'official-spec' }, review: { status: 'pending' },
+      subject: { kind: 'sale', versionId: 'v-1', scope: { kind: 'all' } } } },
+    claims: { 'c-a': { target: { fieldKey: 'hardware.activeSafety.aebStandard' },
+      appliesTo: { versionId: 'v-1', scope: { kind: 'all' } }, review: { status: 'pending' },
+      sourceIds: ['s-a'], result: { kind: 'availability', value: 'unknown' } } },
+  };
+  expect(filtered()).toEqual([]);
+  expect(searched()).toEqual([]);
+});

@@ -311,6 +311,8 @@ export interface GroupAdvice {
 
 /** 单台车型完整数据结构 */
 export interface CarModel {
+  /** 可选的车内证据索引，独立于整车核验。 */
+  safetyProfile?: SafetyProfileV1;
   /** 唯一标识（用于对比与 URL 定位） */
   id: string;
   /** 品牌名称 */
@@ -480,3 +482,83 @@ export const GRADE_WEIGHT: Record<SafetyGrade, number> = {
   P: 1,
   'N/A': 0,
 };
+
+export type SafetyReviewState =
+  | { status: 'pending'; checkedAt?: never }
+  | { status: 'checked'; checkedAt: string };
+export type SafetyClaimScope =
+  | { kind: 'all' | 'unknown' }
+  | { kind: 'entry' | 'mid_high' | 'specific'; trimIds: string[] }
+  | { kind: 'package'; trimIds: string[]; packageId: string };
+export type SafetySubject = { versionId: string; scope: SafetyClaimScope };
+export type SafetySourceSubject =
+  | ({ kind: 'sale' } & SafetySubject)
+  | { kind: 'sample'; reportKey: string };
+
+export const safetyHardwareKeys = [
+  'hardware.airbags.curtainStandard', 'hardware.airbags.curtainType',
+  'hardware.airbags.center', 'hardware.airbags.rearSide', 'hardware.airbags.knee',
+  'hardware.airbags.baseCount', 'hardware.airbags.testedCount',
+  'hardware.activeSafety.aebStandard', 'hardware.activeSafety.l2Standard',
+  'hardware.activeSafety.blindSpotWarning',
+] as const;
+export type SafetyHardwareKey = typeof safetyHardwareKeys[number];
+export type SafetyClaimTarget =
+  | { fieldKey: Exclude<SafetyHardwareKey, 'hardware.airbags.testedCount'>; reportKey?: never }
+  | { fieldKey: 'hardware.airbags.testedCount' | 'crashTests' | 'crashTests.domesticDiffNote'; reportKey: string };
+export type SafetyClaimResult =
+  | { kind: 'availability'; value: 'standard' | 'absent' | 'unknown' | 'na' }
+  | { kind: 'availability'; value: 'partial'; mode: 'high_trim' | 'option' | 'package' }
+  | { kind: 'shape'; value: 'full' | 'short' | 'unknown' }
+  | { kind: 'count'; value: 'known'; count: number }
+  | { kind: 'count' | 'report'; value: 'unknown' }
+  | { kind: 'report'; value: 'confirmed' };
+
+export type SafetyEvidenceLocator = { page?: number; section?: string; excerpt?: string; region?: string };
+export type SafetyPublicRef =
+  | { type: 'link'; linkType: ReferenceLinkType; url: string }
+  | { type: 'report'; reportKey: string }
+  | { type: 'image'; url: string; sha256: string };
+export interface SafetySource {
+  kind: 'manual' | 'spec' | 'crash' | 'photo' | 'notice';
+  ref: SafetyPublicRef;
+  locator: SafetyEvidenceLocator;
+  subject: SafetySourceSubject;
+  credit: 'official' | 'agency' | 'anonymous';
+  review: SafetyReviewState;
+}
+export interface SafetyClaim {
+  target: SafetyClaimTarget;
+  appliesTo: SafetySubject;
+  result: SafetyClaimResult;
+  sourceIds: string[];
+  review: SafetyReviewState;
+}
+export interface SaleVersion {
+  market: 'CN';
+  modelYear: number | 'unknown';
+  generationId: string;
+  revisionId: string;
+  trims: Record<string, string>;
+  packages?: Record<string, { name: string; trimIds: string[] }>;
+  basisSourceIds: string[];
+}
+export interface SampleLink {
+  reportKey: string;
+  testMarket: 'CN' | 'EU' | 'US' | 'unknown';
+  sampleModelYear: number | 'unknown';
+  sampleTrim: string;
+  comparedTo: SafetySubject;
+  relation: 'unknown' | 'different' | 'matched_fields';
+  comparedFields: SafetyHardwareKey[];
+  sourceIds: string[];
+}
+export interface SafetyProfileV1 {
+  schemaVersion: 1;
+  seriesId: string;
+  currentVersionId: string;
+  versions: Record<string, SaleVersion>;
+  reports?: Record<string, SampleLink>;
+  sources: Record<string, SafetySource>;
+  claims: Record<string, SafetyClaim>;
+}

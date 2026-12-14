@@ -200,3 +200,15 @@ describe('F1–F2 原筛选与独立资料不足集合', () => {
     expect(getFilterGaps([car], { ...filters, priceRange: '10-15' })).toEqual([]);
   });
 });
+
+it('覆盖后丢失证据或解析失败不得回到更强的档案标配', () => {
+  const car = sample();
+  car.hardware.activeSafety.aebStandard = true;
+  car.safetyTags = ['standard-aeb'];
+  expect(hardwareEvidence(car, 'aebStandard')).toMatchObject({ scope: 'standard' });
+  for (const safetyProfile of [null, {}, { schemaVersion: 2 }]) {
+    Object.assign(car, { safetyProfile });
+    expect(hardwareEvidence(car, 'aebStandard')).toMatchObject({ state: 'unknown' });
+    expect(airbagText(car)).toBe('未知');
+  }
+});

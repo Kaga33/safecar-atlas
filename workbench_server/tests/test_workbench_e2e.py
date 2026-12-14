@@ -3051,5 +3051,107 @@ class WorkbenchE2ETests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM idempotency_keys WHERE action='export'").fetchone()[0], 0)
 
 
+class ProfileWorkbenchTests(unittest.TestCase):
+    tearDown = WorkbenchE2ETests.tearDown
+    _client = WorkbenchE2ETests._client
+    _get_base_car = WorkbenchE2ETests._get_base_car
+    _prepare_approved_low_risk_submission = WorkbenchE2ETests._prepare_approved_low_risk_submission
+    _create_submit_approve_and_verify_blocked = WorkbenchE2ETests._create_submit_approve_and_verify_blocked
+    cid = "synth-unverified-suv-2026"
+
+    def setUp(self):
+        import hashlib
+        from workbench_server.tests.fixtures import build_synthetic_catalog
+
+        def with_profile():
+            catalog = build_synthetic_catalog()
+            car = next(c for c in catalog["cars"] if c["id"] == self.cid)
+            url = "https://www.miit.gov.cn/synthetic/spec.pdf"
+            car["referenceLinks"].append({"type": "official-spec", "url": url, "label": "合成资料"})
+            image_url = f"/images/evidence/{self.cid}/test.webp"
+            path = self.root / "synthetic_repo" / ("public" + image_url)
+            path.parent.mkdir(parents=True)
+            content = make_webp_bytes()
+            path.write_bytes(content)
+            car["evidenceImages"] = [{"url": image_url, "caption": "图示", "category": "other"}]
+            sale = {"versionId": "v-1", "scope": {"kind": "all"}}
+            subject = {"kind": "sale", **sale}
+            pending = {"status": "pending"}
+            car["safetyProfile"] = {
+                "schemaVersion": 1, "currentVersionId": "v-1", "seriesId": "series-a",
+                "versions": {"v-1": {"market": "CN", "modelYear": 2026, "generationId": "unknown",
+                                     "revisionId": "unknown", "trims": {"t-a": "甲"}, "basisSourceIds": ["s-a"]}},
+                "sources": {
+                    "s-a": {"kind": "spec", "ref": {"type": "link", "linkType": "official-spec", "url": url},
+                            "locator": {"page": 2}, "subject": subject, "credit": "official", "review": pending},
+                    "s-b": {"kind": "photo", "ref": {"type": "image", "url": image_url,
+                                                      "sha256": hashlib.sha256(content).hexdigest()},
+                            "locator": {"region": "右下角"}, "subject": subject, "credit": "anonymous", "review": pending},
+                    "s-c": {"kind": "crash", "ref": {"type": "report", "reportKey": "C-IASI:990002"},
+                            "locator": {"page": 1}, "subject": {"kind": "sample", "reportKey": "C-IASI:990002"},
+                            "credit": "agency", "review": pending},
+                },
+                "claims": {"c-a": {"target": {"fieldKey": "hardware.airbags.center"}, "appliesTo": sale,
+                                   "result": {"kind": "availability", "value": "unknown"},
+                                   "sourceIds": ["s-a", "s-b"], "review": pending}},
+            }
+            return catalog
+
+        with patch("workbench_server.tests.fixtures.build_synthetic_catalog", with_profile):
+            WorkbenchE2ETests.setUp(self)
+
+    def test_profile_roundtrip_and_old_freeze(self):
+        contrib, reviewer = self._client("contrib_a"), self._client("reviewer_a")
+        car = self._get_base_car(contrib, self.cid)
+        for i, cid in enumerate([self.cid, "synth-unverified-sedan-2026"]):
+            approved = self._prepare_approved_low_risk_submission(contrib, reviewer, car_id=cid, tag=f"profile-{i}")
+            st, result, _ = reviewer.json("POST", f"/api/workbench/submissions/{approved['id']}/export",
+                                          json_body={"expectedVersion": approved["version"]},
+                                          idempotency_key=f"profile-export-{i}")
+            self.assertEqual(st, 200, result)
+            raw = (Path(result["exportPath"]) / "src/data/cars.json").read_bytes()
+            records = {c["id"]: c for c in json.loads(raw)["cars"]}
+            self.assertEqual(records[self.cid]["safetyProfile"], car["safetyProfile"])
+            self.assertNotIn("safetyProfile", records["synth-unverified-sedan-2026"])
+            guard = self.service.rules._guard
+            self.assertEqual(guard.digest(guard.encoded(json.loads(raw))), approved["frozenCandidateJsonSha256"])
+
+    def test_profile_immutable_even_high_risk(self):
+        client = self._client("contrib_a")
+        base = self._get_base_car(client, self.cid)
+        legacy = self._get_base_car(client, "synth-unverified-sedan-2026")
+        deleted = copy.deepcopy(base)
+        del deleted["safetyProfile"]
+        profile = base["safetyProfile"]
+        for i, car in enumerate([dict(legacy, safetyProfile=None), dict(legacy, safetyProfile=profile),
+                                 deleted, dict(base, safetyProfile=None),
+                                 dict(base, safetyProfile=dict(profile, schemaVersion=True)),
+                                 dict(base, safetyProfile=dict(profile, seriesId="series-z"))]):
+            st, error, _ = client.json("POST", "/api/workbench/submissions",
+                json_body={"kind": "edit_car", "targetCarId": car["id"], "title": "锁定测试",
+                           "summaryNote": "合成", "carPayload": car, "submissionMode": "high_risk_proposal"},
+                idempotency_key=f"lock-profile-{i}")
+            self.assertEqual(st, 400, error)
+            self.assertEqual(error["error"]["code"], "LOCKED_FIELD")
+        with patch.object(self.service.rules._guard, "SAFETY", {"hardware"}), self.assertRaises(WorkbenchError):
+            self.service.rules.read_base_snapshot()
+
+    def test_profile_dependencies_block_export(self):
+        base = self._get_base_car(self._client("contrib_a"), self.cid)
+        for i, group in enumerate(["referenceLinks", "evidenceImages", "crashTests", "hardware", "safetyTags"]):
+            car = copy.deepcopy(base)
+            if group == "hardware":
+                car[group]["airbags"]["note"] = "变更备注"
+            elif group == "safetyTags":
+                car[group] = []
+            else:
+                key = {"referenceLinks": "label", "evidenceImages": "caption", "crashTests": "testedTrim"}[group]
+                car[group][-1][key] = "不同说明"
+            approved = self._create_submit_approve_and_verify_blocked(
+                kind="edit_car", target_car_id=self.cid, car_payload=car,
+                expected_status="human_approved_blocked_policy_redline", tag=f"profile-{i}")
+            self.assertIn("PROFILE_PROTECTED_CHANGE", json.dumps(approved))
+
+
 if __name__ == "__main__":
     unittest.main()

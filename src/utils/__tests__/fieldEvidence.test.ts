@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest';
+import raw from '../../data/cars.json';
+import type { CarCatalogData, CarModel, SafetyProfileV1 } from '../../types/car';
+import { effectiveSafetyTags, resolveFieldEvidence, resolveReportEvidence } from '../fieldEvidence';
+import { hardwareEvidence, visibleCounts } from '../hardwareDisplay';
+
+const { cars } = raw as CarCatalogData;
+const center = 'hardware.airbags.center';
+const checked = { status: 'checked', checkedAt: '2024-02-29' } as const;
+
+function profiled(base: CarModel): CarModel & { safetyProfile: SafetyProfileV1 } {
+  const appliesTo = { versionId: 'v-1', scope: { kind: 'all' } } as const;
+  const url = 'https://www.miit.gov.cn/synthetic/spec.pdf';
+  return {
+    ...structuredClone(base), id: 'synthetic', safetyTags: [], crashTests: [],
+    referenceLinks: [{ url, label: '合成资料', type: 'official-spec' }],
+    safetyProfile: {
+      schemaVersion: 1, seriesId: 'series-a', currentVersionId: 'v-1',
+      versions: { 'v-1': {
+        market: 'CN', modelYear: 2026, generationId: 'g-a', revisionId: 'rev-a',
+        trims: { 't-a': '甲', 't-b': '乙' }, basisSourceIds: ['s-a'],
+        packages: { 'pkg-a': { name: '合成包', trimIds: ['t-b'] } },
+      } },
+      sources: { 's-a': {
+        kind: 'spec', ref: { type: 'link', url, linkType: 'official-spec' }, credit: 'official',
+        subject: { kind: 'sale', ...appliesTo }, review: { status: 'pending' },
+        locator: { page: 2, section: '合成配置表 · 甲乙两列', excerpt: '图例 ● 标配，— 无。示例行' },
+      } },
+      claims: { 'c-a': {
+        target: { fieldKey: 'hardware.airbags.center' }, appliesTo: structuredClone(appliesTo),
+        sourceIds: ['s-a'], review: { status: 'pending' }, result: { kind: 'availability', value: 'unknown' },
+      } },
+    },
+  };
+}
+
+function addReport(car: ReturnType<typeof profiled>, n: number) {
+  const p = car.safetyProfile;
+  const reportKey = 'C-IASI:' + n;
+  car.crashTests.push({
+    agency: 'C-IASI', protocolVersion: '合成规程', testedTrim: '送测版', testYear: 2025,
+    reportUrl: 'https://www.ciasi.org.cn/products/show-' + n + '.html',
+  });
+  const sid = 's-test-' + n;
+  p.sources[sid] = {
+    kind: 'crash', ref: { type: 'report', reportKey }, credit: 'agency',
+    subject: { kind: 'sample', reportKey }, review: { status: 'pending' }, locator: { page: n },
+  };
+  p.reports ??= {};
+  p.reports['r-' + n] = {
+    reportKey, testMarket: 'CN', sampleModelYear: 2025, sampleTrim: '样车' + n,
+    comparedTo: { versionId: 'v-1', scope: { kind: 'all' } }, relation: 'unknown',
+    comparedFields: [], sourceIds: [sid],
+  };
+  return reportKey;
+}
+
+function setup() {
+  const car = profiled(cars[0]);
+  const p = car.safetyProfile;
+  const src = p.sources['s-a'];
+  const claim = p.claims['c-a'];
+  const version = p.versions['v-1'];
+  car.hardware.airbags.center = true;
+  return { car, p, claim, src, version };
+}
+
+describe('独立版本和字段证据', () => {
+  it('旧 161 台无扩展，标记和目标不变', () => {
+    expect(cars).toHaveLength(161);
+    for (const car of cars) {
+      expect(resolveFieldEvidence(car, center)).toBeNull();
+      expect(effectiveSafetyTags(car)).toEqual(car.safetyTags);
+      expect(visibleCounts(car)).toMatchObject({
+        baseCount: car.hardware.airbags.baseCount, testedCount: car.hardware.airbags.testedCount,
+      });
+    }
+  });
+
+  it('保留日期和定位。全系已核对也不新增标配标签或提升裸 true', () => {
+    const { car, src, claim } = setup();
+    expect(resolveFieldEvidence(car, center)).toMatchObject({ state: 'unknown', entries: [{ sources: [src] }] });
+    expect(resolveFieldEvidence(car, 'hardware.airbags.knee')).toBeNull();
+    claim.review = src.review = checked;
+    claim.result = { kind: 'availability', value: 'standard' };
+    expect(resolveFieldEvidence(car, center)).toMatchObject({ state: 'standard', entries: [{ claim, sources: [src] }] });
+    expect(hardwareEvidence(car, 'center').state).toBe('unknown');
+    expect(effectiveSafetyTags(car)).toEqual([]);
+    car.safetyTags = ['standard-center-airbag'];
+    expect(effectiveSafetyTags(car)).toEqual(car.safetyTags);
+    src.kind = 'manual';
+    expect(effectiveSafetyTags(car)).toEqual([]);
+    expect(hardwareEvidence(car, 'center').state).toBe('unknown');
+  });
+
+  it('缺少引用仅降级覆盖目标，未覆盖数量与其他标配维持旧规则', () => {
+    const { car } = setup();
+    car.hardware.activeSafety.aebStandard = true;
+    car.safetyTags = ['standard-center-airbag', 'standard-aeb'];
+    car.referenceLinks = [];
+    expect(hardwareEvidence(car, 'center').state).toBe('unknown');
+    expect(effectiveSafetyTags(car)).toEqual(['standard-aeb']);
+    expect(visibleCounts(car).baseCount).toBe(car.hardware.airbags.baseCount);
+  });
+
+  it('指定版、选装包、无、短帘与禁用 NA', () => {
+    const { car, src, claim } = setup();
+    claim.review = src.review = checked;
+    car.hardware.airbags.center = false;
+    claim.result = { kind: 'availability', value: 'partial', mode: 'option' };
+    claim.appliesTo.scope = { kind: 'specific', trimIds: ['t-a'] };
+    expect(resolveFieldEvidence(car, center)?.state).toBe('partial');
+    claim.appliesTo.scope = { kind: 'package', packageId: 'pkg-a', trimIds: ['t-b'] };
+    claim.result.mode = 'package';
+    expect(resolveFieldEvidence(car, center)?.state).toBe('partial');
+    claim.appliesTo.scope.trimIds = ['t-a'];
+    expect(resolveFieldEvidence(car, center)?.state).toBe('unknown');
+    claim.appliesTo.scope = { kind: 'all' };
+    claim.result = { kind: 'availability', value: 'absent' };
+    expect(resolveFieldEvidence(car, center)?.state).toBe('absent');
+    claim.result.value = 'na';
+    expect(resolveFieldEvidence(car, center)?.entries).toEqual([]);
+    claim.result = { kind: 'shape', value: 'short' };
+    claim.target = { fieldKey: 'hardware.airbags.curtainType' };
+    Object.assign(car.hardware.airbags, { curtainStandard: false, curtainType: 'short' });
+    expect(resolveFieldEvidence(car, claim.target.fieldKey)?.state).toBe('short');
+    expect(hardwareEvidence(car, 'curtainStandard')).toMatchObject({ scope: 'short' });
+  });
+
+  it('旧代断言不继承，禁止跨年款共用来源', () => {
+    const { car, src, p, version, claim } = setup();
+    p.versions['v-old'] = { ...version, generationId: 'g-old', modelYear: 2024, basisSourceIds: ['s-old'] };
+    p.sources['s-old'] = { ...src, subject: { kind: 'sale', versionId: 'v-old', scope: { kind: 'all' } } };
+    claim.appliesTo.versionId = 'v-old';
+    claim.sourceIds = ['s-old'];
+    expect(resolveFieldEvidence(car, center)).toBeNull();
+    claim.appliesTo.versionId = 'v-1';
+    expect(resolveFieldEvidence(car, center)?.entries).toEqual([]);
+  });
+
+  it('非法结构、错市场、未知年款、待核、坏引用、重复及冲突一律降级', () => {
+    for (const change of [
+      ({ p }: ReturnType<typeof setup>) => Object.assign(p, { schemaVersion: true }),
+      ({ p }: ReturnType<typeof setup>) => Object.assign(p.sources, { constructor: p.sources['s-a'] }),
+      ({ p }: ReturnType<typeof setup>) => Object.assign(p, { extra: 'x' }),
+      ({ version }: ReturnType<typeof setup>) => Object.assign(version, { market: 'EU' }),
+      ({ version }: ReturnType<typeof setup>) => { version.modelYear = 'unknown'; },
+      ({ src }: ReturnType<typeof setup>) => { src.review = { status: 'pending' }; },
+      ({ src }: ReturnType<typeof setup>) => { src.review = { status: 'checked', checkedAt: '2026-02-29' }; },
+      ({ src }: ReturnType<typeof setup>) => { src.locator.section = '见手册'; },
+      ({ src }: ReturnType<typeof setup>) => { src.locator.excerpt = '标配'; },
+      ({ car }: ReturnType<typeof setup>) => { car.referenceLinks = []; },
+      ({ p, claim }: ReturnType<typeof setup>) => { p.claims['c-2'] = claim; },
+      ({ p, claim }: ReturnType<typeof setup>) => {
+        p.claims['c-2'] = { ...claim, result: { kind: 'availability', value: 'unknown' },
+          appliesTo: { versionId: 'v-1', scope: { kind: 'specific', trimIds: ['t-a'] } } };
+      },
+    ]) {
+      const row = setup();
+      row.car.safetyTags = ['standard-center-airbag'];
+      row.src.review = row.claim.review = checked;
+      row.claim.result = { kind: 'availability', value: 'standard' };
+      change(row);
+      expect(resolveFieldEvidence(row.car, center)).toMatchObject({ state: 'unknown', entries: [] });
+      expect(effectiveSafetyTags(row.car)).toEqual([]);
+    }
+  });
+
+  it('入门数量和样车数量单独读取，报告键不随重排或共享而改变', () => {
+    const { car, src, claim, p } = setup();
+    Object.assign(car.hardware.airbags, { baseCount: 6, testedCount: 7 });
+    const first = addReport(car, 42), second = addReport(car, 43);
+    car.crashTests.reverse();
+    claim.review = src.review = p.sources['s-test-42'].review = checked;
+    claim.target = { fieldKey: 'hardware.airbags.baseCount' };
+    claim.appliesTo.scope = { kind: 'entry', trimIds: ['t-a'] };
+    claim.result = { kind: 'count', value: 'known', count: 6 };
+    const field = 'hardware.airbags.testedCount';
+    p.claims['c-test'] = {
+      target: { fieldKey: field, reportKey: first }, sourceIds: ['s-test-42'], review: checked,
+      appliesTo: { versionId: 'v-1', scope: { kind: 'all' } }, result: { kind: 'count', value: 'known', count: 7 },
+    };
+    expect(resolveFieldEvidence(car, field, first)?.state).toBe('known');
+    expect(resolveFieldEvidence(car, field, second)).toBeNull();
+    expect(resolveFieldEvidence(car, field)?.state).toBe('unknown');
+    expect(visibleCounts(car)).toEqual({ baseCount: 6, testedCount: 0 });
+    const twin = structuredClone(car);
+    twin.id = 'sister';
+    twin.safetyProfile.reports!['r-42'].sampleTrim = '另一对照';
+    expect(resolveReportEvidence(car, first)?.sample?.link.sampleTrim).toBe('样车42');
+    expect(resolveReportEvidence(twin, first)?.sample?.link.sampleTrim).toBe('另一对照');
+    car.crashTests.pop();
+    expect(resolveFieldEvidence(car, field, first)?.entries).toEqual([]);
+  });
+});

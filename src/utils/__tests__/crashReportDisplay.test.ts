@@ -97,6 +97,11 @@ describe('P2 整行同口径', () => {
     expect(best(a, b, make('3', true))).toEqual(['1', '3']);
   });
 
+  it('扩展关联解析失败时不产生替代赢家', () => {
+    const invalid = Object.assign(structuredClone(a), { safetyProfile: { schemaVersion: 2 } });
+    expect(best(invalid, b)).toEqual([]);
+  });
+
   it('第三车任一条件不符时不跳过该列判优', () => {
     const third = make('3');
     for (const patch of [

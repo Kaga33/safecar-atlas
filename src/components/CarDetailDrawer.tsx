@@ -1,3 +1,7 @@
+import { FieldEvidenceDetails } from './FieldEvidenceDetails';
+import {
+  effectiveSafetyTags, evidencePhoto, officialReport, publicEvidenceUrl, resolveFieldEvidence, resolveReportEvidence,
+} from '../utils/fieldEvidence';
 import { useDialogFocus } from '../utils/useDialogFocus';
 import { activeFields, airbagFields, airbagText, otdText, percentage, priceLabel, reviewed } from '../utils/hardwareDisplay';
 import { agencyName, euroProtocol } from '../utils/crashReportDisplay';
@@ -166,7 +170,8 @@ export function CarDetailDrawer({
     setLightboxIndex(null);
   }, [car?.id, initialReport]);
 
-  const evidenceImages = car?.evidenceImages ?? [];
+  const evidenceImages = car && Object.hasOwn(car, 'safetyProfile')
+    ? car.evidenceImages?.filter(i => evidencePhoto(car, i.url)) ?? [] : car?.evidenceImages ?? [];
 
   useEffect(() => {
     if (!car) return;
@@ -204,6 +209,10 @@ export function CarDetailDrawer({
 
   const sortedTests = getSortedCrashTests(car);
   const activeTest = sortedTests.find(test => test === selection) ?? sortedTests[0];
+  const reportKey = activeTest && officialReport(activeTest)?.key;
+  const tags = effectiveSafetyTags(car);
+  const links = Object.hasOwn(car, 'safetyProfile') ? car.referenceLinks.filter(l =>
+    publicEvidenceUrl(l.url) || car.crashTests.some(t => officialReport(t)?.url === l.url)) : car.referenceLinks;
   const extraNotes = activeTest?.agency !== 'Euro-NCAP' || euroProtocol(activeTest) === 'traditional'
     ? activeTest?.details?.additionalNotes : undefined;
   const { hardware, groupAdvice } = car;
@@ -309,9 +318,9 @@ export function CarDetailDrawer({
 
           {/* 1. 客观标签 + 价格核验与群内行情线索 */}
           <section className="space-y-2.5">
-            {car.safetyTags.length > 0 && (
+            {tags.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {car.safetyTags.map((tag) => (
+                {tags.map((tag) => (
                   <span
                     key={tag}
                     className="px-2 py-0.5 rounded-[2px] bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium"
@@ -446,6 +455,12 @@ export function CarDetailDrawer({
               <OverseasNotice test={activeTest} car={car} />
               {renderActiveTestOverview(activeTest)}
               <OfficialLink test={activeTest} />
+              {reportKey && <>
+                <FieldEvidenceDetails car={car} label="报告关联与差异"
+                  evidence={resolveReportEvidence(car, reportKey)} />
+                <FieldEvidenceDetails car={car} label="样车气囊数"
+                  evidence={resolveFieldEvidence(car, 'hardware.airbags.testedCount', reportKey)} />
+              </>}
 
               {/* 细分项目拆解表 */}
               {(detailRows.length > 0 || extraNotes) && (
@@ -582,6 +597,8 @@ export function CarDetailDrawer({
                   {airbagText(car)}
                 </span>
               </div>
+              <FieldEvidenceDetails car={car} label="最低配气囊数"
+                evidence={resolveFieldEvidence(car, 'hardware.airbags.baseCount')} />
               <HardwareFields car={car} fields={airbagFields} />
               {hardware.airbags.note && (
                 <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -747,9 +764,9 @@ export function CarDetailDrawer({
                 )}
               </button>
             </div>
-            {car.referenceLinks.length > 0 ? (
+            {links.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {car.referenceLinks.map((link) => (
+                {links.map((link) => (
                   <a
                     key={`${link.type}-${link.label}`}
                     href={link.url}

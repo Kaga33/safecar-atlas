@@ -117,6 +117,7 @@ export function materializeDraftToCarModel(draft: CarDraftModel): {
 
   return {
     car: {
+      // 顶层只读 safetyProfile 随原始草稿往返，不从表单或证据绑定推导。
       ...draft,
       id: draft.id.trim(),
       brand: draft.brand.trim(),
@@ -276,6 +277,8 @@ export function formatDiffValue(val: unknown): string {
 }
 
 export function classifyDiffGroup(path: string, code: string): string {
+  if (code === 'PROFILE_PROTECTED_CHANGE' || path.startsWith('safetyProfile')) return '字段证据与版本（只读）';
+  if (code === 'BULK_CLEAR' || code === 'BULK_SAFETY') return '批量安全变更';
   if (code === 'CATALOG' || code === 'FORMATTING') return '目录元数据';
   if (code === 'VERIFICATION' || path.startsWith('verification') || path === 'contributors' || path === 'verifiedAt') {
     return '核验与署名（红线）';
@@ -305,7 +308,7 @@ export function classifyDiffGroup(path: string, code: string): string {
 }
 
 export function isHighRiskDiffChange(change: WorkbenchDiffChange): boolean {
-  if (change.block) return true;
+  if (change.block || change.code === 'PROFILE_PROTECTED_CHANGE' || change.path.startsWith('safetyProfile')) return true;
   if (
     change.code === 'SAFETY' ||
     change.code === 'NEW_SAFETY' ||
