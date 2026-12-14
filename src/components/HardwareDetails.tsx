@@ -1,5 +1,7 @@
 import type { CarModel } from '../types/car';
-import { batteryEvidence, hardwareEvidence, type HardwareField } from '../utils/hardwareDisplay';
+import { resolveFieldEvidence } from '../utils/fieldEvidence';
+import { FieldEvidenceDetails } from './FieldEvidenceDetails';
+import { batteryEvidence, hardwareEvidence, hardwareKey, type HardwareField } from '../utils/hardwareDisplay';
 import { EvidenceBadge } from './SafetyMetaBadges';
 
 export function HardwareFields({ car, fields }: {
@@ -12,6 +14,12 @@ export function HardwareFields({ car, fields }: {
         <div key={field} className="flex flex-wrap items-center justify-between gap-1">
           <dt>{label}</dt>
           <dd><EvidenceBadge value={hardwareEvidence(car, field as HardwareField)} /></dd>
+          {Object.hasOwn(car, 'safetyProfile') && <dd className="w-full empty:hidden">
+            <FieldEvidenceDetails car={car} label={label}
+              evidence={resolveFieldEvidence(car, hardwareKey(field as HardwareField))} />
+            {field === 'curtainStandard' && <FieldEvidenceDetails car={car} label="气帘形态"
+              evidence={resolveFieldEvidence(car, 'hardware.airbags.curtainType')} />}
+          </dd>}
         </div>
       ))}
     </dl>

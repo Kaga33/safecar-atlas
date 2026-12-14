@@ -1,0 +1,222 @@
+import copy
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import validate_cars as validator
+
+
+def profile_car():
+    sale = {"versionId": "v-1", "scope": {"kind": "all"}}
+    url = "https://www.miit.gov.cn/synthetic/spec.pdf"
+    source = {"kind": "spec", "ref": {"type": "link", "linkType": "official-spec", "url": url},
+              "subject": {"kind": "sale", **sale}, "credit": "official", "review": {"status": "pending"},
+              "locator": {"page": 2, "section": "合成配置表 · 甲乙两列", "excerpt": "图例 ● 标配，— 无。示例行"}}
+    claim = {"target": {"fieldKey": "hardware.airbags.center"}, "appliesTo": copy.deepcopy(sale),
+             "sourceIds": ["s-a"], "review": {"status": "pending"},
+             "result": {"kind": "availability", "value": "unknown"}}
+    version = {"market": "CN", "modelYear": 2026, "generationId": "g-a", "revisionId": "rev-a",
+               "trims": {"t-a": "甲", "t-b": "乙"}, "basisSourceIds": ["s-a"],
+               "packages": {"pkg-a": {"name": "合成包", "trimIds": ["t-b"]}}}
+    return {"id": "test-car", "referenceLinks": [{"type": "official-spec", "url": url, "label": "合成资料"}],
+            "crashTests": [], "safetyTags": [], "verificationStatus": "unverified",
+            "hardware": {"airbags": {"center": True, "baseCount": 6, "testedCount": 7, "curtainStandard": False},
+                         "activeSafety": {}},
+            "safetyProfile": {"schemaVersion": 1, "currentVersionId": "v-1", "seriesId": "series-a",
+                              "versions": {"v-1": version}, "sources": {"s-a": source}, "claims": {"c-a": claim}}}
+
+
+def add_sample(car):
+    p = car["safetyProfile"]
+    key = "Euro-NCAP:42"
+    car["crashTests"].append({"agency": "Euro-NCAP", "testYear": 2025, "testedTrim": "样车",
+                              "protocolVersion": "合成规程", "domesticDiffNote": "合成差异说明",
+                              "ncapScores": {"stars": 4, "occupantRate": 1, "pedestrianRate": 1, "activeSafetyRate": 1},
+                              "reportUrl": "https://www.euroncap.com/assessments/test/car/42/"})
+    p["reports"] = {"r-a": {"reportKey": key, "testMarket": "EU", "sampleModelYear": 2025,
+                            "sampleTrim": "样车", "comparedTo": copy.deepcopy(p["claims"]["c-a"]["appliesTo"]),
+                            "relation": "unknown", "comparedFields": [], "sourceIds": ["s-test", "s-a"]}}
+    p["sources"]["s-test"] = {"kind": "crash", "credit": "agency", "review": {"status": "pending"},
+                              "ref": {"type": "report", "reportKey": key}, "locator": {"page": 2},
+                              "subject": {"kind": "sample", "reportKey": key}}
+    return key
+
+
+def add_photo(car, content):
+    url = f"/images/evidence/{car['id']}/test.webp"
+    car["evidenceImages"] = [{"url": url, "caption": "合成图片", "category": "other"}]
+    car["safetyProfile"]["sources"]["s-img"] = {
+        "kind": "photo", "credit": "anonymous", "review": {"status": "pending"},
+        "subject": {"kind": "sale", "versionId": "v-1", "scope": {"kind": "all"}},
+        "ref": {"type": "image", "url": url, "sha256": hashlib.sha256(content).hexdigest()},
+        "locator": {"region": "右下角"}}
+    return url
+
+
+class ProfileContract(unittest.TestCase):
+    def setUp(self):
+        self.car = profile_car()
+        self.p = self.car["safetyProfile"]
+        self.claim = self.p["claims"]["c-a"]
+        self.src = self.p["sources"]["s-a"]
+        self.v = self.p["versions"]["v-1"]
+
+    def checked(self, value="standard"):
+        for item in [self.claim, *self.p["sources"].values()]:
+            item["review"] = {"status": "checked", "checkedAt": "2024-02-29"}
+        self.claim["result"]["value"] = value
+
+    def valid(self):
+        validator.validate_safety_profile(self.car)
+
+    def reject(self):
+        with self.assertRaises(ValueError):
+            self.valid()
+
+    def invalid_values(self, obj, key, values):
+        for value in values:
+            with self.subTest(key=key, value=value), patch.dict(obj, {key: value}):
+                self.reject()
+
+    def test_existing_four_groups_and_omission(self):
+        validator.validate_safety_profile({})
+        errors, _, stats = validator.validate()
+        self.assertEqual(errors, [])
+        self.assertEqual(stats["total"], 161)
+        self.valid()
+
+    def test_closed_maps_id_and_duplicate_json(self):
+        self.invalid_values(self.car, "safetyProfile", [None, [], {}])
+        self.invalid_values(self.p, "schemaVersion", [2, True, 1.0, "1"])
+        for k in ("versions", "sources", "claims", "reports"):
+            self.invalid_values(self.p, k, [[], None, {}, {"__proto__": {}}])
+        for node in [self.p, self.claim, self.src, self.v, self.src["ref"], self.claim["target"],
+                     self.src["subject"], self.claim["result"], self.claim["appliesTo"]["scope"]]:
+            self.invalid_values(node, "extra", [True])
+        self.invalid_values(self.p, "seriesId", ["", "Series-a", "__proto__", "series-constructor",
+                                                 "series-a.b", "series-Ａ", "series- a", "series-a\n"])
+        with self.assertRaises(ValueError):
+            json.loads('{"v-a":1,"v-\\u0061":2}', object_pairs_hook=validator._unique_pairs)
+
+    def test_version_package_and_scope(self):
+        self.invalid_values(self.p, "currentVersionId", ["v-missing", "constructor", []])
+        self.invalid_values(self.v, "market", ["EU", None])
+        self.invalid_values(self.v, "modelYear", [True, 123, 12345, "2024", None])
+        self.invalid_values(self.v, "basisSourceIds", [[], ["s-z"], ["s-a", "s-a"], ["c-a"]])
+        self.invalid_values(self.v, "trims", [{}, {"t-b": " "}, {"t-b": "<img>"}])
+        self.invalid_values(self.v["packages"]["pkg-a"], "trimIds", [[], ["t-x"], ["t-a", "t-a"]])
+        self.checked("partial")
+        self.car["hardware"]["airbags"]["center"] = False
+        self.claim["result"]["mode"] = "package"
+        scope = {"kind": "package", "packageId": "pkg-a", "trimIds": ["t-b"]}
+        self.claim["appliesTo"]["scope"] = scope
+        self.valid()
+        self.invalid_values(scope, "trimIds", [["t-a"], []])
+        self.invalid_values(scope, "packageId", ["pkg-else"])
+        self.invalid_values(self.claim["result"], "mode", ["high_trim", "option"])
+
+    def test_review_dates_and_locator(self):
+        self.invalid_values(self.src, "review", [{"status": "checked", "checkedAt": d} for d in
+                            ["2026-02-29", "2024-13-01", "2026-1-2", True, "0000-01-01"]]
+                            + [{"status": "pending", "checkedAt": "2024-05-01"}, {"status": "checked"}])
+        self.invalid_values(self.src, "locator", [{}, {"page": 0}, {"page": True}, {"section": "见手册"},
+                            {"section": " "}, {"region": "图"}, {"excerpt": "a"*161}, {"section": "a"*121},
+                            {"excerpt": "x\nb"}, {"section": "<em>注"}, {"excerpt": "C:\\private"}])
+
+    def test_same_car_public_only(self):
+        self.invalid_values(self.src["ref"], "linkType", ["other", "x"])
+        self.invalid_values(self.src["ref"], "url", ["https://www.miit.gov.cn/else"])
+        for url in ["http://www.miit.gov.cn/a", "https://127.0.0.1/a", "https://localhost/", "https://wj.qq.com/a",
+                    "https://user@www.miit.gov.cn/", "https://www.miit.gov.cn/a?token=x", "https://www.miit.gov.cn.evil.com/",
+                    "https://www.miit.gov.cn/%2e%2e/", "https://www.miit.gov.cn/workbench/a"]:
+            self.car["referenceLinks"][0]["url"] = self.src["ref"]["url"] = url
+            self.reject()
+
+    def test_photo_binding_digest_and_independent_basis(self):
+        url = add_photo(self.car, b"photo")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(validator, "PUBLIC_DIR", Path(tmp)):
+            file = Path(tmp) / url[1:]
+            file.parent.mkdir(parents=True)
+            file.write_bytes(b"photo")
+            self.valid()
+            self.invalid_values(self.v, "basisSourceIds", [["s-img"]])
+            self.invalid_values(self.p["sources"]["s-img"]["ref"], "url", [url.replace("test-car", "other")])
+            self.invalid_values(self.car, "evidenceImages", [[]])
+            file.write_bytes(b"replacement")
+            self.reject()
+
+    def test_strength_and_legacy(self):
+        self.invalid_values(self.claim["result"], "value", ["na", "standard", "absent", True])
+        self.invalid_values(self.claim, "sourceIds", [[], ["s-a", "s-a"], ["s-else"], ["c-a"]])
+        self.checked()
+        self.valid()
+        self.invalid_values(self.src, "review", [{"status": "pending"}])
+        self.invalid_values(self.src, "kind", ["manual", "crash", "photo"])
+        self.invalid_values(self.src, "credit", ["anonymous", "agency"])
+        self.invalid_values(self.src["locator"], "excerpt", ["如配备", "标配", "合成注释"])
+        self.invalid_values(self.src, "locator", [{"page": 2}])
+        self.invalid_values(self.v, "modelYear", ["unknown"])
+        self.invalid_values(self.claim["appliesTo"], "scope", [{"kind": "specific", "trimIds": ["t-a"]}])
+        self.invalid_values(self.car["hardware"]["airbags"], "center", [False, 1])
+        self.checked("absent")
+        self.car["hardware"]["airbags"]["center"] = False
+        self.valid()
+        self.invalid_values(self.car, "safetyTags", [["standard-center-airbag"]])
+        self.invalid_values(self.src, "kind", ["notice"])
+        self.invalid_values(self.src["locator"], "excerpt", ["没有图例"])
+
+    def test_shape_and_count(self):
+        self.checked()
+        self.claim["target"]["fieldKey"] = "hardware.airbags.curtainType"
+        self.claim["result"] = {"kind": "shape", "value": "short"}
+        self.car["hardware"]["airbags"]["curtainType"] = "short"
+        self.valid()
+        self.invalid_values(self.car["hardware"]["airbags"], "curtainType", ["full", "none"])
+        self.claim["target"]["fieldKey"] = "hardware.airbags.baseCount"
+        self.claim["result"] = {"kind": "count", "value": "known", "count": 6}
+        self.reject()
+        self.claim["appliesTo"]["scope"] = {"kind": "entry", "trimIds": ["t-a"]}
+        self.valid()
+        self.invalid_values(self.claim["result"], "count", [True, 0, 7, 6.0])
+        self.invalid_values(self.claim["target"], "fieldKey", ["hardware.airbags.testedCount", "hardware.airbags.note",
+                                                              "crashTests", "hardware.airbags.knee"])
+
+    def test_sample_reports_and_bilateral_difference(self):
+        key = add_sample(self.car)
+        link = self.p["reports"]["r-a"]
+        self.valid()
+        self.invalid_values(self.p["reports"], "r-b", [copy.deepcopy(link)])
+        self.invalid_values(link, "reportKey", ["Euro-NCAP:43"])
+        self.invalid_values(link, "comparedFields", [["hardware"], ["crashTests"]])
+        self.invalid_values(self.car, "crashTests", [[]])
+        self.invalid_values(self.v, "basisSourceIds", [["s-test"]])
+        self.checked()
+        self.claim.update(target={"fieldKey": "hardware.airbags.testedCount", "reportKey": key},
+                          sourceIds=["s-test"], result={"kind": "count", "value": "known", "count": 7})
+        self.valid()
+        self.invalid_values(self.claim, "sourceIds", [["s-a"]])
+        self.invalid_values(self.claim["target"], "reportKey", ["Euro-NCAP:77"])
+        self.claim.update(target={"fieldKey": "crashTests.domesticDiffNote", "reportKey": key},
+                          result={"kind": "report", "value": "confirmed"})
+        link["relation"] = "different"
+        self.reject()
+        self.claim["sourceIds"].append("s-a")
+        self.valid()
+        self.invalid_values(link, "testMarket", ["unknown", "CN"])
+        self.invalid_values(self.car["crashTests"][0], "domesticDiffNote", [""])
+
+    def test_duplicate_canonical_scope_and_overlap(self):
+        self.claim["appliesTo"]["scope"] = {"kind": "specific", "trimIds": ["t-a", "t-b"]}
+        other = self.p["claims"]["c-b"] = copy.deepcopy(self.claim)
+        other["appliesTo"]["scope"]["trimIds"].reverse()
+        self.reject()
+        other["appliesTo"]["scope"]["trimIds"].pop()
+        self.valid()
+        self.checked("absent")
+        self.car["hardware"]["airbags"]["center"] = False
+        self.reject()

@@ -1430,3 +1430,35 @@ describe('R2-06: submission switch resets EvidencePanel & ReviewActionPanel, abo
     }
   });
 });
+
+it('既有字段证据只读，重建 activeSafety 后保持原值与风险分组', () => {
+  const car = makeSampleCar();
+  const url = 'https://www.miit.gov.cn/synthetic/spec.pdf';
+  car.referenceLinks = [{ url, label: '合成资料', type: 'official-spec' }];
+  car.safetyProfile = {
+    schemaVersion: 1, seriesId: 'series-a', currentVersionId: 'v-1',
+    versions: { 'v-1': { market: 'CN', modelYear: 2026, generationId: 'unknown', revisionId: 'unknown',
+      trims: { 't-a': '示例版' }, basisSourceIds: ['s-a'] } },
+    sources: { 's-a': { kind: 'spec', locator: { page: 14, section: '合成定位' }, credit: 'official',
+      ref: { type: 'link', url, linkType: 'official-spec' }, review: { status: 'pending' },
+      subject: { kind: 'sale', versionId: 'v-1', scope: { kind: 'all' } } } },
+    claims: { 'c-a': { target: { fieldKey: 'hardware.activeSafety.aebStandard' },
+      appliesTo: { versionId: 'v-1', scope: { kind: 'all' } }, review: { status: 'pending' },
+      sourceIds: ['s-a'], result: { kind: 'availability', value: 'unknown' } } },
+  };
+  const before = structuredClone(car.safetyProfile);
+  car.hardware.activeSafety.l2Standard = !car.hardware.activeSafety.l2Standard;
+  const saved = materializeDraftToCarModel(car).car;
+  expect(saved?.safetyProfile).toEqual(before);
+  expect(saved?.hardware.activeSafety.l2Standard).toBe(car.hardware.activeSafety.l2Standard);
+  expect(classifyDiffGroup('referenceLinks', 'PROFILE_PROTECTED_CHANGE')).toContain('只读');
+  expect(isHighRiskDiffChange({ code: 'FIELD', target: car.id, path: 'safetyProfile.claims', block: false })).toBe(true);
+  const noop = () => {};
+  const html = renderToStaticMarkup(createElement(CarDraftEditor, {
+    kind: 'edit_car', car, title: 't', summaryNote: '', readOnly: false, busy: false, isDirty: true,
+    onChangeTitle: noop, onChangeSummaryNote: noop, onChangeCar: noop, onSaveDraft: noop,
+    onSubmitForReview: noop, canSubmit: true, isNewDraft: false,
+  }));
+  expect(html).toContain('仅支持只读保留');
+  expect(html).not.toContain('合成定位');
+});

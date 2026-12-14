@@ -1,3 +1,4 @@
+import { reportUncertain } from '../utils/fieldEvidence';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BODY_LABELS, ENERGY_LABELS, type CarModel, type CrashTestRecord, type SafetyGrade,
@@ -11,7 +12,7 @@ import {
 } from '../utils/crashReportDisplay';
 import {
   activeFields, airbagCount, airbagFields, hardwareEvidence, otdText, percentage, positive,
-  priceLabel, reviewed, type HardwareField,
+  priceLabel, reviewed, visibleCounts, type HardwareField,
 } from '../utils/hardwareDisplay';
 import { useDialogFocus } from '../utils/useDialogFocus';
 import { buildShareUrl, copyToClipboard } from '../utils/urlState';
@@ -53,6 +54,7 @@ function ReportInfo({ car, test, peers }: {
       <p className="font-mono-num">{test.testYear} 发布 · {test.protocolVersion}</p>
       <p>送测版 · {test.testedTrim || '待核实'}</p>
       {test.trimWarning && <p className="text-[var(--overseas-warn-fg)]">{test.trimWarning}</p>}
+      {reportUncertain(car, test) && <p>报告适用范围待核实</p>}
       {shared && <strong>同一海外报告</strong>}
       <OverseasNotice car={car} test={test} />
       {test.ncapScores && <Stars stars={test.ncapScores.stars} />}
@@ -194,12 +196,12 @@ function hardwareRows(cars: CarModel[]): CompareRow[] {
     {
       key: 'baseAirbags', label: '最低配气囊', group: '安全硬件 · 待核验与推演仅供参考',
       bestIds: getBestNumberIds(cars, car => {
-        const { baseCount } = car.hardware.airbags;
+        const { baseCount } = visibleCounts(car);
         return reviewed(car) && positive(baseCount) ? baseCount : null;
       }),
-      render: car => airbagCount(car.hardware.airbags.baseCount),
+      render: car => airbagCount(visibleCounts(car).baseCount),
     },
-    { key: 'testedAirbags', label: '档案记录气囊', render: car => airbagCount(car.hardware.airbags.testedCount) },
+    { key: 'testedAirbags', label: '档案记录气囊', render: car => airbagCount(visibleCounts(car).testedCount) },
     ...hardware(airbagFields),
     { key: 'note', label: '气囊原注', render: car => car.hardware.airbags.note || '未记录' },
   ];

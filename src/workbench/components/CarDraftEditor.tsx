@@ -123,6 +123,11 @@ export function CarDraftEditor({
       data-testid="wb-car-draft-editor"
       className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-4 space-y-4"
     >
+      {car.safetyProfile && (
+        <p role="note" className="text-xs leading-relaxed text-[var(--overseas-warn-fg)]">
+          字段证据与版本仅支持只读保留。改动关联图文、测试报告、硬件或标签将暂停低风险导出。
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
         <div>
           <h2 className="text-sm font-bold text-[var(--text-primary)]">

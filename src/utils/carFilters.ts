@@ -1,4 +1,5 @@
-import { hardwareEvidence, positive, reviewed } from './hardwareDisplay';
+import { effectiveSafetyTags, resolveFieldEvidence } from './fieldEvidence';
+import { hardwareEvidence, positive, reviewed, visibleCounts } from './hardwareDisplay';
 import {
   BODY_LABELS,
   CONSENSUS_LABELS,
@@ -167,8 +168,9 @@ function normalizeSearchToken(token: string): string {
 const searchHaystackCache = new WeakMap<CarModel, string>();
 
 function getSearchHaystack(car: CarModel): string {
-  const cached = searchHaystackCache.get(car);
+  const cached = Object.hasOwn(car, 'safetyProfile') ? undefined : searchHaystackCache.get(car);
   if (cached !== undefined) return cached;
+  const counts = visibleCounts(car);
   const haystack = [
     car.brand,
     car.model,
@@ -181,8 +183,8 @@ function getSearchHaystack(car: CarModel): string {
     car.dataSourceNote ?? '',
     car.groupAdvice.oneLiner ?? '',
     car.hardware.airbags.note ?? '',
-    car.hardware.airbags.baseCount > 0 ? `${car.hardware.airbags.baseCount}气囊` : '',
-    car.hardware.airbags.testedCount > 0 ? `${car.hardware.airbags.testedCount}气囊` : '',
+    counts.baseCount > 0 ? `${counts.baseCount}气囊` : '',
+    counts.testedCount > 0 ? `${counts.testedCount}气囊` : '',
     car.hardware.seatbelts.front.type,
     car.hardware.seatbelts.front.dlt === 'yes' ? DLT_LABELS.yes : '',
     car.hardware.seatbelts.front.note ?? '',
@@ -190,9 +192,10 @@ function getSearchHaystack(car: CarModel): string {
     car.hardware.seatbelts.rear.dlt === 'yes' ? DLT_LABELS.yes : '',
     car.hardware.seatbelts.rear.note ?? '',
     car.hardware.bodyStructure.frontBumperMaterial ?? '',
-    car.hardware.activeSafety.aebStandard ? 'aeb 标配' : '',
+    car.hardware.activeSafety.aebStandard &&
+      [undefined, 'standard'].includes(resolveFieldEvidence(car, 'hardware.activeSafety.aebStandard')?.state) ? 'aeb 标配' : '',
     car.crashTests.length > 0 ? '碰撞测试' : '',
-    ...car.safetyTags.map((tag) => SAFETY_TAG_LABELS[tag]),
+    ...effectiveSafetyTags(car).map((tag) => SAFETY_TAG_LABELS[tag]),
     ...car.crashTests.flatMap((test) => [
       test.agency,
       test.testedTrim ?? '',
@@ -205,7 +208,7 @@ function getSearchHaystack(car: CarModel): string {
   ]
     .join(' ')
     .toLowerCase();
-  searchHaystackCache.set(car, haystack);
+  if (!Object.hasOwn(car, 'safetyProfile')) searchHaystackCache.set(car, haystack);
   return haystack;
 }
 
@@ -302,7 +305,7 @@ export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarMo
     }
     if (
       filters.safetyTags.length > 0 &&
-      !filters.safetyTags.every((tag) => car.safetyTags.includes(tag))
+      !filters.safetyTags.every((tag) => effectiveSafetyTags(car).includes(tag))
     ) {
       return false;
     }
@@ -359,7 +362,8 @@ export interface FilterGap {
 
 // 缺少标签与明确不满足分开处理。仅使用结构化证据排除，原注不做关键词判定。
 function missingTagReason(car: CarModel, tag: SafetyTagId): string | null {
-  const { airbags, seatbelts, bodyStructure } = car.hardware;
+  const { seatbelts, bodyStructure } = car.hardware;
+  const airbags = visibleCounts(car);
   const label = SAFETY_TAG_LABELS[tag];
   switch (tag) {
     case 'standard-curtain-airbag':
@@ -405,7 +409,7 @@ export function getFilterGaps(cars: CarModel[], filters: FilterState): FilterGap
       reasons.push('指导价待补充');
     }
     const excluded = filters.safetyTags.some(tag => {
-      if (car.safetyTags.includes(tag)) return false;
+      if (effectiveSafetyTags(car).includes(tag)) return false;
       const reason = missingTagReason(car, tag);
       if (!reason) return true;
       reasons.push(reason);

@@ -250,6 +250,252 @@ def require_types(obj, **types):
             raise ValueError(f"missing or invalid field: {key}")
 
 
+# Standalone profile boundary. Keep in sync in guard and validator: CI reads
+# the former from stdin, the workbench copies only the latter and blacklist.
+PROFILE_KEYS = {
+    "hardware.airbags." + k for k in
+    ("curtainStandard", "curtainType", "center", "rearSide", "knee", "baseCount", "testedCount")
+} | {"hardware.activeSafety." + k for k in ("aebStandard", "l2Standard", "blindSpotWarning")}
+SAMPLE_KEYS = {"hardware.airbags.testedCount", "crashTests", "crashTests.domesticDiffNote"}
+# Exact authority, restricted public paths only. No query, fragment, credentials or encoded path.
+PROFILE_HOSTS = frozenset("""
+www.miit.gov.cn www.samr.gov.cn www.catarc.ac.cn www.bydauto.com.cn www.lixiang.com
+www.nio.com www.xiaopeng.com www.xiaomiev.com www.tesla.cn www.tesla.com www.volvocars.com
+www.vw.com.cn www.faw-vw.com www.svw-volkswagen.com www.toyota.com.cn www.honda.com.cn
+www.geely.com www.chery.cn www.changan.com.cn www.gwm.com.cn www.zeekrlife.com www.aito.auto
+www.im-motors.com www.avatr.com www.leapmotor.com www.deepal.com.cn www.lynkco.com
+""".split())
+
+
+def _need(condition, reason):
+    if not condition:
+        raise ValueError(f"safetyProfile: {reason}")
+
+
+def _closed(obj, required, optional=""):
+    keys = set(required.split())
+    _need(type(obj) is dict and keys <= obj.keys() <= keys.union(optional.split()),
+          f"expected {required} (optional {optional})")
+
+
+def _profile_id(key, prefix):
+    _need(isinstance(key, str) and re.fullmatch(prefix + r"-[a-z0-9][a-z0-9_-]{0,47}", key)
+          and key.split("-", 1)[1] not in ("prototype", "constructor", "tostring", "valueof"),
+          f"invalid {prefix} id")
+
+
+def _entities(obj, prefix):
+    _need(type(obj) is dict and obj, f"empty or invalid {prefix} map")
+    for key in obj:
+        _profile_id(key, prefix)
+    return obj.items()
+
+
+def _refs(ids, pool):
+    _need(type(ids) is list and ids and all(isinstance(k, str) and k in pool for k in ids)
+          and len(set(ids)) == len(ids), "invalid or duplicate references")
+    return ids
+
+
+def _year(year):
+    _need(year == "unknown" or (type(year) is int and 1000 <= year <= 9999), "invalid model year")
+
+
+def _positive(value):
+    _need(type(value) is int and 0 < value <= 9007199254740991, "invalid positive integer")
+
+
+def _public_text(value, limit=120):
+    _need(isinstance(value, str) and 0 < len(value) <= limit and value.strip() == value
+          and not re.search(r"[\x00-\x1f\x7f-\x9f<>\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff\\@]"
+                            r"|://|(?:^|\s)(?:/|\.\.?/)|(?:token|password|secret|workbench|preview|assetId)\b"
+                            r"|(?:file|data|javascript):|(?:localhost|\.local|\.internal)\b"
+                            r"|问卷|手机号|身份证|1[3-9][0-9]{9}", value, re.I)
+          and not re.fullmatch(r"(?:详?见|参见|参考|查阅)?(?:用户|使用|车辆)?(?:手册|说明书|官网|附件|原文|配置表|报告)[。.]?",
+                               re.sub(r"\s+", "", value)), "unsafe or vague public text")
+
+
+def _review(review):
+    _closed(review, "status", "checkedAt")
+    if review["status"] == "pending":
+        _closed(review, "status")
+        return
+    date = review.get("checkedAt")
+    _need(review["status"] == "checked" and isinstance(date, str)
+          and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date), "invalid review")
+    datetime.strptime(date, "%Y-%m-%d")
+
+
+def _subject(obj, versions, sale=False):
+    _closed(obj, "versionId scope" + (" kind" if sale else ""))
+    version = versions[obj["versionId"]]
+    scope = obj["scope"]
+    kind = scope["kind"]
+    if kind in ("all", "unknown"):
+        _closed(scope, "kind")
+    else:
+        _need(kind in ("entry", "mid_high", "specific", "package"), "unknown scope")
+        _closed(scope, "kind trimIds" + (" packageId" if kind == "package" else ""))
+        pool = version["trims"] if kind != "package" else version["packages"][scope["packageId"]]["trimIds"]
+        _refs(scope["trimIds"], pool)
+    return (obj["versionId"], kind, tuple(sorted(scope.get("trimIds", []))), scope.get("packageId"))
+
+
+def _source(car, source, versions, tests, image_digest):
+    _closed(source, "kind ref locator subject credit review")
+    _review(source["review"])
+    _need(source["credit"] in ("official", "agency", "anonymous"), "unknown credit")
+    loc = source["locator"]
+    _closed(loc, "", "page section excerpt region")
+    _need(loc, "empty locator")
+    for key, value in loc.items():
+        if key == "page":
+            _positive(value)
+        else:
+            _public_text(value, 160 if key == "excerpt" else 120)
+    subject, ref, kind = source["subject"], source["ref"], source["kind"]
+    if subject["kind"] == "sale":
+        _subject(subject, versions, True)
+    else:
+        _closed(subject, "kind reportKey")
+        _need(subject["kind"] == "sample" and subject["reportKey"] in tests, "invalid sample")
+    if ref["type"] == "link":
+        _closed(ref, "type linkType url")
+        url = ref["url"]
+        match = re.fullmatch(r"https://([a-z0-9.-]+)(/[A-Za-z0-9_./~-]*)?", url)
+        _need(match and match[1] in PROFILE_HOSTS and len(url) <= 1024
+              and not re.search(r"//|(?:^|/)\.{1,2}(?:/|$)|survey|questionnaire|preview|workbench|private|token|password|login",
+                                match[2] or "", re.I), "unapproved public URL")
+        _need(kind in ("manual", "spec", "notice") and subject["kind"] == "sale"
+              and ref["linkType"] in ("official-spec", "other")
+              and sum(link["url"] == url and link["type"] == ref["linkType"]
+                      for link in car["referenceLinks"]) == 1, "invalid same-car publication")
+        _need("section" in loc or "excerpt" in loc or ("page" in loc and url.lower().endswith(".pdf")),
+              "missing web or PDF locator")
+    elif ref["type"] == "image":
+        _closed(ref, "type url sha256")
+        url = ref["url"]
+        _need(kind == "photo" and "region" in loc and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", car["id"])
+              and re.fullmatch(r"/images/evidence/" + re.escape(car["id"]) + r"/[a-z0-9_-]+\.webp", url)
+              and sum(img["url"] == url for img in car.get("evidenceImages", [])) == 1
+              and re.fullmatch("[0-9a-f]{64}", ref["sha256"]), "invalid same-car photo")
+        if image_digest is not None:
+            _need(image_digest(url) == ref["sha256"], "photo digest mismatch")
+    else:
+        _closed(ref, "type reportKey")
+        _need(ref["type"] == "report" and kind == "crash" and subject["kind"] == "sample"
+              and ref["reportKey"] == subject["reportKey"], "invalid official report reference")
+
+
+def _result(field, result, scope):
+    value = result["value"]
+    expected = ("report" if field.startswith("crashTests") else "count" if field.endswith("Count")
+                else "shape" if field.endswith("curtainType") else "availability")
+    _need(result["kind"] == expected, "target/result mismatch")
+    if expected == "count" and value == "known":
+        _closed(result, "kind value count")
+        _positive(result["count"])
+    elif expected == "availability" and value == "partial":
+        _closed(result, "kind value mode")
+        _need(result["mode"] in ("high_trim", "option", "package") and "trimIds" in scope
+              and (result["mode"] == "package") == (scope["kind"] == "package")
+              and (result["mode"] != "high_trim" or scope["kind"] in ("mid_high", "specific")),
+              "partial requires matching subset")
+    else:
+        _closed(result, "kind value")
+        values = {"count": (), "availability": ("standard", "absent"),
+                  "shape": ("full", "short"), "report": ("confirmed",)}
+        _need(value == "unknown" or value in values[expected], "unsupported result")
+
+
+def _source_bindings(sources, ids, dest, report):
+    for sid in ids:
+        subject = sources[sid]["subject"]
+        if subject["kind"] == "sample":
+            _need(subject["reportKey"] == report, "wrong sample source")
+        else:
+            _need(subject["versionId"] == dest["versionId"], "wrong version source")
+            scope, requested = subject["scope"], dest["scope"]
+            if scope["kind"] == "all":
+                continue
+            _need(scope["kind"] == requested["kind"] and scope.get("packageId") == requested.get("packageId")
+                  and set(requested.get("trimIds", [])) <= set(scope.get("trimIds", [])), "insufficient scope")
+
+
+def _profile_structure(car, image_digest):
+    p = car["safetyProfile"]
+    _closed(p, "schemaVersion seriesId currentVersionId versions sources claims", "reports")
+    _need(type(p["schemaVersion"]) is int and p["schemaVersion"] == 1, "unsupported schema")
+    _profile_id(p["seriesId"], "series")
+    versions, sources = p["versions"], p["sources"]
+    for _, v in _entities(versions, "v"):
+        _closed(v, "market modelYear generationId revisionId trims basisSourceIds", "packages")
+        _need(v["market"] == "CN", "unsupported market")
+        _year(v["modelYear"])
+        for attr, prefix in (("generationId", "g"), ("revisionId", "rev")):
+            if v[attr] != "unknown":
+                _profile_id(v[attr], prefix)
+        for _, name in _entities(v["trims"], "t"):
+            _public_text(name)
+        if "packages" in v:
+            for _, package in _entities(v["packages"], "pkg"):
+                _closed(package, "name trimIds")
+                _public_text(package["name"])
+                _refs(package["trimIds"], v["trims"])
+        _refs(v["basisSourceIds"], sources)
+    _need(p["currentVersionId"] in versions, "missing current version")
+    tests = {}
+    for test in car["crashTests"]:
+        key = report_key(test)
+        _need(":url:" not in key and not key.endswith(":missing-url") and key not in tests, "bad report identity")
+        tests[key] = test
+    for _, source in _entities(sources, "s"):
+        _source(car, source, versions, tests, image_digest)
+    for vid, v in versions.items():
+        for sid in v["basisSourceIds"]:
+            source = sources[sid]
+            _need(source["ref"]["type"] == "link" and source["subject"]["versionId"] == vid,
+                  "missing independent version basis")
+    samples = {}
+    if "reports" in p:
+        for _, link in _entities(p["reports"], "r"):
+            _closed(link, "reportKey testMarket sampleModelYear sampleTrim comparedTo relation comparedFields sourceIds")
+            key = link["reportKey"]
+            _need(key in tests and key not in samples and link["testMarket"] in ("CN", "EU", "US", "unknown"),
+                  "invalid or duplicate sample")
+            samples[key] = link
+            _year(link["sampleModelYear"])
+            _public_text(link["sampleTrim"])
+            _subject(link["comparedTo"], versions)
+            _refs(link["sourceIds"], sources)
+            _source_bindings(sources, link["sourceIds"], link["comparedTo"], key)
+            _need(any(sources[k]["kind"] == "crash" for k in link["sourceIds"]), "missing original sample")
+            _need(link["relation"] in ("unknown", "different", "matched_fields"), "invalid relation")
+            if link["comparedFields"] != [] or link["relation"] == "matched_fields":
+                _refs(link["comparedFields"], PROFILE_KEYS)
+    seen = set()
+    for _, claim in _entities(p["claims"], "c"):
+        _closed(claim, "target appliesTo result sourceIds review")
+        target = claim["target"]
+        field = target["fieldKey"]
+        _need(field in PROFILE_KEYS | SAMPLE_KEYS, "invalid target")
+        _closed(target, "fieldKey reportKey" if field in SAMPLE_KEYS else "fieldKey")
+        scope = _subject(claim["appliesTo"], versions)
+        if field in SAMPLE_KEYS:
+            sample = samples[target["reportKey"]]
+            _need(scope == _subject(sample["comparedTo"], versions), "wrong sample scope")
+            if field == "crashTests.domesticDiffNote":
+                _need(tests[target["reportKey"]].get("domesticDiffNote", "").strip(), "missing difference note")
+        identity = (scope, field, target.get("reportKey"))
+        _need(identity not in seen, "duplicate canonical target")
+        seen.add(identity)
+        _refs(claim["sourceIds"], sources)
+        _source_bindings(sources, claim["sourceIds"], claim["appliesTo"], target.get("reportKey"))
+        _review(claim["review"])
+        _result(field, claim["result"], claim["appliesTo"]["scope"])
+    return samples
+
+
 def check_containers(car):
     """Guard structural invariants independently of the candidate's validator."""
     require_types(car, price=dict, hardware=dict, groupAdvice=dict)
@@ -300,6 +546,12 @@ def check_containers(car):
             number = (int, float)
             require_types(test[required], stars=number, occupantRate=number, pedestrianRate=number,
                           activeSafetyRate=number)
+
+    if "safetyProfile" in car:
+        try:
+            _profile_structure(car, None)
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+            raise ValueError("PROFILE_PROTECTED_CHANGE: invalid safetyProfile or references") from exc
 
 
 def snapshot(files: dict[str, bytes], rev: str | None) -> dict:
@@ -358,7 +610,7 @@ def summary(s):
 
 
 ABSENT = object()
-SAFETY = {"hardware", "safetyTags", "crashTests", "groupAdvice"}
+SAFETY = {"safetyProfile", "hardware", "safetyTags", "crashTests", "groupAdvice"}
 IDENTITY = {"brand", "model", "code", "energyType", "bodyType", "dataSourceType"}
 VERIFICATION = {"verificationStatus", "verificationSource", "verifiedAt", "contributors"}
 
@@ -405,6 +657,92 @@ def preferred_reports(records):
     return {"primary": primary, "comparison": comparison}
 
 
+def _profile_dependencies(car, profile, images):
+    """Compare by stable identity, including referenced bytes even if car JSON is identical."""
+    result = {"hardware": car["hardware"], "safetyTags": car["safetyTags"]}
+    reports = {r["reportKey"] for r in profile.get("reports", {}).values()}
+    for sid, source in profile["sources"].items():
+        ref = source["ref"]
+        if ref["type"] == "report":
+            reports.add(ref["reportKey"])
+            continue
+        photo = ref["type"] == "image"
+        collection = "evidenceImages" if photo else "referenceLinks"
+        result[sid] = [row for row in car.get(collection, []) if row["url"] == ref["url"]]
+        if photo:
+            result[sid + ".digest"] = images.get("public" + ref["url"], {}).get("sha256")
+        if source["subject"]["kind"] == "sample":
+            reports.add(source["subject"]["reportKey"])
+    result["reports"] = {report_key(t): t for t in car["crashTests"] if report_key(t) in reports}
+    return result
+
+
+def _profile_changes(before, after, cleared, cid):
+    """Only permit appending pending locators. Aggregate losses by meaning, not car-local IDs."""
+    protected = False
+    if before:
+        for key in ("currentVersionId", "schemaVersion", "seriesId"):
+            if before[key] != after.get(key):
+                protected = True
+    for collection in ("versions", "sources", "reports", "claims"):
+        previous, current = before.get(collection, {}), after.get(collection, {})
+        for key, entity in previous.items():
+            replacement = current.get(key)
+            if encoded(entity) == encoded(replacement):
+                continue
+            protected = True
+            group = "safetyProfile." + collection
+            if collection == "claims":
+                group += "." + entity["target"]["fieldKey"]
+                if replacement and replacement["target"] != entity["target"]:
+                    replacement = None
+            if replacement is None:
+                cleared.setdefault((group, "removed"), set()).add(cid)
+            for path, old, new in fields(entity, replacement or {}):
+                kind = clear_kind(new)
+                if old is not ABSENT and new in ("unknown", "pending") and old != new:
+                    kind = new
+                if kind:
+                    # Per-version trim/package keys are local to each car too.
+                    path = re.sub(r"^(trims|packages)\.[^.]+", r"\1.*", path)
+                    cleared.setdefault((group + "." + path, kind), set()).add(cid)
+        for key in current.keys() - previous.keys():
+            entity = current[key]
+            if collection in ("claims", "sources") and entity["review"]["status"] != "pending":
+                protected = True
+            if collection == "claims" and entity["result"]["value"] != "unknown":
+                protected = True
+            if collection == "reports" and entity["relation"] != "unknown":
+                protected = True
+    return protected
+
+
+def _protect_profiles(old, new, note, touched, cleared):
+    for cid in sorted(old["cars"].keys() | new["cars"].keys()):
+        left = old["cars"].get(cid, {}).get("record", {})
+        right = new["cars"].get(cid, {}).get("record", {})
+        before, after = left.get("safetyProfile", {}), right.get("safetyProfile", {})
+        if not (before or after):
+            continue
+        protected = _profile_changes(before, after, cleared, cid)
+        if encoded(before) != encoded(after):
+            touched.add(cid)
+            if left.get("verificationStatus") != "unverified" or right.get("verificationStatus") != "unverified":
+                protected = True
+        if before and right:
+            previous = _profile_dependencies(left, before, old["images"])
+            current = _profile_dependencies(right, before, new["images"])
+            if encoded(previous) != encoded(current):
+                protected = True
+        for source in after.get("sources", {}).values():
+            ref = source["ref"]
+            if ref["type"] == "image" and new["images"].get("public" + ref["url"], {}).get("sha256") != ref["sha256"]:
+                protected = True
+        if protected:
+            touched.add(cid)
+            note("PROFILE_PROTECTED_CHANGE", cid, "safetyProfile", block=True)
+
+
 def compare(old, new):
     changes = []
     def note(code, target, path="", before=ABSENT, after=ABSENT, *, block=False):
@@ -430,6 +768,7 @@ def compare(old, new):
         note("ORDER", "cars", before=old["order"], after=new["order"])
 
     touched, cleared = set(), {}
+    _protect_profiles(old, new, note, touched, cleared)
     for cid in sorted(a.keys() & b.keys()):
         left, right = a[cid]["record"], b[cid]["record"]
         if a[cid]["sha256"] == b[cid]["sha256"]:
@@ -1381,7 +1720,7 @@ def main():
     snap.add_argument("ref", help="Git ref or WORKTREE")
     snap.add_argument("--full", action="store_true", help="print full manifest to stdout")
     verify = sub.add_parser("verify")
-    verify.add_argument("ref")
+    verify.add_argument("ref", nargs="?", default="HEAD")
     diff = sub.add_parser("compare")
     diff.add_argument("ref", help="trusted previous Git revision")
     diff.add_argument("candidate", nargs="?", default="WORKTREE")
@@ -1542,7 +1881,9 @@ if __name__ == "__main__":
         sys.exit(f"BLOCKED: {exc.code}")
     except subprocess.TimeoutExpired:
         sys.exit("BLOCKED: GIT_TIMEOUT")
-    except (ValueError, TypeError, RecursionError, OverflowError):
+    except (ValueError, TypeError, RecursionError, OverflowError) as exc:
+        if str(exc).startswith("PROFILE_PROTECTED_CHANGE:"):
+            sys.exit("BLOCKED: PROFILE_PROTECTED_CHANGE")
         sys.exit("BLOCKED: APPROVAL_FORMAT_ERROR")
     except (OSError, KeyError, subprocess.CalledProcessError):
         sys.exit("BLOCKED: INTEGRITY_CHECK_FAILED")

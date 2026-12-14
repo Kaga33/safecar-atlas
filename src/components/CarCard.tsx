@@ -1,3 +1,4 @@
+import { effectiveSafetyTags, reportUncertain } from '../utils/fieldEvidence';
 import { airbagText, hardwareEvidence, otdText, percentage, priceLabel, reviewed } from '../utils/hardwareDisplay';
 import { agencyName } from '../utils/crashReportDisplay';
 import { NcapBreakdown, OverseasNotice, Stars } from './OverseasNotice';
@@ -123,8 +124,9 @@ export function CarCard({
   const overseasPrimary = primaryTest ? isOverseasAgency(primaryTest.agency) : false;
   const msrp = formatMsrp(car.price);
 
-  const visibleTags = car.safetyTags.slice(0, 3);
-  const extraTagCount = Math.max(0, car.safetyTags.length - 3);
+  const tags = effectiveSafetyTags(car);
+  const visibleTags = tags.slice(0, 3);
+  const extraTagCount = Math.max(0, tags.length - 3);
 
   return (
     <article
@@ -235,6 +237,7 @@ export function CarCard({
                   onClick={() => onOpenDetail(car, primaryTest)}>查看完整差异与报告</button>
               </div>
             )}
+            {reportUncertain(car, primaryTest) && <p className="text-xs">报告适用范围待核实</p>}
             {renderCrashMatrix(primaryTest)}
           </>
         ) : (

@@ -40,7 +40,7 @@ TRUSTED_RULE_FILES = (
 ALLOWED_CAR_KEYS = frozenset({
     "id", "brand", "model", "code", "imageUrl", "energyType", "bodyType", "silhouette",
     "dataSourceType", "dataSourceNote", "verificationStatus", "verificationSource",
-    "pinPriority", "syncedAt", "verifiedAt", "price", "safetyTags", "keywords",
+    "pinPriority", "syncedAt", "verifiedAt", "price", "safetyTags", "keywords", "safetyProfile",
     "crashTests", "hardware", "groupAdvice", "referenceLinks", "evidenceImages", "contributors",
 })
 ALLOWED_PRICE_KEYS = frozenset({"msrpMin", "msrpMax", "referenceOtdMin", "referenceOtdMax", "note", "quotes"})
@@ -301,6 +301,21 @@ def validate_candidate_data_contract(car: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _lock_profile(car: dict, base: dict | None) -> None:
+    # Only the pinned guard may establish the base structure. Comparing JSON
+    # bytes also distinguishes absent/null, integers/floats and true/1.
+    base = base or {}
+    if "safetyProfile" not in car and "safetyProfile" not in base:
+        return
+    profile = car.get("safetyProfile")
+    if (not isinstance(profile, dict) or type(profile.get("schemaVersion")) is not int
+            or profile["schemaVersion"] != 1
+            or not all(isinstance(profile.get(k), dict) and profile[k] for k in ("versions", "sources", "claims"))
+            or json.dumps(profile, sort_keys=True, allow_nan=False)
+            != json.dumps(base.get("safetyProfile"), sort_keys=True, allow_nan=False)):
+        raise WorkbenchError(400, "LOCKED_FIELD", "safetyProfile is read-only", {"field": "safetyProfile"})
+
+
 def validate_car_payload_strict(
     car: Any,
     *,
@@ -316,6 +331,7 @@ def validate_car_payload_strict(
         raise WorkbenchError(400, "VALIDATION_ERROR", "submissionMode must be 'standard' or 'high_risk_proposal'")
     _reject_nonfinite_numbers(car)
     _check_allowed_keys(car, ALLOWED_CAR_KEYS, "car")
+    _lock_profile(car, None if kind == "new_car" else base_car)
 
     cid = car.get("id")
     if not isinstance(cid, str) or not CAR_ID_RE.fullmatch(cid):
@@ -632,6 +648,10 @@ class TrustedRulesEngine:
         target_rev = rev or self.base_commit
         files, modes = self.read_git_files_and_modes(target_rev)
         snap = self._guard.snapshot(files, target_rev)
+        if "safetyProfile" not in self._guard.SAFETY and any(
+            "safetyProfile" in item["record"] for item in snap["cars"].values()
+        ):
+            raise WorkbenchError(409, "RULES_BASELINE_MISMATCH", "Pinned rules do not support safetyProfile")
         return snap, files, modes
 
     def read_base_catalog_object(self, rev: str | None = None) -> dict[str, Any]:
@@ -713,6 +733,7 @@ class TrustedRulesEngine:
 
         cars_list: list[dict[str, Any]] = catalog_obj["cars"]
         base_car_entry = base_snap["cars"].get(target_car_id)
+        _lock_profile(car_payload, base_car_entry["record"] if base_car_entry else None)
         base_car_sha256 = base_car_entry["sha256"] if base_car_entry else None
 
         if kind == "edit_car":
@@ -821,13 +842,24 @@ class TrustedRulesEngine:
             code = row["code"]
             if code in ("SAFETY", "NEW_SAFETY", "VERIFIED_FIELD", "SAFETY_FIELD_REMOVED",
                         "SAFETY_TYPE_CHANGED", "REPORT_ADDED", "REPORT_CHANGED",
-                        "REPORT_REMOVED", "REPORT_ORDER_OR_SET"):
+                        "REPORT_REMOVED", "REPORT_ORDER_OR_SET", "PROFILE_PROTECTED_CHANGE"):
                 if row["target"] in cand_snap["cars"] or row["target"] in base_snap["cars"]:
                     safety_touched.add(row["target"])
             if code == "SAFETY" and row.get("path"):
                 ck = self._guard.clear_kind(row.get("after", self._guard.ABSENT))
                 if ck is not None and row["target"] in cand_snap["cars"]:
                     cleared_fields.setdefault(f"{row['path']}|{ck}", set()).add(row["target"])
+
+        # Include losses below BULK_CLEAR for the cumulative export ledger.
+        if "safetyProfile" in self._guard.SAFETY:
+            profile_clears: dict[tuple[str, str], set[str]] = {}
+            for cid in safety_touched:
+                old = base_snap["cars"].get(cid, {}).get("record", {})
+                new = cand_snap["cars"].get(cid, {}).get("record", {})
+                if "safetyProfile" in old:
+                    self._guard._profile_changes(old["safetyProfile"], new.get("safetyProfile", {}), profile_clears, cid)
+            for (path, clear_type), ids in profile_clears.items():
+                cleared_fields.setdefault(f"{path}|{clear_type}", set()).update(ids)
 
         risk_class, risk_reasons, eligible_03c_scopes = self.classify_risk(
             base_snap=base_snap,
@@ -903,7 +935,7 @@ class TrustedRulesEngine:
             return "validation_failed", ["未检测到任何实质性车型或证据变更"], []
 
         if blocking_changes:
-            never_set = set(self._policy["neverApprovableBlockCodes"])
+            never_set = set(self._policy["neverApprovableBlockCodes"]) | {"PROFILE_PROTECTED_CHANGE"}
             never_hits = sorted({row["code"] for row in blocking_changes if row["code"] in never_set})
             if never_hits:
                 return (
