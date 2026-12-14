@@ -1366,6 +1366,23 @@ class TrustedApprovalPolicyAndParsing(unittest.TestCase):
         self.assertNotIn("testMode", policy)
         self.assertNotIn("bypass", policy)
 
+    def test_all_18_permanent_blocks_are_excluded_from_every_scope(self):
+        codes = {
+            "CAR_REMOVED_OR_RENAMED", "CAR_ADDED", "VERIFICATION", "IDENTITY", "IMAGE_REFERENCE",
+            "LINK_REMOVED", "EVIDENCE_REMOVED", "REPORT_ORDER_OR_SET", "PREFERRED_REPORT_CHANGED",
+            "REPORT_CHANGED", "REPORT_REMOVED", "REPORT_REASSIGNED", "REPORT_ADDED",
+            "REPORT_URL_MISSING", "UNRECOGNIZED_REPORT_URL", "UNEXPLAINED_JSON_CHANGE",
+            "IMAGE_REMOVED", "IMAGE_REPLACED",
+        }
+        policy = json.loads(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
+        self.assertEqual(len(codes), 18)
+        self.assertEqual(guard.CORE_NEVER_APPROVABLE, codes)
+        self.assertCountEqual(policy["neverApprovableBlockCodes"], codes)
+        for name, scope in policy["scopes"].items():
+            for code in sorted(codes):
+                with self.subTest(scope=name, code=code):
+                    self.assertNotIn(code, scope["allowedBlockCodes"])
+
     def test_scope_and_registry_contract(self):
         raw, keys = empty_registry()
         policy, _ = guard.validate_registry(raw, keys)
@@ -2093,7 +2110,7 @@ class TrustedApprovalEndToEnd(unittest.TestCase):
                 self.assertNotEqual(r6.returncode, 0)
                 self.assertIn(b"Separate policy", r6.stderr)
 
-    def test_e2e_bulk_migration_exceeds_inline_limit_and_stays_under_40kb(self):
+    def test_e2e_bulk_migration_exceeds_inline_limit_and_stays_under_32_kib(self):
         with tempfile.TemporaryDirectory(prefix="safecar-keys-") as kdir:
             key_path, policy, p_bytes, k_bytes = self._make_policy_and_keys(Path(kdir))
             with self._bare_repo(p_bytes, k_bytes) as (root, _repo, env, commit_tree, run_gate):
@@ -2275,6 +2292,239 @@ class TrustedApprovalEndToEnd(unittest.TestCase):
         else:
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(marker.encode(), output)
+
+    @staticmethod
+    def _canonical_sha256(value):
+        raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        return hashlib.sha256(raw.encode("utf8")).hexdigest()
+
+    def _check_prepared_manifest(self, root, env, commit, gate, base, data, key, expected_blocks):
+        name = f"manifest-{expected_blocks}"
+        candidate = commit(name, guard.encoded(data), [base])
+        bundle = self._cli_sign_and_bundle(
+            root, env, base, candidate, key, "approver-test-k1", guard.MIGRATION, name)
+        directory = root / f"{name}-prep"
+        manifest = json.loads((directory / "diff-manifest.json").read_bytes())
+        raw = (directory / "approval-payload.json").read_bytes()
+        self.assertEqual(raw, base64.b64decode(json.loads(bundle)["payloadBase64"], validate=True))
+        payload = json.loads(raw)
+        self.assertEqual(manifest["candidateCommit"], candidate)
+        self.assertNotIn("candidateCommit", payload)  # Only the manifest identifies the candidate commit.
+        self.assertEqual(payload["baseCommit"], base)
+        for group, count, digest in (
+            ("allChanges", "allDiffCount", "allDiffSha256"),
+            ("blockingChanges", "blockingDiffCount", "blockingDiffSha256"),
+            ("blockingItems", "blockingDiffCount", "approvedItemsDigest"),
+            ("structuralDiffs", "structuralDiffCount", "structuralDiffSha256"),
+            ("affectedCars", "affectedCarCount", "affectedCarsSha256"),
+        ):
+            with self.subTest(group=group):
+                rows = manifest[group]
+                self.assertTrue(rows)
+                self.assertEqual(payload[count], len(rows))
+                self.assertEqual(payload[digest], self._canonical_sha256(rows))
+        blocks = [row for row in manifest["allChanges"] if row["block"]]
+        self.assertEqual(manifest["blockingChanges"], blocks)
+        self.assertEqual(payload["blockingCodeCounts"], Counter(row["code"] for row in blocks))
+        items = manifest["blockingItems"]
+        self.assertEqual(len(items), expected_blocks)
+        self.assertEqual(items, [
+            {"code": row["code"], "target": row["target"], "path": row["path"],
+             "itemDigest": self._canonical_sha256(row)} for row in blocks
+        ])
+        if expected_blocks <= 20:
+            self.assertEqual(payload["approvedItems"], items)
+        else:
+            self.assertIsNone(payload["approvedItems"])
+        result = gate(base, candidate, bundle.decode())
+        self._expect_gate(result)
+        self.assertIn(b"PASS_APPROVED", result.stdout)
+        return payload
+
+    @contextlib.contextmanager
+    def _manifest_fixture(self):
+        with tempfile.TemporaryDirectory(prefix="manifest-keys-") as tmp:
+            key, _, pb, kb = self._make_policy_and_keys(Path(tmp))
+            self.base_files = {guard.CATALOG: self.base_files[guard.CATALOG]}
+            with self._bare_repo(pb, kb) as (root, _, env, commit, gate):
+                base = commit("base", self.base_files[guard.CATALOG])
+
+                def check(data, expected_blocks):
+                    return self._check_prepared_manifest(root, env, commit, gate, base, data, key, expected_blocks)
+
+                yield check
+
+    def test_manifest_five_digests_counts_and_candidate_commit(self):
+        with self._manifest_fixture() as check:
+            data = copy.deepcopy(self.base_catalog)
+            data["updatedAt"] = "2026-12-13"  # Include INFO in allChanges alongside a BLOCK.
+            data["cars"][0]["hardware"]["airbags"]["note"] = "合成测试"
+            payload = check(data, 1)
+            self.assertEqual(payload["allDiffCount"], 2)
+
+    def test_approved_items_inline_at_20_digest_only_at_21(self):
+        with self._manifest_fixture() as check:
+            for count, count_edits in ((20, 9), (21, 10)):
+                with self.subTest(blocks=count):
+                    data = copy.deepcopy(self.base_catalog)
+                    verified = [c for c in data["cars"] if c["verificationStatus"] == "community-verified"]
+                    # Ten notes, nine or ten counts, and one BULK_SAFETY block.
+                    for i, car in enumerate(verified[:10]):
+                        airbags = car["hardware"]["airbags"]
+                        airbags["note"] = "inline limit fixture"
+                        if i < count_edits:
+                            airbags["baseCount"] += 1
+                    payload = check(data, count)
+                    self.assertEqual(payload["blockingCodeCounts"], {"VERIFIED_FIELD": count - 1, "BULK_SAFETY": 1})
+
+    def test_two_approvers_single_signatures_are_scope_isolated(self):
+        with tempfile.TemporaryDirectory(prefix="two-approvers-") as tmp:
+            key_a, policy, _, signer_a = self._make_policy_and_keys(Path(tmp), "approver-a", (guard.CORRECTION,))
+            key_b, _, _, signer_b = self._make_policy_and_keys(Path(tmp), "approver-b", (guard.MIGRATION,))
+            policy["approvers"]["approver-b"] = [guard.MIGRATION]
+            pb, kb = guard.encoded(policy), signer_a + signer_b
+            self.assertEqual(policy["approvers"], {"approver-a": ["verified-safety-correction"],
+                                                   "approver-b": ["stage03-unknown-migration"]})
+            self.base_files = {guard.CATALOG: self.base_files[guard.CATALOG]}
+            with self._bare_repo(pb, kb) as (root, _, _, commit, gate):
+                # Both scopes allow the same edit, so only the signer's grant varies.
+                base = commit("base", self.base_files[guard.CATALOG])
+                data = copy.deepcopy(self.base_catalog)
+                data["cars"][0]["hardware"]["airbags"]["note"] = "scope fixture"
+                raw = guard.encoded(data)
+                candidate = commit("candidate", raw, [base])
+                old = guard.snapshot(self.base_files, base)
+                new = guard.snapshot({guard.CATALOG: raw}, candidate)
+                modes = {guard.CATALOG: "100644"}
+                for principal, key, allowed, denied in (
+                    ("approver-a", key_a, guard.CORRECTION, guard.MIGRATION),
+                    ("approver-b", key_b, guard.MIGRATION, guard.CORRECTION),
+                ):
+                    for scope in (allowed, denied, "stage03-verified-correction"):
+                        with self.subTest(principal=principal, scope=scope):
+                            bundle = self._manually_sign_exact_candidate(
+                                root, old, new, modes, modes, policy, pb, key, principal, scope)
+                            result = gate(base, candidate, bundle.decode())
+                            if scope == allowed:
+                                self._expect_gate(result)
+                                self.assertIn(b"PASS_APPROVED", result.stdout)
+                            else:
+                                self._expect_gate(result, "APPROVAL_SCOPE_DENIED")
+
+    @contextlib.contextmanager
+    def _fixed_clock_approval(self):
+        with tempfile.TemporaryDirectory(prefix="approval-clock-") as tmp:
+            root = Path(tmp)
+            key, policy, pb, kb = self._make_policy_and_keys(root)
+            data = copy.deepcopy(self.base_catalog)
+            data["cars"][0]["hardware"]["airbags"]["note"] = "clock fixture"
+            old = guard.snapshot({guard.CATALOG: self.base_files[guard.CATALOG]}, guard.INITIAL)
+            new = guard.snapshot({guard.CATALOG: guard.encoded(data)}, "a" * 40)
+            modes = {guard.CATALOG: "100644"}
+            changes = guard.compare(old, new)
+
+            def prepare(hours):
+                payload, _ = guard.build_approval_payload(
+                    old, new, modes, modes, pb, approver_id="approver-test-k1", scope_name=guard.CORRECTION,
+                    reason="fixture", evidence_refs=[{"type": "official-source", "ref": "fixture",
+                                                      "summary": "fixture"}], ttl_hours=hours)
+                return payload
+
+            def sign(payload):
+                path = root / "payload.json"
+                raw = guard.encoded(payload)
+                path.write_bytes(raw)
+                signature = self._sign_payload(key, path, policy["signatureNamespace"])
+                return guard.create_approval_bundle(raw, signature.read_bytes())
+
+            def verify(bundle):
+                return guard.verify_approval(old, new, modes, modes, changes, policy_bytes=pb,
+                                             pubkeys_bytes=kb, bundle_raw=bundle)
+
+            with patch.object(guard, "datetime", wraps=datetime) as clock:
+                clock.now.return_value = datetime(2026, 12, 13, 12, tzinfo=timezone.utc)
+                yield clock, prepare, sign, verify
+
+    def test_resigned_single_manifest_field_mismatches(self):
+        with self._fixed_clock_approval() as (_, prepare, sign, verify):
+            payload = prepare(24)
+            self.assertTrue(verify(sign(payload))["verified"])
+            # Re-sign each change so signature failure cannot mask a missing summary comparison.
+            for field, error in (
+                ("allDiffSha256", "APPROVAL_ALL_DIFF_MISMATCH"),
+                ("allDiffCount", "APPROVAL_ALL_DIFF_MISMATCH"),
+                ("blockingDiffSha256", "APPROVAL_BLOCKING_DIFF_MISMATCH"),
+                ("blockingDiffCount", "APPROVAL_FORMAT_ERROR"),  # No longer sums to blockingCodeCounts.
+                ("approvedItemsDigest", "APPROVAL_BLOCKING_DIFF_MISMATCH"),
+                ("approvedItems", "APPROVAL_BLOCKING_DIFF_MISMATCH"),
+                ("structuralDiffSha256", "APPROVAL_STRUCTURAL_DIFF_MISMATCH"),
+                ("structuralDiffCount", "APPROVAL_STRUCTURAL_DIFF_MISMATCH"),
+                ("affectedCarsSha256", "APPROVAL_TARGETS_MISMATCH"),
+                ("affectedCarCount", "APPROVAL_TARGETS_MISMATCH"),
+            ):
+                with self.subTest(field=field):
+                    if field == "approvedItems":
+                        changed = None
+                    elif field.endswith("Count"):
+                        changed = payload[field] + 1
+                    else:
+                        changed = "0" * 64
+                    self.assertNotEqual(payload[field], changed)
+                    bundle = sign({**payload, field: changed})
+                    with self.assertRaisesRegex(guard.ApprovalError, error):
+                        verify(bundle)
+
+    def test_fixed_clock_ttl_hours_boundaries(self):
+        with self._fixed_clock_approval() as (_, prepare, sign, verify):
+            for hours, expiry in ((1, "2026-12-13T13:00:00Z"), (168, "2026-12-20T12:00:00Z")):
+                with self.subTest(hours=hours):
+                    payload = prepare(hours)
+                    self.assertEqual(payload["issuedAt"], "2026-12-13T12:00:00Z")
+                    self.assertEqual(payload["expiresAt"], expiry)
+                    self.assertTrue(verify(sign(payload))["verified"])
+            for hours in (0, 169):
+                with self.subTest(hours=hours), self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_TTL_EXCEEDED"):
+                    prepare(hours)
+            for expiry, error in (("2026-12-13T12:00:00Z", "APPROVAL_FORMAT_ERROR"),
+                                  ("2026-12-20T13:00:00Z", "APPROVAL_TTL_EXCEEDED")):
+                with self.subTest(expiresAt=expiry):
+                    bundle = sign(dict(prepare(1), expiresAt=expiry))
+                    with self.assertRaisesRegex(guard.ApprovalError, error):
+                        verify(bundle)
+
+    def test_fixed_clock_future_issued_at_and_exact_expiry(self):
+        with self._fixed_clock_approval() as (clock, prepare, sign, verify):
+            issued = clock.now.return_value
+            bundle = sign(prepare(1))
+            expires = issued + timedelta(hours=1)
+            clock.now.return_value = issued - timedelta(seconds=300)
+            self.assertTrue(verify(bundle)["verified"])
+            clock.now.return_value = issued - timedelta(seconds=301)
+            with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_FUTURE_ISSUED"):
+                verify(bundle)
+            clock.now.return_value = expires
+            self.assertTrue(verify(bundle)["verified"])
+            clock.now.return_value = expires + timedelta(seconds=1)
+            with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_EXPIRED"):
+                verify(bundle)
+
+    def test_signature_bytes_changed_with_identical_payload(self):
+        with self._fixed_clock_approval() as (_, prepare, sign, verify):
+            bundle = sign(prepare(1))
+            self.assertTrue(verify(bundle)["verified"])
+            original = json.loads(bundle)
+            # Flip a bit in the final Ed25519 signature byte, preserving the SSH armor and both Base64 layers.
+            lines = base64.b64decode(original["signatureBase64"], validate=True).splitlines(keepends=True)
+            body = bytearray(base64.b64decode(b"".join(line.strip() for line in lines[1:-1]), validate=True))
+            body[-1] ^= 1
+            encoded = base64.b64encode(body)
+            width = len(lines[1].strip())
+            armor = lines[0] + b"".join(encoded[i:i + width] + b"\n" for i in range(0, len(encoded), width)) + lines[-1]
+            changed = dict(original, signatureBase64=base64.b64encode(armor).decode())
+            self.assertNotEqual(changed["signatureBase64"], original["signatureBase64"])
+            self.assertEqual(changed["payloadBase64"], original["payloadBase64"])
+            with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_SIGNATURE_INVALID"):
+                verify(guard.encoded(changed))
 
     def test_disabled_rollback_real_signatures_and_cli(self):
         with self._registry_fixture() as (root, env, commit, gate, empty, base, cand, data, sign, pb, kb):
