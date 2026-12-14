@@ -1,8 +1,47 @@
 # SafeCar Atlas 阶段交接
 
-更新于 2026-12-13。先读 [AGENTS.md](../AGENTS.md)，操作与恢复流程见 [DEVELOPMENT.md 第 7 节](../DEVELOPMENT.md#7-阶段-0-数据保护)。
+更新于 2026-12-14。先读 [AGENTS.md](../AGENTS.md)，操作与恢复流程见 [DEVELOPMENT.md 第 7 节](../DEVELOPMENT.md#7-阶段-0-数据保护)。
 
-## 当前状态
+## 2026-12-14 当前状态（W5 收尾）
+
+**`main` 已依次通过远端 CI 并合入阶段 03 PR-1（PR #4）、W2 审批边界测试（PR #6）、W3 问卷导入防误合并（PR #7）与 W3-B 阶段 2A 编辑与人工审核本地首版（PR #8）；正式审批链 03-C 仍关闭。** W4 未知值语义与 Euro NCAP 展示保持只读设计定稿（尚未实施前端改动）。
+
+### 主线与正式目录
+
+- 最新已合并 `main` 基线为 `a88f706877c23225f01812a2c354704d78626529`（PR #8 合并提交），此前依次合入：
+  - PR #4（`5802ddcfcb3d169017a32cffdfd0832d294cf108`，阶段 03 PR-1 审批基线，仅 8 个引导路径）；
+  - PR #6（`633b3a34a377e1cb80d1372a8106afef59ac4aca`，W2 纯测试 PR，`main push` CI `49231316141` 通过）；
+  - PR #7（`328a03bdaab7e77dfeb0b53cf8dd08b6a9d46e2a`，W3 纯代码/文档 PR，`main push` CI `49233811663` 通过）；
+  - PR #8（`a88f706877c23225f01812a2c354704d78626529`，W3-B 阶段 2A 纯代码 PR，PR CI `49233986809` 通过，`main push` CI 与生产构建另行核验）。
+- 上述四笔 PR 均严格遵守纯代码/纯测试/纯文档隔离，相对 PR #3 基线 `3b6b572755dfcaaf26cd096172ad9f2393077a29` 零正式数据与图片差异。
+- 正式目录 v2.0.0（`updatedAt: "2026-12-08"`）共 161 台车，其中 14 台已核验、147 台待核验。停售黑名单 35 台。
+- 236 条碰撞报告关联涉及 235 个独立报告身份。按关联计，C-IASI 95 条、C-NCAP 80 条、Euro NCAP 34 条、IIHS 27 条。另有 248 条参考链接、211 张正式图片（161 张车型图、50 张证据图）。
+- 规范化 JSON SHA-256 为 `0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6`。
+- 03-C 正式注册为 **0 人 / 0 公钥**。`scripts/approval_policy.json` 中的 `approvers` 为 `{}`，`scripts/trusted_approvers.pub` 有效公钥行数为 0。`data-rollback` 继续冻结，高风险目录变更保持阻断（fail-closed）。
+
+### 本轮四阶段成果汇总
+
+- **W2 · 阶段 03-C 审批链核查与边界测试（已合入 `main`，PR #6 / `633b3a34`）**：完成 C01–C10 核查、SOP、SEC-03 签字单与风险盘点；在 `scripts/tests/test_catalog_guard.py` 新增 8 项常驻边界与摘要测试并将 1 项命名对齐 32 KiB 限制；03-C 保持关闭。
+- **W3 · 贡献者纠错导入防误合并（已合入 `main`，PR #7 / `328a03bd`）**：更新 `scripts/import_survey_csv.py`、`DEVELOPMENT.md` §6.1 并新增 `scripts/tests/test_import_survey_csv.py`（36 项专项离线单测，兼容 Linux `O_NOFOLLOW` `ELOOP` 断言，远端 Linux CI 全绿）。后续可在 §6.1 顺手收窄 `KeyboardInterrupt` 残留临时文件措辞，不阻断验收。
+- **W3-B 阶段 2A · 编辑与人工审核工作台本地首版（已合入 `main`，PR #8 / `a88f7068`）**：交付前端懒加载工作台 `src/workbench/`（写开关默认关闭，主站首屏与原腾讯问卷入口零影响）、单机轻量审核服务端 `workbench_server/`（零正式仓库写凭据、10 项合成验收及跨模型终审通过）及 `scripts/backup_catalog.py` 备份白名单兼容回归。注：现行 CI 默认在 `scripts/tests` 发现 Python 测试，`workbench_server/tests`（39/39 本地全绿）作为独立工作台测试集离线运行。
+- **W4 · 未知值语义与 Euro NCAP 展示（只读设计已定稿，未实施代码改动）**：已识别 52 台双零气囊车在 PK 页按裸布尔误判优胜、81 台侧气帘 `false` 需按证据细分、以及 2 份 2026 年 Euro NCAP 新四维报告在详情抽屉误标综合分。推荐按方案 A 分批仅改前端，保持正式数据与安全门禁不变，待后续单独授权实施。
+
+### NOT VERIFIED（本轮未验证，须另行授权）
+
+- **生产站**。待核对 EdgeOne 最新部署提交、产物和 <https://www.safecar.dpdns.org/> 实测结果（及 PR #8 `main push` CI）。下方 PR #3 的生产快照仅适用于当时版本。
+- **分支保护与安全设置**。已知 PR 合并受分支更新与必过检查约束，完整 Ruleset 配置与绕过权限仍待负责人核对。
+- **远端 `PR1-SEC-03` 与 03-C 正式启用**。待按独立授权验证凭证日志隔离、`PR1-SEC-03` 签字单与 Linux 精确锁定依赖；实体 U 盘双备份待负责人核实两份独立副本可读性与恢复结果。
+- **后续产品工作**。W3-B 阶段 2B（线上托管、OAuth、真实多用户与真实浏览器验收）及 W4 前端实施与验收均未开展，须另行授权。
+
+### W5 收尾自检
+
+本纯文档 PR 仅更新 `docs/HANDOFF.md`，完整保留 2026-12-13 历史正文与记录；零修改正式目录、图片、保护脚本、策略或依赖。
+
+---
+
+## 2026-12-13 历史快照（PR #3 合并后、PR #4 合并前）
+
+以下保留原页首和各阶段记录。文中的状态、授权、CI 运行和部署结果仅适用于各记录当时的版本。
 
 2026-12-13，阶段 0（PR #1，合并提交 `47afec26c556b49d6dd9abd11d62a849448a156e`）、阶段 1A-PR1（PR #2，合并提交 `8ae63d9de61d9e5dc559d9044ab85e4ddca14c2c`）与阶段 1A-PR2（PR #3，合并提交 `3b6b572755dfcaaf26cd096172ad9f2393077a29`）均已正式验收、合并并成功部署。
 
