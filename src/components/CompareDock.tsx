@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { CarModel } from '../types/car';
 import { CloseIcon, CompareIcon } from './Icons';
 
@@ -14,6 +15,15 @@ export function CompareDock({
   onClear,
   onOpenCompare,
 }: CompareDockProps) {
+  const launcher = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (restoreFocus.current && launcher.current) {
+      launcher.current.focus({ preventScroll: true });
+      restoreFocus.current = false;
+    }
+  }, [selectedCars]);
+
   if (selectedCars.length === 0) return null;
 
   const canCompare = selectedCars.length >= 2;
@@ -35,7 +45,7 @@ export function CompareDock({
                 type="button"
                 onClick={() => onRemove(car.id)}
                 aria-label={`从对比中移除 ${car.model}`}
-                className="w-7 h-7 inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="w-11 h-11 inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <CloseIcon className="w-3.5 h-3.5" />
               </button>
@@ -61,7 +71,11 @@ export function CompareDock({
             type="button"
             data-testid="open-compare-modal"
             disabled={!canCompare}
-            onClick={onOpenCompare}
+            ref={launcher}
+            onClick={() => {
+              restoreFocus.current = true;
+              onOpenCompare();
+            }}
             className="min-h-[44px] px-4 rounded-[2px] bg-[var(--accent)] hover:bg-[#1E40AF] disabled:bg-[#94A3B8] text-white text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed transition-colors"
           >
             <CompareIcon className="w-4 h-4" />

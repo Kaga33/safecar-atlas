@@ -4,13 +4,14 @@ import {
   ENERGY_LABELS,
   SAFETY_TAG_LABELS,
   type BodyType,
+  type CarModel,
   type EnergyType,
   type FilterState,
   type PriceRangeId,
   type SafetyTagId,
   type SortOption,
 } from '../types/car';
-import { countActiveFilters, PRICE_RANGES } from '../utils/carFilters';
+import { countActiveFilters, PRICE_RANGES, type FilterGap } from '../utils/carFilters';
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -21,6 +22,8 @@ import {
 } from './Icons';
 
 interface FilterBarProps {
+  gaps: FilterGap[];
+  onOpenDetail: (car: CarModel) => void;
   filters: FilterState;
   verifiedResultCount: number;
   resultCount: number;
@@ -55,6 +58,8 @@ function toggleItem<T>(list: T[], item: T): T[] {
 
 export function FilterBar({
   filters,
+  gaps,
+  onOpenDetail,
   verifiedResultCount,
   resultCount,
   totalCount,
@@ -88,7 +93,7 @@ export function FilterBar({
   }, [sortOpen]);
 
   const chipClass = (active: boolean) =>
-    `min-h-[34px] px-2.5 sm:px-3 py-1 rounded-[2px] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+    `min-h-[44px] min-w-11 px-2.5 sm:px-3 py-1 rounded-[2px] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
       active
         ? 'bg-[var(--accent)] text-white'
         : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[#E2E6EC] hover:text-[var(--text-primary)]'
@@ -110,14 +115,14 @@ export function FilterBar({
               onChange={(e) => onChange({ ...filters, query: e.target.value })}
               placeholder="搜车型、机构或安全配置关键词"
               aria-label="搜索车型或安全关键词"
-              className="w-full h-11 pl-9 pr-10 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-canvas)] focus:bg-[var(--bg-surface)] focus:border-[var(--accent)] text-base md:text-sm text-[var(--text-primary)] transition-colors"
+              className="w-full h-11 pl-9 pr-11 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-canvas)] focus:bg-[var(--bg-surface)] focus:border-[var(--accent)] text-base md:text-sm text-[var(--text-primary)] transition-colors"
             />
             {filters.query && (
               <button
                 type="button"
                 onClick={() => onChange({ ...filters, query: '' })}
                 aria-label="清空搜索关键词"
-                className="w-9 h-9 absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="w-11 h-11 absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <CloseIcon className="w-4 h-4" />
               </button>
@@ -158,7 +163,7 @@ export function FilterBar({
                             onChange({ ...filters, sortBy: opt.value });
                             setSortOpen(false);
                           }}
-                          className={`w-full min-h-[40px] px-3 py-2 text-left text-sm inline-flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          className={`w-full min-h-[44px] min-w-11 px-3 py-2 text-left text-sm inline-flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                             selected
                               ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
                               : 'text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]'
@@ -215,6 +220,7 @@ export function FilterBar({
                         priceRange: range.id as PriceRangeId,
                       })
                     }
+                    aria-pressed={filters.priceRange === range.id}
                     className={chipClass(filters.priceRange === range.id)}
                   >
                     {range.label}
@@ -239,6 +245,7 @@ export function FilterBar({
                           energyTypes: toggleItem(filters.energyTypes, energy),
                         })
                       }
+                      aria-pressed={filters.energyTypes.includes(energy)}
                       className={chipClass(filters.energyTypes.includes(energy))}
                     >
                       {ENERGY_LABELS[energy]}
@@ -262,6 +269,7 @@ export function FilterBar({
                           bodyTypes: toggleItem(filters.bodyTypes, body),
                         })
                       }
+                      aria-pressed={filters.bodyTypes.includes(body)}
                       className={chipClass(filters.bodyTypes.includes(body))}
                     >
                       {BODY_LABELS[body]}
@@ -276,7 +284,7 @@ export function FilterBar({
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
             <div className="flex flex-col md:flex-row md:items-center gap-1.5">
               <span className="text-xs font-semibold text-[var(--text-muted)] shrink-0">
-                硬核门槛
+                按档案标签筛选
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {SAFETY_TAG_OPTIONS.map((tag) => (
@@ -289,6 +297,7 @@ export function FilterBar({
                         safetyTags: toggleItem(filters.safetyTags, tag),
                       })
                     }
+                    aria-pressed={filters.safetyTags.includes(tag)}
                     className={chipClass(filters.safetyTags.includes(tag))}
                   >
                     {SAFETY_TAG_LABELS[tag]}
@@ -297,7 +306,7 @@ export function FilterBar({
               </div>
             </div>
 
-            <div className="flex items-center justify-between md:justify-end gap-3 pt-1 md:pt-0 shrink-0">
+            <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 pt-1 md:pt-0">
               <span className="font-mono-num text-xs text-[var(--text-muted)] whitespace-nowrap">
                 已核验 <strong className="text-[var(--text-primary)]">{verifiedResultCount}</strong> 台 / 底表共{' '}
                 {activeCount > 0 ? `${resultCount}（全库 ${totalCount}）` : totalCount} 台
@@ -307,7 +316,7 @@ export function FilterBar({
                   <button
                     type="button"
                     onClick={onReset}
-                    className="min-h-[36px] px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                    className="min-h-[44px] min-w-11 px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
                   >
                     <ResetIcon className="w-3.5 h-3.5" />
                     <span>重置</span>
@@ -316,7 +325,7 @@ export function FilterBar({
                 <button
                   type="button"
                   onClick={() => setMobileExpanded(false)}
-                  className="md:hidden min-h-[36px] px-3 rounded-[2px] bg-[#111418] text-white text-xs font-medium cursor-pointer"
+                  className="md:hidden min-h-[44px] min-w-11 px-3 rounded-[2px] bg-[#111418] text-white text-xs font-medium cursor-pointer"
                 >
                   查看结果（{verifiedResultCount}/{resultCount}）
                 </button>
@@ -335,13 +344,42 @@ export function FilterBar({
             <button
               type="button"
               onClick={onReset}
-              className="min-h-[32px] inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] cursor-pointer"
+              className="min-h-[44px] min-w-11 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] cursor-pointer"
             >
               <ResetIcon className="w-3.5 h-3.5" />
               <span>重置</span>
             </button>
           </div>
         )}
+        <div className="text-xs leading-relaxed text-[var(--text-secondary)]">
+          {filters.sortBy === 'default' && <span>默认推荐序不代表跨机构安全排名。 </span>}
+          {filters.query.trim() && <span>检索含备注提及，请核对档案。 </span>}
+          {filters.priceRange !== 'all' && <span>按已收录指导价匹配。 </span>}
+          {filters.safetyTags.length > 0 && (
+            <p>按档案标签筛选 · {filters.safetyTags.map(t => SAFETY_TAG_LABELS[t]).join('、')}，标签范围请查阅原注。</p>
+          )}
+          {(filters.priceRange !== 'all' || filters.safetyTags.length > 0) && <>
+            <p role="status" className="font-semibold tabular-nums">
+              当前符合 {resultCount} 台｜另有 {gaps.length} 台因资料不足或范围待核实未计入
+            </p>
+            {gaps.length > 0 && (
+              <details key={JSON.stringify(filters)}>
+                <summary className="min-h-11 py-3 font-semibold text-[var(--accent)] cursor-pointer">
+                  查看资料不足车型
+                </summary>
+                <ul className="max-h-[45dvh] overflow-y-auto divide-y divide-[var(--border-subtle)]">
+                  {gaps.map(({ car, reasons }) => (
+                    <li key={car.id} className="flex flex-wrap items-center gap-x-3 py-1">
+                      <button type="button" className="min-h-11 min-w-11 text-left text-[var(--accent)] cursor-pointer"
+                        onClick={() => onOpenDetail(car)}>{car.brand} {car.model}</button>
+                      <span>{reasons.join('、')}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>}
+        </div>
       </div>
     </section>
   );

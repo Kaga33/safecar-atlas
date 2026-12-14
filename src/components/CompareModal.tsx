@@ -1,34 +1,25 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  BODY_LABELS,
-  CONSENSUS_WEIGHT,
-  ENERGY_LABELS,
-  type CarModel,
-  type SafetyGrade,
-  type SeatbeltRowSpec,
+  BODY_LABELS, ENERGY_LABELS, type CarModel, type CrashTestRecord, type SafetyGrade,
 } from '../types/car';
 import {
-  formatMsrp,
-  formatVerifiedAt,
-  getBestBooleanIds,
-  getBestNumberIds,
-  getBestSameAgencyGradeIds,
-  getBestSeatbeltIds,
-  getCiasiCrashTest,
-  getCurtainAirbagStatus,
-  getPrimaryCrashTest,
-  isOverseasAgency,
+  formatMsrp, formatVerifiedAt, getBestNumberIds, getBestSeatbeltIds,
+  getPrimaryCrashTest, getSortedCrashTests, isOverseasAgency,
 } from '../utils/carFilters';
+import {
+  agencyName, comparableGradeIds, comparisonReport, euroFields, euroProtocol, officialReport,
+} from '../utils/crashReportDisplay';
+import {
+  activeFields, airbagCount, airbagFields, hardwareEvidence, otdText, percentage, positive,
+  priceLabel, reviewed, type HardwareField,
+} from '../utils/hardwareDisplay';
+import { useDialogFocus } from '../utils/useDialogFocus';
 import { buildShareUrl, copyToClipboard } from '../utils/urlState';
 import { GradeBadge } from './GradeBadge';
 import { ArrowRightIcon, CheckIcon, CloseIcon, ShareIcon } from './Icons';
-import {
-  ConsensusBadge,
-  DataSourceBadge,
-  DltBadge,
-  formatNcapStars,
-  getNcapStarStyle,
-} from './SafetyMetaBadges';
+import { ConsensusBadge, DataSourceBadge, DltBadge, EvidenceBadge } from './SafetyMetaBadges';
+import { BatteryDetails, PriceNote } from './HardwareDetails';
+import { NcapBreakdown, OfficialLink, OverseasNotice, Stars } from './OverseasNotice';
 
 interface CompareModalProps {
   open: boolean;
@@ -39,10 +30,219 @@ interface CompareModalProps {
 
 interface CompareRow {
   key: string;
-  group?: string;
+  group?: ReactNode;
   label: string;
-  bestIds: Set<string>;
+  bestIds?: Set<string>;
   render: (car: CarModel) => ReactNode;
+}
+
+const missingReport = '未收录该机构报告';
+const missingScore = '分项未收录';
+
+function ReportInfo({ car, test, peers }: {
+  car: CarModel;
+  test: CrashTestRecord;
+  peers: (CrashTestRecord | null | undefined)[];
+}) {
+  const overseas = isOverseasAgency(test.agency);
+  const key = officialReport(test)?.key;
+  const shared = overseas && key && peers.filter(t => t && officialReport(t)?.key === key).length > 1;
+  return (
+    <div className="space-y-1 text-xs leading-relaxed">
+      <strong>{agencyName(test.agency)} · {overseas ? '海外测试' : '国内测试'}</strong>
+      <p className="font-mono-num">{test.testYear} 发布 · {test.protocolVersion}</p>
+      <p>送测版 · {test.testedTrim || '待核实'}</p>
+      {test.trimWarning && <p className="text-[var(--overseas-warn-fg)]">{test.trimWarning}</p>}
+      {shared && <strong>同一海外报告</strong>}
+      <OverseasNotice car={car} test={test} />
+      {test.ncapScores && <Stars stars={test.ncapScores.stars} />}
+      <OfficialLink test={test} />
+    </div>
+  );
+}
+
+function gradeRows(cars: CarModel[]): CompareRow[] {
+  const rows: CompareRow[] = [];
+  const reports = cars.map(comparisonReport);
+  function addGrade(
+    agency: 'C-IASI' | 'IIHS', label: string,
+    read: (test: CrashTestRecord) => SafetyGrade | undefined, group?: string,
+  ) {
+    rows.push({
+      key: agency + label, label, group,
+      bestIds: comparableGradeIds(cars, agency, read),
+      render: car => {
+        const test = comparisonReport(car);
+        if (test?.agency !== agency) {
+          return car.crashTests.some(t => t.agency === agency) ? '主成绩机构不同' : missingReport;
+        }
+        const grade = read(test);
+        return grade ? <GradeBadge grade={grade} size="sm" showLabel /> : missingScore;
+      },
+    });
+  }
+  if (reports.some(t => t?.agency === 'C-IASI')) {
+    if (cars.some(car => getPrimaryCrashTest(car) !== comparisonReport(car))) {
+      rows.push({
+        key: 'benchmark', group: 'C-IASI 对标', label: '对标版本',
+        render: car => {
+          const test = comparisonReport(car);
+          return test?.agency === 'C-IASI' ? <ReportInfo car={car} test={test} peers={reports} /> : missingReport;
+        },
+      });
+    }
+    addGrade('C-IASI', '耐撞与维修', t => t.summary?.crashworthinessAndRepair, 'C-IASI 主项对标');
+    addGrade('C-IASI', '车内乘员', t => t.summary?.occupantSafety);
+    addGrade('C-IASI', '车外行人', t => t.summary?.pedestrianSafety);
+    addGrade('C-IASI', '辅助安全', t => t.summary?.safetyAssist);
+    addGrade('C-IASI', '主驾正面 25% 偏置', t => t.details?.driverSmallOverlap25, 'C-IASI 细分碰撞项目');
+    addGrade('C-IASI', '副驾正面 25% 偏置', t => t.details?.passengerSmallOverlap25);
+    addGrade('C-IASI', '侧面碰撞', t => t.details?.sideImpact);
+    addGrade('C-IASI', '车顶强度', t => t.details?.roofStrength);
+    addGrade('C-IASI', '座椅与头枕', t => t.details?.whiplashSeats);
+    addGrade('C-IASI', 'AEB 车对车', t => t.details?.aebCarToCar);
+    addGrade('C-IASI', 'AEB 行人/骑行者', t => t.details?.aebVulnerableRoadUsers);
+  }
+  if (reports.some(t => t?.agency === 'IIHS')) {
+    addGrade('IIHS', '正面小偏置', t => t.iihsSummary?.smallOverlapFront, 'IIHS 主项对标');
+    addGrade('IIHS', '更新中度偏置', t => t.iihsSummary?.moderateOverlapFront);
+    addGrade('IIHS', '新版侧碰', t => t.iihsSummary?.sideImpact);
+    addGrade('IIHS', '前碰预防', t => t.iihsSummary?.crashPrevention);
+  }
+  return rows;
+}
+
+function euroRows(
+  cars: CarModel[], open: boolean, toggle: () => void,
+  selections: Record<string, CrashTestRecord>, select: (id: string, test: CrashTestRecord) => void,
+): CompareRow[] {
+  const choices = new Map(cars.map(car =>
+    [car.id, getSortedCrashTests(car).filter(t => t.agency === 'Euro-NCAP')]));
+  const current = (car: CarModel) => {
+    const tests = choices.get(car.id)!;
+    return tests.find(t => t === selections[car.id]) ?? tests[0];
+  };
+  const peers = cars.map(current);
+  if (!peers.some(Boolean)) return [];
+  const rows: CompareRow[] = [{
+    group: (
+      <button type="button" className="min-h-11 text-[var(--accent)] cursor-pointer"
+        aria-expanded={open} onClick={toggle}>
+        {open ? '收起' : '查看'} Euro NCAP 分项 {open ? '−' : '+'}
+      </button>
+    ),
+    key: 'euro', label: open ? '欧规送测版' : '欧规收录',
+    render: car => {
+      const test = current(car);
+      if (!test) return missingReport;
+      const tests = choices.get(car.id)!;
+      if (!open) {
+        const key = officialReport(test)?.key;
+        return key && peers.filter(t => t && officialReport(t)?.key === key).length > 1
+          ? '同一海外报告' : `${tests.length} 份海外报告`;
+      }
+      return <>
+        {tests.length > 1 && tests.map((item, index) => (
+          <button type="button" key={index} aria-pressed={test === item}
+            onClick={() => select(car.id, item)}
+            className="min-h-11 px-2 text-xs cursor-pointer aria-pressed:bg-[var(--accent-soft)]">
+            Euro NCAP {item.testYear} 海外 #{index + 1}
+          </button>
+        ))}
+        <ReportInfo car={car} test={test} peers={peers} />
+        {euroProtocol(test) === 'unknown' && <p>指标口径待核实</p>}
+        {euroProtocol(test) === 'traditional' && percentage(test.ncapScores?.overallRate, '') &&
+          <p>综合得分率 {percentage(test.ncapScores?.overallRate)}</p>}
+      </>;
+    },
+  }];
+  if (!open) return rows;
+  if (peers.some(test => test && euroProtocol(test) === 'traditional')) {
+    for (const [field, label] of euroFields) {
+      rows.push({
+        key: 'euro-' + field, label,
+        render: car => {
+          const test = current(car);
+          if (!test) return missingReport;
+          return euroProtocol(test) === 'traditional'
+            ? <strong className="font-mono-num">{percentage(test.ncapScores?.[field], missingScore)}</strong>
+            : '规程不同';
+        },
+      });
+    }
+  }
+  if (peers.some(test => test && euroProtocol(test) === 'new')) {
+    rows.push({
+      key: 'new-euro', label: '新规四项 · 档案原注',
+      render: car => {
+        const test = current(car);
+        if (!test) return missingReport;
+        return euroProtocol(test) === 'new' ? test.details?.additionalNotes : '规程不同';
+      },
+    });
+  }
+  return rows;
+}
+
+function hardwareRows(cars: CarModel[]): CompareRow[] {
+  const hardware = (fields: Partial<Record<HardwareField, string>>): CompareRow[] =>
+    Object.entries(fields).map(([field, label]) => ({
+      key: field, label,
+      render: car => <EvidenceBadge value={hardwareEvidence(car, field as HardwareField)} />,
+    }));
+  const rows: CompareRow[] = [
+    {
+      key: 'baseAirbags', label: '最低配气囊', group: '安全硬件 · 待核验与推演仅供参考',
+      bestIds: getBestNumberIds(cars, car => {
+        const { baseCount } = car.hardware.airbags;
+        return reviewed(car) && positive(baseCount) ? baseCount : null;
+      }),
+      render: car => airbagCount(car.hardware.airbags.baseCount),
+    },
+    { key: 'testedAirbags', label: '档案记录气囊', render: car => airbagCount(car.hardware.airbags.testedCount) },
+    ...hardware(airbagFields),
+    { key: 'note', label: '气囊原注', render: car => car.hardware.airbags.note || '未记录' },
+  ];
+  for (const seat of ['front', 'rear'] as const) {
+    const label = seat === 'front' ? '前排' : '后排';
+    const get = (car: CarModel) => car.hardware.seatbelts[seat];
+    rows.push({
+      key: seat, label: label + '安全带',
+      bestIds: getBestSeatbeltIds(cars, get),
+      render: car => {
+        const spec = get(car);
+        return <>
+          <strong>{spec.type}</strong>
+          {spec.trimWarning && <p className="text-[var(--overseas-warn-fg)]">{spec.trimWarning}</p>}
+        </>;
+      },
+    }, {
+      key: seat + '-dlt', label: label + ' DLT',
+      bestIds: getBestNumberIds(cars, car => {
+        const spec = get(car);
+        if (!reviewed(car) || spec.trimWarning) return null;
+        return spec.dlt === 'yes' ? 1 : spec.dlt === 'no' ? 0 : null;
+      }),
+      render: car => <>
+        <DltBadge status={get(car).dlt} />
+        <p className="mt-1 text-[var(--text-secondary)]">{get(car).note}</p>
+      </>,
+    });
+  }
+  return [
+    ...rows,
+    ...hardware(activeFields),
+    // v2 未记录钢材比例统计口径，仅并列展示。
+    { key: 'steel', label: '高强钢铝', render: car => percentage(car.hardware.bodyStructure.highStrengthSteelRatio) },
+    { key: 'hot', label: '热成型钢', render: car => percentage(car.hardware.bodyStructure.hotFormedSteelRatio) },
+    { key: 'frontBeam', label: '前防撞梁', render: car => car.hardware.bodyStructure.frontBumperMaterial || '待核实' },
+    { key: 'rearBeam', label: '后防撞梁', render: car => car.hardware.bodyStructure.rearBumperMaterial || '待核实' },
+    { key: 'battery', label: '动力电池', render: car => <BatteryDetails car={car} /> },
+    {
+      key: 'advice', label: '建议版本', group: '群内意见',
+      render: car => <>{!reviewed(car) && '待复核线索 · '}{car.groupAdvice.recommendedTrim}</>,
+    },
+  ];
 }
 
 export function CompareModal({
@@ -51,6 +251,15 @@ export function CompareModal({
   onClose,
   onRemoveCar,
 }: CompareModalProps) {
+  const dialog = useDialogFocus(open && cars.length >= 2);
+  const [euroOpen, setEuroOpen] = useState<boolean>();
+  const [selections, setSelections] = useState<Record<string, CrashTestRecord>>({});
+  useEffect(() => {
+    if (!open) {
+      setEuroOpen(undefined);
+      setSelections({});
+    }
+  }, [open]);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
   const [scrolledRight, setScrolledRight] = useState(false);
@@ -79,508 +288,71 @@ export function CompareModal({
 
   if (!open || cars.length < 2) return null;
 
-  const getCiasiOrPrimary = (car: CarModel) =>
-    getCiasiCrashTest(car) ?? getPrimaryCrashTest(car);
-
-  const ciasiDetailRow = (
-    key: string,
-    label: string,
-    getter: (c: CarModel) => SafetyGrade,
-    group?: string,
-  ): CompareRow => ({
-    key,
-    group,
-    label,
-    bestIds: getBestSameAgencyGradeIds(cars, (c) => {
-      const t = getCiasiCrashTest(c);
-      return t ? { agency: t.agency, grade: getter(c) } : null;
-    }),
-    render: (car) => <GradeBadge grade={getter(car)} size="sm" showLabel />,
-  });
-
-  const seatbeltCompareRow = (
-    key: string,
-    label: string,
-    getter: (c: CarModel) => SeatbeltRowSpec,
-  ): CompareRow => ({
-    key,
-    label,
-    bestIds: getBestSeatbeltIds(cars, getter),
-    render: (car) => {
-      const spec = getter(car);
-      return (
-        <div className="space-y-1 text-xs leading-relaxed">
-          <div className="font-semibold text-[var(--text-primary)]">{spec.type}</div>
-          <div>
-            <DltBadge status={spec.dlt} />
-          </div>
-          {spec.note && (
-            <div className="text-[var(--text-muted)] line-clamp-2">{spec.note}</div>
-          )}
-        </div>
-      );
-    },
-  });
-
+  const primary = cars.map(getPrimaryCrashTest);
+  const expanded = euroOpen ?? primary.some(t => t?.agency === 'Euro-NCAP');
   const rows: CompareRow[] = [
     {
-      key: 'msrp',
-      group: '基础与群内共识',
-      label: '官方指导价',
-      bestIds: getBestNumberIds(cars, (c) => (c.price.msrpMin > 0 ? c.price.msrpMin : null), 'min'),
-      render: (car) => {
-        const msrp = formatMsrp(car.price);
-        return (
-          <div className="space-y-0.5">
-            <div className="font-mono-num text-[13px] sm:text-[14px] font-bold text-[var(--text-primary)] whitespace-nowrap">
-              {msrp.rangeText}
-              {msrp.hasUnit && <span className="font-sans text-xs font-semibold"> 万</span>}
-            </div>
-            <div className="font-mono-num text-xs text-[var(--text-muted)]">
-              {formatVerifiedAt(car.verifiedAt)}
-            </div>
-          </div>
-        );
+      key: 'msrp', group: '基础与群内共识', label: '指导价',
+      bestIds: getBestNumberIds(cars, car => {
+        const { msrpMin, msrpMax } = car.price;
+        return reviewed(car) && positive(msrpMin) && positive(msrpMax) && msrpMin < msrpMax
+          ? msrpMin : null;
+      }, 'min'),
+      render: car => {
+        const price = formatMsrp(car.price);
+        return <>
+          <p>{priceLabel(car.price)}</p>
+          <strong className="font-mono-num">{price.rangeText}{price.hasUnit && ' 万'}</strong>
+          <p>{otdText(car.price)}</p>
+          <PriceNote car={car} />
+        </>;
       },
     },
     {
-      key: 'consensus',
-      label: '群内共识与来源',
-      bestIds: getBestNumberIds(
-        cars,
-        (c) => CONSENSUS_WEIGHT[c.groupAdvice.consensusLevel],
-        'max',
-      ),
-      render: (car) => (
-        <div className="flex flex-col items-start gap-1">
-          <ConsensusBadge level={car.groupAdvice.consensusLevel} compact />
-          <DataSourceBadge type={car.dataSourceType} compact />
-        </div>
-      ),
+      key: 'verification', label: '车型核验',
+      render: car => car.verificationStatus === 'community-verified'
+        ? formatVerifiedAt(car.verifiedAt) : '待核验',
     },
+    { key: 'source', label: '报告来源', render: car => <DataSourceBadge type={car.dataSourceType} compact /> },
+    { key: 'consensus', label: '群内共识', render: car => <ConsensusBadge level={car.groupAdvice.consensusLevel} compact /> },
+    { key: 'type', label: '能源 / 车身', render: car => ENERGY_LABELS[car.energyType] + ' · ' + BODY_LABELS[car.bodyType] },
     {
-      key: 'type',
-      label: '能源 / 车身',
-      bestIds: new Set(),
-      render: (car) => (
-        <span className="text-xs text-[var(--text-secondary)]">
-          {ENERGY_LABELS[car.energyType]} · {BODY_LABELS[car.bodyType]}
-        </span>
-      ),
-    },
-    {
-      key: 'testedTrim',
-      label: '主测机构与版本',
-      bestIds: new Set(),
-      render: (car) => {
-        const primary = getPrimaryCrashTest(car);
-        if (!primary) {
-          return (
-            <span className="text-xs font-medium text-[var(--text-muted)]">
-              暂无官方碰撞测试
-            </span>
-          );
-        }
-        const extraCount = Math.max(0, car.crashTests.length - 1);
-        return (
-          <div className="space-y-0.5 text-xs leading-relaxed">
-            <div className="font-mono-num text-[var(--text-muted)]">
-              {primary.agency} · {primary.testYear}测
-              {isOverseasAgency(primary.agency) ? '（海外）' : ''}
-              {extraCount > 0 ? ` +${extraCount}机构` : ''}
+      key: 'primary', label: '主测版本', group: '主成绩速览 · NCAP 星级与百分比仅并列展示',
+      render: car => {
+        const test = getPrimaryCrashTest(car);
+        if (!test) return '未收录碰撞报告';
+        return <>
+          <ReportInfo car={car} test={test} peers={primary} />
+          {car.crashTests.length > 1 && <p>另 {car.crashTests.length - 1} 份报告</p>}
+          {test.agency === 'C-NCAP' && <div className="[&_.grid]:grid-cols-1 lg:[&_.grid]:grid-cols-3">
+            <NcapBreakdown test={test} compact />
+          </div>}
+          {test.agency === 'IIHS' && test.iihsSummary &&
+            <strong>年度奖项 · {test.iihsSummary.award === 'None' ? '未获奖（None）' : test.iihsSummary.award}</strong>}
+          {test.agency === 'C-IASI' && test.summary && (
+            <div className="flex flex-wrap gap-1 mt-1">
+              {(['crashworthinessAndRepair', 'occupantSafety', 'pedestrianSafety', 'safetyAssist'] as const)
+                .map((field, i) => <span key={field}>
+                  {['维修', '乘员', '行人', '辅助'][i]} <GradeBadge grade={test.summary![field]} size="sm" />
+                </span>)}
             </div>
-            <div className="font-medium text-[var(--text-primary)]">
-              {primary.testedTrim}
-            </div>
-          </div>
-        );
+          )}
+        </>;
       },
     },
-    {
-      key: 'overallResult',
-      label: '主机构成绩速览',
-      bestIds: new Set(),
-      render: (car) => {
-        const primary = getPrimaryCrashTest(car);
-        if (!primary) {
-          return <GradeBadge grade="N/A" size="sm" />;
-        }
-        if (primary.summary) {
-          return (
-            <div className="text-xs leading-relaxed space-y-0.5">
-              <div className="font-mono-num font-semibold text-[var(--text-primary)]">
-                维修 {primary.summary.crashworthinessAndRepair} · 乘员{' '}
-                {primary.summary.occupantSafety}
-              </div>
-              <div className="font-mono-num text-[var(--text-secondary)]">
-                行人 {primary.summary.pedestrianSafety} · 辅助 {primary.summary.safetyAssist}
-              </div>
-            </div>
-          );
-        }
-        if (primary.iihsSummary) {
-          const awardColor =
-            primary.iihsSummary.award === 'TSP+'
-              ? { bg: '#064E3B', fg: '#FEF3C7' }
-              : primary.iihsSummary.award === 'TSP'
-                ? { bg: '#15803D', fg: '#FFFFFF' }
-                : { bg: '#E5E7EB', fg: '#4B5563' };
-          return (
-            <div className="text-xs space-y-1">
-              <span
-                className="inline-flex px-1.5 py-0.5 rounded-[2px] font-mono-num font-bold"
-                style={{ backgroundColor: awardColor.bg, color: awardColor.fg }}
-              >
-                IIHS {primary.iihsSummary.award}
-              </span>
-              {isOverseasAgency(primary.agency) && (
-                <div className="text-[#9A3412]">海外版 · 留意国产差异</div>
-              )}
-            </div>
-          );
-        }
-        if (primary.ncapScores) {
-          const starStyle = getNcapStarStyle(primary.ncapScores.stars);
-          return (
-            <div className="text-xs space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span
-                  className="inline-flex px-1.5 py-0.5 rounded-[2px] font-mono-num font-bold"
-                  style={{
-                    backgroundColor: starStyle.bg,
-                    color: starStyle.fg,
-                    border: starStyle.border ? `1px solid ${starStyle.border}` : undefined,
-                  }}
-                >
-                  {formatNcapStars(primary.ncapScores.stars)}
-                </span>
-                {typeof primary.ncapScores.overallRate === 'number' && (
-                  <span className="font-mono-num font-semibold text-[var(--text-primary)]">
-                    综合 {primary.ncapScores.overallRate}%
-                  </span>
-                )}
-              </div>
-              <div className="font-mono-num text-[var(--text-secondary)]">
-                乘员 {primary.ncapScores.occupantRate}% / 辅助 {primary.ncapScores.activeSafetyRate}%
-              </div>
-            </div>
-          );
-        }
-        return <GradeBadge grade="N/A" size="sm" />;
-      },
-    },
-    {
-      key: 'crashworthinessAndRepair',
-      group: '分项评级对标（优先 C-IASI / 兼容海外）',
-      label: '耐撞与维修经济性',
-      bestIds: getBestSameAgencyGradeIds(cars, (c) => {
-        const t = getCiasiOrPrimary(c);
-        return t?.summary ? { agency: t.agency, grade: t.summary.crashworthinessAndRepair } : null;
-      }),
-      render: (car) => {
-        const test = getCiasiOrPrimary(car);
-        if (test?.summary) {
-          return (
-            <GradeBadge
-              grade={test.summary.crashworthinessAndRepair}
-              size="sm"
-              showLabel
-            />
-          );
-        }
-        return (
-          <span className="text-xs text-[var(--text-muted)]">
-            {test ? `${test.agency} 不测此项` : '未测'}
-          </span>
-        );
-      },
-    },
-    {
-      key: 'occupantSafety',
-      label: '车内乘员安全',
-      bestIds: getBestSameAgencyGradeIds(cars, (c) => {
-        const t = getCiasiOrPrimary(c);
-        if (t?.summary) return { agency: t.agency, grade: t.summary.occupantSafety };
-        if (t?.iihsSummary) return { agency: t.agency, grade: t.iihsSummary.smallOverlapFront };
-        return null;
-      }),
-      render: (car) => {
-        const t = getCiasiOrPrimary(car);
-        if (t?.summary) {
-          return <GradeBadge grade={t.summary.occupantSafety} size="sm" showLabel />;
-        }
-        if (t?.iihsSummary) {
-          return (
-            <div className="flex items-center gap-1 text-xs">
-              <GradeBadge grade={t.iihsSummary.smallOverlapFront} size="sm" />
-              <span className="text-[var(--text-muted)]">IIHS偏置</span>
-            </div>
-          );
-        }
-        if (t?.ncapScores) {
-          return (
-            <span className="font-mono-num text-xs font-bold text-[var(--text-primary)]">
-              乘员 {t.ncapScores.occupantRate}%
-            </span>
-          );
-        }
-        return <GradeBadge grade="N/A" size="sm" />;
-      },
-    },
-    {
-      key: 'pedestrianSafety',
-      label: '车外行人安全',
-      bestIds: getBestSameAgencyGradeIds(cars, (c) => {
-        const t = getCiasiOrPrimary(c);
-        return t?.summary ? { agency: t.agency, grade: t.summary.pedestrianSafety } : null;
-      }),
-      render: (car) => {
-        const t = getCiasiOrPrimary(car);
-        if (t?.summary) {
-          return <GradeBadge grade={t.summary.pedestrianSafety} size="sm" showLabel />;
-        }
-        if (t?.ncapScores) {
-          return (
-            <span className="font-mono-num text-xs font-bold text-[var(--text-primary)]">
-              行人 {t.ncapScores.pedestrianRate}%
-            </span>
-          );
-        }
-        return <GradeBadge grade="N/A" size="sm" />;
-      },
-    },
-    {
-      key: 'safetyAssist',
-      label: '车辆辅助安全',
-      bestIds: getBestSameAgencyGradeIds(cars, (c) => {
-        const t = getCiasiOrPrimary(c);
-        if (t?.summary) return { agency: t.agency, grade: t.summary.safetyAssist };
-        if (t?.iihsSummary) return { agency: t.agency, grade: t.iihsSummary.crashPrevention };
-        return null;
-      }),
-      render: (car) => {
-        const t = getCiasiOrPrimary(car);
-        if (t?.summary) {
-          return <GradeBadge grade={t.summary.safetyAssist} size="sm" showLabel />;
-        }
-        if (t?.iihsSummary) {
-          return (
-            <div className="flex items-center gap-1 text-xs">
-              <GradeBadge grade={t.iihsSummary.crashPrevention} size="sm" />
-              <span className="text-[var(--text-muted)]">前碰预防</span>
-            </div>
-          );
-        }
-        if (t?.ncapScores) {
-          return (
-            <span className="font-mono-num text-xs font-bold text-[var(--text-primary)]">
-              辅助 {t.ncapScores.activeSafetyRate}%
-            </span>
-          );
-        }
-        return <GradeBadge grade="N/A" size="sm" />;
-      },
-    },
-    ciasiDetailRow(
-      'driverSmallOverlap25',
-      '主驾正面 25% 偏置',
-      (c) => getCiasiCrashTest(c)?.details?.driverSmallOverlap25 ?? 'N/A',
-      'C-IASI 细分碰撞项目',
-    ),
-    ciasiDetailRow(
-      'passengerSmallOverlap25',
-      '副驾正面 25% 偏置',
-      (c) => getCiasiCrashTest(c)?.details?.passengerSmallOverlap25 ?? 'N/A',
-    ),
-    ciasiDetailRow(
-      'sideImpact',
-      '侧面碰撞',
-      (c) => getCiasiCrashTest(c)?.details?.sideImpact ?? 'N/A',
-    ),
-    ciasiDetailRow(
-      'roofStrength',
-      '车顶强度',
-      (c) => getCiasiCrashTest(c)?.details?.roofStrength ?? 'N/A',
-    ),
-    ciasiDetailRow(
-      'whiplashSeats',
-      '座椅与头枕',
-      (c) => getCiasiCrashTest(c)?.details?.whiplashSeats ?? 'N/A',
-    ),
-    ciasiDetailRow(
-      'aebCarToCar',
-      'AEB 车对车',
-      (c) => getCiasiCrashTest(c)?.details?.aebCarToCar ?? 'N/A',
-    ),
-    ciasiDetailRow(
-      'aebVulnerableRoadUsers',
-      'AEB 行人/骑行者',
-      (c) => getCiasiCrashTest(c)?.details?.aebVulnerableRoadUsers ?? 'N/A',
-    ),
-    {
-      key: 'baseAirbags',
-      group: '核心主被动安全硬件',
-      label: '全系最低配气囊',
-      bestIds: getBestNumberIds(
-        cars,
-        (c) => (c.hardware.airbags.baseCount > 0 ? c.hardware.airbags.baseCount : null),
-        'max',
-      ),
-      render: (car) => {
-        const base = typeof car.hardware.airbags.baseCount === 'number' ? car.hardware.airbags.baseCount : 0;
-        const tested = typeof car.hardware.airbags.testedCount === 'number' ? car.hardware.airbags.testedCount : 0;
-        if (tested <= 0 && base <= 0) {
-          return <span className="font-mono-num text-sm font-semibold">未知</span>;
-        }
-        if (base <= 0) {
-          return (
-            <span className="font-mono-num text-sm font-semibold">
-              低配未知 <span className="font-sans text-xs text-[var(--text-muted)]">(高配{tested}个)</span>
-            </span>
-          );
-        }
-        return (
-          <span className="font-mono-num text-sm font-semibold">
-            {base} 个
-            {tested > base && (
-              <span className="font-sans text-xs text-[#B91C1C] ml-1">
-                (高配{tested}个)
-              </span>
-            )}
-          </span>
-        );
-      },
-    },
-    {
-      key: 'curtainStandard',
-      label: '贯穿侧气帘标配',
-      bestIds: getBestBooleanIds(cars, (c) => c.hardware.airbags.curtainStandard),
-      render: (car) => {
-        const status = getCurtainAirbagStatus(car.hardware.airbags);
-        const display =
-          status === 'full'
-            ? { label: '全系标配', cls: 'font-semibold text-[#15803D]' }
-            : status === 'short'
-              ? { label: '短气帘', cls: 'font-semibold text-[#B91C1C]' }
-              : status === 'high-trim-only'
-                ? { label: '低配减配', cls: 'font-semibold text-[#B91C1C]' }
-                : status === 'none'
-                  ? { label: '无侧气帘', cls: 'font-semibold text-[#B91C1C]' }
-                  : { label: '待核实', cls: 'text-[var(--text-muted)]' };
-        return <span className={`text-xs ${display.cls}`}>{display.label}</span>;
-      },
-    },
-    {
-      key: 'centerAirbag',
-      label: '前排中置气囊',
-      bestIds: getBestBooleanIds(cars, (c) => c.hardware.airbags.center),
-      render: (car) => (
-        <span
-          className={`text-xs ${
-            car.hardware.airbags.center
-              ? 'font-semibold text-[#15803D]'
-              : 'text-[var(--text-muted)]'
-          }`}
-        >
-          {car.hardware.airbags.center ? '配备' : '无'}
-        </span>
-      ),
-    },
-    seatbeltCompareRow('frontSeatbelt', '前排安全带', (c) => c.hardware.seatbelts.front),
-    seatbeltCompareRow('rearSeatbelt', '后排安全带', (c) => c.hardware.seatbelts.rear),
-    {
-      key: 'highStrengthSteel',
-      label: '高强度钢/钢铝比',
-      bestIds: getBestNumberIds(
-        cars,
-        (c) => c.hardware.bodyStructure.highStrengthSteelRatio,
-        'max',
-      ),
-      render: (car) => (
-        <span className="font-mono-num text-sm font-semibold">
-          {typeof car.hardware.bodyStructure.highStrengthSteelRatio === 'number'
-            ? `${car.hardware.bodyStructure.highStrengthSteelRatio}%`
-            : '未公布'}
-        </span>
-      ),
-    },
-    {
-      key: 'hotFormedSteel',
-      label: '热成型钢占比',
-      bestIds: getBestNumberIds(
-        cars,
-        (c) => c.hardware.bodyStructure.hotFormedSteelRatio,
-        'max',
-      ),
-      render: (car) => (
-        <span className="font-mono-num text-sm font-semibold">
-          {typeof car.hardware.bodyStructure.hotFormedSteelRatio === 'number'
-            ? `${car.hardware.bodyStructure.hotFormedSteelRatio}%`
-            : '未公布'}
-        </span>
-      ),
-    },
-    {
-      key: 'frontBumper',
-      label: '前防撞梁材质',
-      bestIds: new Set(),
-      render: (car) => (
-        <span className="text-xs leading-relaxed text-[var(--text-secondary)]">
-          {car.hardware.bodyStructure.frontBumperMaterial || '未知（待群友补充）'}
-        </span>
-      ),
-    },
-    {
-      key: 'aebStandard',
-      label: 'AEB 全系标配',
-      bestIds: getBestBooleanIds(cars, (c) => c.hardware.activeSafety.aebStandard),
-      render: (car) => (
-        <span
-          className={`text-xs font-semibold ${
-            car.hardware.activeSafety.aebStandard
-              ? 'text-[#15803D]'
-              : 'text-[#B91C1C]'
-          }`}
-        >
-          {car.hardware.activeSafety.aebStandard ? '全系标配' : '非全系标配'}
-        </span>
-      ),
-    },
-    {
-      key: 'batterySafety',
-      label: '三电/电池包防护',
-      bestIds: new Set(),
-      render: (car) =>
-        car.hardware.batterySafety ? (
-          <div className="text-xs leading-relaxed text-[var(--text-secondary)]">
-            <div className="font-medium text-[var(--text-primary)]">
-              {car.hardware.batterySafety.chemistry}
-            </div>
-            <div>{car.hardware.batterySafety.packProtection}</div>
-          </div>
-        ) : (
-          <span className="text-xs text-[var(--text-muted)]">纯燃油车型（无动力电池）</span>
-        ),
-    },
-    {
-      key: 'recommendedTrim',
-      label: '群友建议起买版',
-      bestIds: new Set(),
-      render: (car) => (
-        <span className="text-xs leading-relaxed text-[var(--text-primary)]">
-          {car.groupAdvice.recommendedTrim || '待群友补充'}
-        </span>
-      ),
-    },
+    ...euroRows(cars, expanded, () => setEuroOpen(!expanded), selections,
+      (id, test) => setSelections(prev => ({ ...prev, [id]: test }))),
+    ...gradeRows(cars),
+    ...hardwareRows(cars),
   ];
 
   const handleToggleHorizontalScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
     if (scrolledRight) {
-      el.scrollTo({ left: 0, behavior: 'smooth' });
+      el.scrollTo({ left: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     } else {
-      el.scrollTo({ left: el.scrollWidth - el.clientWidth, behavior: 'smooth' });
+      el.scrollTo({ left: el.scrollWidth - el.clientWidth, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     }
   };
 
@@ -593,6 +365,7 @@ export function CompareModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-6 bg-[#111418]/65"
+      ref={dialog}
       role="dialog"
       aria-modal="true"
       aria-labelledby="compare-modal-title"
@@ -600,7 +373,7 @@ export function CompareModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[1080px] h-[100dvh] sm:h-auto sm:max-h-[92dvh] bg-[var(--bg-surface)] sm:border border-[var(--border-default)] rounded-none sm:rounded-[4px] shadow-[0_20px_50px_rgba(17,20,24,0.25)] flex flex-col animate-slide-up">
+      <div className="w-full min-w-0 max-w-[1080px] h-[100dvh] sm:h-auto sm:max-h-[92dvh] bg-[var(--bg-surface)] sm:border border-[var(--border-default)] rounded-none sm:rounded-[4px] shadow-[0_20px_50px_rgba(17,20,24,0.25)] flex flex-col animate-slide-up">
         {/* 固定标题栏 */}
         <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-[var(--border-default)] flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -611,7 +384,7 @@ export function CompareModal({
               多车安全横向 PK 矩阵
             </h2>
             <p className="text-xs leading-relaxed text-[var(--text-muted)] mt-0.5">
-              绿底「优」标表示该行参比车型中的领先项（同机构对比时标优，跨机构不标优；含前/后排安全带对比）
+              不同机构、年份或规程仅并列展示，不判优。浅绿「优」仅标同口径、整行资料明确的领先项。
             </p>
           </div>
           <button
@@ -635,7 +408,7 @@ export function CompareModal({
             <button
               type="button"
               onClick={handleToggleHorizontalScroll}
-              className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] shrink-0 cursor-pointer"
+              className="min-h-11 inline-flex items-center gap-1 font-semibold text-[var(--accent)] shrink-0 cursor-pointer"
             >
               <span>{scrolledRight ? '← 回到第1台' : '右滑看第3台'}</span>
               {!scrolledRight && <ArrowRightIcon className="w-3.5 h-3.5" />}
@@ -648,9 +421,9 @@ export function CompareModal({
           ref={scrollContainerRef}
           onScroll={handleTableScroll}
           style={{ scrollbarGutter: 'stable' }}
-          className="flex-1 overflow-auto relative"
+          className="flex-1 overflow-auto relative scroll-pt-32"
         >
-          <table className="w-full border-collapse text-sm">
+          <table className={`w-full table-fixed [overflow-wrap:anywhere] border-collapse text-xs sm:text-sm ${cars.length === 3 ? 'min-w-[510px]' : ''}`}>
             <thead className="sticky top-0 z-20 bg-[var(--bg-surface)] border-b border-[var(--border-default)]">
               <tr>
                 <th
@@ -663,7 +436,7 @@ export function CompareModal({
                   <th
                     key={car.id}
                     scope="col"
-                    className="text-left px-2 sm:px-3.5 py-2.5 w-[142px] min-w-[142px] max-w-[142px] sm:w-auto sm:min-w-[200px] sm:max-w-none bg-[var(--bg-surface)] border-r last:border-r-0 border-[var(--border-subtle)] break-words"
+                    className="text-left px-2 sm:px-3.5 py-2.5 bg-[var(--bg-surface)] border-r last:border-r-0 border-[var(--border-subtle)] break-words"
                   >
                     <div className="flex items-start justify-between gap-1.5">
                       <div className="min-w-0">
@@ -677,9 +450,12 @@ export function CompareModal({
                       {cars.length > 2 && (
                         <button
                           type="button"
-                          onClick={() => onRemoveCar(car.id)}
+                          onClick={() => {
+                            dialog.current?.querySelector('button')?.focus({ preventScroll: true });
+                            onRemoveCar(car.id);
+                          }}
                           aria-label={`移出对比 ${car.model}`}
-                          className="w-7 h-7 -mr-1 inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer"
+                          className="w-11 h-11 inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer"
                         >
                           <CloseIcon className="w-3.5 h-3.5" />
                         </button>
@@ -713,15 +489,15 @@ export function CompareModal({
                       {row.label}
                     </th>
                     {cars.map((car) => {
-                      const isBest = row.bestIds.has(car.id);
+                      const isBest = row.bestIds?.has(car.id);
                       return (
                         <td
                           key={car.id}
-                          className={`px-2 sm:px-3.5 py-2.5 w-[142px] min-w-[142px] max-w-[142px] sm:w-auto sm:max-w-none align-top border-r last:border-r-0 border-[var(--border-subtle)] break-words ${
+                          className={`px-2 sm:px-3.5 py-2.5 align-top border-r last:border-r-0 border-[var(--border-subtle)] break-words ${
                             isBest ? 'bg-[#ECFDF5]' : 'bg-[var(--bg-surface)]'
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-1.5">
+                          <div className="flex flex-wrap items-start justify-between gap-1.5">
                             <div className="min-w-0 flex-1">{row.render(car)}</div>
                             {isBest && (
                               <span className="shrink-0 px-1.5 py-0.5 rounded-[2px] bg-[#15803D] text-white text-xs font-bold leading-none">
@@ -743,7 +519,7 @@ export function CompareModal({
         <div className="shrink-0 px-3.5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-surface)] flex items-center justify-between gap-2">
           <span className="text-xs text-[var(--text-muted)] leading-snug">
             <span className="hidden sm:inline">对比 </span>
-            <span className="font-mono-num font-semibold text-[var(--text-primary)]">{cars.length}</span> 台 · 可横滑
+            <span className="font-mono-num font-semibold text-[var(--text-primary)]">{cars.length}</span> 台{cars.length === 3 && <span className="sm:hidden"> · 可横滑</span>}
           </span>
           <div className="flex items-center gap-2 shrink-0">
             <button

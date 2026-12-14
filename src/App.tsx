@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import rawCatalog from './data/cars.json';
-import type { CarCatalogData, CarModel, FilterState } from './types/car';
-import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from './utils/carFilters';
+import type { CarCatalogData, CarModel, CrashTestRecord, FilterState } from './types/car';
+import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps, isVerifiedCar } from './utils/carFilters';
 import {
   loadSavedCompareIds,
   parseUrlState,
@@ -32,6 +32,7 @@ export function App() {
   );
   const [initialUrl] = useState(() => parseUrlState(validCarIds));
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [initialReport, setInitialReport] = useState<CrashTestRecord>();
   const [detailCar, setDetailCar] = useState<CarModel | null>(() =>
     initialUrl.carId ? carMap.get(initialUrl.carId) ?? null : null,
   );
@@ -64,6 +65,7 @@ export function App() {
       }
       const next = parseUrlState(validCarIds);
       hasPushedOverlayRef.current = false;
+      setInitialReport(undefined);
       setDetailCar(next.carId ? carMap.get(next.carId) ?? null : null);
       if (next.compareIds.length >= 2 && next.compareOpen) {
         setCompareIds(next.compareIds);
@@ -76,6 +78,7 @@ export function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [workbenchEnabled]);
 
+  const gaps = useMemo(() => getFilterGaps(catalog.cars, filters), [filters]);
   const filteredCars = useMemo(
     () => filterAndSortCars(catalog.cars, filters),
     [filters],
@@ -118,7 +121,8 @@ export function App() {
     [compareIds],
   );
 
-  const handleOpenDetail = (car: CarModel) => {
+  const handleOpenDetail = (car: CarModel, report?: CrashTestRecord) => {
+    setInitialReport(report);
     setDetailCar(car);
     writeUrlState({ carId: car.id, compareIds, compareOpen: false }, 'push');
     hasPushedOverlayRef.current = true;
@@ -207,6 +211,8 @@ export function App() {
       />
 
       <FilterBar
+        gaps={gaps}
+        onOpenDetail={handleOpenDetail}
         filters={filters}
         verifiedResultCount={verifiedFiltered.length}
         resultCount={filteredCars.length}
@@ -217,13 +223,13 @@ export function App() {
 
       <main
         className={`flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 pt-4 sm:pt-5 ${
-          selectedCars.length > 0 ? 'pb-28' : 'pb-10'
+          selectedCars.length > 0 ? 'pb-40 sm:pb-28' : 'pb-10'
         }`}
       >
         {hasAnyVisible ? (
           <>
             {visibleVerifiedCars.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 min-[75rem]:grid-cols-3 gap-4">
                 {visibleVerifiedCars.map((car) => (
                   <Fragment key={car.id}>
                     <CarCard
@@ -251,19 +257,19 @@ export function App() {
                       以下为待群友核验底表（已展开 {visibleUnverifiedCars.length} / {unverifiedFiltered.length} 台）
                     </strong>
                     <span>
-                      仅收录官方碰撞成绩，低配减配、安全带预紧与年款差异尚未经群友复核，请谨慎参考或点击详情协助纠错。
+                      档案可能仅含基础资料，低配差异、安全带预紧与年款差异尚未经群友复核，请谨慎参考或点击详情协助纠错。
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setUnverifiedVisibleCount(0)}
-                    className="min-h-[36px] px-3 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] shrink-0 cursor-pointer transition-colors"
+                    className="min-h-[44px] px-3 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] shrink-0 cursor-pointer transition-colors"
                   >
                     收起待核验
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 min-[75rem]:grid-cols-3 gap-4">
                   {visibleUnverifiedCars.map((car) => (
                     <Fragment key={car.id}>
                       <CarCard
@@ -399,7 +405,7 @@ export function App() {
               已核验车型中暂无匹配 · 待核验底表中找到 {unverifiedFiltered.length} 台
             </h2>
             <p className="text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
-              这些车型当前仅收录官方公开碰撞成绩，低配减配与安全带参数尚未经群友核验。你可以展开底表查看并在详情页协助纠错。
+              这些车型当前可能仅有基础档案，低配差异与安全带参数尚未经群友核验。你可以展开底表查看并在详情页协助纠错。
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <button
@@ -454,6 +460,8 @@ export function App() {
       </footer>
 
       <CarDetailDrawer
+        key={detailCar?.id}
+        initialReport={initialReport}
         car={detailCar}
         isCompared={detailCar ? compareIds.includes(detailCar.id) : false}
         compareFull={compareIds.length >= 3}
