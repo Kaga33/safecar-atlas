@@ -1,0 +1,1432 @@
+import { act, createElement, useState } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { HeaderBar } from '../../components/HeaderBar';
+import { SUBMISSION_FORM_URL } from '../../config/links';
+import type { CarModel } from '../../types/car';
+import { WorkbenchApp } from '../WorkbenchApp';
+import { AuditHistoryTimeline } from '../components/AuditHistoryTimeline';
+import { CarDraftEditor } from '../components/CarDraftEditor';
+import { EvidencePanel } from '../components/EvidencePanel';
+import { ReviewActionPanel } from '../components/ReviewActionPanel';
+import { ReviewQueue } from '../components/ReviewQueue';
+import { SessionBar } from '../components/SessionBar';
+import { StructuredDiffView } from '../components/StructuredDiffView';
+import {
+  classifyDiffGroup,
+  createBlankNewCarDraft,
+  formatDiffValue,
+  formatDiffValueFull,
+  isHighRiskDiffChange,
+  materializeDraftToCarModel,
+  validateCarDraftHints,
+  validateReferenceUrlHint,
+} from '../formHints';
+import {
+  computeQueuePagination,
+  resetStateOnSessionChange,
+  shouldAcceptAsyncResponse,
+} from '../stateHelpers';
+import type { CarDraftModel, SubmissionDetail, SubmissionSummary, WorkbenchAccount } from '../types';
+import { isWorkbenchFeatureEnabled, isWorkbenchRoute } from '../workbenchSwitch';
+import {
+  clickElement,
+  installFakeDom,
+  setFileInput,
+  setInputValue,
+  setSelectValue,
+} from './domTestHarness';
+
+function makeSampleCar(overrides: Partial<CarModel> = {}): CarModel {
+  return {
+    id: 'synth-ui-car-2026',
+    brand: '测试品牌',
+    model: '测试车U1',
+    code: 'UI-01',
+    imageUrl: null,
+    energyType: 'ev',
+    bodyType: 'sedan',
+    dataSourceType: 'community-untested',
+    verificationStatus: 'unverified',
+    price: { msrpMin: 12.5, msrpMax: 16.5, note: '参考价格' },
+    safetyTags: [],
+    keywords: ['UI-01'],
+    crashTests: [],
+    hardware: {
+      airbags: {
+        baseCount: 6,
+        testedCount: 6,
+        curtainStandard: false,
+        curtainType: 'unknown',
+        knee: false,
+        center: false,
+        rearSide: false,
+      },
+      seatbelts: {
+        front: { type: '待核实', dlt: 'unknown' },
+        rear: { type: '待核实', dlt: 'unknown' },
+      },
+      bodyStructure: {
+        highStrengthSteelRatio: null,
+        hotFormedSteelRatio: null,
+        frontBumperMaterial: '待核实',
+      },
+      activeSafety: { aebStandard: false, l2Standard: false },
+      batterySafety: null,
+    },
+    groupAdvice: {
+      oneLiner: '待群友补充',
+      consensusLevel: 'pending-review',
+      recommendedTrim: '待核实',
+      highlights: [],
+      pitfalls: [],
+    },
+    referenceLinks: [],
+    ...overrides,
+  };
+}
+
+function makeSampleSubmission(overrides: Partial<SubmissionDetail> = {}): SubmissionDetail {
+  return {
+    id: 'sub_0123456789abcdef',
+    kind: 'edit_car',
+    submissionMode: 'standard',
+    targetCarId: 'synth-ui-car-2026',
+    title: '补充价格备注',
+    summaryNote: '来自官方配置表',
+    authorId: 'contrib_a',
+    participantUserIds: ['contrib_a'],
+    status: 'submitted',
+    version: 2,
+    baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+    riskClass: 'low_risk_ready',
+    blockingCodes: [],
+    changeCount: 1,
+    humanApprovedBy: null,
+    humanApprovedAt: null,
+    lastReviewReason: null,
+    exportBundleName: null,
+    createdAt: '2026-12-14T00:00:00Z',
+    updatedAt: '2026-12-14T00:05:00Z',
+    carPayload: makeSampleCar(),
+    baseCatalogJsonSha256: 'a'.repeat(64),
+    baseCarSha256: 'b'.repeat(64),
+    frozenUpdatedAt: '2026-12-14',
+    frozenCandidateRawSha256: 'c'.repeat(64),
+    frozenCandidateJsonSha256: 'd'.repeat(64),
+    frozenImagesManifestSha256: 'e'.repeat(64),
+    frozenDiffSha256: 'f'.repeat(64),
+    diff: {
+      changes: [
+        {
+          code: 'FIELD',
+          target: 'synth-ui-car-2026',
+          path: 'price.note',
+          block: false,
+          before: '旧备注',
+          after: '新备注',
+        },
+      ],
+      structuralDiffs: [],
+      affectedCars: ['synth-ui-car-2026'],
+      blockingCodes: [],
+      safetyTouchedCars: [],
+      clearedFields: {},
+    },
+    riskReasons: ['仅修改待核验非安全字段'],
+    eligible03cScopes: [],
+    validationErrors: [],
+    validationWarnings: [],
+    evidenceAssets: [],
+    reviewHistory: [
+      {
+        seq: 1,
+        eventId: 'evt_1234567890abcdef',
+        submissionId: 'sub_0123456789abcdef',
+        actorId: 'contrib_a',
+        actorRole: 'contributor',
+        action: 'submitted',
+        fromStatus: 'draft',
+        toStatus: 'submitted',
+        reason: '补充价格备注',
+        baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+        candidateJsonSha256: 'd'.repeat(64),
+        diffSha256: 'f'.repeat(64),
+        riskClass: 'low_risk_ready',
+        submissionVersion: 2,
+        metadata: {},
+        createdAt: '2026-12-14T00:05:00Z',
+        prevHash: '0'.repeat(64),
+        eventHash: '9'.repeat(64),
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe('workbench default-off switch and route guard', () => {
+  it('defaults to disabled (fail-closed) unless explicitly enabled', () => {
+    expect(isWorkbenchFeatureEnabled()).toBe(false);
+    expect(isWorkbenchFeatureEnabled(undefined)).toBe(false);
+    expect(isWorkbenchFeatureEnabled('')).toBe(false);
+    expect(isWorkbenchFeatureEnabled('false')).toBe(false);
+    expect(isWorkbenchFeatureEnabled('1')).toBe(false);
+    expect(isWorkbenchFeatureEnabled('true')).toBe(true);
+    expect(isWorkbenchFeatureEnabled(true)).toBe(true);
+  });
+
+  it('matches only /workbench paths', () => {
+    expect(isWorkbenchRoute('/')).toBe(false);
+    expect(isWorkbenchRoute('/cars')).toBe(false);
+    expect(isWorkbenchRoute('/workbench')).toBe(true);
+    expect(isWorkbenchRoute('/workbench/submissions')).toBe(true);
+  });
+
+  it('keeps HeaderBar clean when workbench is disabled and preserves Tencent survey link', () => {
+    const htmlOff = renderToStaticMarkup(
+      createElement(HeaderBar, {
+        verifiedCount: 14,
+        totalCount: 161,
+        updatedAt: '2026-12-08',
+      }),
+    );
+    expect(htmlOff).not.toContain('open-workbench-btn');
+    expect(htmlOff).toContain(SUBMISSION_FORM_URL);
+
+    const htmlOn = renderToStaticMarkup(
+      createElement(HeaderBar, {
+        verifiedCount: 14,
+        totalCount: 161,
+        updatedAt: '2026-12-08',
+        onOpenWorkbench: () => {},
+      }),
+    );
+    expect(htmlOn).toContain('open-workbench-btn');
+    expect(htmlOn).toContain(SUBMISSION_FORM_URL);
+  });
+});
+
+describe('workbench advisory form hints & diff helpers', () => {
+  it('rejects non-HTTPS, credentials, IP literals, homepage, and sensitive params', () => {
+    expect(validateReferenceUrlHint('https://www.example.com/specs/car-1')).toBeNull();
+    expect(validateReferenceUrlHint('http://www.example.com/specs/car-1')).not.toBeNull();
+    expect(validateReferenceUrlHint('javascript:alert(1)')).not.toBeNull();
+    expect(validateReferenceUrlHint('data:text/html,hi')).not.toBeNull();
+    expect(validateReferenceUrlHint('https://user:pw@www.example.com/specs/1')).not.toBeNull();
+    expect(validateReferenceUrlHint('https://127.0.0.1/specs/1')).not.toBeNull();
+    expect(validateReferenceUrlHint('https://localhost/specs/1')).not.toBeNull();
+    expect(validateReferenceUrlHint('https://www.example.com/')).not.toBeNull();
+    expect(validateReferenceUrlHint('https://www.example.com/specs/1?token=abc')).not.toBeNull();
+  });
+
+  it('flags invalid price range and new-car verification violations', () => {
+    const bad = makeSampleCar({
+      price: { msrpMin: 25, msrpMax: 15 },
+      verifiedAt: '2026-12-14',
+    });
+    const hints = validateCarDraftHints(bad, 'new_car');
+    expect(hints.some((h) => h.includes('指导价下限'))).toBe(true);
+    expect(hints.some((h) => h.includes('verifiedAt'))).toBe(true);
+  });
+
+  it('classifies diff groups and highlights blocking/safety changes', () => {
+    expect(classifyDiffGroup('price.note', 'FIELD')).toBe('价格与行情线索');
+    expect(classifyDiffGroup('hardware.airbags.baseCount', 'SAFETY')).toBe('主被动安全硬件');
+    expect(classifyDiffGroup('verificationStatus', 'VERIFICATION')).toBe('核验与署名（红线）');
+    expect(formatDiffValue(undefined)).toBe('（缺失）');
+    expect(
+      isHighRiskDiffChange({ code: 'FIELD', target: 'c', path: 'price.note', block: false }),
+    ).toBe(false);
+    expect(
+      isHighRiskDiffChange({ code: 'VERIFIED_FIELD', target: 'c', path: 'price.note', block: true }),
+    ).toBe(true);
+    expect(
+      isHighRiskDiffChange({ code: 'SAFETY', target: 'c', path: 'hardware.airbags.note', block: false }),
+    ).toBe(true);
+  });
+});
+
+describe('workbench UI components rendering & safety invariants', () => {
+  const reviewerA: WorkbenchAccount = {
+    userId: 'reviewer_a',
+    displayName: '审核员 A',
+    role: 'admin',
+    authProvider: 'demo_local',
+  };
+
+  it('renders fail-closed kill switch badge in SessionBar when disabled', () => {
+    const html = renderToStaticMarkup(
+      createElement(SessionBar, {
+        health: {
+          enabled: false,
+          baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+          catalogVersion: '2.0.0',
+          catalogUpdatedAt: '2026-12-08',
+          carCount: 161,
+          verifiedCount: 14,
+          v1Policy: 'strict-unverified-non-safety-only',
+        },
+        session: { authenticated: true, user: reviewerA, accounts: [reviewerA] },
+        busy: false,
+        onLogin: () => {},
+        onLogout: () => {},
+        onToggleKillSwitch: () => {},
+        onBackToCatalog: () => {},
+      }),
+    );
+    expect(html).toContain('写操作开关：已闭锁（默认关闭）');
+  });
+
+  it('renders structured diff with BLOCK highlights and verification checkboxes', () => {
+    const sub = makeSampleSubmission({
+      riskClass: 'awaiting_03c',
+      blockingCodes: ['VERIFIED_FIELD'],
+      eligible03cScopes: ['verified-safety-correction'],
+      riskReasons: ['命中高风险门禁'],
+      diff: {
+        changes: [
+          {
+            code: 'VERIFIED_FIELD',
+            target: 'synth-verified-sedan-2026',
+            path: 'hardware.airbags.note',
+            block: true,
+            before: '旧说明',
+            after: '新说明',
+          },
+        ],
+        structuralDiffs: [],
+        affectedCars: ['synth-verified-sedan-2026'],
+        blockingCodes: ['VERIFIED_FIELD'],
+        safetyTouchedCars: ['synth-verified-sedan-2026'],
+        clearedFields: {},
+      },
+    });
+    const html = renderToStaticMarkup(
+      createElement(StructuredDiffView, {
+        submission: sub,
+        checkedGroups: {},
+        onToggleGroupChecked: () => {},
+        showVerificationCheckboxes: true,
+      }),
+    );
+    expect(html).toContain('BLOCK');
+    expect(html).toContain('VERIFIED_FIELD');
+    expect(html).toContain('人工内容复核不等于密码学签名放行');
+    expect(html).toContain('我已逐项核对本组原始证据与修改前后值');
+  });
+
+  it('enforces anti-self-review UI guard and hard-blocks export for blocked statuses with zero unlock button', () => {
+    const selfSub = makeSampleSubmission({
+      participantUserIds: ['contrib_a', 'reviewer_a'],
+    });
+    const htmlSelf = renderToStaticMarkup(
+      createElement(ReviewActionPanel, {
+        submission: selfSub,
+        currentUser: reviewerA,
+        allGroupsChecked: true,
+        busy: false,
+        lastExport: null,
+        onReview: async () => {},
+        onExport: async () => {},
+      }),
+    );
+    expect(htmlSelf).toContain('wb-self-review-guard');
+    expect(htmlSelf).not.toContain('wb-approve-btn');
+
+    const blockedSub = makeSampleSubmission({
+      status: 'human_approved_blocked_v1_paused',
+      riskClass: 'v1_paused',
+      humanApprovedBy: 'reviewer_a',
+    });
+    const htmlBlocked = renderToStaticMarkup(
+      createElement(ReviewActionPanel, {
+        submission: blockedSub,
+        currentUser: reviewerA,
+        allGroupsChecked: true,
+        busy: false,
+        lastExport: null,
+        onReview: async () => {},
+        onExport: async () => {},
+      }),
+    );
+    expect(htmlBlocked).toContain('wb-high-risk-hard-block');
+    expect(htmlBlocked).not.toContain('wb-export-btn');
+
+    const readySub = makeSampleSubmission({
+      status: 'human_approved_low_risk_ready',
+      riskClass: 'low_risk_ready',
+      humanApprovedBy: 'reviewer_a',
+    });
+    const htmlReady = renderToStaticMarkup(
+      createElement(ReviewActionPanel, {
+        submission: readySub,
+        currentUser: reviewerA,
+        allGroupsChecked: true,
+        busy: false,
+        lastExport: null,
+        onReview: async () => {},
+        onExport: async () => {},
+      }),
+    );
+    expect(htmlReady).toContain('wb-export-btn');
+    expect(htmlReady).not.toContain('wb-high-risk-hard-block');
+  });
+
+  it('renders read-only audit timeline with hash chain verification badge', () => {
+    const sub = makeSampleSubmission();
+    const html = renderToStaticMarkup(
+      createElement(AuditHistoryTimeline, {
+        events: sub.reviewHistory,
+        verification: {
+          ok: true,
+          eventCount: 1,
+          latestSeq: 1,
+          latestEventHash: '9'.repeat(64),
+          errors: [],
+        },
+      }),
+    );
+    expect(html).toContain('wb-audit-timeline');
+    expect(html).toContain('哈希链与外部锚点校验通过');
+    expect(html).toContain('eventHash: 99999999999999');
+  });
+});
+
+// ── Round-1 Fix Regressions (P1-3, P1-7, P1-8, P2-4, P2-5) ────────────────────
+
+describe('P1-3: role switch cleanup and delayed async response discard', () => {
+  it('clears audit events, queue, detail, and resets activeTab on account switch/logout', () => {
+    const cleaned = resetStateOnSessionChange();
+    expect(cleaned.activeTab).toBe('workspace');
+    expect(cleaned.globalAuditEvents).toEqual([]);
+    expect(cleaned.auditVerification).toBeNull();
+    expect(cleaned.queue).toEqual([]);
+    expect(cleaned.queueTotal).toBe(0);
+    expect(cleaned.selectedSubmission).toBeNull();
+    expect(cleaned.draftCar).toBeNull();
+    expect(cleaned.isDirty).toBe(false);
+  });
+
+  it('strictly discards delayed admin async responses after switching to contributor', () => {
+    // Same epoch and admin role -> accepted
+    expect(
+      shouldAcceptAsyncResponse({
+        requestEpoch: 2,
+        currentEpoch: 2,
+        currentRole: 'admin',
+        requiredRole: 'admin',
+      }),
+    ).toBe(true);
+
+    // Delayed response from previous admin epoch (epoch 2 arriving during epoch 3 contributor session) -> discarded!
+    expect(
+      shouldAcceptAsyncResponse({
+        requestEpoch: 2,
+        currentEpoch: 3,
+        currentRole: 'contributor',
+        requiredRole: 'admin',
+      }),
+    ).toBe(false);
+
+    // Even if epochs matched, contributor role fails requiredRole='admin' -> discarded!
+    expect(
+      shouldAcceptAsyncResponse({
+        requestEpoch: 3,
+        currentEpoch: 3,
+        currentRole: 'contributor',
+        requiredRole: 'admin',
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('P1-7: new car form has no hardcoded ID and no groundless safety defaults', () => {
+  it('initializes new car draft with empty ID, null airbag counts, and null safety booleans', () => {
+    const blank = createBlankNewCarDraft();
+    expect(blank.id).toBe('');
+    expect(blank.hardware.airbags.baseCount).toBeNull();
+    expect(blank.hardware.airbags.testedCount).toBeNull();
+    expect(blank.hardware.airbags.curtainStandard).toBeNull();
+    expect(blank.hardware.airbags.knee).toBeNull();
+    expect(blank.hardware.airbags.center).toBeNull();
+    expect(blank.hardware.airbags.rearSide).toBeNull();
+    expect(blank.hardware.activeSafety.aebStandard).toBeNull();
+    expect(blank.hardware.activeSafety.l2Standard).toBeNull();
+
+    const mat = materializeDraftToCarModel(blank);
+    expect(mat.car).toBeNull();
+    expect(mat.missingFields.length).toBeGreaterThanOrEqual(7);
+
+    const html = renderToStaticMarkup(
+      createElement(CarDraftEditor, {
+        kind: 'new_car',
+        car: blank,
+        title: '新增待核验车型提案',
+        summaryNote: '',
+        readOnly: false,
+        busy: false,
+        isDirty: false,
+        onChangeTitle: () => {},
+        onChangeSummaryNote: () => {},
+        onChangeCar: () => {},
+        onSaveDraft: () => {},
+        onSubmitForReview: () => {},
+        canSubmit: false,
+        isNewDraft: true,
+      }),
+    );
+    expect(html).toContain('wb-new-car-id-input');
+    expect(html).not.toContain('new-unverified-car-2027');
+    expect(html).toContain('data-testid="wb-airbags-base-count"');
+    expect(html).not.toContain('data-testid="wb-airbags-base-count" disabled="" value="6"');
+    expect(html).toContain('value="" selected="">未核实 / 留空');
+  });
+});
+
+describe('P1-8: full visibility of tail diffs in >220-char long arrays', () => {
+  it('renders expandable full value exposing the very last item of a long array (>220 chars)', () => {
+    const longPrefix = Array.from({ length: 18 }, (_, i) => `item-prefix-${String(i).padStart(2, '0')}-abcdef`);
+    const beforeArr = [...longPrefix, 'OLD_TAIL_VALUE_001'];
+    const afterArr = [...longPrefix, 'NEW_TAIL_SECRET_DIFF_999'];
+    expect(formatDiffValueFull(afterArr).length).toBeGreaterThan(260);
+
+    const sub = makeSampleSubmission({
+      diff: {
+        changes: [
+          {
+            code: 'FIELD',
+            target: 'synth-ui-car-2026',
+            path: 'keywords',
+            block: false,
+            before: beforeArr,
+            after: afterArr,
+          },
+        ],
+        structuralDiffs: [
+          {
+            kind: 'car_field',
+            target: 'synth-ui-car-2026',
+            path: ['keywords'],
+            before: beforeArr,
+            after: afterArr,
+          },
+        ],
+        affectedCars: ['synth-ui-car-2026'],
+        blockingCodes: [],
+        safetyTouchedCars: [],
+        clearedFields: {},
+      },
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(StructuredDiffView, {
+        submission: sub,
+        checkedGroups: {},
+        showVerificationCheckboxes: true,
+        defaultExpandLongValues: true,
+      }),
+    );
+    expect(html).toContain('wb-diff-full-details');
+    expect(html).toContain('wb-diff-full-value');
+    expect(html).toContain('wb-structural-diffs-section');
+    expect(html).toContain('NEW_TAIL_SECRET_DIFF_999');
+    expect(html).toContain('OLD_TAIL_VALUE_001');
+  });
+});
+
+describe('P2-4: dirty draft prevents direct submit and evidence upload overwrite', () => {
+  it('renders dirty warning and disables submit & evidence upload buttons when unsaved edits exist', () => {
+    const car = makeSampleCar();
+    const editorHtml = renderToStaticMarkup(
+      createElement(CarDraftEditor, {
+        kind: 'edit_car',
+        car,
+        title: 't',
+        summaryNote: 'n',
+        readOnly: false,
+        busy: false,
+        isDirty: true,
+        onChangeTitle: () => {},
+        onChangeSummaryNote: () => {},
+        onChangeCar: () => {},
+        onSaveDraft: () => {},
+        onSubmitForReview: () => {},
+        canSubmit: true,
+        isNewDraft: false,
+      }),
+    );
+    expect(editorHtml).toContain('wb-dirty-draft-banner');
+    expect(editorHtml).toMatch(/disabled=""[^>]*data-testid="wb-submit-draft-btn"/);
+
+    const evHtml = renderToStaticMarkup(
+      createElement(EvidencePanel, {
+        submissionId: 'sub_0123456789abcdef',
+        assets: [],
+        editable: true,
+        hasUnsavedChanges: true,
+        busy: false,
+        onUpload: async () => {},
+        onDelete: async () => {},
+      }),
+    );
+    expect(evHtml).toContain('wb-evidence-dirty-lock');
+    expect(evHtml).toMatch(/disabled=""[^>]*data-testid="wb-upload-evidence-btn"/);
+  });
+});
+
+describe('P2-5: review queue pagination and combined risk/carId filters', () => {
+  it('paginates 21 items cleanly so item #21 is reachable on page 2 and supports combined filters', () => {
+    const allItems: SubmissionSummary[] = Array.from({ length: 21 }, (_, idx) => {
+      const n = idx + 1;
+      return {
+        id: `sub_${String(n).padStart(16, '0')}`,
+        kind: 'edit_car',
+        submissionMode: 'standard',
+        targetCarId: n === 21 ? 'target-car-21-2026' : `car-${n}-2026`,
+        title: `提交单 #${n}`,
+        summaryNote: '',
+        authorId: 'contrib_a',
+        participantUserIds: ['contrib_a'],
+        status: 'submitted',
+        version: 1,
+        baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+        riskClass: n === 21 ? 'v1_paused' : 'low_risk_ready',
+        blockingCodes: [],
+        changeCount: 1,
+        humanApprovedBy: null,
+        humanApprovedAt: null,
+        lastReviewReason: null,
+        exportBundleName: null,
+        createdAt: '2026-12-14T00:00:00Z',
+        updatedAt: '2026-12-14T00:00:00Z',
+      };
+    });
+
+    const p1Meta = computeQueuePagination(21, 1, 20);
+    expect(p1Meta).toEqual({ totalPages: 2, currentPage: 1, hasPrev: false, hasNext: true });
+
+    const htmlPage1 = renderToStaticMarkup(
+      createElement(ReviewQueue, {
+        items: allItems.slice(0, 20),
+        total: 21,
+        page: 1,
+        pageSize: 20,
+        role: 'admin',
+        selectedId: null,
+        statusFilter: 'submitted',
+        riskFilter: '',
+        carIdFilter: '',
+        onStatusFilterChange: () => {},
+        onRiskFilterChange: () => {},
+        onCarIdFilterChange: () => {},
+        onPageChange: () => {},
+        onSelect: () => {},
+        onRefresh: () => {},
+      }),
+    );
+    expect(htmlPage1).toContain('第 1 / 2 页 · 共 21 条');
+    expect(htmlPage1).toContain('wb-queue-risk-filter');
+    expect(htmlPage1).toContain('wb-queue-carid-filter');
+    expect(htmlPage1).toContain('提交单 #1');
+    expect(htmlPage1).not.toContain('提交单 #21');
+
+    const htmlPage2 = renderToStaticMarkup(
+      createElement(ReviewQueue, {
+        items: allItems.slice(20, 21),
+        total: 21,
+        page: 2,
+        pageSize: 20,
+        role: 'admin',
+        selectedId: null,
+        statusFilter: 'submitted',
+        riskFilter: 'v1_paused',
+        carIdFilter: 'target-car-21-2026',
+        onStatusFilterChange: () => {},
+        onRiskFilterChange: () => {},
+        onCarIdFilterChange: () => {},
+        onPageChange: () => {},
+        onSelect: () => {},
+        onRefresh: () => {},
+      }),
+    );
+    expect(htmlPage2).toContain('第 2 / 2 页 · 共 21 条');
+    expect(htmlPage2).toContain('提交单 #21');
+    expect(htmlPage2).toContain('target-car-21-2026');
+  });
+});
+
+// ── Round-2 Real Component Interaction Tests (P1-R2-02, R2-05, R2-06) ─────────
+
+function makeDeferred<T>() {
+  let resolve!: (val: T) => void;
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeJsonResponse(status: number, body: unknown): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as unknown as Response;
+}
+
+describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candidate via UI controls', () => {
+  it('fills blank new-car form strictly via actual DOM controls and validates groupAdvice & curtainType combinations', async () => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    let latestDraft: CarDraftModel = createBlankNewCarDraft();
+
+    function NewCarHarness() {
+      const [car, setCar] = useState<CarDraftModel>(() => createBlankNewCarDraft());
+      const [title, setTitle] = useState('新增待核验车型提案');
+      const [note, setNote] = useState('');
+      latestDraft = car;
+      return createElement(CarDraftEditor, {
+        kind: 'new_car',
+        car,
+        title,
+        summaryNote: note,
+        readOnly: false,
+        busy: false,
+        isDirty: true,
+        onChangeTitle: setTitle,
+        onChangeSummaryNote: setNote,
+        onChangeCar: setCar,
+        onSaveDraft: () => {},
+        onSubmitForReview: () => {},
+        canSubmit: false,
+        isNewDraft: true,
+      });
+    }
+
+    try {
+      await act(async () => {
+        root.render(createElement(NewCarHarness));
+      });
+
+      // Blank form MUST report missing oneLiner, recommendedTrim, id, and safety fields without fabricated defaults.
+      const initMat = materializeDraftToCarModel(latestDraft);
+      expect(initMat.car).toBeNull();
+      expect(initMat.missingFields.some((m) => m.includes('groupAdvice.oneLiner'))).toBe(true);
+      expect(initMat.missingFields.some((m) => m.includes('groupAdvice.recommendedTrim'))).toBe(true);
+
+      // Drive every real DOM control sequentially from blank state (flushing React re-renders between controls).
+      const setInp = async (selector: string, val: string) => {
+        await act(async () => {
+          setInputValue(dom.container.querySelector(selector)!, val);
+        });
+      };
+      const setSel = async (selector: string, val: string) => {
+        await act(async () => {
+          setSelectValue(dom.container.querySelector(selector)!, val);
+        });
+      };
+
+      await setInp('[data-testid="wb-new-car-id-input"]', 'synth-fe-interactive-2027');
+      await setInp('[data-testid="wb-car-brand-input"]', '合成新品牌');
+      await setInp('[data-testid="wb-car-model-input"]', '实测交互车型M1');
+      await setInp('[data-testid="wb-car-code-input"]', 'SYN-FE01');
+      await setInp('[data-testid="wb-airbags-base-count"]', '6');
+      await setInp('[data-testid="wb-airbags-tested-count"]', '6');
+      await setSel('[data-testid="wb-bool-curtainStandard"]', 'true');
+      await setSel('[data-testid="wb-bool-knee"]', 'false');
+      await setSel('[data-testid="wb-bool-center"]', 'false');
+      await setSel('[data-testid="wb-bool-rearSide"]', 'false');
+      await setSel('[data-testid="wb-bool-aebStandard"]', 'true');
+      await setSel('[data-testid="wb-bool-l2Standard"]', 'false');
+
+      // Missing groupAdvice.oneLiner & recommendedTrim + curtainStandard=true with curtainType='unknown' -> blocked!
+      const midMat = materializeDraftToCarModel(latestDraft);
+      expect(midMat.car).toBeNull();
+      expect(midMat.missingFields.some((m) => m.includes('groupAdvice.oneLiner'))).toBe(true);
+      expect(midMat.missingFields.some((m) => m.includes('groupAdvice.recommendedTrim'))).toBe(true);
+      expect(midMat.missingFields.some((m) => m.includes('curtainType'))).toBe(true);
+
+      // Fill groupAdvice.oneLiner, groupAdvice.recommendedTrim, and select valid curtainType='full'.
+      await setSel('[data-testid="wb-curtain-type-select"]', 'full');
+      await setInp(
+        '[data-testid="wb-advice-oneliner-input"]',
+        '通过前端控件填写的待核验车型一句话摘要',
+      );
+      await setInp(
+        '[data-testid="wb-advice-recommended-trim-input"]',
+        '待核实推荐起买版本',
+      );
+
+      const fullMat = materializeDraftToCarModel(latestDraft);
+      expect(fullMat.missingFields).toEqual([]);
+      expect(fullMat.car).not.toBeNull();
+      expect(fullMat.car?.hardware.airbags.curtainStandard).toBe(true);
+      expect(fullMat.car?.hardware.airbags.curtainType).toBe('full');
+      expect(fullMat.car?.groupAdvice.oneLiner).toBe('通过前端控件填写的待核验车型一句话摘要');
+      expect(fullMat.car?.groupAdvice.recommendedTrim).toBe('待核实推荐起买版本');
+      expect(validateCarDraftHints(latestDraft, 'new_car')).toEqual([]);
+
+      // Switch curtainStandard=false while curtainType='full' -> cross-field inconsistency caught!
+      await act(async () => {
+        setSelectValue(dom.container.querySelector('[data-testid="wb-bool-curtainStandard"]')!, 'false');
+      });
+      const badCombo = materializeDraftToCarModel(latestDraft);
+      expect(badCombo.car).toBeNull();
+      expect(badCombo.missingFields.some((m) => m.includes('不能选择 full'))).toBe(true);
+
+      // Valid non-standard combinations: 'unknown' and 'high-trim-only' both succeed.
+      for (const ct of ['unknown', 'high-trim-only'] as const) {
+        await act(async () => {
+          setSelectValue(dom.container.querySelector('[data-testid="wb-curtain-type-select"]')!, ct);
+        });
+        const okMat = materializeDraftToCarModel(latestDraft);
+        expect(okMat.missingFields).toEqual([]);
+        expect(okMat.car?.hardware.airbags.curtainStandard).toBe(false);
+        expect(okMat.car?.hardware.airbags.curtainType).toBe(ct);
+      }
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    }
+  });
+});
+
+describe('R2-05: real WorkbenchApp async session isolation across same-role user switch & logout', () => {
+  it('discards delayed write responses after switching contrib_a -> contrib_b and after logout without clobbering busy or UI', async () => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const origFetch = globalThis.fetch;
+
+    const contribA: WorkbenchAccount = {
+      userId: 'contrib_a',
+      displayName: '贡献者 A',
+      role: 'contributor',
+      authProvider: 'demo_local',
+    };
+    const contribB: WorkbenchAccount = {
+      userId: 'contrib_b',
+      displayName: '贡献者 B',
+      role: 'contributor',
+      authProvider: 'demo_local',
+    };
+    const reviewerA: WorkbenchAccount = {
+      userId: 'reviewer_a',
+      displayName: '审核员 A',
+      role: 'admin',
+      authProvider: 'demo_local',
+    };
+    const accounts = [contribA, contribB, reviewerA];
+
+    const subA = makeSampleSubmission({
+      id: 'sub_aaaaaaaaaaaaaaaa',
+      title: '贡献者A的草稿单',
+      authorId: 'contrib_a',
+      participantUserIds: ['contrib_a'],
+      status: 'draft',
+      version: 1,
+    });
+    const subB = makeSampleSubmission({
+      id: 'sub_bbbbbbbbbbbbbbbb',
+      title: '贡献者B的草稿单',
+      authorId: 'contrib_b',
+      participantUserIds: ['contrib_b'],
+      status: 'draft',
+      version: 1,
+    });
+
+    let activeUser: WorkbenchAccount | null = contribA;
+    let activeCsrf = 'csrf-a';
+    const deferredPutA = makeDeferred<Response>();
+    const deferredGetB = makeDeferred<Response>();
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/workbench/health')) {
+        return makeJsonResponse(200, {
+          enabled: true,
+          baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+          catalogVersion: '2.0.0',
+          catalogUpdatedAt: '2026-12-08',
+          carCount: 1,
+          verifiedCount: 0,
+          v1Policy: 'strict-unverified-non-safety-only',
+          syntheticDemoMode: true,
+        });
+      }
+      if (url.endsWith('/api/workbench/session')) {
+        return makeJsonResponse(200, {
+          authenticated: activeUser !== null,
+          user: activeUser,
+          csrfToken: activeUser ? activeCsrf : undefined,
+          accounts,
+        });
+      }
+      if (url.endsWith('/api/workbench/auth/login') && method === 'POST') {
+        const parsed = JSON.parse(String(init?.body || '{}'));
+        activeUser = accounts.find((a) => a.userId === parsed.userId) ?? null;
+        activeCsrf = `csrf-${parsed.userId}`;
+        return makeJsonResponse(200, {
+          authenticated: true,
+          user: activeUser,
+          csrfToken: activeCsrf,
+          accounts,
+        });
+      }
+      if (url.endsWith('/api/workbench/auth/logout') && method === 'POST') {
+        activeUser = null;
+        return makeJsonResponse(200, { authenticated: false });
+      }
+      if (url.endsWith('/api/workbench/catalog')) {
+        return makeJsonResponse(200, {
+          baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+          baseCatalogJsonSha256: 'a'.repeat(64),
+          version: '2.0.0',
+          updatedAt: '2026-12-08',
+          cars: [makeSampleCar()],
+        });
+      }
+      if (url.includes('/api/workbench/submissions?')) {
+        const items = activeUser?.userId === 'contrib_a' ? [subA] : activeUser?.userId === 'contrib_b' ? [subB] : [];
+        return makeJsonResponse(200, { items, total: items.length, page: 1, pageSize: 20 });
+      }
+      if (url.endsWith(`/api/workbench/submissions/${subA.id}`) && method === 'GET') {
+        return makeJsonResponse(200, subA);
+      }
+      if (url.endsWith(`/api/workbench/submissions/${subA.id}`) && method === 'PUT') {
+        return deferredPutA.promise;
+      }
+      if (url.endsWith(`/api/workbench/submissions/${subB.id}`) && method === 'GET') {
+        return deferredGetB.promise;
+      }
+      return makeJsonResponse(404, { error: { code: 'NOT_FOUND', message: url } });
+    }) as typeof fetch;
+
+    try {
+      await act(async () => {
+        root.render(createElement(WorkbenchApp, { onBackToCatalog: () => {} }));
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      // Click subA in contrib_a's queue
+      const subABtn = dom.container
+        .querySelectorAll('button')
+        .find((b) => b.textContent.includes('贡献者A的草稿单'));
+      expect(subABtn).toBeTruthy();
+      await act(async () => {
+        clickElement(subABtn!);
+      });
+      expect(dom.container.textContent).toContain('贡献者A的草稿单');
+
+      // Start Save Draft for contrib_a -> PUT request stays pending (deferredPutA).
+      const saveBtn = dom.container.querySelector('[data-testid="wb-save-draft-btn"]')!;
+      await act(async () => {
+        clickElement(saveBtn);
+      });
+
+      // Switch to SAME-ROLE different user contrib_b while contrib_a's PUT is still pending!
+      const accountSelect = dom.container.querySelector('[data-testid="wb-account-switcher"]')!;
+      await act(async () => {
+        setSelectValue(accountSelect, 'contrib_b');
+      });
+      expect(dom.container.textContent).toContain('已切换为 贡献者 B');
+      expect(dom.container.textContent).not.toContain('贡献者A的草稿单');
+
+      // Now contrib_b clicks subB (GET is pending via deferredGetB so busy=true for contrib_b!).
+      // Verify contrib_b's busy state via a second request or save button after subB opens; first check
+      // that while deferredGetB is pending, switching contrib_a's delayed PUT does NOT clobber contrib_b!
+      const subBBtn = dom.container
+        .querySelectorAll('button')
+        .find((b) => b.textContent.includes('贡献者B的草稿单'));
+      expect(subBBtn).toBeTruthy();
+      await act(async () => {
+        clickElement(subBBtn!);
+      });
+
+      // Late response from contrib_a's PUT arrives NOW while contrib_b's GET is still pending!
+      await act(async () => {
+        deferredPutA.resolve(
+          makeJsonResponse(200, { ...subA, version: 2, title: '迟到的贡献者A保存结果' }),
+        );
+        await Promise.resolve();
+      });
+
+      // MUST NOT restore subA and MUST NOT overwrite contrib_b's banner!
+      expect(dom.container.textContent).not.toContain('迟到的贡献者A保存结果');
+      expect(dom.container.textContent).not.toContain('草稿已保存（v2）');
+
+      // Now resolve contrib_b's GET -> contrib_b cleanly displays subB and Save Draft button is enabled!
+      await act(async () => {
+        deferredGetB.resolve(makeJsonResponse(200, subB));
+        await Promise.resolve();
+      });
+      expect(dom.container.textContent).toContain('贡献者B的草稿单');
+      expect(dom.container.querySelector('[data-testid="wb-save-draft-btn"]')?.disabled).toBe(false);
+
+      // Logout clears all state cleanly.
+      const logoutBtn = dom.container.querySelector('[data-testid="wb-logout-btn"]')!;
+      await act(async () => {
+        clickElement(logoutBtn);
+      });
+      expect(dom.container.textContent).toContain('请先登录本地工作台账号');
+      expect(dom.container.textContent).not.toContain('贡献者B的草稿单');
+    } finally {
+      globalThis.fetch = origFetch;
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    }
+  });
+
+  it('discards delayed write error after user switch and delayed export response after logout', async () => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const origFetch = globalThis.fetch;
+
+    const reviewerA: WorkbenchAccount = {
+      userId: 'reviewer_a',
+      displayName: '审核员 A',
+      role: 'admin',
+      authProvider: 'demo_local',
+    };
+    const reviewerB: WorkbenchAccount = {
+      userId: 'reviewer_b',
+      displayName: '审核员 B',
+      role: 'admin',
+      authProvider: 'demo_local',
+    };
+    const accounts = [reviewerA, reviewerB];
+
+    const readySub = makeSampleSubmission({
+      id: 'sub_cccccccccccccccc',
+      title: '可导出低风险单',
+      authorId: 'contrib_a',
+      participantUserIds: ['contrib_a'],
+      status: 'human_approved_low_risk_ready',
+      humanApprovedBy: 'reviewer_a',
+      version: 3,
+    });
+
+    let activeUser: WorkbenchAccount | null = reviewerA;
+    const deferredExport = makeDeferred<Response>();
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/workbench/health')) {
+        return makeJsonResponse(200, {
+          enabled: true,
+          baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+          catalogVersion: '2.0.0',
+          catalogUpdatedAt: '2026-12-08',
+          carCount: 1,
+          verifiedCount: 0,
+          v1Policy: 'strict-unverified-non-safety-only',
+          syntheticDemoMode: true,
+        });
+      }
+      if (url.endsWith('/api/workbench/session')) {
+        return makeJsonResponse(200, {
+          authenticated: activeUser !== null,
+          user: activeUser,
+          csrfToken: activeUser ? `csrf-${activeUser.userId}` : undefined,
+          accounts,
+        });
+      }
+      if (url.endsWith('/api/workbench/auth/logout') && method === 'POST') {
+        activeUser = null;
+        return makeJsonResponse(200, { authenticated: false });
+      }
+      if (url.endsWith('/api/workbench/catalog')) {
+        return makeJsonResponse(200, {
+          baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+          baseCatalogJsonSha256: 'a'.repeat(64),
+          version: '2.0.0',
+          updatedAt: '2026-12-08',
+          cars: [makeSampleCar()],
+        });
+      }
+      if (url.includes('/api/workbench/submissions?')) {
+        return makeJsonResponse(200, { items: activeUser ? [readySub] : [], total: activeUser ? 1 : 0, page: 1, pageSize: 20 });
+      }
+      if (url.endsWith(`/api/workbench/submissions/${readySub.id}`) && method === 'GET') {
+        return makeJsonResponse(200, readySub);
+      }
+      if (url.endsWith(`/api/workbench/submissions/${readySub.id}/export`) && method === 'POST') {
+        return deferredExport.promise;
+      }
+      return makeJsonResponse(404, { error: { code: 'NOT_FOUND', message: url } });
+    }) as typeof fetch;
+
+    try {
+      await act(async () => {
+        root.render(createElement(WorkbenchApp, { onBackToCatalog: () => {} }));
+      });
+      const subBtn = dom.container.querySelectorAll('button').find((b) => b.textContent.includes('可导出低风险单'));
+      await act(async () => {
+        clickElement(subBtn!);
+      });
+      const exportBtn = dom.container.querySelector('[data-testid="wb-export-btn"]')!;
+      await act(async () => {
+        clickElement(exportBtn);
+      });
+
+      // Logout while export POST is still in-flight!
+      const logoutBtn = dom.container.querySelector('[data-testid="wb-logout-btn"]')!;
+      await act(async () => {
+        clickElement(logoutBtn);
+      });
+      expect(dom.container.textContent).toContain('请先登录本地工作台账号');
+
+      // Now delayed export resolves (and would have updated selectedSubmission + bannerInfo) -> MUST be discarded!
+      await act(async () => {
+        deferredExport.resolve(
+          makeJsonResponse(200, {
+            submission: { ...readySub, status: 'exported_for_manual_pr', exportBundleName: 'candidate-pkg-late-999' },
+            exportBundleName: 'candidate-pkg-late-999',
+            exportPath: '/tmp/late',
+            manualPrSummary: {},
+            ledgerSnapshot: { exportCount: 1, cumulativeTouchedCarCount: 1, maxCumulativeExportedCars: 8 },
+          }),
+        );
+        await Promise.resolve();
+      });
+
+      expect(dom.container.textContent).toContain('请先登录本地工作台账号');
+      expect(dom.container.textContent).not.toContain('candidate-pkg-late-999');
+      expect(dom.container.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      globalThis.fetch = origFetch;
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    }
+  });
+});
+
+describe('R3-06: administrator logout', () => {
+  it.each(['HTTP 500', 'network error'])('clears admin UI before health fails with %s', async (failure) => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const originalFetch = globalThis.fetch;
+    const admin: WorkbenchAccount = {
+      userId: 'reviewer_a', displayName: '测试管理员', role: 'admin', authProvider: 'demo_local',
+    };
+    const afterLogout = makeDeferred<Response>();
+    let authenticated = false;
+    let loggedOut = false;
+    let healthRequested = false;
+    const session = () => makeJsonResponse(200, {
+      authenticated, user: authenticated ? admin : null,
+      csrfToken: authenticated ? 'test-token' : undefined, accounts: [admin],
+    });
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/workbench/health')) {
+        if (loggedOut) {
+          healthRequested = true;
+          return afterLogout.promise;
+        }
+        return makeJsonResponse(200, { enabled: true, baseCommit: 'a'.repeat(40) });
+      }
+      if (url.endsWith('/api/workbench/session')) return session();
+      if (url.endsWith('/api/workbench/auth/login') && init?.method === 'POST') {
+        authenticated = true;
+        return session();
+      }
+      if (url.endsWith('/api/workbench/auth/logout') && init?.method === 'POST') {
+        authenticated = false;
+        loggedOut = true;
+        return makeJsonResponse(200, { authenticated: false });
+      }
+      if (url.endsWith('/api/workbench/catalog')) return makeJsonResponse(200, { cars: [makeSampleCar()] });
+      if (url.includes('/api/workbench/submissions?')) {
+        return makeJsonResponse(200, { items: [makeSampleSubmission({ title: '管理员私有队列' })], total: 1 });
+      }
+      return makeJsonResponse(404, {});
+    };
+    const login = () => dom.container.querySelectorAll('button').find((b) => b.textContent.includes('登录 测试管理员'));
+    const expectSignedOut = () => {
+      expect(dom.container.textContent).toContain('请先登录本地工作台账号');
+      expect(dom.container.textContent).not.toContain('审核员 (admin)');
+      expect(dom.container.textContent).not.toContain('管理员私有队列');
+      expect(dom.container.textContent).not.toContain('已切换为 测试管理员');
+      for (const id of ['wb-toggle-kill-switch', 'wb-logout-btn', 'wb-account-switcher']) {
+        expect(dom.container.querySelector(`[data-testid="${id}"]`)).toBeNull();
+      }
+      expect(login()).toBeDefined();
+    };
+    try {
+      await act(async () => { root.render(createElement(WorkbenchApp, { onBackToCatalog: () => {} })); });
+      await act(async () => { clickElement(login()!); });
+      expect(dom.container.textContent).toContain('审核员 (admin)');
+      expect(dom.container.textContent).toContain('管理员私有队列');
+      expect(dom.container.querySelector('[data-testid="wb-toggle-kill-switch"]')).not.toBeNull();
+      await act(async () => { clickElement(dom.container.querySelector('[data-testid="wb-logout-btn"]')!); });
+      expect(loggedOut && healthRequested).toBe(true);
+      expectSignedOut();
+      await act(async () => {
+        if (failure === 'HTTP 500') afterLogout.resolve(makeJsonResponse(500, {}));
+        else afterLogout.reject(new TypeError('network unavailable'));
+      });
+      expectSignedOut();
+      expect(dom.container.textContent).toContain('工作台健康检查失败');
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => { root.unmount(); });
+      dom.cleanup();
+    }
+  });
+});
+
+describe('R2-06: submission switch resets EvidencePanel & ReviewActionPanel, aborts FileReader, and guards unsaved drafts', () => {
+  it('clears evidence/review inputs, cancels mid-flight FileReader on switch, and protects unsaved edits', async () => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const origFetch = globalThis.fetch;
+    const origFileReader = globalThis.FileReader;
+
+    const reviewerA: WorkbenchAccount = {
+      userId: 'reviewer_a',
+      displayName: '审核员 A',
+      role: 'admin',
+      authProvider: 'demo_local',
+    };
+
+    const subDraftA = makeSampleSubmission({
+      id: 'sub_1111111111111111',
+      title: '草稿单A',
+      authorId: 'reviewer_a',
+      participantUserIds: ['reviewer_a'],
+      status: 'draft',
+      version: 1,
+    });
+    const subDraftB = makeSampleSubmission({
+      id: 'sub_2222222222222222',
+      title: '草稿单B',
+      authorId: 'reviewer_a',
+      participantUserIds: ['reviewer_a'],
+      status: 'draft',
+      version: 1,
+    });
+    const subSubmittedA = makeSampleSubmission({
+      id: 'sub_3333333333333333',
+      title: '待审单A',
+      authorId: 'contrib_a',
+      participantUserIds: ['contrib_a'],
+      status: 'submitted',
+      version: 2,
+    });
+    const subSubmittedB = makeSampleSubmission({
+      id: 'sub_4444444444444444',
+      title: '待审单B',
+      authorId: 'contrib_a',
+      participantUserIds: ['contrib_a'],
+      status: 'submitted',
+      version: 2,
+    });
+
+    const allSubs: Record<string, SubmissionDetail> = {
+      [subDraftA.id]: subDraftA,
+      [subDraftB.id]: subDraftB,
+      [subSubmittedA.id]: subSubmittedA,
+      [subSubmittedB.id]: subSubmittedB,
+    };
+    const uploadedTargets: string[] = [];
+
+    // Mock FileReader with deferred completion & abort spy!
+    const createdReaders: Array<{
+      aborted: boolean;
+      onload: (() => void) | null;
+      onabort: (() => void) | null;
+      onerror: (() => void) | null;
+      result: string;
+      abort: () => void;
+      readAsDataURL: (_f: File) => void;
+    }> = [];
+
+    class DeferredFileReader {
+      aborted = false;
+      onload: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      result = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+      constructor() {
+        createdReaders.push(this);
+      }
+      abort(): void {
+        this.aborted = true;
+        this.onabort?.();
+      }
+      readAsDataURL(_f: File): void {
+        // Stays pending until test manually triggers onload or abort!
+      }
+    }
+    (globalThis as Record<string, unknown>).FileReader = DeferredFileReader;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/workbench/health')) {
+        return makeJsonResponse(200, {
+          enabled: true,
+          baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+          catalogVersion: '2.0.0',
+          catalogUpdatedAt: '2026-12-08',
+          carCount: 1,
+          verifiedCount: 0,
+          v1Policy: 'strict-unverified-non-safety-only',
+          syntheticDemoMode: true,
+        });
+      }
+      if (url.endsWith('/api/workbench/session')) {
+        return makeJsonResponse(200, {
+          authenticated: true,
+          user: reviewerA,
+          csrfToken: 'csrf-rev',
+          accounts: [reviewerA],
+        });
+      }
+      if (url.endsWith('/api/workbench/catalog')) {
+        return makeJsonResponse(200, {
+          baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+          baseCatalogJsonSha256: 'a'.repeat(64),
+          version: '2.0.0',
+          updatedAt: '2026-12-08',
+          cars: [makeSampleCar()],
+        });
+      }
+      if (url.includes('/api/workbench/submissions?')) {
+        const list = Object.values(allSubs);
+        return makeJsonResponse(200, { items: list, total: list.length, page: 1, pageSize: 20 });
+      }
+      const evMatch = url.match(/\/api\/workbench\/submissions\/(sub_[0-9a-f]+)\/evidence$/);
+      if (evMatch && method === 'POST') {
+        uploadedTargets.push(evMatch[1]);
+        return makeJsonResponse(201, { assetId: 'ev_12345678901234567890', submissionVersion: 2 });
+      }
+      const subMatch = url.match(/\/api\/workbench\/submissions\/(sub_[0-9a-f]+)$/);
+      if (subMatch && method === 'GET') {
+        return makeJsonResponse(200, allSubs[subMatch[1]]);
+      }
+      return makeJsonResponse(404, { error: { code: 'NOT_FOUND', message: url } });
+    }) as typeof fetch;
+
+    const clickQueueItem = async (title: string) => {
+      const btn = dom.container.querySelectorAll('button').find((b) => b.textContent.includes(title));
+      expect(btn).toBeTruthy();
+      await act(async () => {
+        clickElement(btn!);
+      });
+    };
+
+    try {
+      await act(async () => {
+        root.render(createElement(WorkbenchApp, { onBackToCatalog: () => {} }));
+      });
+
+      // (1) EvidencePanel fields & mid-flight FileReader isolation on switch draftA -> draftB
+      await clickQueueItem('草稿单A');
+      const fakeFile = { name: 'a-evidence.webp', size: 128 } as unknown as File;
+      await act(async () => {
+        setFileInput(dom.container.querySelector('[data-testid="wb-evidence-file-input"]')!, [fakeFile]);
+      });
+      await act(async () => {
+        setInputValue(dom.container.querySelector('[data-testid="wb-evidence-caption-input"]')!, 'A单专属附件说明');
+      });
+      await act(async () => {
+        setSelectValue(dom.container.querySelector('[data-testid="wb-evidence-category-select"]')!, 'airbag');
+      });
+      await act(async () => {
+        setSelectValue(dom.container.querySelector('[data-testid="wb-evidence-bound-field-select"]')!, 'hardware.airbags.note');
+      });
+      await act(async () => {
+        setInputValue(dom.container.querySelector('[data-testid="wb-evidence-source-input"]')!, 'A单来源');
+      });
+
+      // Trigger upload -> DeferredFileReader starts reading A's file.
+      await act(async () => {
+        clickElement(dom.container.querySelector('[data-testid="wb-upload-evidence-btn"]')!);
+      });
+      expect(createdReaders.length).toBe(1);
+      const readerA = createdReaders[0];
+
+      // Switch to draftB BEFORE readerA finishes!
+      await clickQueueItem('草稿单B');
+
+      // readerA MUST have been aborted, and all EvidencePanel inputs on draftB MUST be reset cleanly!
+      expect(readerA.aborted).toBe(true);
+      expect(dom.container.querySelector('[data-testid="wb-evidence-caption-input"]')?.value).toBe('');
+      expect(dom.container.querySelector('[data-testid="wb-evidence-source-input"]')?.value).toBe('');
+      expect(dom.container.querySelector('[data-testid="wb-evidence-category-select"]')?.value).toBe('spec-sheet');
+      expect(dom.container.querySelector('[data-testid="wb-evidence-bound-field-select"]')?.value).toBe('price.note');
+
+      // Even if readerA's onload fires late after switch, it MUST NOT upload into draftB!
+      await act(async () => {
+        readerA.onload?.();
+        await Promise.resolve();
+      });
+      expect(uploadedTargets).toEqual([]);
+
+      // (2) ReviewActionPanel reason & localError reset across submittedA -> submittedB
+      await clickQueueItem('待审单A');
+      await act(async () => {
+        setInputValue(dom.container.querySelector('[data-testid="wb-review-reason-input"]')!, 'A单专属审核批注');
+        // Click approve without checking diff groups to trigger localError on A
+        clickElement(dom.container.querySelector('[data-testid="wb-approve-btn"]')!);
+      });
+      expect(dom.container.querySelector('[data-testid="wb-review-local-error"]')?.textContent).toContain('已核对原始证据');
+
+      await clickQueueItem('待审单B');
+      expect(dom.container.querySelector('[data-testid="wb-review-reason-input"]')?.value).toBe('');
+      expect(dom.container.querySelector('[data-testid="wb-review-local-error"]')).toBeNull();
+
+      // (3) Unsaved dirty draft switch protection (cancel preserves edits, confirm switches)
+      await clickQueueItem('草稿单A');
+      await act(async () => {
+        setInputValue(dom.container.querySelector('[data-testid="wb-keywords-input"]')!, '未保存关键词');
+      });
+      expect(dom.container.querySelector('[data-testid="wb-dirty-draft-banner"]')).not.toBeNull();
+
+      // Attempt to switch to draftB -> intercepted by unsaved switch guard!
+      await clickQueueItem('草稿单B');
+      expect(dom.container.querySelector('[data-testid="wb-unsaved-switch-guard"]')).not.toBeNull();
+      expect(dom.container.querySelector('[data-testid="wb-keywords-input"]')?.value).toBe('未保存关键词');
+
+      // Cancel switch -> remains on draftA with unsaved edits preserved!
+      await act(async () => {
+        clickElement(dom.container.querySelector('[data-testid="wb-cancel-switch-btn"]')!);
+      });
+      expect(dom.container.querySelector('[data-testid="wb-unsaved-switch-guard"]')).toBeNull();
+      expect(dom.container.querySelector('[data-testid="wb-keywords-input"]')?.value).toBe('未保存关键词');
+
+      // Attempt again and confirm discard -> switches cleanly to draftB!
+      await clickQueueItem('草稿单B');
+      await act(async () => {
+        clickElement(dom.container.querySelector('[data-testid="wb-confirm-switch-btn"]')!);
+      });
+      expect(dom.container.querySelector('[data-testid="wb-unsaved-switch-guard"]')).toBeNull();
+      expect(dom.container.querySelector('[data-testid="wb-dirty-draft-banner"]')).toBeNull();
+      expect(dom.container.querySelector('[data-testid="wb-keywords-input"]')?.value).toBe('UI-01');
+    } finally {
+      globalThis.fetch = origFetch;
+      globalThis.FileReader = origFileReader;
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    }
+  });
+});

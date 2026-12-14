@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import rawCatalog from './data/cars.json';
 import type { CarCatalogData, CarModel, FilterState } from './types/car';
 import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from './utils/carFilters';
@@ -15,6 +15,9 @@ import { CarDetailDrawer } from './components/CarDetailDrawer';
 import { CompareDock } from './components/CompareDock';
 import { CompareModal } from './components/CompareModal';
 import { ResetIcon } from './components/Icons';
+import { isWorkbenchFeatureEnabled, isWorkbenchRoute } from './workbench/workbenchSwitch';
+
+const LazyWorkbenchApp = lazy(() => import('./workbench/WorkbenchApp'));
 
 const catalog = rawCatalog as CarCatalogData;
 const validCarIds = new Set(catalog.cars.map((c) => c.id));
@@ -23,6 +26,10 @@ const totalVerifiedCount = catalog.cars.filter(isVerifiedCar).length;
 const PAGE_SIZE = 24;
 
 export function App() {
+  const workbenchEnabled = isWorkbenchFeatureEnabled();
+  const [workbenchOpen, setWorkbenchOpen] = useState(
+    () => workbenchEnabled && isWorkbenchRoute(),
+  );
   const [initialUrl] = useState(() => parseUrlState(validCarIds));
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [detailCar, setDetailCar] = useState<CarModel | null>(() =>
@@ -52,6 +59,9 @@ export function App() {
   // 监听浏览器 / 微信内置浏览器返回键，优先关闭浮层而不直接退出页面
   useEffect(() => {
     const onPopState = () => {
+      if (workbenchEnabled) {
+        setWorkbenchOpen(isWorkbenchRoute());
+      }
       const next = parseUrlState(validCarIds);
       hasPushedOverlayRef.current = false;
       setDetailCar(next.carId ? carMap.get(next.carId) ?? null : null);
@@ -64,7 +74,7 @@ export function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [workbenchEnabled]);
 
   const filteredCars = useMemo(
     () => filterAndSortCars(catalog.cars, filters),
@@ -162,12 +172,38 @@ export function App() {
 
   const handleResetFilters = () => setFilters(DEFAULT_FILTERS);
 
+  const handleOpenWorkbench = () => {
+    if (!workbenchEnabled) return;
+    window.history.pushState(null, '', '/workbench');
+    setWorkbenchOpen(true);
+  };
+
+  const handleCloseWorkbench = () => {
+    window.history.pushState(null, '', '/');
+    setWorkbenchOpen(false);
+  };
+
+  if (workbenchEnabled && workbenchOpen) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-sm text-[var(--text-secondary)]">
+            正在加载协作编辑与人工审核工作台…
+          </div>
+        }
+      >
+        <LazyWorkbenchApp onBackToCatalog={handleCloseWorkbench} />
+      </Suspense>
+    );
+  }
+
   return (
     <div id="top" className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <HeaderBar
         verifiedCount={totalVerifiedCount}
         totalCount={catalog.cars.length}
         updatedAt={catalog.updatedAt}
+        onOpenWorkbench={workbenchEnabled ? handleOpenWorkbench : undefined}
       />
 
       <FilterBar
