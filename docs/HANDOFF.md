@@ -2,9 +2,9 @@
 
 更新于 2026-12-14。先读 [AGENTS.md](../AGENTS.md)，操作与恢复流程见 [DEVELOPMENT.md 第 7 节](../DEVELOPMENT.md#7-阶段-0-数据保护)。
 
-## 2026-12-14 当前状态（PR #12 合入后）
+## 2026-12-14 当前状态（PR #14 合入后，阶段 09 P2-3 本地验证）
 
-**`main` 基线为 `271e98d892a6938e71b629e14db6093368ee28f4`。** PR #6–#12 已依次合入。据交接确认，七次合并后的 `main push` CI 均通过。本轮仅在本地核对合并历史和文件，未复查远端运行或生产部署。
+**`main` 基线为 `affa763bac48cd6282b13960568261e8be909394`。** PR #6–#14 已依次合入。据此前交接确认，PR #6–#12 合并后的 `main push` CI 均通过。本轮仅在本地核验，未复查远端运行或生产部署。
 
 **03-C 正式审批仍关闭，`data-rollback` 继续冻结。** `scripts/approval_policy.json` 中 `approvers` 为 `{}`，`scripts/trusted_approvers.pub` 有效公钥为 0 条。高风险变更仍受阻断。
 
@@ -19,11 +19,11 @@
 | 06 | 方案 A 离线试验与评测台已合入（PR #12） | 待提供 5 份真实公开原件后执行盲测 |
 | 07 | 本地编辑与人工审核工作台首版已合入（PR #8） | 线上托管与远程协作方案已完成只读调研，按负责人决定暂缓 |
 | 08 | 尚未启动 | 阶段 06 真实盲测五项硬门槛全部通过并另获授权后，方可启动仓外人工审阅试点 |
-| 09 | 待验收 | 后续独立开展安全总审与可信贡献者授权验收 |
+| 09 | P2-1、P2-2 已合入，P2-3 已在本地更新 CI | 待授权后通过 PR 实测云端 Linux CI，安全总审与可信贡献者授权另行验收 |
 
 **接手边界。** 纯代码 PR 与纯数据 PR 严格分开。AI 提取结果仅供人工复核，禁止直接写入正式目录。提交、推送、创建或合并 PR、修改正式数据、启用 03-C、部署、变更平台权限及使用付费或云服务等操作，均须事先另获负责人明确确认。
 
-### PR #6–#12 合并记录
+### PR #6–#14 合并记录
 
 | PR | 合并提交 | 合入内容 |
 | --- | --- | --- |
@@ -34,13 +34,16 @@
 | #10 · 阶段 04 | `8480d42` | 仅改 17 个 `src/` 前端文件。配置区分已标配、选装或高配、确认未配备、待核实、不适用五态。Euro NCAP 分规程展示 2023–2025 年成绩与 2026 年新四维，补充海外差异提示并防止 PK 误判。 |
 | #11 · 阶段 05 | `ca7adac` | 24 个代码与测试文件引入字段级证据与车型版本体系（`CarModel.safetyProfile?: SafetyProfileV1`）。`scripts/validate_cars.py` 加严单文件校验，`scripts/catalog_guard.py` 新增独立阻断 `PROFILE_PROTECTED_CHANGE`，不纳入 03-C 白名单。工作台严格校验导入与导出往返。 |
 | #12 · 阶段 06 | `271e98d` | 离线 AI 资料提取试验与评测台仅新增 `scripts/trial_contract.py`、`scripts/trial_extract.py`、`scripts/trial_score.py`、`scripts/tests/test_trial_extract.py`。仅依赖 Python 标准库，默认断网、零费用，按五项硬门槛评定 Go/No-Go，材料不足时待补数据，不自动修改正式数据。 |
+| #13 · 交接 | `bf88155` | 仅更新 `docs/HANDOFF.md`，同步 PR #12 合入后的基线与路线图。 |
+| #14 · 阶段 09 | `affa763` | P2-1 将问卷收件目录、附件、状态和锁默认移至仓外，不自动迁移旧状态。P2-2 收窄字段证据的 TypeScript 类型，移除 `SafetyClaimResult` 中 `availability` 的 `na` 取值。 |
 
 ### 正式数据与本次校验
 
 - `src/data/cars.json` v2.0.0 共 161 台车（14 台已核验、147 台待核验），236 条碰撞报告关联。另有停售黑名单 35 台、正式图片 211 张（车型图 161 张、证据图 50 张）。自 PR #4（`5802ddc`）以来，正式数据、黑名单和图片均无业务改动。
 - 规范化 JSON SHA-256 为 `0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6`。
-- **PR #10–#12 合入后的离线测试基线**为 `scripts/tests` 242 项、`workbench_server/tests` 42 项、前端 Vitest 77 项。本轮未重跑这三套测试或构建。
-- 本轮仅更新 `docs/HANDOFF.md`。`validate_cars.py` 四组校验通过，保留两条既有指导价提醒。`catalog_guard.py compare HEAD` 通过，仅有 JSON 换行差异，另有 `PurePath.is_reserved()` 弃用提示。历史正文、备份白名单与 `git diff --check` 检查通过。
+- **PR #14 合入后的测试基线**为 `scripts/tests` 245 项、`workbench_server/tests` 42 项、前端 Vitest 77 项。本轮未重跑前端类型检查、测试或构建。
+- **P2-3** 仅更新 `.github/workflows/ci.yml` 和本交接页。完整依赖环境下，脚本测试运行数下限从 158 提高到 245，Linux 预计通过 244 项，仅允许跳过 Windows 专属的 `test_sync_guards.Isolated.test_junction`。工作台在同一隔离虚拟环境中独立运行，至少通过 42 项，不允许跳过。云端 Linux CI 待 PR 实测。
+- **Windows 本地验证**（Python 3.14.2）脚本测试 245/245、工作台 42/42 通过，均无跳过。`validate_cars.py` 四组校验、`catalog_guard.py verify` 和 `compare HEAD` 通过，仅有 JSON 换行差异，保留两条指导价提醒和 `PurePath.is_reserved()` 弃用提示。工作流语法、历史正文、备份白名单与 `git diff --check` 检查通过。
 
 ---
 

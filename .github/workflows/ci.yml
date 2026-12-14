@@ -195,6 +195,8 @@ jobs:
         run: python -I -B -X utf8 scripts/validate_cars.py
 
       - name: Run offline parser and WebP tests in isolated venv
+        env:
+          SCRIPTS_MIN_TESTS: '245'
         run: |
           python -I -B -X utf8 -m venv "$RUNNER_TEMP/test-venv"
           "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 -m pip install \
@@ -220,6 +222,8 @@ jobs:
                   else:
                       yield item
 
+          # Consume the CI floor before discovery so nested runner fixtures keep their 158-test baseline.
+          minimum = max(158, int(os.environ.pop("SCRIPTS_MIN_TESTS", "158")))
           suite = unittest.defaultTestLoader.discover("scripts/tests")
           case_ids = [case.id() for case in iter_cases(suite)]
           if (
@@ -236,7 +240,7 @@ jobs:
               raise SystemExit(
                   f"Unexpected expectedFailures: {[case.id() for case, _ in result.expectedFailures]}"
               )
-          if not result.wasSuccessful() or result.testsRun < 158:
+          if not result.wasSuccessful() or result.testsRun < minimum:
               raise SystemExit(1)
 
           expected_skips = set() if os.name == "nt" else {"test_sync_guards.Isolated.test_junction"}
@@ -248,6 +252,22 @@ jobs:
               f"bs4={bs4.__version__} httpx={httpx.__version__} pillow={Image.__version__}"
           )
           OFFLINE_PY
+
+      - name: Run workbench tests in isolated venv
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          TMPDIR="$RUNNER_TEMP" "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 - <<'WORKBENCH_PY'
+          import os, tempfile, unittest
+
+          if not os.path.samefile(tempfile.gettempdir(), os.environ["RUNNER_TEMP"]):
+              raise SystemExit("Workbench tests require runner temporary storage")
+          suite = unittest.defaultTestLoader.discover("workbench_server/tests")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.expectedFailures or result.skipped or result.testsRun < 42:
+              raise SystemExit("Expected at least 42 passing workbench tests with no skips or expected failures")
+          print(f"WORKBENCH_TESTS_PASS total={result.testsRun} skipped=[]")
+          WORKBENCH_PY
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
