@@ -30,6 +30,8 @@ def allowed(name):
     check_path(name)
     return name in PUBLIC_FILES or bool(re.fullmatch(
         r"src/(?:components/|utils/(?:__tests__/)?|types/|config/)?[\w.-]+\.(?:ts|tsx|css)"
+        r"|src/workbench/(?:(?:components|__tests__)/)?[A-Za-z0-9_][\w.-]*\.(?:ts|tsx|css)"
+        r"|workbench_server/(?:tests/)?[A-Za-z0-9_][\w-]*\.py"
         r"|scripts/(?:tests/)?[\w-]+\.py"
         r"|public/images/(?:cars/|evidence/[\w-]+/)[\w.-]+\.webp", name))
 

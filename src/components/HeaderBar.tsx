@@ -8,6 +8,7 @@ interface HeaderBarProps {
   verifiedCount: number;
   totalCount: number;
   updatedAt: string;
+  onOpenWorkbench?: () => void;
 }
 
 const LEGEND_ITEMS: { grade: SafetyGrade; note: string }[] = [
@@ -19,7 +20,12 @@ const LEGEND_ITEMS: { grade: SafetyGrade; note: string }[] = [
   { grade: 'N/A', note: '该规程年份未测试此细分项目' },
 ];
 
-export function HeaderBar({ verifiedCount, totalCount, updatedAt }: HeaderBarProps) {
+export function HeaderBar({
+  verifiedCount,
+  totalCount,
+  updatedAt,
+  onOpenWorkbench,
+}: HeaderBarProps) {
   const [legendOpen, setLegendOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
 
@@ -77,6 +83,17 @@ export function HeaderBar({ verifiedCount, totalCount, updatedAt }: HeaderBarPro
             <span className="sm:hidden">评级</span>
             <span className="hidden sm:inline">评级说明</span>
           </button>
+
+          {onOpenWorkbench && (
+            <button
+              type="button"
+              data-testid="open-workbench-btn"
+              onClick={onOpenWorkbench}
+              className="min-h-[44px] px-2.5 sm:px-3 inline-flex items-center rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] text-xs sm:text-sm font-medium text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              协作台
+            </button>
+          )}
 
           <a
             href={SUBMISSION_FORM_URL}

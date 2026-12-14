@@ -1045,6 +1045,138 @@ class Baseline(unittest.TestCase):
             )
             self.assertIn(b"RESTORE_PASS", res.stdout)
 
+    def test_workbench_allowlist_and_private_runtime_rejection(self):
+        for good in (
+            "src/workbench/WorkbenchApp.tsx",
+            "src/workbench/api.ts",
+            "src/workbench/stateHelpers.ts",
+            "src/workbench/components/StructuredDiffView.tsx",
+            "src/workbench/__tests__/workbench.test.ts",
+            "workbench_server/__init__.py",
+            "workbench_server/service.py",
+            "workbench_server/tests/__init__.py",
+            "workbench_server/tests/test_workbench_e2e.py",
+        ):
+            self.assertTrue(backup.allowed(good), f"expected allowlist to permit {good}")
+
+        for bad in (
+            "workbench_server/workbench.sqlite3",
+            "workbench_server/workbench.sqlite3-wal",
+            "workbench_server/workbench.sqlite3-shm",
+            "workbench_server/workbench.db",
+            "workbench_server/audit_anchor.json",
+            "workbench_server/release_ledger.json",
+            "workbench_server/staging/abc.webp",
+            "workbench_server/exports/export-sub_1-v1/src/data/cars.json",
+            "workbench_server/exports/bundle.zip",
+            "workbench_server/runtime/state.sqlite3",
+            "workbench_server/server.lock",
+            "workbench_server/audit_anchor.lock",
+            "workbench_server/release_ledger.lock",
+            "workbench_server/.workbench_hmac.key",
+            "workbench_server/trusted_rules/catalog_guard.py",
+            "workbench_server/temp.tmp",
+            "workbench_server/.env",
+            "workbench_server/.hidden.py",
+            "workbench_server/__pycache__/service.cpython-314.pyc",
+            "src/workbench/.env.ts",
+            "src/workbench/private.json",
+            "src/workbench/staging/a.webp",
+            "src/workbench/workbench.sqlite3",
+            "src/workbench/nested/deep/file.ts",
+        ):
+            self.assertFalse(backup.allowed(bad), f"expected allowlist to reject {bad}")
+
+    def test_backup_and_restore_includes_workbench_dirs_and_rejects_runtime_db(self):
+        base_files = backup.source(guard.INITIAL)
+        wb_tracked = {
+            "src/workbench/WorkbenchApp.tsx": Path("src/workbench/WorkbenchApp.tsx").read_bytes(),
+            "src/workbench/components/SessionBar.tsx": Path("src/workbench/components/SessionBar.tsx").read_bytes(),
+            "src/workbench/__tests__/workbench.test.ts": Path("src/workbench/__tests__/workbench.test.ts").read_bytes(),
+            "workbench_server/__init__.py": Path("workbench_server/__init__.py").read_bytes(),
+            "workbench_server/service.py": Path("workbench_server/service.py").read_bytes(),
+            "workbench_server/tests/test_workbench_e2e.py": Path("workbench_server/tests/test_workbench_e2e.py").read_bytes(),
+        }
+        base_files.update(wb_tracked)
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = root / "bare.git"
+            out = root / "backups"
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env["GIT_DIR"] = str(repo)
+            env["GIT_TERMINAL_PROMPT"] = "0"
+            repo.mkdir()
+            subprocess.check_output(["git", "init", "--bare", "--quiet"], cwd=repo, env=env,
+                                    stdin=subprocess.DEVNULL, timeout=60)
+
+            def git_cmd(*args, body=b""):
+                return subprocess.check_output(["git", *args], cwd=repo, env=dict(env, GIT_TERMINAL_PROMPT="0"),
+                                               input=body, timeout=60).decode().strip()
+
+            def build_tree(node):
+                rows = []
+                for name, val in sorted(node.items()):
+                    if isinstance(val, dict):
+                        oid = build_tree(val)
+                        rows.append(f"040000 tree {oid}\t{name}\n")
+                    else:
+                        oid = git_cmd("hash-object", "-w", "--stdin", body=val)
+                        rows.append(f"100644 blob {oid}\t{name}\n")
+                return git_cmd("mktree", body="".join(rows).encode())
+
+            def commit_files(files_map, msg):
+                nested = {}
+                for path_str, content in files_map.items():
+                    *dirs, leaf = path_str.split("/")
+                    cur = nested
+                    for part in dirs:
+                        cur = cur.setdefault(part, {})
+                    cur[leaf] = content
+                tree_oid = build_tree(nested)
+                who = "Fixture <fixture@example.invalid> 1700000000 +0000"
+                return git_cmd(
+                    "hash-object", "-t", "commit", "-w", "--stdin",
+                    body=f"tree {tree_oid}\nauthor {who}\ncommitter {who}\n\n{msg}\n".encode(),
+                )
+
+            good_rev = commit_files(base_files, "with workbench source dirs")
+            worker = (
+                "import sys, zipfile; from pathlib import Path; "
+                "sys.path.insert(0, 'scripts'); "
+                "import backup_catalog as b; "
+                "rev, out = sys.argv[1], Path(sys.argv[2]); "
+                "arc = b.create(out, rev); "
+                "zf = zipfile.ZipFile(arc / 'source.zip'); "
+                "names = set(zf.namelist()); "
+                "assert 'src/workbench/WorkbenchApp.tsx' in names; "
+                "assert 'workbench_server/service.py' in names; "
+                "assert 'workbench_server/tests/test_workbench_e2e.py' in names; "
+                "zf.close(); b.rehearse(arc, rev)"
+            )
+            res = subprocess.run(
+                [sys.executable, "-I", "-B", "-X", "utf8", "-c", worker, good_rev, str(out)],
+                env=env, capture_output=True, check=True, stdin=subprocess.DEVNULL, timeout=300,
+            )
+            self.assertIn(b"RESTORE_PASS", res.stdout)
+
+            # Adding a private runtime SQLite file into a commit MUST cause backup.create() to fail closed!
+            bad_files = dict(base_files)
+            bad_files["workbench_server/workbench.sqlite3"] = b"SQLite format 3\x00"
+            bad_rev = commit_files(bad_files, "polluted with private sqlite")
+            bad_worker = (
+                "import sys; from pathlib import Path; "
+                "sys.path.insert(0, 'scripts'); "
+                "import backup_catalog as b; "
+                "b.create(Path(sys.argv[2]), sys.argv[1])"
+            )
+            bad_res = subprocess.run(
+                [sys.executable, "-I", "-B", "-X", "utf8", "-c", bad_worker, bad_rev, str(out)],
+                env=env, capture_output=True, check=False, stdin=subprocess.DEVNULL, timeout=120,
+            )
+            self.assertNotEqual(bad_res.returncode, 0)
+            self.assertIn(b"allowlist", bad_res.stderr)
+
     @contextlib.contextmanager
     def _lockfile_repo(self):
         lock_path = "scripts/requirements-test.txt"

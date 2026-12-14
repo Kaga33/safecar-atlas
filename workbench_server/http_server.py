@@ -1,0 +1,491 @@
+"""Standard-library ThreadingHTTPServer exposing /api/workbench/* endpoints (zero third-party deps)."""
+from __future__ import annotations
+
+import argparse
+import base64
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+from .auth import session_public_dict
+from .config import WorkbenchConfig, check_no_links_in_path
+from .errors import WorkbenchError
+from .service import WorkbenchService
+
+SUBMISSION_ID_RE = re.compile(r"^sub_[0-9a-f]{16}$")
+ASSET_ID_RE = re.compile(r"^ev_[0-9a-f]{20}$")
+READ_CHUNK_BYTES = 64 * 1024
+MAX_INT_QUERY_DIGITS = 10
+
+
+def _parse_int_query_param(
+    query: dict[str, list[str]],
+    name: str,
+    default: int,
+    *,
+    min_value: int,
+    max_value: int,
+) -> int:
+    """R2-11: Strict integer pagination parameter parsing returning 400 VALIDATION_ERROR on invalid,
+    empty, out-of-range, or overlong (>10 digits) values without ever raising 500."""
+    vals = query.get(name)
+    if vals is None or len(vals) == 0:
+        return default
+    raw = vals[0].strip()
+    if not raw or not re.fullmatch(rf"-?\d{{1,{MAX_INT_QUERY_DIGITS}}}", raw):
+        raise WorkbenchError(
+            400,
+            "VALIDATION_ERROR",
+            f"Query parameter '{name}' must be an integer between {min_value} and {max_value}",
+        )
+    try:
+        parsed = int(raw)
+    except (ValueError, OverflowError):
+        raise WorkbenchError(400, "VALIDATION_ERROR", f"Query parameter '{name}' must be a valid integer") from None
+    if parsed < min_value or parsed > max_value:
+        raise WorkbenchError(
+            400,
+            "VALIDATION_ERROR",
+            f"Query parameter '{name}' must be between {min_value} and {max_value}",
+        )
+    return parsed
+
+
+def create_workbench_server(
+    service: WorkbenchService,
+    host: str = "127.0.0.1",
+    port: int = 0,
+) -> ThreadingHTTPServer:
+    """Create a ThreadingHTTPServer bound to host:port serving WorkbenchService."""
+
+    class WorkbenchHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = 15.0
+
+        def setup(self) -> None:
+            super().setup()
+            try:
+                self.connection.settimeout(self.timeout)
+            except OSError:
+                pass
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def _extract_session_id(self) -> str | None:
+            raw_cookie = self.headers.get("Cookie")
+            if not raw_cookie:
+                return None
+            cookie: SimpleCookie = SimpleCookie()
+            try:
+                cookie.load(raw_cookie)
+            except Exception:
+                return None
+            morsel = cookie.get(service.config.session_cookie_name)
+            return morsel.value if morsel is not None else None
+
+        def _send_json(
+            self,
+            status_code: int,
+            payload: dict[str, Any],
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            origin = self.headers.get("Origin")
+            if origin and origin.strip() in service.config.allowed_origins:
+                self.send_header("Access-Control-Allow-Origin", origin.strip())
+                self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_bytes(self, status_code: int, data: bytes, content_type: str) -> None:
+            self.send_response(status_code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'none'")
+            self.send_header("X-Frame-Options", "DENY")
+            origin = self.headers.get("Origin")
+            if origin and origin.strip() in service.config.allowed_origins:
+                self.send_header("Access-Control-Allow-Origin", origin.strip())
+                self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _read_json_body(self) -> dict[str, Any]:
+            raw_len = self.headers.get("Content-Length")
+            if raw_len is None:
+                return {}
+            raw_len_s = raw_len.strip()
+            if not re.fullmatch(r"\d{1,10}", raw_len_s):
+                raise WorkbenchError(400, "INVALID_JSON", "Invalid Content-Length")
+            try:
+                length = int(raw_len_s)
+            except (ValueError, OverflowError):
+                raise WorkbenchError(400, "INVALID_JSON", "Invalid Content-Length") from None
+            if length < 0 or length > service.config.max_request_body_bytes:
+                raise WorkbenchError(413, "PAYLOAD_TOO_LARGE", "Request payload exceeds limit")
+            if length == 0:
+                return {}
+            chunks: list[bytes] = []
+            remaining = length
+            try:
+                while remaining > 0:
+                    piece = self.rfile.read(min(remaining, READ_CHUNK_BYTES))
+                    if not piece:
+                        raise WorkbenchError(400, "INVALID_JSON", "Unexpected EOF while reading request body")
+                    chunks.append(piece)
+                    remaining -= len(piece)
+            except socket.timeout:
+                raise WorkbenchError(408, "REQUEST_TIMEOUT", "Request body read timed out") from None
+            raw = b"".join(chunks)
+            try:
+                parsed = json.loads(raw.decode("utf-8"))
+            except Exception:
+                raise WorkbenchError(400, "INVALID_JSON", "Malformed UTF-8 JSON body") from None
+            if not isinstance(parsed, dict):
+                raise WorkbenchError(400, "INVALID_JSON", "JSON body must be an object")
+            return parsed
+
+        def _require_mutation_guards(self) -> Any:
+            service.auth.verify_origin(self.headers.get("Origin"))
+            sess = service.auth.require_session(self._extract_session_id())
+            service.auth.verify_csrf(sess, self.headers.get("X-CSRF-Token"))
+            return sess
+
+        def do_OPTIONS(self) -> None:  # noqa: N802
+            origin = self.headers.get("Origin")
+            if not origin or origin.strip() not in service.config.allowed_origins:
+                self._send_json(403, WorkbenchError(403, "ORIGIN_INVALID", "Disallowed origin").to_dict())
+                return
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", origin.strip())
+            self.send_header("Access-Control-Allow-Credentials", "true")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, Idempotency-Key")
+            self.send_header("Content-Length", "0")
+            self.send_header("Vary", "Origin")
+            self.end_headers()
+
+        def do_GET(self) -> None:  # noqa: N802
+            self._dispatch("GET")
+
+        def do_POST(self) -> None:  # noqa: N802
+            self._dispatch("POST")
+
+        def do_PUT(self) -> None:  # noqa: N802
+            self._dispatch("PUT")
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            self._dispatch("DELETE")
+
+        def _dispatch(self, method: str) -> None:
+            parsed = urlsplit(self.path)
+            path = parsed.path
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            try:
+                self._route(method, path, query)
+            except WorkbenchError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+            except Exception:
+                self._send_json(
+                    500,
+                    WorkbenchError(500, "INTERNAL_ERROR", "Unexpected internal server error").to_dict(),
+                )
+
+        def _route(self, method: str, path: str, query: dict[str, list[str]]) -> None:
+            if method == "GET" and path == "/api/workbench/health":
+                self._send_json(200, service.get_health())
+                return
+
+            if method == "GET" and path == "/api/workbench/session":
+                sess = service.auth.get_session(self._extract_session_id())
+                accounts = service.auth.list_local_accounts()
+                if sess is None:
+                    self._send_json(200, {"authenticated": False, "user": None, "accounts": accounts})
+                else:
+                    payload = session_public_dict(sess)
+                    payload["accounts"] = accounts
+                    self._send_json(200, payload)
+                return
+
+            if method == "POST" and path == "/api/workbench/auth/login":
+                service.auth.verify_origin(self.headers.get("Origin"))
+                body = self._read_json_body()
+                prev_sid = self._extract_session_id()
+                sess = service.auth.login_local(str(body.get("userId") or ""), previous_session_id=prev_sid)
+                cookie_header = service.auth.build_set_cookie_header(sess.session_id)
+                payload = session_public_dict(sess)
+                payload["accounts"] = service.auth.list_local_accounts()
+                self._send_json(200, payload, extra_headers={"Set-Cookie": cookie_header})
+                return
+
+            if method == "POST" and path == "/api/workbench/auth/logout":
+                sess = self._require_mutation_guards()
+                service.auth.revoke_session(sess.session_id)
+                cookie_header = service.auth.build_set_cookie_header("", clear=True)
+                self._send_json(200, {"authenticated": False}, extra_headers={"Set-Cookie": cookie_header})
+                return
+
+            if method == "POST" and path == "/api/workbench/admin/kill-switch":
+                sess = self._require_mutation_guards()
+                body = self._read_json_body()
+                res = service.set_enabled(sess, body.get("enabled"), str(body.get("reason") or ""))
+                self._send_json(200, res)
+                return
+
+            if method == "GET" and path == "/api/workbench/catalog":
+                sess = service.auth.require_session(self._extract_session_id())
+                self._send_json(200, service.list_base_catalog(sess))
+                return
+
+            if method == "GET" and path == "/api/workbench/submissions":
+                sess = service.auth.require_session(self._extract_session_id())
+                status = query.get("status", [None])[0]
+                risk = query.get("risk", [None])[0]
+                car_id = query.get("carId", [None])[0]
+                page = _parse_int_query_param(query, "page", 1, min_value=1, max_value=10000)
+                page_size = _parse_int_query_param(query, "pageSize", 20, min_value=1, max_value=100)
+                self._send_json(
+                    200,
+                    service.list_submissions(sess, status=status, risk=risk, car_id=car_id, page=page, page_size=page_size),
+                )
+                return
+
+            if method == "POST" and path == "/api/workbench/submissions":
+                sess = self._require_mutation_guards()
+                body = self._read_json_body()
+                res = service.create_submission(
+                    sess,
+                    kind=str(body.get("kind") or ""),
+                    target_car_id=str(body.get("targetCarId") or ""),
+                    title=str(body.get("title") or ""),
+                    summary_note=str(body.get("summaryNote") or ""),
+                    car_payload=body.get("carPayload"),
+                    submission_mode=str(body.get("submissionMode") or "standard"),
+                    collaborator_user_ids=body.get("collaboratorUserIds"),
+                    idempotency_key=self.headers.get("Idempotency-Key"),
+                )
+                self._send_json(201, res)
+                return
+
+            if method == "GET" and path == "/api/workbench/audit":
+                sess = service.auth.require_session(self._extract_session_id())
+                limit = _parse_int_query_param(query, "limit", 200, min_value=1, max_value=500)
+                offset = _parse_int_query_param(query, "offset", 0, min_value=0, max_value=100000)
+                self._send_json(200, service.get_audit_history(sess, limit=limit, offset=offset))
+                return
+
+            if method == "GET" and path.startswith("/api/workbench/evidence/"):
+                asset_id = path[len("/api/workbench/evidence/"):]
+                if not ASSET_ID_RE.fullmatch(asset_id):
+                    raise WorkbenchError(404, "NOT_FOUND", "Invalid evidence asset ID")
+                sess = service.auth.require_session(self._extract_session_id())
+                data, ctype = service.get_evidence_preview_bytes(sess, asset_id)
+                self._send_bytes(200, data, ctype)
+                return
+
+            prefix = "/api/workbench/submissions/"
+            if path.startswith(prefix):
+                rest = path[len(prefix):]
+                parts = rest.split("/")
+                sub_id = parts[0]
+                if not SUBMISSION_ID_RE.fullmatch(sub_id):
+                    raise WorkbenchError(404, "NOT_FOUND", "Invalid submission ID")
+
+                if len(parts) == 1 and method == "GET":
+                    sess = service.auth.require_session(self._extract_session_id())
+                    self._send_json(200, service.get_submission(sess, sub_id))
+                    return
+
+                if len(parts) == 1 and method == "PUT":
+                    sess = self._require_mutation_guards()
+                    body = self._read_json_body()
+                    res = service.update_draft(
+                        sess,
+                        submission_id=sub_id,
+                        expected_version=body.get("expectedVersion"),
+                        title=body.get("title"),
+                        summary_note=body.get("summaryNote"),
+                        car_payload=body.get("carPayload"),
+                        add_collaborator_id=body.get("addCollaboratorId"),
+                        idempotency_key=self.headers.get("Idempotency-Key"),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if len(parts) == 2 and parts[1] == "evidence" and method == "POST":
+                    sess = self._require_mutation_guards()
+                    body = self._read_json_body()
+                    b64 = body.get("imageBase64")
+                    if not isinstance(b64, str) or not b64:
+                        raise WorkbenchError(400, "INVALID_IMAGE", "imageBase64 is required")
+                    try:
+                        raw_img = base64.b64decode(b64.encode("ascii"), validate=True)
+                    except Exception:
+                        raise WorkbenchError(400, "INVALID_IMAGE", "Invalid base64 image payload") from None
+                    res = service.upload_evidence(
+                        sess,
+                        submission_id=sub_id,
+                        raw_bytes=raw_img,
+                        caption=str(body.get("caption") or ""),
+                        category=str(body.get("category") or "other"),
+                        expected_version=body.get("expectedVersion"),
+                        source_note=str(body.get("sourceNote") or ""),
+                        bound_field_path=body.get("boundFieldPath"),
+                        filename_hint=body.get("filenameHint"),
+                        auto_attach=bool(body.get("autoAttach", True)),
+                        idempotency_key=self.headers.get("Idempotency-Key"),
+                    )
+                    self._send_json(201, res)
+                    return
+
+                if len(parts) == 3 and parts[1] == "evidence" and method == "DELETE":
+                    asset_id = parts[2]
+                    if not ASSET_ID_RE.fullmatch(asset_id):
+                        raise WorkbenchError(404, "NOT_FOUND", "Invalid evidence asset ID")
+                    sess = self._require_mutation_guards()
+                    body = self._read_json_body()
+                    exp_ver = body.get("expectedVersion")
+                    if exp_ver is None and "expectedVersion" in query:
+                        exp_ver = _parse_int_query_param(query, "expectedVersion", 0, min_value=1, max_value=1000000)
+                    res = service.delete_evidence(
+                        sess,
+                        submission_id=sub_id,
+                        asset_id=asset_id,
+                        expected_version=exp_ver,
+                        idempotency_key=self.headers.get("Idempotency-Key"),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if len(parts) == 2 and parts[1] == "submit" and method == "POST":
+                    sess = self._require_mutation_guards()
+                    body = self._read_json_body()
+                    res = service.submit_submission(
+                        sess,
+                        submission_id=sub_id,
+                        expected_version=body.get("expectedVersion"),
+                        idempotency_key=self.headers.get("Idempotency-Key"),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if len(parts) == 2 and parts[1] == "review" and method == "POST":
+                    sess = self._require_mutation_guards()
+                    body = self._read_json_body()
+                    res = service.review_submission(
+                        sess,
+                        submission_id=sub_id,
+                        action=str(body.get("action") or ""),
+                        reason=str(body.get("reason") or ""),
+                        expected_version=body.get("expectedVersion"),
+                        expected_candidate_sha256=body.get("expectedCandidateSha256"),
+                        idempotency_key=self.headers.get("Idempotency-Key"),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if len(parts) == 2 and parts[1] == "export" and method == "POST":
+                    sess = self._require_mutation_guards()
+                    body = self._read_json_body()
+                    res = service.export_submission(
+                        sess,
+                        submission_id=sub_id,
+                        expected_version=body.get("expectedVersion"),
+                        idempotency_key=self.headers.get("Idempotency-Key"),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if len(parts) == 2 and parts[1] == "audit" and method == "GET":
+                    sess = service.auth.require_session(self._extract_session_id())
+                    limit = _parse_int_query_param(query, "limit", 200, min_value=1, max_value=500)
+                    offset = _parse_int_query_param(query, "offset", 0, min_value=0, max_value=100000)
+                    self._send_json(200, service.get_audit_history(sess, submission_id=sub_id, limit=limit, offset=offset))
+                    return
+
+            raise WorkbenchError(404, "NOT_FOUND", f"No route for {method} {path}")
+
+    return ThreadingHTTPServer((host, port), WorkbenchHandler)
+
+
+def build_config_from_cli_args(argv: list[str] | None = None) -> tuple[WorkbenchConfig, argparse.Namespace]:
+    """R2-09: Parse CLI args and validate raw paths (checking symlinks/reparse points BEFORE resolving)
+    using the exact same security order as direct WorkbenchConfig construction."""
+    parser = argparse.ArgumentParser(description="SafeCar Atlas local workbench HTTP server (Phase 2A MVP)")
+    parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--runtime-dir", type=Path, required=True, help="Directory strictly outside repo-root for SQLite/staging/exports")
+    parser.add_argument("--staging-dir", type=Path, default=None, help="Optional staging directory strictly outside repo-root")
+    parser.add_argument("--export-dir", type=Path, default=None, help="Optional export directory strictly outside repo-root")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--base-commit", default=None)
+    parser.add_argument("--enable", action="store_true", help="Initialize WORKBENCH_ENABLED=true (default is false fail-closed)")
+    parser.add_argument("--synthetic-demo-mode", action="store_true", help="Enable loopback-only demo_local login for synthetic testing")
+    args = parser.parse_args(argv)
+
+    # Check raw repo_root BEFORE resolving or invoking git!
+    check_no_links_in_path(args.repo_root, allow_missing_leaf=False)
+    check_no_links_in_path(args.runtime_dir, allow_missing_leaf=True)
+    if args.staging_dir is not None:
+        check_no_links_in_path(args.staging_dir, allow_missing_leaf=True)
+    if args.export_dir is not None:
+        check_no_links_in_path(args.export_dir, allow_missing_leaf=True)
+
+    base_commit = args.base_commit or subprocess.check_output(
+        ["git", "--no-replace-objects", "rev-parse", "--verify", "HEAD^{commit}"],
+        cwd=str(args.repo_root.resolve()),
+        stdin=subprocess.DEVNULL,
+        timeout=30,
+    ).decode("ascii").strip()
+
+    cfg = WorkbenchConfig(
+        repo_root=args.repo_root,
+        runtime_dir=args.runtime_dir,
+        staging_dir_override=args.staging_dir,
+        export_dir_override=args.export_dir,
+        base_commit=base_commit,
+        default_enabled=bool(args.enable),
+        bind_host=args.host,
+        synthetic_demo_mode=bool(args.synthetic_demo_mode),
+    )
+    return cfg, args
+
+
+def main(argv: list[str] | None = None) -> int:
+    cfg, args = build_config_from_cli_args(argv)
+    service = WorkbenchService(cfg)
+    server = create_workbench_server(service, host=args.host, port=args.port)
+    print(f"[workbench] listening on http://{args.host}:{args.port} (enabled={service.is_enabled()}, base={cfg.base_commit[:12]}, demo={cfg.demo_auth_allowed})")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        service.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
