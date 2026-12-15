@@ -568,3 +568,19 @@ python -I -B -X utf8 scripts/ai_extract_pipeline.py pack D:\Temp\stage08-run --o
 #### 无 AI / 断网 / 不可用时的纯人工回退
 
 无 AI 候选包、未配置模型、断网、限流或遇到扫描/图标/乱码 PDF 时，直接保持候选面板折叠或忽略面板，工作台 100% 退化为既有纯人工录入、证据图上传、双人审核与受控导出流程，零阻断、零报错。
+
+#### 本机一键启动与一次性令牌登录（仅限回环地址）
+
+在真实本地仓库上使用工作台时，`demo_local` 演示登录继续严格锁死在 `--synthetic-demo-mode` 合成演练目录；真实仓库仅允许通过本机回环一次性随机令牌登录（`--local-token-mode`）：
+
+```text
+# 1. 只读自检（校验仓外运行目录、回环绑定、Git 基线与依赖，不拉起服务、不写文件）
+py -3 -B scripts/start_local_workbench.py --check
+
+# 2. 一键同时拉起本地工作台后端（127.0.0.1:8787）与 Vite 前端（127.0.0.1:5173）
+py -3 -B scripts/start_local_workbench.py
+```
+
+- 启动器默认使用仓外运行目录 `<仓库父目录>/.safecar-atlas-workbench-runtime`（可通过 `--runtime-dir` 指定其他仓外非符号链接目录，拒绝仓内路径与非回环地址），在内存中生成 256-bit 一次性随机令牌并通过后端子进程私有环境变量 `SAFECAR_LOCAL_WORKBENCH_TOKEN` 传递（后端读取后立即从进程环境移除，绝不传入 CLI 参数、不暴露给 Vite、不落盘）。若主干 `HEAD` 更新导致已有运行库绑定基线与当前 `HEAD` 不一致，`--check` 与启动预检均会只读拦截并原样保留旧库，提示改用新基线隔离目录（例如 `--runtime-dir <父目录>/.safecar-atlas-workbench-runtime-<新提交前12位>`）。
+- 在浏览器打开终端输出的 URL（默认 `http://127.0.0.1:5173/workbench`，若指定 `--vite-port 80` 则自动省略 `:80` 为 `http://127.0.0.1/workbench`），在「本机一次性令牌登录」卡片中选择 `local_contributor`（贡献者，起草/上传证据/采纳 AI 候选/提交审核）或 `local_maintainer`（维护者/审核员，复核他人提交/导出仓外候选包/控制写开关），粘贴终端打印的一次性令牌即可登录。本机账号分离在审计日志与导出 `MANUAL_PR_SUMMARY.json` 中明确记为 `local_token_account_separation` 且 `realIdentityTwoPersonVerified=false`（绝不伪装为真人双人认证）。
+- **严格单次消费**：令牌仅通过常量时间比对校验（60 秒内超过 5 次失败触发 `429 TOO_MANY_ATTEMPTS`），**首次成功登录后立即在服务端作废**（再次复用返回 `401 TOKEN_ALREADY_USED`），前端同步清空输入框且绝不写入 `localStorage`/`sessionStorage`。如需切换另一枚本机账号或重新登录，按 `Ctrl+C` 安全停止并重启启动脚本即可获取新的一次性令牌。

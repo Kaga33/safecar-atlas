@@ -1,15 +1,21 @@
 """Pluggable session authentication, loopback demo restriction, CSRF/Origin enforcement, RBAC, and anti-self-review."""
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hmac
 import secrets
+import threading
+import time
 from typing import Any
 
 from .config import WorkbenchConfig
 from .db import read_conn, write_tx
 from .errors import WorkbenchError
+
+LOCAL_TOKEN_MAX_FAILURES = 5
+LOCAL_TOKEN_WINDOW_SECONDS = 60.0
 
 
 @dataclass(frozen=True)
@@ -27,6 +33,16 @@ class AuthenticatedSession:
 class AuthManager:
     def __init__(self, config: WorkbenchConfig) -> None:
         self.config = config
+        self._local_token_lock = threading.Lock()
+        self._local_token_failures: deque[float] = deque()
+        self._local_token_max_failures = LOCAL_TOKEN_MAX_FAILURES
+        self._local_token_window_seconds = LOCAL_TOKEN_WINDOW_SECONDS
+        self._local_token_consumed = False
+
+    @property
+    def local_token_consumed(self) -> bool:
+        with self._local_token_lock:
+            return self._local_token_consumed
 
     def list_local_accounts(self) -> list[dict[str, str]]:
         if not self.config.demo_auth_allowed:
@@ -49,6 +65,84 @@ class AuthManager:
             }
             for r in rows
         ]
+
+    def list_local_token_accounts(self) -> list[dict[str, str]]:
+        if not self.config.local_token_auth_allowed:
+            return []
+        with read_conn(self.config.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT user_id, display_name, role, auth_provider
+                FROM users
+                WHERE active = 1 AND auth_provider = 'local_token'
+                ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, user_id ASC
+                """
+            ).fetchall()
+        return [
+            {
+                "userId": str(r["user_id"]),
+                "displayName": str(r["display_name"]),
+                "role": str(r["role"]),
+                "authProvider": str(r["auth_provider"]),
+            }
+            for r in rows
+        ]
+
+    def login_local_token(
+        self,
+        user_id: Any,
+        token: Any,
+        *,
+        previous_session_id: str | None = None,
+    ) -> AuthenticatedSession:
+        """Authenticate a local_token account (STRICTLY restricted to loopback local_token_mode).
+        Enforces single-use atomic token consumption, constant-time comparison, sliding-window
+        brute-force lockout, and session rotation."""
+        if not self.config.local_token_auth_allowed:
+            raise WorkbenchError(
+                403,
+                "LOCAL_TOKEN_AUTH_DISABLED",
+                "Local one-time token login is strictly disabled unless loopback local_token_mode is enabled",
+            )
+        now = time.monotonic()
+        with self._local_token_lock:
+            if self._local_token_consumed:
+                raise WorkbenchError(
+                    401,
+                    "TOKEN_ALREADY_USED",
+                    "Local one-time token has already been used; restart the local launcher to generate a new token",
+                )
+            cutoff = now - self._local_token_window_seconds
+            while self._local_token_failures and self._local_token_failures[0] <= cutoff:
+                self._local_token_failures.popleft()
+            if len(self._local_token_failures) >= self._local_token_max_failures:
+                raise WorkbenchError(
+                    429,
+                    "TOO_MANY_ATTEMPTS",
+                    "Too many failed local token login attempts; please wait before retrying",
+                )
+            expected = self.config.local_auth_token
+            candidate_valid = (
+                isinstance(token, str)
+                and 0 < len(token.strip()) <= 1024
+                and expected is not None
+                and hmac.compare_digest(token.strip().encode("utf-8"), expected.encode("utf-8"))
+            )
+            if not candidate_valid:
+                self._local_token_failures.append(now)
+                raise WorkbenchError(401, "INVALID_TOKEN", "Invalid local authentication token")
+
+            if not isinstance(user_id, str) or not user_id.strip():
+                raise WorkbenchError(400, "VALIDATION_ERROR", "userId is required")
+
+            session = self._create_session_for_user(
+                user_id.strip(),
+                expected_provider="local_token",
+                previous_session_id=previous_session_id,
+            )
+            self._local_token_consumed = True
+            self._local_token_failures.clear()
+            return session
 
     def login_local(self, user_id: str, *, previous_session_id: str | None = None) -> AuthenticatedSession:
         """Authenticate a local demo_local account (STRICTLY restricted to loopback + synthetic_demo_mode).
@@ -100,7 +194,11 @@ class AuthManager:
             if user is None or int(user["active"]) != 1:
                 raise WorkbenchError(401, "INVALID_ACCOUNT", "Unknown or inactive account")
             if expected_provider is not None and str(user["auth_provider"]) != expected_provider:
-                raise WorkbenchError(403, "INVALID_AUTH_PROVIDER", "Account cannot log in through demo_local endpoint")
+                raise WorkbenchError(
+                    403,
+                    "INVALID_AUTH_PROVIDER",
+                    f"Account cannot log in through {expected_provider} endpoint",
+                )
             if previous_session_id:
                 conn.execute("UPDATE sessions SET revoked = 1 WHERE session_id = ?", (previous_session_id,))
             new_sid = secrets.token_urlsafe(32)
@@ -146,6 +244,8 @@ class AuthManager:
         if row is None or int(row["revoked"]) != 0 or int(row["active"]) != 1:
             return None
         if str(row["auth_provider"]) == "demo_local" and not self.config.demo_auth_allowed:
+            return None
+        if str(row["auth_provider"]) == "local_token" and not self.config.local_token_auth_allowed:
             return None
         expires = datetime.strptime(str(row["expires_at"]), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         if datetime.now(timezone.utc) >= expires:
@@ -208,6 +308,31 @@ def enforce_no_self_review(
             "Authors and any editing participants are strictly forbidden from reviewing their own submission",
             {"reviewerId": reviewer.user_id},
         )
+
+
+def classify_review_identity(*providers: str) -> dict[str, Any]:
+    """Classify review/export identity verification consistently across audit events and export summaries.
+    - Any demo_local participant -> synthetic_demo_only (realIdentityTwoPersonVerified=False)
+    - Else any local_token participant -> local_token_account_separation (realIdentityTwoPersonVerified=False)
+    - Only when ALL involved accounts come from real external auth providers -> external_authenticated_two_person (True)."""
+    normalized = [str(p or "").strip() for p in providers]
+    if not normalized or any(not p or p == "demo_local" for p in normalized):
+        return {
+            "identityVerificationMode": "synthetic_demo_only",
+            "realIdentityTwoPersonVerified": False,
+            "demoAccountSeparationVerified": True,
+        }
+    if any(p == "local_token" for p in normalized):
+        return {
+            "identityVerificationMode": "local_token_account_separation",
+            "realIdentityTwoPersonVerified": False,
+            "demoAccountSeparationVerified": False,
+        }
+    return {
+        "identityVerificationMode": "external_authenticated_two_person",
+        "realIdentityTwoPersonVerified": True,
+        "demoAccountSeparationVerified": False,
+    }
 
 
 def enforce_export_identity_policy(

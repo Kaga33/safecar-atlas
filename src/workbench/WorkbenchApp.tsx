@@ -15,6 +15,7 @@ import {
   importAiCandidates,
   listSubmissions,
   loginLocal,
+  loginWithLocalToken,
   logoutSession,
   reviewSubmission,
   submitDraft,
@@ -106,6 +107,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const [busy, setBusy] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerInfo, setBannerInfo] = useState<string | null>(null);
+  const [localTokenUserId, setLocalTokenUserId] = useState('');
+  const [localTokenInput, setLocalTokenInput] = useState('');
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [pendingSwitchAction, setPendingSwitchAction] = useState<{
     label: string;
@@ -216,6 +219,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     setEditorMode('existing_sub');
     setBannerInfo(null);
     setBannerError(null);
+    setLocalTokenInput('');
     sessionEpochRef.current += 1;
     setSessionEpoch(sessionEpochRef.current);
     currentUserIdRef.current = null;
@@ -337,7 +341,20 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         setQueueTotal(q.total);
       } else {
         if (currentUserIdRef.current !== null) applySessionCleanup();
-        setSession({ authenticated: false, user: null, accounts: s.accounts });
+        const tokenAccs = s.localTokenAccounts ?? [];
+        setSession({
+          authenticated: false,
+          user: null,
+          accounts: s.accounts,
+          localTokenAuthEnabled: Boolean(s.localTokenAuthEnabled),
+          localTokenConsumed: Boolean(s.localTokenConsumed),
+          localTokenAccounts: tokenAccs,
+        });
+        if (tokenAccs.length > 0) {
+          setLocalTokenUserId((prev) =>
+            tokenAccs.some((a) => a.userId === prev) ? prev : tokenAccs[0].userId,
+          );
+        }
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -451,6 +468,59 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     } catch (err) {
       if (ctx.reqEpoch !== sessionEpochRef.current) return;
       setBannerError(err instanceof Error ? err.message : '登录失败');
+    } finally {
+      endTrackedRequest(ctx);
+    }
+  };
+
+  const handleLocalTokenLogin = async () => {
+    const tokenAccs = session?.localTokenAccounts ?? [];
+    const targetUserId = tokenAccs.some((a) => a.userId === localTokenUserId)
+      ? localTokenUserId
+      : (tokenAccs[0]?.userId ?? '');
+    const tokenValue = localTokenInput.trim();
+    if (!targetUserId) {
+      setBannerError('未检测到可用的本机账号，请确认后端已启用 --local-token-mode');
+      return;
+    }
+    if (!tokenValue) {
+      setBannerError('请输入启动终端打印的本机一次性登录令牌');
+      return;
+    }
+    setBannerError(null);
+    setBannerInfo(null);
+    const prevUnauthSession = session;
+    sessionEpochRef.current += 1;
+    setSessionEpoch(sessionEpochRef.current);
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = new AbortController();
+    const ctx = beginTrackedRequest({ trackBusy: true });
+    try {
+      const nextSession = await loginWithLocalToken(targetUserId, tokenValue);
+      if (ctx.reqEpoch !== sessionEpochRef.current) {
+        return;
+      }
+      setLocalTokenInput('');
+      currentUserIdRef.current = nextSession.user?.userId ?? null;
+      currentRoleRef.current = nextSession.user?.role ?? null;
+      setSession(nextSession);
+      await loadBootstrap(true);
+      if (ctx.reqEpoch !== sessionEpochRef.current) {
+        return;
+      }
+      setBannerInfo(`已通过本机一次性令牌登录为 ${nextSession.user?.displayName}`);
+    } catch (err) {
+      if (ctx.reqEpoch !== sessionEpochRef.current) return;
+      if (prevUnauthSession && !prevUnauthSession.authenticated) {
+        setSession(prevUnauthSession);
+      }
+      setBannerError(
+        err instanceof WorkbenchApiError
+          ? `[${err.code}] ${err.message}`
+          : err instanceof Error
+            ? err.message
+            : '本机令牌登录失败',
+      );
     } finally {
       endTrackedRequest(ctx);
     }
@@ -1077,13 +1147,106 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         )}
 
         {!currentUser ? (
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-8 text-center space-y-2 max-w-xl mx-auto">
-            <h2 className="text-base font-bold text-[var(--text-primary)]">请先登录本地工作台账号</h2>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              所有草稿、私有证据预览、待审核队列与审核历史均受服务端会话认证、同源 Origin 与 CSRF Token 保护。
-              本地演示账号仅在回环合成测试模式下可用。
-            </p>
-          </div>
+          session?.localTokenAuthEnabled && (session.localTokenAccounts?.length ?? 0) > 0 ? (
+            <div
+              data-testid="wb-local-token-login-card"
+              className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-6 space-y-4 max-w-xl mx-auto"
+            >
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-[var(--text-primary)]">本机一次性令牌登录</h2>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  仅限本机回环地址使用。本机启动令牌仅限单次登录使用，登录后立即作废且自动清空输入框，绝不写入
+                  localStorage 或 sessionStorage；如需切换账号或重新登录，请按 Ctrl+C 重启启动脚本获取新令牌。
+                </p>
+              </div>
+              {session.localTokenConsumed && (
+                <div
+                  data-testid="wb-local-token-consumed-notice"
+                  role="status"
+                  className="p-3 rounded-[2px] bg-[#FFFBEB] border border-[#F59E0B] text-xs text-[#78350F] leading-relaxed"
+                >
+                  本次启动生成的一次性令牌已使用并立即作废（无法重复登录）。如需切换另一枚本机账号或重新登录，请按
+                  Ctrl+C 停止并重启启动脚本获取新令牌。
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleLocalTokenLogin();
+                }}
+                className="space-y-3"
+              >
+                <div className="space-y-1">
+                  <label
+                    htmlFor="wb-local-token-account"
+                    className="block text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    本机账号（保留双人防自审红线）
+                  </label>
+                  <select
+                    id="wb-local-token-account"
+                    aria-label="选择本机工作台账号"
+                    data-testid="wb-local-token-account-select"
+                    value={localTokenUserId || session.localTokenAccounts?.[0]?.userId || ''}
+                    disabled={busy || Boolean(session.localTokenConsumed)}
+                    onChange={(e) => setLocalTokenUserId(e.target.value)}
+                    className="w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)]"
+                  >
+                    {(session.localTokenAccounts ?? []).map((acc) => (
+                      <option key={acc.userId} value={acc.userId}>
+                        {acc.displayName} ({acc.userId} · {acc.role === 'admin' ? '维护者/审核员' : '贡献者'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="wb-local-token-input"
+                    className="block text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    本机一次性随机令牌
+                  </label>
+                  <input
+                    id="wb-local-token-input"
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="本机一次性登录令牌"
+                    data-testid="wb-local-token-input"
+                    value={localTokenInput}
+                    disabled={busy || Boolean(session.localTokenConsumed)}
+                    placeholder="粘贴启动终端打印的一次性随机令牌"
+                    onChange={(e) => setLocalTokenInput(e.target.value)}
+                    className="w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-canvas)] text-xs font-mono-num text-[var(--text-primary)]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    会话 Cookie 受 HttpOnly、SameSite=Strict 与 CSRF Token 保护。
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="wb-local-token-submit-btn"
+                    disabled={busy || Boolean(session.localTokenConsumed) || !localTokenInput.trim()}
+                    onClick={() => void handleLocalTokenLogin()}
+                    className="min-h-[38px] px-4 rounded-[2px] bg-[var(--accent)] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {busy ? '登录中…' : '使用一次性令牌登录'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          ) : (
+            <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-8 text-center space-y-2 max-w-xl mx-auto">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">请先登录本地工作台账号</h2>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                所有草稿、私有证据预览、待审核队列与审核历史均受服务端会话认证、同源 Origin 与 CSRF Token 保护。
+                本地演示账号仅在回环合成测试模式下可用。
+              </p>
+            </div>
+          )
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-3">

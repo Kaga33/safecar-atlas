@@ -73,6 +73,14 @@ DEFAULT_LOCAL_USERS = (
     ("reviewer_b", "审核员 B", "admin", "demo_local", "demo_local:reviewer_b"),
 )
 
+# Local loopback one-time-token accounts (provider='local_token', strictly restricted to loopback local_token_mode).
+# Uses the existing two-role schema ('admin' for maintainer/reviewer, 'contributor' for drafter) to preserve
+# strict two-person anti-self-review boundaries without altering schema constraints.
+DEFAULT_LOCAL_TOKEN_USERS = (
+    ("local_maintainer", "本机维护者", "admin", "local_token", "local_token:local_maintainer"),
+    ("local_contributor", "本机贡献者", "contributor", "local_token", "local_token:local_contributor"),
+)
+
 
 def assert_transition_allowed(from_status: str, to_status: str) -> None:
     allowed = ALLOWED_TRANSITIONS.get(from_status, frozenset())
@@ -128,7 +136,13 @@ def verify_runtime_binding(conn: sqlite3.Connection, binding: dict[str, str]) ->
         raise WorkbenchError(403, "SYNTHETIC_WORKSPACE_REQUIRED", "Runtime identity or trusted baseline mismatch")
 
 
-def init_database(db_path: Path, *, default_enabled: bool, binding: dict[str, str]) -> None:
+def init_database(
+    db_path: Path,
+    *,
+    default_enabled: bool,
+    binding: dict[str, str],
+    local_token_mode: bool = False,
+) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     existing = db_path.exists()
     if existing:
@@ -414,3 +428,12 @@ def init_database(db_path: Path, *, default_enabled: bool, binding: dict[str, st
                 """,
                 (uid, name, role, provider, sub),
             )
+        if local_token_mode:
+            for uid, name, role, provider, sub in DEFAULT_LOCAL_TOKEN_USERS:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO users (user_id, display_name, role, auth_provider, external_subject, active)
+                    VALUES (?, ?, ?, ?, ?, 1)
+                    """,
+                    (uid, name, role, provider, sub),
+                )
