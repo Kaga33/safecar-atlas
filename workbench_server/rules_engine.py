@@ -213,6 +213,25 @@ def _reject_nonfinite_numbers(obj: Any, path: str = "car") -> None:
             _reject_nonfinite_numbers(item, f"{path}[{idx}]")
 
 
+def _is_finite_number(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
+
+def _preserve_base_numeric_repr(candidate: Any, base: Any) -> Any:
+    """Preserve untouched float/int representation from base catalog when numeric values are equal
+    (e.g. browser JSON.stringify serializes 75.0 as 75), without altering bools or real edits."""
+    if _is_finite_number(candidate) and _is_finite_number(base) and candidate == base:
+        return base
+    if type(candidate) is dict and type(base) is dict:
+        return {
+            k: (_preserve_base_numeric_repr(v, base[k]) if k in base else v)
+            for k, v in candidate.items()
+        }
+    if type(candidate) is list and type(base) is list and len(candidate) == len(base):
+        return [_preserve_base_numeric_repr(c_item, b_item) for c_item, b_item in zip(candidate, base)]
+    return candidate
+
+
 def _is_nonempty_str(val: Any) -> bool:
     return isinstance(val, str) and bool(val.strip())
 
@@ -739,11 +758,12 @@ class TrustedRulesEngine:
         if kind == "edit_car":
             if base_car_entry is None:
                 raise WorkbenchError(404, "NOT_FOUND", f"Target car '{target_car_id}' not found in base catalog")
+            effective_payload = _preserve_base_numeric_repr(car_payload, base_car_entry["record"])
             replaced = False
             new_cars = []
             for item in cars_list:
                 if item["id"] == target_car_id:
-                    new_cars.append(car_payload)
+                    new_cars.append(effective_payload)
                     replaced = True
                 else:
                     new_cars.append(item)

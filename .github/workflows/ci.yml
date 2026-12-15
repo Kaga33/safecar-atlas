@@ -196,7 +196,7 @@ jobs:
 
       - name: Run offline parser and WebP tests in isolated venv
         env:
-          SCRIPTS_MIN_TESTS: '308'
+          SCRIPTS_MIN_TESTS: '310'
         run: |
           python -I -B -X utf8 -m venv "$RUNNER_TEMP/test-venv"
           "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 -m pip install \
@@ -264,8 +264,8 @@ jobs:
               raise SystemExit("Workbench tests require runner temporary storage")
           suite = unittest.defaultTestLoader.discover("workbench_server/tests")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.expectedFailures or result.skipped or result.testsRun < 82:
-              raise SystemExit("Expected at least 82 passing workbench tests with no skips or expected failures")
+          if not result.wasSuccessful() or result.expectedFailures or result.skipped or result.testsRun < 83:
+              raise SystemExit("Expected at least 83 passing workbench tests with no skips or expected failures")
           print(f"WORKBENCH_TESTS_PASS total={result.testsRun} skipped=[]")
           WORKBENCH_PY
 

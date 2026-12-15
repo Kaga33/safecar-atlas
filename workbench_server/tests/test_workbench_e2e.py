@@ -3163,5 +3163,156 @@ class ProfileWorkbenchTests(unittest.TestCase):
             self.assertIn("PROFILE_PROTECTED_CHANGE", json.dumps(approved))
 
 
+class WorkbenchNumericEquivalenceE2ETests(unittest.TestCase):
+    """End-to-end regression for float/int numeric equivalence (75.0 vs 75, 16.0 vs 16, 19.0 vs 19)."""
+
+    tearDown = WorkbenchE2ETests.tearDown
+    _client = WorkbenchE2ETests._client
+    _get_base_car = WorkbenchE2ETests._get_base_car
+    cid = "leapmotor-c16-2024"
+
+    def setUp(self) -> None:
+        from workbench_server.tests.fixtures import build_synthetic_catalog as orig_catalog
+
+        def with_float_car():
+            catalog = orig_catalog()
+            template = copy.deepcopy(catalog["cars"][1])
+            template["id"] = self.cid
+            template["brand"] = "零跑"
+            template["model"] = "零跑 C16"
+            template["code"] = "LP-C16-24"
+            template["imageUrl"] = None
+            template["crashTests"] = []
+            template["referenceLinks"] = []
+            template["price"] = {
+                "msrpMin": 15.58,
+                "msrpMax": 18.58,
+                "referenceOtdMin": 15.9,
+                "referenceOtdMax": 19.0,
+                "note": "原始价格说明",
+            }
+            template["hardware"]["bodyStructure"]["highStrengthSteelRatio"] = 75.0
+            template["hardware"]["bodyStructure"]["hotFormedSteelRatio"] = 16.0
+            catalog["cars"].append(template)
+            return catalog
+
+        with patch("workbench_server.tests.fixtures.build_synthetic_catalog", with_float_car):
+            WorkbenchE2ETests.setUp(self)
+
+    def test_leapmotor_c16_float_int_roundtrip_stays_low_risk_and_zero_false_diff(self):
+        contrib, reviewer = self._client("contrib_a"), self._client("reviewer_a")
+        car = self._get_base_car(contrib, self.cid)
+
+        # Simulate browser JSON.parse -> JSON.stringify converting 19.0 / 75.0 / 16.0 to ints 19 / 75 / 16
+        # while the user ONLY edits price.note (an allowed low-risk whitelist field).
+        car["price"]["referenceOtdMax"] = 19
+        car["hardware"]["bodyStructure"]["highStrengthSteelRatio"] = 75
+        car["hardware"]["bodyStructure"]["hotFormedSteelRatio"] = 16
+        car["price"]["note"] = "仅补充终端优惠说明，未改动任何安全参数"
+
+        st, created, _ = contrib.json(
+            "POST",
+            "/api/workbench/submissions",
+            json_body={
+                "kind": "edit_car",
+                "targetCarId": self.cid,
+                "title": "补充零跑 C16 价格说明",
+                "summaryNote": "仅改价格备注",
+                "carPayload": car,
+            },
+            idempotency_key="numdiff-c16-create",
+        )
+        self.assertEqual(st, 201, created)
+
+        st_sub, submitted, _ = contrib.json(
+            "POST",
+            f"/api/workbench/submissions/{created['id']}/submit",
+            json_body={"expectedVersion": created["version"]},
+            idempotency_key="numdiff-c16-submit",
+        )
+        self.assertEqual(st_sub, 200, submitted)
+        self.assertEqual(submitted["status"], "submitted")
+        self.assertEqual(submitted["riskClass"], "low_risk_ready")
+
+        struct_paths = [
+            ".".join(item["path"])
+            for item in submitted["diff"]["structuralDiffs"]
+            if item["kind"] == "car_field"
+        ]
+        self.assertEqual(struct_paths, ["price.note"])
+        for forbidden in (
+            "price.referenceOtdMax",
+            "hardware.bodyStructure.highStrengthSteelRatio",
+            "hardware.bodyStructure.hotFormedSteelRatio",
+        ):
+            self.assertNotIn(forbidden, struct_paths)
+
+        change_codes_paths = [
+            (c["code"], c["path"]) for c in submitted["diff"]["changes"] if c["target"] == self.cid
+        ]
+        self.assertEqual(change_codes_paths, [("FIELD", "price.note")])
+
+        # Full human review -> export should succeed cleanly and preserve untouched float precision.
+        st_app, approved, _ = reviewer.json(
+            "POST",
+            f"/api/workbench/submissions/{submitted['id']}/review",
+            json_body={
+                "action": "approve_human",
+                "reason": "已核对仅修改价格备注，无安全字段变动",
+                "expectedVersion": submitted["version"],
+                "expectedCandidateSha256": submitted["frozenCandidateJsonSha256"],
+            },
+            idempotency_key="numdiff-c16-approve",
+        )
+        self.assertEqual(st_app, 200, approved)
+        self.assertEqual(approved["status"], "human_approved_low_risk_ready")
+
+        st_exp, exported, _ = reviewer.json(
+            "POST",
+            f"/api/workbench/submissions/{approved['id']}/export",
+            json_body={"expectedVersion": approved["version"]},
+            idempotency_key="numdiff-c16-export",
+        )
+        self.assertEqual(st_exp, 200, exported)
+        exported_catalog = json.loads((Path(exported["exportPath"]) / "src/data/cars.json").read_text(encoding="utf-8"))
+        exported_car = next(c for c in exported_catalog["cars"] if c["id"] == self.cid)
+        self.assertEqual(exported_car["price"]["note"], "仅补充终端优惠说明，未改动任何安全参数")
+        self.assertEqual(exported_car["price"]["referenceOtdMax"], 19.0)
+        self.assertIs(type(exported_car["price"]["referenceOtdMax"]), float)
+        self.assertEqual(exported_car["hardware"]["bodyStructure"]["highStrengthSteelRatio"], 75.0)
+        self.assertIs(type(exported_car["hardware"]["bodyStructure"]["highStrengthSteelRatio"]), float)
+        self.assertEqual(exported_car["hardware"]["bodyStructure"]["hotFormedSteelRatio"], 16.0)
+        self.assertIs(type(exported_car["hardware"]["bodyStructure"]["hotFormedSteelRatio"]), float)
+
+        # Verify a genuine numeric change (75.0 -> 75.5) STILL triggers SAFETY & v1_paused!
+        real_edit = self._get_base_car(contrib, self.cid)
+        real_edit["hardware"]["bodyStructure"]["highStrengthSteelRatio"] = 75.5
+        st2, created2, _ = contrib.json(
+            "POST",
+            "/api/workbench/submissions",
+            json_body={
+                "kind": "edit_car",
+                "targetCarId": self.cid,
+                "title": "实改高强度钢占比",
+                "summaryNote": "实改 75.5",
+                "carPayload": real_edit,
+            },
+            idempotency_key="numdiff-c16-real-create",
+        )
+        self.assertEqual(st2, 201, created2)
+        st_sub2, submitted2, _ = contrib.json(
+            "POST",
+            f"/api/workbench/submissions/{created2['id']}/submit",
+            json_body={"expectedVersion": created2["version"]},
+            idempotency_key="numdiff-c16-real-submit",
+        )
+        self.assertEqual(st_sub2, 200, submitted2)
+        self.assertEqual(submitted2["riskClass"], "v1_paused")
+        self.assertIn(
+            ("SAFETY", "hardware.bodyStructure.highStrengthSteelRatio"),
+            [(c["code"], c["path"]) for c in submitted2["diff"]["changes"] if c["target"] == self.cid],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

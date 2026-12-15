@@ -43,6 +43,20 @@ import type {
   WorkbenchAccount,
 } from '../types';
 import { isWorkbenchFeatureEnabled, isWorkbenchRoute } from '../workbenchSwitch';
+import { WorkbenchApiError } from '../api';
+import {
+  formatApiErrorZh,
+  formatActorWithRole,
+  formatAuditActionZh,
+  formatAuditReasonZh,
+  formatAuditStatusFlowZh,
+  formatBeijingTime,
+  formatDiffCodeLabel,
+  formatDiffValueZh,
+  formatFieldPathZh,
+  formatRiskClassLabel,
+  formatRiskReasonZh,
+} from '../zhLabels';
 import {
   clickElement,
   installFakeDom,
@@ -240,7 +254,7 @@ describe('workbench advisory form hints & diff helpers', () => {
     });
     const hints = validateCarDraftHints(bad, 'new_car');
     expect(hints.some((h) => h.includes('指导价下限'))).toBe(true);
-    expect(hints.some((h) => h.includes('verifiedAt'))).toBe(true);
+    expect(hints.some((h) => h.includes('核验日期'))).toBe(true);
   });
 
   it('classifies diff groups and highlights blocking/safety changes', () => {
@@ -401,8 +415,9 @@ describe('workbench UI components rendering & safety invariants', () => {
       }),
     );
     expect(html).toContain('wb-audit-timeline');
-    expect(html).toContain('哈希链与外部锚点校验通过');
-    expect(html).toContain('eventHash: 99999999999999');
+    expect(html).toContain('防篡改校验通过');
+    expect(html).toContain('wb-audit-hash-details');
+    expect(html).toContain(`eventHash: ${'9'.repeat(64)}`);
   });
 });
 
@@ -727,8 +742,8 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
       // Blank form MUST report missing oneLiner, recommendedTrim, id, and safety fields without fabricated defaults.
       const initMat = materializeDraftToCarModel(latestDraft);
       expect(initMat.car).toBeNull();
-      expect(initMat.missingFields.some((m) => m.includes('groupAdvice.oneLiner'))).toBe(true);
-      expect(initMat.missingFields.some((m) => m.includes('groupAdvice.recommendedTrim'))).toBe(true);
+      expect(initMat.missingFields.some((m) => m.includes('一句话总结'))).toBe(true);
+      expect(initMat.missingFields.some((m) => m.includes('推荐起买配置版本'))).toBe(true);
 
       // Drive every real DOM control sequentially from blank state (flushing React re-renders between controls).
       const setInp = async (selector: string, val: string) => {
@@ -758,9 +773,9 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
       // Missing groupAdvice.oneLiner & recommendedTrim only; curtainStandard=true with curtainType='unknown' is NOW allowed!
       const midMat = materializeDraftToCarModel(latestDraft);
       expect(midMat.car).toBeNull();
-      expect(midMat.missingFields.some((m) => m.includes('groupAdvice.oneLiner'))).toBe(true);
-      expect(midMat.missingFields.some((m) => m.includes('groupAdvice.recommendedTrim'))).toBe(true);
-      expect(midMat.missingFields.some((m) => m.includes('curtainType'))).toBe(false);
+      expect(midMat.missingFields.some((m) => m.includes('一句话总结'))).toBe(true);
+      expect(midMat.missingFields.some((m) => m.includes('推荐起买配置版本'))).toBe(true);
+      expect(midMat.missingFields.some((m) => m.includes('侧气帘形态'))).toBe(false);
 
       // Fill groupAdvice.oneLiner & recommendedTrim while curtainType remains 'unknown' -> succeeds!
       await setInp(
@@ -787,8 +802,8 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
         await setSel('[data-testid="wb-curtain-type-select"]', badCt);
         const badStdMat = materializeDraftToCarModel(latestDraft);
         expect(badStdMat.car).toBeNull();
-        expect(badStdMat.missingFields.some((m) => m.includes('不能选择 none 或 high-trim-only'))).toBe(true);
-        expect(validateCarDraftHints(latestDraft, 'edit_car').some((m) => m.includes('不能选择 none 或 high-trim-only'))).toBe(true);
+        expect(badStdMat.missingFields.some((m) => m.includes('不能选择「无侧气帘」或「仅高配车型配备」'))).toBe(true);
+        expect(validateCarDraftHints(latestDraft, 'edit_car').some((m) => m.includes('不能选择「无侧气帘」或「仅高配车型配备」'))).toBe(true);
       }
 
       // Short curtain with standard-curtain-airbag tag -> blocked by both materialize and hints!
@@ -798,10 +813,10 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
       shortTaggedDraft.safetyTags = ['standard-curtain-airbag'];
       expect(materializeDraftToCarModel(shortTaggedDraft).car).toBeNull();
       expect(
-        materializeDraftToCarModel(shortTaggedDraft).missingFields.some((m) => m.includes('standard-curtain-airbag')),
+        materializeDraftToCarModel(shortTaggedDraft).missingFields.some((m) => m.includes('标配侧气帘')),
       ).toBe(true);
       expect(
-        validateCarDraftHints(shortTaggedDraft, 'edit_car').some((m) => m.includes('standard-curtain-airbag')),
+        validateCarDraftHints(shortTaggedDraft, 'edit_car').some((m) => m.includes('标配侧气帘')),
       ).toBe(true);
 
       // Select valid curtainType='full' and verify materialized groupAdvice
@@ -821,7 +836,7 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
       });
       const badCombo = materializeDraftToCarModel(latestDraft);
       expect(badCombo.car).toBeNull();
-      expect(badCombo.missingFields.some((m) => m.includes('不能选择 full'))).toBe(true);
+      expect(badCombo.missingFields.some((m) => m.includes('不能选择「前后贯穿式全覆盖」'))).toBe(true);
 
       // Valid non-standard combinations: 'unknown', 'high-trim-only', 'short', and 'none' all succeed.
       for (const ct of ['unknown', 'high-trim-only', 'short', 'none'] as const) {
@@ -1206,7 +1221,7 @@ describe('R3-06: administrator logout', () => {
     const login = () => dom.container.querySelectorAll('button').find((b) => b.textContent.includes('登录 测试管理员'));
     const expectSignedOut = () => {
       expect(dom.container.textContent).toContain('请先登录本地工作台账号');
-      expect(dom.container.textContent).not.toContain('审核员 (admin)');
+      expect(dom.container.querySelector('[data-testid="wb-user-role-badge"]')).toBeNull();
       expect(dom.container.textContent).not.toContain('管理员私有队列');
       expect(dom.container.textContent).not.toContain('已切换为 测试管理员');
       for (const id of ['wb-toggle-kill-switch', 'wb-logout-btn', 'wb-account-switcher']) {
@@ -1217,7 +1232,7 @@ describe('R3-06: administrator logout', () => {
     try {
       await act(async () => { root.render(createElement(WorkbenchApp, { onBackToCatalog: () => {} })); });
       await act(async () => { clickElement(login()!); });
-      expect(dom.container.textContent).toContain('审核员 (admin)');
+      expect(dom.container.querySelector('[data-testid="wb-user-role-badge"]')?.textContent).toBe('管理员');
       expect(dom.container.textContent).toContain('管理员私有队列');
       expect(dom.container.querySelector('[data-testid="wb-toggle-kill-switch"]')).not.toBeNull();
       await act(async () => { clickElement(dom.container.querySelector('[data-testid="wb-logout-btn"]')!); });
@@ -1586,7 +1601,7 @@ describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure
     expect(canAdoptCandidateToForm(curtainItem)).toBe(true);
     const appliedCurtain = applyAiCandidateToDraft(baseDraft, curtainItem);
     expect(appliedCurtain?.nextDraft.hardware.airbags.curtainStandard).toBe(true);
-    expect(appliedCurtain?.hint).toContain('curtainType');
+    expect(appliedCurtain?.hint).toContain('侧气帘形态');
     expect(appliedCurtain?.hint).toContain('完整贯穿 / 短气帘 / 待核实');
     expect(appliedCurtain?.hint).not.toContain('设为 full');
 
@@ -1925,7 +1940,7 @@ describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure
         clickElement(dom.container.querySelector('[data-testid="wb-ai-adopt-cand_002"]')!);
       });
       expect(dom.container.querySelector('[data-testid="wb-bool-curtainStandard"]')?.value).toBe('true');
-      expect(dom.container.querySelector('[data-testid="wb-banner-info"]')?.textContent).toContain('curtainType');
+      expect(dom.container.querySelector('[data-testid="wb-banner-info"]')?.textContent).toContain('侧气帘形态');
       expect(draftPutCalled).toBe(false);
       expect(draftSubmitCalled).toBe(false);
 
@@ -3006,7 +3021,7 @@ describe('P1-01: conflicting standard-curtain-airbag tag confirmation flow (manu
       expect(hasConflictingStandardCurtainTag(latestDraft)).toBe(true);
       expect(materializeDraftToCarModel(latestDraft).car).toBeNull();
       expect(
-        materializeDraftToCarModel(latestDraft).missingFields.some((m) => m.includes('standard-curtain-airbag')),
+        materializeDraftToCarModel(latestDraft).missingFields.some((m) => m.includes('标配侧气帘')),
       ).toBe(true);
       const banner = dom.container.querySelector('[data-testid="wb-curtain-tag-conflict-banner"]');
       const removeBtn = dom.container.querySelector('[data-testid="wb-remove-curtain-tag-btn"]');
@@ -3090,7 +3105,7 @@ describe('P1-01: conflicting standard-curtain-airbag tag confirmation flow (manu
     const pureApplied = applyAiCandidateToDraft(taggedCar, itemShort);
     expect(pureApplied?.nextDraft.hardware.airbags.curtainType).toBe('short');
     expect(pureApplied?.nextDraft.safetyTags).toEqual(['standard-curtain-airbag', 'standard-aeb']);
-    expect(pureApplied?.hint).toContain('standard-curtain-airbag');
+    expect(pureApplied?.hint).toContain('标配侧气帘');
     expect(pureApplied?.hint).toContain('未静默删除');
 
     let batches: AiCandidateBatch[] = [
@@ -3232,6 +3247,699 @@ describe('P1-01: conflicting standard-curtain-airbag tag confirmation flow (manu
         root.unmount();
       });
       dom.cleanup();
+    }
+  });
+});
+
+// ── Workbench Plain-Chinese Localization & Collapsed Technical Details ────────
+
+function stripCollapsedDetails(html: string): string {
+  // Iteratively remove closed <details>...</details> blocks (including nested ones) to inspect default visible text.
+  let out = html;
+  const innermostClosedDetails = /<details(?![^>]*\bopen\b)[^>]*>(?:(?!<details\b)[\s\S])*?<\/details>/g;
+  let prev = '';
+  while (out !== prev) {
+    prev = out;
+    out = out.replace(innermostClosedDetails, '');
+  }
+  return out;
+}
+
+describe('workbench plain-Chinese labels, Beijing time, and collapsed technical hashes', () => {
+  it('maps car field paths, enum values, risk classes, risk reasons, and API error codes to plain Chinese', () => {
+    expect(formatFieldPathZh('updatedAt', 'catalog')).toBe('资料更新日期');
+    expect(formatFieldPathZh('price.msrpMin')).toBe('指导价下限（万元）');
+    expect(formatFieldPathZh('price.referenceOtdMax')).toBe('参考落地价上限（万元）');
+    expect(formatFieldPathZh('leapmotor-c16-2024.hardware.bodyStructure.highStrengthSteelRatio')).toBe(
+      '高强度钢占比（%）',
+    );
+    expect(formatFieldPathZh('hardware.bodyStructure.hotFormedSteelRatio')).toBe('热成型钢占比（%）');
+    expect(formatFieldPathZh('hardware.airbags.curtainType')).toBe('侧气帘形态');
+    expect(formatFieldPathZh('hardware.seatbelts.rear.type')).toBe('后排安全带类型');
+    expect(formatFieldPathZh('hardware.adas.aebStandard')).toBe('自动紧急制动（AEB）是否全系标配');
+    expect(formatFieldPathZh('groupAdvice.oneLiner')).toBe('一句话总结 / 避坑提示');
+    expect(formatFieldPathZh('unknownCustomPath')).toContain('其他资料项');
+
+    expect(formatDiffValueZh('full', 'hardware.airbags.curtainType')).toBe('前后贯穿式全覆盖');
+    expect(formatDiffValueZh('short', 'hardware.airbags.curtainType')).toBe('短气帘（非完整贯穿）');
+    expect(formatDiffValueZh('unknown', 'hardware.airbags.curtainType')).toBe('形态待核实');
+    expect(formatDiffValueZh('high-trim-only', 'hardware.airbags.curtainType')).toBe('仅高配车型配备');
+    expect(formatDiffValueZh('none', 'hardware.airbags.curtainType')).toBe('无侧气帘');
+    expect(formatDiffValueZh(true, 'hardware.airbags.curtainStandard')).toBe('是');
+    expect(formatDiffValueZh(false, 'hardware.airbags.knee')).toBe('否');
+    expect(formatDiffValueZh('unverified', 'verificationStatus')).toBe('待核验');
+    expect(formatDiffValueZh('verified', 'verificationStatus')).toBe('已核验');
+    expect(formatDiffValueZh('ev', 'energyType')).toBe('纯电');
+    expect(formatDiffValueZh('suv', 'bodyType')).toBe('SUV');
+    expect(formatDiffValueZh(75, 'hardware.bodyStructure.highStrengthSteelRatio')).toBe('75');
+
+    expect(formatDiffCodeLabel('CATALOG')).toBe('目录信息');
+    expect(formatDiffCodeLabel('FIELD')).toBe('基础资料');
+    expect(formatDiffCodeLabel('SAFETY')).toBe('安全配置');
+    expect(formatDiffCodeLabel('VERIFIED_FIELD')).toBe('高风险');
+
+    expect(formatRiskClassLabel('low_risk_ready')).toBe('低风险（复核通过后可导出）');
+    expect(formatRiskClassLabel('v1_paused')).toBe('涉及核心安全/共识字段（首版仅可人工复核，暂缓自动发布）');
+    expect(formatRiskClassLabel('awaiting_03c')).toBe('高风险（需正式双人复核签名）');
+
+    expect(
+      formatRiskReasonZh('修改安全字段 leapmotor-c16-2024.hardware.airbags.curtainType（首版暂停自动导出/发布）'),
+    ).toBe('修改了「侧气帘形态」（首版暂缓自动发布）');
+
+    const crossCarErr = formatApiErrorZh(
+      new WorkbenchApiError(400, 'INVALID_CANDIDATE', 'cross car', { reasonCode: 'CROSS_CAR_CANDIDATE' }),
+    );
+    expect(crossCarErr.message).toBe('该 AI 候选包对应的是其他车型，请先切换到对应车型草稿后再导入');
+    expect(crossCarErr.technicalCode).toBe('INVALID_CANDIDATE:CROSS_CAR_CANDIDATE');
+
+    expect(formatActorWithRole('local_maintainer', 'admin')).toBe('本地维护员（管理员）');
+    expect(formatAuditActionZh('draft_created')).toBe('创建草稿');
+    expect(formatAuditStatusFlowZh(null, 'draft')).toBe('新建 → 草稿');
+  });
+
+  it('deterministically formats ISO UTC timestamps into Beijing time (UTC+8) including cross-day boundaries', () => {
+    expect(formatBeijingTime('2026-12-15T08:25:29Z')).toBe('2026-12-15 16:25:29（北京时间）');
+    expect(formatBeijingTime('2026-12-15T18:30:00Z')).toBe('2026-12-16 02:30:00（北京时间）');
+    expect(formatBeijingTime('2026-12-31T16:00:00Z')).toBe('2027-01-01 00:00:00（北京时间）');
+    expect(formatBeijingTime('2026-12-15T08:25:29Z', { includeLabel: false })).toBe('2026-12-15 16:25:29');
+  });
+
+  it('keeps SHA-256, structuralDiffs, and audit hashes collapsed by default while preserving full expandable details', () => {
+    const sub = makeSampleSubmission({
+      riskClass: 'v1_paused',
+      riskReasons: ['修改安全字段 leapmotor-c16-2024.hardware.airbags.curtainType（首版暂停自动导出/发布）'],
+      diff: {
+        changes: [
+          {
+            code: 'CATALOG',
+            target: 'catalog',
+            path: 'updatedAt',
+            block: false,
+            before: '2026-12-08',
+            after: '2026-12-15',
+          },
+          {
+            code: 'SAFETY',
+            target: 'leapmotor-c16-2024',
+            path: 'hardware.airbags.curtainType',
+            block: false,
+            before: 'unknown',
+            after: 'full',
+          },
+        ],
+        structuralDiffs: [
+          {
+            kind: 'car_field',
+            target: 'leapmotor-c16-2024',
+            path: ['hardware', 'airbags', 'curtainType'],
+            before: 'unknown',
+            after: 'full',
+          },
+        ],
+        affectedCars: ['leapmotor-c16-2024'],
+        blockingCodes: [],
+        safetyTouchedCars: ['leapmotor-c16-2024'],
+        clearedFields: {},
+      },
+      reviewHistory: [
+        {
+          seq: 9,
+          eventId: 'evt_9999999999999999',
+          submissionId: 'sub_0123456789abcdef',
+          actorId: 'local_maintainer',
+          actorRole: 'admin',
+          action: 'draft_created',
+          fromStatus: null,
+          toStatus: 'draft',
+          reason: '新建零跑 C16 草稿',
+          baseCommit: '5802ddcfcb3d169017a32cffdfd0832d294cf108',
+          candidateJsonSha256: '1ba90d5'.padEnd(64, '0'),
+          diffSha256: 'f'.repeat(64),
+          riskClass: 'v1_paused',
+          submissionVersion: 1,
+          metadata: {},
+          createdAt: '2026-12-15T08:25:29Z',
+          prevHash: '877693bc'.padEnd(64, '0'),
+          eventHash: 'a7edb58'.padEnd(64, '0'),
+        },
+      ],
+    });
+
+    const diffHtml = renderToStaticMarkup(
+      createElement(StructuredDiffView, {
+        submission: sub,
+        checkedGroups: {},
+        showVerificationCheckboxes: true,
+      }),
+    );
+    // Technical details <details> must NOT have open attribute by default, yet still contain full data inside.
+    expect(diffHtml).toMatch(/<details(?![^>]*\bopen\b)[^>]*data-testid="wb-structural-diffs-section"/);
+    expect(diffHtml).toContain('冻结候选 SHA-256');
+    expect(diffHtml).toContain('structuralDiffs');
+
+    const diffVisible = stripCollapsedDetails(diffHtml);
+    expect(diffVisible).toContain('修改前后对照清单');
+    expect(diffVisible).toContain('目录信息');
+    expect(diffVisible).toContain('安全配置');
+    expect(diffVisible).toContain('资料更新日期');
+    expect(diffVisible).toContain('侧气帘形态');
+    expect(diffVisible).toContain('形态待核实');
+    expect(diffVisible).toContain('前后贯穿式全覆盖');
+    expect(diffVisible).toContain('修改了「侧气帘形态」（首版暂缓自动发布）');
+    for (const jargon of ['v1_paused', 'Before', 'After', 'SHA-256', 'structuralDiffs', 'INFO', 'CATALOG', 'SAFETY']) {
+      expect(diffVisible).not.toContain(jargon);
+    }
+
+    const auditHtml = renderToStaticMarkup(
+      createElement(AuditHistoryTimeline, {
+        events: sub.reviewHistory,
+        verification: null,
+      }),
+    );
+    expect(auditHtml).toMatch(/<details(?![^>]*\bopen\b)[^>]*data-testid="wb-audit-hash-details"/);
+    expect(auditHtml).toContain('eventHash: a7edb58');
+    expect(auditHtml).toContain('prevHash: 877693bc');
+
+    const auditVisible = stripCollapsedDetails(auditHtml);
+    expect(auditVisible).toContain('#9 · 创建草稿（新建 → 草稿）');
+    expect(auditVisible).toContain('2026-12-15 16:25:29（北京时间）');
+    expect(auditVisible).toContain('本地维护员（管理员）');
+    for (const jargon of ['draft_created', '∅', 'eventHash', 'prevHash', 'v1_paused', 'local_maintainer']) {
+      expect(auditVisible).not.toContain(jargon);
+    }
+  });
+
+  it('removes English code jargon from default visible form, evidence panel, and session bar markup', () => {
+    const car = makeSampleCar();
+    const editorHtml = renderToStaticMarkup(
+      createElement(CarDraftEditor, {
+        kind: 'edit_car',
+        car,
+        title: '修订测试车',
+        summaryNote: '来自官网',
+        readOnly: false,
+        busy: false,
+        isDirty: false,
+        onChangeTitle: () => {},
+        onChangeSummaryNote: () => {},
+        onChangeCar: () => {},
+        onSaveDraft: () => {},
+        onSubmitForReview: () => {},
+        canSubmit: true,
+        isNewDraft: false,
+      }),
+    );
+    expect(editorHtml).toContain('待核验');
+    expect(editorHtml).toContain('前后贯穿式全覆盖');
+    expect(editorHtml).toContain('短气帘（非完整贯穿）');
+    expect(editorHtml).toContain('仅高配车型配备');
+    for (const jargon of [
+      'unverified',
+      '是 (true)',
+      '否 (false)',
+      'kebab-case',
+      'groupAdvice.oneLiner',
+      'groupAdvice.recommendedTrim',
+      'curtainType',
+      'catalog_guard',
+    ]) {
+      expect(editorHtml).not.toContain(jargon);
+    }
+
+    const evHtml = renderToStaticMarkup(
+      createElement(EvidencePanel, {
+        submissionId: 'sub_0123456789abcdef',
+        assets: [],
+        editable: true,
+        hasUnsavedChanges: false,
+        busy: false,
+        onUpload: async () => {},
+        onDelete: async () => {},
+      }),
+    );
+    expect(evHtml).toContain('图片上传后自动清除拍摄隐私信息并压缩存档');
+    for (const jargon of ['EXIF', 'CAS 乐观锁', 'price.note（']) {
+      expect(evHtml).not.toContain(jargon);
+    }
+  });
+
+  it('P1-01: keeps free-text fields verbatim without mistranslating enum keywords like short/unknown', () => {
+    expect(formatDiffValueZh('short', 'price.note')).toBe('short');
+    expect(formatDiffValueZh('unknown', 'price.note')).toBe('unknown');
+    expect(formatDiffValueZh('full', 'groupAdvice.oneLiner')).toBe('full');
+    expect(formatDiffValueZh('unverified', 'dataSourceNote')).toBe('unverified');
+    expect(formatDiffValueZh(['short', 'unknown', 'ev'], 'keywords')).toBe('short、unknown、ev');
+
+    // Explicit enum fields still translate strictly by their own domain map.
+    expect(formatDiffValueZh('short', 'hardware.airbags.curtainType')).toBe('短气帘（非完整贯穿）');
+    expect(formatDiffValueZh('unknown', 'hardware.airbags.curtainType')).toBe('形态待核实');
+    expect(formatDiffValueZh('unknown', 'hardware.seatbelts.front.dlt')).toBe('待核实');
+    expect(formatDiffValueZh('ev', 'energyType')).toBe('纯电');
+    expect(formatDiffValueZh('ev', 'hardware.airbags.curtainType')).toBe('ev');
+
+    const sub = makeSampleSubmission({
+      diff: {
+        changes: [
+          {
+            code: 'FIELD',
+            target: 'synth-ui-car-2026',
+            path: 'price.note',
+            block: false,
+            before: 'short',
+            after: 'unknown',
+          },
+        ],
+        structuralDiffs: [],
+        affectedCars: ['synth-ui-car-2026'],
+        blockingCodes: [],
+        safetyTouchedCars: [],
+        clearedFields: {},
+      },
+    });
+    const visible = stripCollapsedDetails(
+      renderToStaticMarkup(
+        createElement(StructuredDiffView, {
+          submission: sub,
+          checkedGroups: {},
+          showVerificationCheckboxes: false,
+        }),
+      ),
+    );
+    expect(visible).toContain('short');
+    expect(visible).toContain('unknown');
+    expect(visible).not.toContain('短气帘');
+    expect(visible).not.toContain('形态待核实');
+  });
+
+  it('P1-02: renders clean Chinese summaries for image diffs and new-car objects without leaking SHA-256, internal paths, raw JSON, or unverified', () => {
+    const imgSha = 'a1b2c3d4e5f60718'.repeat(4);
+    const evUrl = '/images/evidence/synth-ui-car-2026/ev-a1b2c3d4e5f60718.webp';
+    const imgPath = `public${evUrl}`;
+    const newCar = makeSampleCar({
+      id: 'synth-brand-new-2027',
+      brand: '星辰汽车',
+      model: '星辰 S7',
+      verificationStatus: 'unverified',
+      price: { msrpMin: 16.98, msrpMax: 21.98, note: '预售价' },
+    });
+
+    const sub = makeSampleSubmission({
+      carPayload: makeSampleCar({
+        evidenceImages: [
+          {
+            url: evUrl,
+            caption: '2026款官网配置表截图',
+            category: 'spec-sheet',
+            source: '官网公开配置表',
+          },
+        ],
+      }),
+      evidenceAssets: [
+        {
+          assetId: 'ev_001',
+          carId: 'synth-ui-car-2026',
+          canonicalUrl: evUrl,
+          sha256: imgSha,
+          sizeBytes: 12480,
+          width: 800,
+          height: 600,
+          caption: '2026款官网配置表截图',
+          category: 'spec-sheet',
+          sourceNote: '官网公开配置表',
+          boundFieldPath: 'price.note',
+          previewUrl: '/api/workbench/submissions/sub_0123456789abcdef/evidence/ev_001/preview',
+          createdAt: '2026-12-15T08:00:00Z',
+        },
+      ],
+      diff: {
+        changes: [
+          {
+            code: 'IMAGE_ADDED',
+            target: imgPath,
+            path: '',
+            block: false,
+            after: {
+              sha256: imgSha,
+              size: 12480,
+              references: [['synth-ui-car-2026', evUrl]],
+            },
+          },
+          {
+            code: 'FIELD',
+            target: 'synth-ui-car-2026',
+            path: 'evidenceImages',
+            block: false,
+            before: [],
+            after: [
+              {
+                url: evUrl,
+                caption: '2026款官网配置表截图',
+                category: 'spec-sheet',
+                source: '官网公开配置表',
+              },
+            ],
+          },
+          {
+            code: 'CAR_ADDED',
+            target: 'synth-brand-new-2027',
+            path: '',
+            block: false,
+            after: newCar,
+          },
+          {
+            code: 'NEW_SAFETY',
+            target: 'synth-brand-new-2027',
+            path: 'hardware',
+            block: false,
+            after: newCar.hardware,
+          },
+        ],
+        structuralDiffs: [
+          {
+            kind: 'image',
+            target: imgPath,
+            path: [imgPath],
+            after: { sha256: imgSha, size: 12480, mode: '100644' },
+          },
+          {
+            kind: 'car_added',
+            target: 'synth-brand-new-2027',
+            path: [],
+            after: newCar,
+          },
+        ],
+        affectedCars: ['synth-ui-car-2026', 'synth-brand-new-2027'],
+        blockingCodes: [],
+        safetyTouchedCars: ['synth-brand-new-2027'],
+        clearedFields: {},
+      },
+    });
+
+    const fullHtml = renderToStaticMarkup(
+      createElement(StructuredDiffView, {
+        submission: sub,
+        checkedGroups: {},
+        showVerificationCheckboxes: true,
+      }),
+    );
+    const visible = stripCollapsedDetails(fullHtml);
+
+    // Default visible table shows clean Chinese summaries & preserves evidence source and bound field.
+    expect(visible).toContain('2026款官网配置表截图');
+    expect(visible).toContain('官网公开配置表');
+    expect(visible).toContain('价格补充说明');
+    expect(visible).toContain('星辰汽车 星辰 S7');
+    expect(visible).toContain('核验状态：待核验');
+    expect(visible).toContain('16.98–21.98 万元');
+
+    // Default visible table must NEVER leak SHA-256, internal paths, raw JSON keys, or unverified.
+    for (const leaked of [imgSha, imgPath, evUrl, 'unverified', '&quot;verificationStatus&quot;', '&quot;sha256&quot;']) {
+      expect(visible).not.toContain(leaked);
+    }
+
+    // Collapsed technical details retain full raw data for developer troubleshooting.
+    expect(fullHtml).toContain(imgSha);
+    expect(fullHtml).toContain(imgPath);
+    expect(fullHtml).toContain('unverified');
+  });
+
+  it('P1-03: reads metadata.toDisposition, translates English system audit reasons to Chinese, and preserves human review notes verbatim', () => {
+    const humanNote = '已逐项核对官网 2026 款配置表与车主实拍，确认价格与侧气帘一致';
+    const events = [
+      {
+        seq: 10,
+        eventId: 'evt_10',
+        submissionId: 'sub_0123456789abcdef',
+        actorId: 'local_maintainer',
+        actorRole: 'admin',
+        action: 'ai_candidate_disposed',
+        fromStatus: 'draft',
+        toStatus: 'draft',
+        reason: 'Disposed AI candidate cand_001 (hardware.airbags.curtainType): pending_review -> adopted_to_form',
+        baseCommit: '5059f52'.padEnd(40, '0'),
+        candidateJsonSha256: null,
+        diffSha256: null,
+        riskClass: null,
+        submissionVersion: 1,
+        metadata: {
+          itemId: 'cand_001',
+          targetFieldKey: 'hardware.airbags.curtainType',
+          fromDisposition: 'pending_review',
+          toDisposition: 'adopted_to_form',
+        },
+        createdAt: '2026-12-15T08:30:00Z',
+        prevHash: '1'.repeat(64),
+        eventHash: '2'.repeat(64),
+      },
+      {
+        seq: 11,
+        eventId: 'evt_11',
+        submissionId: 'sub_0123456789abcdef',
+        actorId: 'local_maintainer',
+        actorRole: 'admin',
+        action: 'ai_candidate_disposed',
+        fromStatus: 'draft',
+        toStatus: 'draft',
+        reason: 'Disposed AI candidate cand_002 (hardware.airbags.curtainStandard): pending_review -> dismissed',
+        baseCommit: '5059f52'.padEnd(40, '0'),
+        candidateJsonSha256: null,
+        diffSha256: null,
+        riskClass: null,
+        submissionVersion: 1,
+        metadata: {
+          itemId: 'cand_002',
+          targetFieldKey: 'hardware.airbags.curtainStandard',
+          fromDisposition: 'pending_review',
+          toDisposition: 'dismissed',
+        },
+        createdAt: '2026-12-15T08:31:00Z',
+        prevHash: '2'.repeat(64),
+        eventHash: '3'.repeat(64),
+      },
+      {
+        seq: 12,
+        eventId: 'evt_12',
+        submissionId: 'sub_0123456789abcdef',
+        actorId: 'local_reviewer',
+        actorRole: 'admin',
+        action: 'approve_human',
+        fromStatus: 'submitted',
+        toStatus: 'human_approved_low_risk_ready',
+        reason: humanNote,
+        baseCommit: '5059f52'.padEnd(40, '0'),
+        candidateJsonSha256: 'd'.repeat(64),
+        diffSha256: 'f'.repeat(64),
+        riskClass: 'low_risk_ready',
+        submissionVersion: 2,
+        metadata: {},
+        createdAt: '2026-12-15T08:35:00Z',
+        prevHash: '3'.repeat(64),
+        eventHash: '4'.repeat(64),
+      },
+    ];
+
+    expect(formatAuditActionZh('ai_candidate_disposed', { toDisposition: 'adopted_to_form' })).toBe('采纳 AI 建议到草稿');
+    expect(formatAuditActionZh('ai_candidate_disposed', { toDisposition: 'dismissed' })).toBe('忽略 AI 建议');
+    expect(formatAuditActionZh('ai_candidate_disposed', { toDisposition: 'pending' })).toBe('重置 AI 建议为待处理');
+    expect(formatAuditReasonZh(events[0])).toBe('已将「侧气帘形态」的 AI 建议标记为：已采纳到草稿');
+    expect(formatAuditReasonZh(events[1])).toBe('已将「侧气帘是否全系标配」的 AI 建议标记为：已忽略');
+    expect(formatAuditReasonZh(events[2])).toBe(humanNote);
+
+    const fullHtml = renderToStaticMarkup(
+      createElement(AuditHistoryTimeline, {
+        events,
+        verification: null,
+      }),
+    );
+    const visible = stripCollapsedDetails(fullHtml);
+
+    expect(visible).toContain('#10 · 采纳 AI 建议到草稿');
+    expect(visible).toContain('#11 · 忽略 AI 建议');
+    expect(visible).toContain('已将「侧气帘形态」的 AI 建议标记为：已采纳到草稿');
+    expect(visible).toContain('已将「侧气帘是否全系标配」的 AI 建议标记为：已忽略');
+    expect(visible).toContain(humanNote);
+    for (const leaked of ['Disposed AI candidate', 'hardware.airbags.curtainType', 'hardware.airbags.curtainStandard', 'adopted_to_form']) {
+      expect(visible).not.toContain(leaked);
+    }
+
+    // Raw system reason remains accessible inside the collapsed technical details.
+    expect(fullHtml).toContain('Disposed AI candidate cand_001');
+  });
+
+  it('Final polish 1.1: keeps before-side evidence image independent of new draft source and expands price.quotes details', () => {
+    const evUrl = '/images/evidence/synth-ui-car-2026/ev-old-photo.webp';
+    const sub = makeSampleSubmission({
+      carPayload: makeSampleCar({
+        evidenceImages: [
+          {
+            url: evUrl,
+            caption: '实拍白车身前纵梁',
+            category: 'body-structure',
+            source: '群友2026拆车实拍补源',
+          },
+        ],
+      }),
+      evidenceAssets: [
+        {
+          assetId: 'ev_old',
+          carId: 'synth-ui-car-2026',
+          canonicalUrl: evUrl,
+          sha256: 'b'.repeat(64),
+          sizeBytes: 9800,
+          width: 640,
+          height: 480,
+          caption: '实拍白车身前纵梁',
+          category: 'body-structure',
+          sourceNote: '群友2026拆车实拍补源',
+          boundFieldPath: 'hardware.bodyStructure.frontBumperMaterial',
+          previewUrl: '/api/workbench/submissions/sub_0123456789abcdef/evidence/ev_old/preview',
+          createdAt: '2026-12-15T08:00:00Z',
+        },
+      ],
+      diff: {
+        changes: [
+          {
+            code: 'FIELD',
+            target: 'synth-ui-car-2026',
+            path: 'evidenceImages',
+            block: false,
+            before: [
+              {
+                url: evUrl,
+                caption: '实拍白车身前纵梁',
+                category: 'body-structure',
+              },
+            ],
+            after: [
+              {
+                url: evUrl,
+                caption: '实拍白车身前纵梁',
+                category: 'body-structure',
+                source: '群友2026拆车实拍补源',
+              },
+            ],
+          },
+          {
+            code: 'FIELD',
+            target: 'synth-ui-car-2026',
+            path: 'price.quotes',
+            block: false,
+            before: [
+              {
+                date: '2026-12-01',
+                priceText: '17 万',
+                conditions: '置换补贴后',
+                source: '群友实测',
+              },
+            ],
+            after: [
+              {
+                date: '2026-12-01',
+                priceText: '18 万',
+                conditions: '置换补贴后',
+                source: '群友实测',
+              },
+            ],
+          },
+        ],
+        structuralDiffs: [],
+        affectedCars: ['synth-ui-car-2026'],
+        blockingCodes: [],
+        safetyTouchedCars: [],
+        clearedFields: {},
+      },
+    });
+
+    const visible = stripCollapsedDetails(
+      renderToStaticMarkup(
+        createElement(StructuredDiffView, {
+          submission: sub,
+          checkedGroups: {},
+          showVerificationCheckboxes: false,
+        }),
+      ),
+    );
+
+    // Extract <td> cells for the evidenceImages row and verify before lacks the newly added source while after shows it.
+    const tdCells = Array.from(visible.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g), (m) => m[1]);
+    // Two groups: 价格与行情线索 (4 cells) and 图片与溯源证据 (4 cells) -> find cells by content
+    const evBeforeIdx = tdCells.findIndex((c) => c.includes('实拍白车身前纵梁'));
+    expect(evBeforeIdx).toBeGreaterThanOrEqual(0);
+    const evBeforeCell = tdCells[evBeforeIdx];
+    const evAfterCell = tdCells[evBeforeIdx + 1];
+    expect(evBeforeCell).not.toContain('群友2026拆车实拍补源');
+    expect(evAfterCell).toContain('群友2026拆车实拍补源');
+    expect(evBeforeCell).not.toBe(evAfterCell);
+
+    // Verify price.quotes row displays concrete quote details (date, price, conditions, source) instead of "共 1 条明细".
+    const quoteBeforeIdx = tdCells.findIndex((c) => c.includes('17 万'));
+    expect(quoteBeforeIdx).toBeGreaterThanOrEqual(0);
+    const quoteBeforeCell = tdCells[quoteBeforeIdx];
+    const quoteAfterCell = tdCells[quoteBeforeIdx + 1];
+    expect(quoteBeforeCell).toContain('2026-12-01');
+    expect(quoteBeforeCell).toContain('17 万');
+    expect(quoteBeforeCell).toContain('置换补贴后');
+    expect(quoteBeforeCell).toContain('群友实测');
+    expect(quoteAfterCell).toContain('2026-12-01');
+    expect(quoteAfterCell).toContain('18 万');
+    expect(quoteAfterCell).toContain('置换补贴后');
+    expect(quoteAfterCell).toContain('群友实测');
+    expect(visible).not.toContain('共 1 条明细');
+  });
+
+  it('Final polish 1.2: distinguishes baseline drift, snapshot corruption, evidence failure, rule drift, and unknown system blocks in audit timeline', () => {
+    const mkEvt = (seq: number, reason: string) => ({
+      seq,
+      eventId: `evt_stale_${seq}`,
+      submissionId: 'sub_0123456789abcdef',
+      actorId: 'local_reviewer',
+      actorRole: 'admin',
+      action: 'stale_conflict_detected',
+      fromStatus: 'submitted',
+      toStatus: 'stale_conflict',
+      reason,
+      baseCommit: '5059f52'.padEnd(40, '0'),
+      candidateJsonSha256: null,
+      diffSha256: null,
+      riskClass: null,
+      submissionVersion: 2,
+      metadata: {},
+      createdAt: '2026-12-15T09:00:00Z',
+      prevHash: '1'.repeat(64),
+      eventHash: String(seq).repeat(64).slice(0, 64),
+    });
+
+    const eBase = mkEvt(1, 'Active baseCommit moved from 5059f52bcc85 to a1b2c3d4e5f6');
+    const eHead = mkEvt(2, 'Repository HEAD moved from 5059f52bcc85 to f6e5d4c3b2a1');
+    const eCorrupt = mkEvt(3, 'Frozen candidate JSON corrupted');
+    const eEvidence = mkEvt(4, 'Evidence bindings drifted compared to live staged assets');
+    const eRule = mkEvt(5, 'Trusted rule scripts drifted since snapshot freeze');
+    const eUnknown = mkEvt(6, 'Unable to verify current repository HEAD commit');
+
+    expect(formatAuditReasonZh(eBase)).toBe('正式目录基线已更新，需基于最新目录重新核对提交');
+    expect(formatAuditReasonZh(eHead)).toBe('正式目录基线已更新，需基于最新目录重新核对提交');
+    expect(formatAuditReasonZh(eCorrupt)).toBe('冻结候选快照异常损坏，请联系开发者核查');
+    expect(formatAuditReasonZh(eCorrupt)).not.toContain('正式目录基线已更新');
+    expect(formatAuditReasonZh(eEvidence)).toBe('关联证据文件缺失或校验失败，请重新核对上传');
+    expect(formatAuditReasonZh(eRule)).toBe('目录校验规则或发布策略已变更，需重新复核');
+    expect(formatAuditReasonZh(eUnknown)).toBe('系统检测到异常阻断，请展开下方技术详情供开发者核查');
+    expect(formatAuditReasonZh(eUnknown)).not.toContain('正式目录基线已更新');
+
+    const fullHtml = renderToStaticMarkup(
+      createElement(AuditHistoryTimeline, {
+        events: [eBase, eHead, eCorrupt, eEvidence, eRule, eUnknown],
+        verification: null,
+      }),
+    );
+    const visible = stripCollapsedDetails(fullHtml);
+    expect(visible).toContain('正式目录基线已更新，需基于最新目录重新核对提交');
+    expect(visible).toContain('冻结候选快照异常损坏，请联系开发者核查');
+    expect(visible).toContain('关联证据文件缺失或校验失败，请重新核对上传');
+    expect(visible).toContain('目录校验规则或发布策略已变更，需重新复核');
+    expect(visible).toContain('系统检测到异常阻断，请展开下方技术详情供开发者核查');
+    for (const rawTech of ['Active baseCommit moved', 'Repository HEAD moved', '5059f52bcc85', 'Frozen candidate JSON corrupted', 'Unable to verify current repository HEAD commit']) {
+      expect(visible).not.toContain(rawTech);
+      expect(fullHtml).toContain(rawTech);
     }
   });
 });

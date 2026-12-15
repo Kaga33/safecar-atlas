@@ -3050,3 +3050,170 @@ class ProfileGuard(unittest.TestCase):
         }
         old = self.snap([base])
         self.protected(old)
+
+
+class NumericEquivalenceTests(unittest.TestCase):
+    @staticmethod
+    def _synthetic_float_catalog() -> dict:
+        """Self-contained minimal valid catalog with explicit baseline floats (decoupled from src/data/cars.json)."""
+        return {
+            "version": "2.0.0",
+            "updatedAt": "2026-12-08",
+            "disclaimer": "Synthetic numeric equivalence fixture.",
+            "cars": [
+                {
+                    "id": "synth-float-suv-2026",
+                    "brand": "合成品牌",
+                    "model": "浮点基线车",
+                    "code": "SYN-FLT-26",
+                    "imageUrl": None,
+                    "energyType": "hybrid",
+                    "bodyType": "suv",
+                    "dataSourceType": "community-untested",
+                    "verificationStatus": "unverified",
+                    "price": {
+                        "msrpMin": 15.58,
+                        "msrpMax": 18.58,
+                        "referenceOtdMin": 15.9,
+                        "referenceOtdMax": 19.0,
+                        "note": "原始价格说明",
+                    },
+                    "safetyTags": [],
+                    "keywords": ["浮点测试"],
+                    "crashTests": [],
+                    "hardware": {
+                        "airbags": {
+                            "baseCount": 6,
+                            "testedCount": 6,
+                            "curtainStandard": True,
+                            "curtainType": "full",
+                            "knee": False,
+                            "center": False,
+                            "rearSide": False,
+                        },
+                        "seatbelts": {
+                            "front": {"type": "火药预紧限力", "dlt": "unknown"},
+                            "rear": {"type": "火药预紧限力", "dlt": "unknown"},
+                        },
+                        "bodyStructure": {
+                            "highStrengthSteelRatio": 75.0,
+                            "hotFormedSteelRatio": 16.0,
+                            "frontBumperMaterial": "铝合金前防撞梁",
+                        },
+                        "activeSafety": {
+                            "aebStandard": True,
+                            "l2Standard": True,
+                            "blindSpotWarning": True,
+                        },
+                        "batterySafety": {
+                            "chemistry": "磷酸铁锂",
+                            "packProtection": "高强钢护板",
+                        },
+                    },
+                    "groupAdvice": {
+                        "oneLiner": "合成测试样本",
+                        "consensusLevel": "pending-review",
+                        "recommendedTrim": "标准版",
+                        "highlights": [],
+                        "pitfalls": [],
+                    },
+                    "referenceLinks": [],
+                }
+            ],
+        }
+
+    @staticmethod
+    def _snap(catalog: dict) -> dict:
+        raw = (json.dumps(catalog, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        return guard.snapshot({guard.CATALOG: raw}, None)
+
+    def test_finite_float_int_equivalence_produces_zero_diff(self):
+        base_catalog = self._synthetic_float_catalog()
+        old = self._snap(base_catalog)
+        target = base_catalog["cars"][0]
+        cid = target["id"]
+        self.assertIs(type(target["price"]["referenceOtdMax"]), float)
+        self.assertIs(type(target["hardware"]["bodyStructure"]["highStrengthSteelRatio"]), float)
+        self.assertIs(type(target["hardware"]["bodyStructure"]["hotFormedSteelRatio"]), float)
+
+        # Case 1: Only float -> mathematically equal int (simulating browser JSON roundtrip).
+        only_repr = copy.deepcopy(base_catalog)
+        car1 = only_repr["cars"][0]
+        car1["price"]["referenceOtdMax"] = 19
+        car1["hardware"]["bodyStructure"]["highStrengthSteelRatio"] = 75
+        car1["hardware"]["bodyStructure"]["hotFormedSteelRatio"] = 16
+        self.assertEqual(list(guard.fields(target, car1)), [])
+        self.assertEqual(list(guard._walk_struct_diff(target, car1)), [])
+        self.assertTrue(guard._json_values_equal(-0.0, 0))
+        self.assertTrue(guard._json_values_equal(0.0, 0))
+
+        snap1 = self._snap(only_repr)
+        changes1 = guard.compare(old, snap1)
+        self.assertFalse(any(c["block"] for c in changes1), changes1)
+        self.assertEqual([c for c in changes1 if c["code"] != "FORMATTING"], [])
+        self.assertEqual(guard.structural_business_diffs(old, snap1, {}, {}), [])
+
+        # Case 2: Float -> equal int PLUS a real low-risk edit on price.note -> only price.note diff, zero SAFETY!
+        with_edit = copy.deepcopy(only_repr)
+        with_edit["cars"][0]["price"]["note"] = "补充终端优惠说明"
+        snap2 = self._snap(with_edit)
+        changes2 = guard.compare(old, snap2)
+        self.assertEqual(
+            [(c["code"], c["target"], c["path"]) for c in changes2],
+            [("FIELD", cid, "price.note")],
+        )
+        struct2 = guard.structural_business_diffs(old, snap2, {}, {})
+        self.assertEqual(
+            [(d["kind"], d["target"], d["path"]) for d in struct2],
+            [("car_field", cid, ["price", "note"])],
+        )
+
+    def test_strict_type_and_value_distinctions_preserved(self):
+        pairs = [
+            (0, False),
+            (0.0, False),
+            (1, True),
+            (1.0, True),
+            (75, "75"),
+            (75.0, "75"),
+            (75, None),
+            (75.0, None),
+            (75, 75.5),
+            (75.0, 75.5),
+            (75, 76),
+            (75.0, 76),
+            (float("nan"), float("nan")),
+            (float("inf"), float("inf")),
+            (float("-inf"), float("-inf")),
+            (2**53 + 1, float(2**53 + 1)),
+        ]
+        for before, after in pairs:
+            with self.subTest(before=before, after=after):
+                self.assertFalse(guard._json_values_equal(before, after))
+                self.assertEqual(len(list(guard.fields({"v": before}, {"v": after}))), 1)
+                self.assertEqual(len(list(guard._walk_struct_diff({"v": before}, {"v": after}))), 1)
+
+        # Non-finite JSON tokens remain strictly rejected by loads_strict.
+        for bad_json in ('{"x": NaN}', '{"x": Infinity}', '{"x": -Infinity}'):
+            with self.subTest(bad_json=bad_json), self.assertRaises(ValueError):
+                guard.loads_strict(bad_json)
+
+        # Real numeric changes (75.0 -> 75.5 / 76 / None, 19.0 -> 19.5) still emit expected diffs on synthetic fixture.
+        base_catalog = self._synthetic_float_catalog()
+        old = self._snap(base_catalog)
+        cid = base_catalog["cars"][0]["id"]
+        for new_val in (75.5, 76, None):
+            with self.subTest(new_val=new_val):
+                mod = copy.deepcopy(base_catalog)
+                mod["cars"][0]["hardware"]["bodyStructure"]["highStrengthSteelRatio"] = new_val
+                changes = guard.compare(old, self._snap(mod))
+                self.assertIn(
+                    ("SAFETY", cid, "hardware.bodyStructure.highStrengthSteelRatio"),
+                    [(c["code"], c["target"], c["path"]) for c in changes],
+                )
+        mod_price = copy.deepcopy(base_catalog)
+        mod_price["cars"][0]["price"]["referenceOtdMax"] = 19.5
+        self.assertIn(
+            ("FIELD", cid, "price.referenceOtdMax"),
+            [(c["code"], c["target"], c["path"]) for c in guard.compare(old, self._snap(mod_price))],
+        )

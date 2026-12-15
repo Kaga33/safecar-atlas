@@ -87,11 +87,11 @@ export function materializeDraftToCarModel(draft: CarDraftModel): {
 } {
   const missing: string[] = [];
   if (!/^[a-z0-9][a-z0-9-]{1,80}$/.test(draft.id.trim())) {
-    missing.push('请填写唯一合法 kebab-case 车型 ID（小写字母、数字和连字符）');
+    missing.push('请填写唯一的车型编号（仅支持英文小写字母、数字和短横线，如 byd-seal-2025）');
   }
-  if (!draft.brand.trim()) missing.push('请填写品牌（brand 不可留空）');
-  if (!draft.model.trim()) missing.push('请填写车型名称（model 不可留空）');
-  if (!draft.code.trim()) missing.push('请填写工业代号（code 不可留空）');
+  if (!draft.brand.trim()) missing.push('请填写品牌名称（不可留空）');
+  if (!draft.model.trim()) missing.push('请填写车型名称（不可留空）');
+  if (!draft.code.trim()) missing.push('请填写车型代号（不可留空）');
 
   const ab = draft.hardware.airbags;
   if (ab.baseCount === null) missing.push('请根据实证填写最低配气囊数量（不可留空）');
@@ -99,30 +99,30 @@ export function materializeDraftToCarModel(draft: CarDraftModel): {
   if (ab.curtainStandard === null) missing.push('请选择侧气帘是否全系标配');
   if (ab.curtainStandard === true && (ab.curtainType === 'none' || ab.curtainType === 'high-trim-only')) {
     missing.push(
-      '侧气帘全系标配（curtainStandard=true）时，侧气帘形态（curtainType）不能选择 none 或 high-trim-only（可选 full / short / unknown）',
+      '侧气帘已选「全系标配」时，侧气帘形态不能选择「无侧气帘」或「仅高配车型配备」（可选前后贯穿式全覆盖 / 短气帘 / 形态待核实）',
     );
   }
   if (ab.curtainStandard === false && ab.curtainType === 'full') {
-    missing.push('侧气帘非全系标配（curtainStandard=false）时，侧气帘形态（curtainType）不能选择 full');
+    missing.push('侧气帘未全系标配时，侧气帘形态不能选择「前后贯穿式全覆盖」');
   }
   if (ab.curtainType === 'short' && draft.safetyTags.includes('standard-curtain-airbag')) {
-    missing.push('短气帘（curtainType=short）禁止挂 standard-curtain-airbag（贯穿标配侧气帘）标签');
+    missing.push('侧气帘为短气帘时，不能保留「标配侧气帘」标签');
   }
   if (ab.curtainStandard === false && draft.safetyTags.includes('standard-curtain-airbag')) {
-    missing.push('侧气帘非全系标配（curtainStandard=false）时禁止挂 standard-curtain-airbag 标签');
+    missing.push('侧气帘非全系标配时，不能保留「标配侧气帘」标签');
   }
   if (ab.knee === null) missing.push('请选择是否配备膝部气囊');
   if (ab.center === null) missing.push('请选择是否配备前排中央气囊');
   if (ab.rearSide === null) missing.push('请选择是否配备后排侧气囊');
   const act = draft.hardware.activeSafety;
-  if (act.aebStandard === null) missing.push('请选择 AEB 是否全系标配');
-  if (act.l2Standard === null) missing.push('请选择 L2 是否全系标配');
+  if (act.aebStandard === null) missing.push('请选择自动紧急制动（AEB）是否全系标配');
+  if (act.l2Standard === null) missing.push('请选择 L2 组合辅助驾驶是否全系标配');
 
   if (!draft.groupAdvice.oneLiner.trim()) {
-    missing.push('请填写群内一句话总结/避坑提示（groupAdvice.oneLiner 不可留空）');
+    missing.push('请填写一句话总结 / 避坑提示（不可留空）');
   }
   if (!draft.groupAdvice.recommendedTrim.trim()) {
-    missing.push('请填写推荐起买配置版本（groupAdvice.recommendedTrim 不可留空）');
+    missing.push('请填写推荐起买配置版本（不可留空）');
   }
 
   if (missing.length > 0) {
@@ -179,7 +179,7 @@ export function validateReferenceUrlHint(rawUrl: string): string | null {
     return '链接格式无效，请输入完整 https:// 地址';
   }
   if (parsed.protocol !== 'https:') {
-    return '仅允许 https:// 外链，禁止 http:/javascript:/data:/file: 等协议';
+    return '仅支持加密官网链接（https:// 开头），不支持普通网页或本地地址';
   }
   if (parsed.username || parsed.password) {
     return '链接不能包含内嵌账号密码';
@@ -191,10 +191,10 @@ export function validateReferenceUrlHint(rawUrl: string): string | null {
     host.endsWith('.internal') ||
     IP_LITERAL_RE.test(host)
   ) {
-    return '禁止填写真实/回环 IP 或内网主机名';
+    return '禁止填写 IP 地址或内网地址';
   }
   if (parsed.port && parsed.port !== '443') {
-    return '仅允许标准 443 端口 HTTPS 地址';
+    return '仅支持标准网站链接，请勿包含自定义端口号';
   }
   if (parsed.pathname === '' || parsed.pathname === '/') {
     return '请填写具体报告或参数页地址，不能仅填站点首页';
@@ -210,10 +210,10 @@ export function validateReferenceUrlHint(rawUrl: string): string | null {
 export function validateCarDraftHints(car: CarDraftModel, kind: 'edit_car' | 'new_car'): string[] {
   const hints: string[] = [];
   if (!/^[a-z0-9][a-z0-9-]{1,80}$/.test(car.id.trim())) {
-    hints.push('车型 ID 须为唯一合法 kebab-case（小写字母、数字和连字符，2~81 字符）');
+    hints.push('车型编号须为唯一的英文小写短横线格式（如 byd-seal-2025，2~81 位）');
   }
   if (!car.brand.trim() || !car.model.trim() || !car.code.trim()) {
-    hints.push('品牌、车型名称与工业代号均不能为空');
+    hints.push('品牌、车型名称与车型代号均不能为空');
   }
   if (car.price.msrpMin < 0 || car.price.msrpMax < 0) {
     hints.push('指导价不能为负数');
@@ -232,13 +232,13 @@ export function validateCarDraftHints(car: CarDraftModel, kind: 'edit_car' | 'ne
   }
   if (kind === 'new_car') {
     if (car.verificationStatus !== 'unverified') {
-      hints.push('新增车型必须保持 verificationStatus = unverified');
+      hints.push('新增车型的核验状态必须保持为「待核验」');
     }
     if (car.verifiedAt !== undefined) {
-      hints.push('新增车型必须省略 verifiedAt');
+      hints.push('新增车型不能预先填写核验日期');
     }
     if (car.groupAdvice.consensusLevel !== 'pending-review') {
-      hints.push('新增待核验车型 consensusLevel 必须为 pending-review');
+      hints.push('新增待核验车型的共识评级必须保持为「待核验」');
     }
     const { missingFields } = materializeDraftToCarModel(car);
     for (const m of missingFields) {
@@ -246,30 +246,30 @@ export function validateCarDraftHints(car: CarDraftModel, kind: 'edit_car' | 'ne
     }
   }
   if (!car.groupAdvice.oneLiner.trim()) {
-    hints.push('群内一句话总结/避坑提示（groupAdvice.oneLiner）不能为空');
+    hints.push('一句话总结 / 避坑提示不能为空');
   }
   if (!car.groupAdvice.recommendedTrim.trim()) {
-    hints.push('推荐起买配置版本（groupAdvice.recommendedTrim）不能为空');
+    hints.push('推荐起买配置版本不能为空');
   }
   const pushHint = (msg: string) => {
     if (!hints.includes(msg)) hints.push(msg);
   };
   if (car.hardware.airbags.curtainType === 'full' && car.hardware.airbags.curtainStandard === false) {
-    pushHint('侧气帘非全系标配（curtainStandard=false）时，侧气帘形态（curtainType）不能选择 full');
+    pushHint('侧气帘未全系标配时，侧气帘形态不能选择「前后贯穿式全覆盖」');
   }
   if (
     car.hardware.airbags.curtainStandard === true &&
     (car.hardware.airbags.curtainType === 'none' || car.hardware.airbags.curtainType === 'high-trim-only')
   ) {
     pushHint(
-      '侧气帘全系标配（curtainStandard=true）时，侧气帘形态（curtainType）不能选择 none 或 high-trim-only（可选 full / short / unknown）',
+      '侧气帘已选「全系标配」时，侧气帘形态不能选择「无侧气帘」或「仅高配车型配备」（可选前后贯穿式全覆盖 / 短气帘 / 形态待核实）',
     );
   }
   if (car.hardware.airbags.curtainType === 'short' && car.safetyTags.includes('standard-curtain-airbag')) {
-    pushHint('短气帘（curtainType=short）禁止挂 standard-curtain-airbag（贯穿标配侧气帘）标签');
+    pushHint('侧气帘为短气帘时，不能保留「标配侧气帘」标签');
   }
   if (car.hardware.airbags.curtainStandard === false && car.safetyTags.includes('standard-curtain-airbag')) {
-    pushHint('侧气帘非全系标配（curtainStandard=false）时禁止挂 standard-curtain-airbag 标签');
+    pushHint('侧气帘非全系标配时，不能保留「标配侧气帘」标签');
   }
   for (const lk of car.referenceLinks) {
     const err = validateReferenceUrlHint(lk.url);

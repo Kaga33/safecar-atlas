@@ -1,4 +1,5 @@
 import type { WorkbenchAccount, WorkbenchHealth, WorkbenchSessionState } from '../types';
+import { formatActorLabel, formatRoleLabel } from '../zhLabels';
 
 interface SessionBarProps {
   health: WorkbenchHealth | null;
@@ -37,10 +38,10 @@ export function SessionBar({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-base font-bold text-[var(--text-primary)] tracking-tight">
-                车安图鉴 · 协作编辑与人工审核工作台
+                车安图鉴 · 本地资料编辑与审核工作台
               </h1>
-              <span className="font-mono-num text-[12px] px-2 py-0.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
-                PHASE 2A LOCAL MVP
+              <span className="text-[12px] px-2 py-0.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
+                本地模式
               </span>
               <span
                 data-testid="wb-kill-switch-badge"
@@ -54,9 +55,11 @@ export function SessionBar({
               </span>
             </div>
             {health && (
-              <p className="font-mono-num text-[12px] text-[var(--text-muted)] mt-0.5">
-                基线 {health.baseCommit.slice(0, 12)} · v{health.catalogVersion} · 共 {health.carCount} 台（已核验{' '}
-                {health.verifiedCount} 台）· 首版严格口径：仅低风险待核验非安全字段可导出候选包
+              <p
+                title={`技术基线：${health.baseCommit.slice(0, 12)} · v${health.catalogVersion}`}
+                className="text-[12px] text-[var(--text-muted)] mt-0.5"
+              >
+                当前目录共 {health.carCount} 台车型（已核验 {health.verifiedCount} 台）· 首版仅支持待核验车型基础资料导出候选包
               </p>
             )}
           </div>
@@ -66,15 +69,18 @@ export function SessionBar({
           {user ? (
             <>
               <div className="px-2.5 py-1.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-canvas)] text-xs flex items-center gap-2">
-                <span className="font-semibold text-[var(--text-primary)]">{user.displayName}</span>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {user.displayName || formatActorLabel(user.userId)}
+                </span>
                 <span
-                  className={`px-1.5 py-0.5 rounded-[2px] font-mono-num text-[12px] font-semibold ${
+                  data-testid="wb-user-role-badge"
+                  className={`px-1.5 py-0.5 rounded-[2px] text-[12px] font-semibold ${
                     user.role === 'admin'
                       ? 'bg-[#DBEAFE] text-[#1E3A8A]'
                       : 'bg-[#E2E8F0] text-[#334155]'
                   }`}
                 >
-                  {user.role === 'admin' ? '审核员 (admin)' : '贡献者 (contributor)'}
+                  {formatRoleLabel(user.role)}
                 </span>
               </div>
 
@@ -100,7 +106,7 @@ export function SessionBar({
                 >
                   {accounts.map((acc) => (
                     <option key={acc.userId} value={acc.userId}>
-                      切换：{acc.displayName} ({acc.role})
+                      切换：{acc.displayName}（{formatRoleLabel(acc.role)}）
                     </option>
                   ))}
                 </select>
@@ -125,7 +131,7 @@ export function SessionBar({
                   onClick={() => onLogin(acc.userId)}
                   className="min-h-[38px] px-3 rounded-[2px] bg-[var(--accent)] hover:bg-[#1E40AF] text-white text-xs font-medium cursor-pointer disabled:opacity-50"
                 >
-                  登录 {acc.displayName} ({acc.role === 'admin' ? '审核员' : '贡献者'})
+                  登录 {acc.displayName}（{formatRoleLabel(acc.role)}）
                 </button>
               ))}
             </div>
