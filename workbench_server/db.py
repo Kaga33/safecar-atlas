@@ -340,6 +340,52 @@ def init_database(db_path: Path, *, default_enabled: bool, binding: dict[str, st
                 idempotency_response_json TEXT,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS ai_candidate_batches (
+                batch_id TEXT PRIMARY KEY,
+                submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+                car_id TEXT NOT NULL,
+                imported_by TEXT NOT NULL REFERENCES users(user_id),
+                base_commit TEXT NOT NULL,
+                active_base_commit TEXT NOT NULL,
+                model_name TEXT NOT NULL,
+                prompt_version TEXT NOT NULL,
+                adapter_mode TEXT NOT NULL,
+                generated_at TEXT NOT NULL,
+                bundle_sha256 TEXT NOT NULL,
+                item_count INTEGER NOT NULL CHECK (item_count >= 1 AND item_count <= 200),
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_ai_candidate_batches_submission
+                ON ai_candidate_batches(submission_id, created_at DESC, batch_id DESC);
+
+            CREATE TABLE IF NOT EXISTS ai_candidate_items (
+                item_pk TEXT PRIMARY KEY,
+                batch_id TEXT NOT NULL REFERENCES ai_candidate_batches(batch_id) ON DELETE CASCADE,
+                submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+                item_index INTEGER NOT NULL CHECK (item_index >= 0),
+                item_id TEXT NOT NULL,
+                question_id TEXT NOT NULL,
+                target_field_key TEXT NOT NULL,
+                extractability TEXT NOT NULL CHECK (
+                    extractability IN ('text_ok', 'visual_icon_table', 'scan_image_pdf', 'garbled_font_map')
+                ),
+                status TEXT NOT NULL CHECK (
+                    status IN ('ready', 'manual_required', 'manual_visual_required')
+                ),
+                payload_json TEXT NOT NULL,
+                disposition TEXT NOT NULL DEFAULT 'pending_review' CHECK (
+                    disposition IN ('pending_review', 'adopted_to_form', 'ignored', 'manual_filled')
+                ),
+                disposition_note TEXT NOT NULL DEFAULT '',
+                disposed_by TEXT REFERENCES users(user_id),
+                disposed_at TEXT,
+                UNIQUE (batch_id, item_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_ai_candidate_items_batch
+                ON ai_candidate_items(batch_id, item_index ASC);
+            CREATE INDEX IF NOT EXISTS idx_ai_candidate_items_submission
+                ON ai_candidate_items(submission_id, item_pk);
             """
         )
     finally:

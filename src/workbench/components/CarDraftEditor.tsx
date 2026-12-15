@@ -67,6 +67,7 @@ interface CarDraftEditorProps {
   onSubmitForReview: () => void;
   canSubmit: boolean;
   isNewDraft: boolean;
+  lockedFieldKeys?: ReadonlySet<string>;
 }
 
 export function CarDraftEditor({
@@ -84,7 +85,9 @@ export function CarDraftEditor({
   onSubmitForReview,
   canSubmit,
   isNewDraft,
+  lockedFieldKeys,
 }: CarDraftEditorProps) {
+  const isFieldDisabled = (fieldKey: string) => readOnly || Boolean(lockedFieldKeys?.has(fieldKey));
   const [newLinkLabel, setNewLinkLabel] = useState('');
   const [newLinkUrl, setNewLinkUrl] = useState('');
   const [newLinkType, setNewLinkType] = useState<ReferenceLinkType>('official-spec');
@@ -413,7 +416,7 @@ export function CarDraftEditor({
               type="number"
               min={0}
               data-testid="wb-airbags-base-count"
-              disabled={readOnly}
+              disabled={isFieldDisabled('hardware.airbags.baseCount')}
               placeholder="未核实/留空"
               value={car.hardware.airbags.baseCount === null ? '' : car.hardware.airbags.baseCount}
               onChange={(e) => {
@@ -436,7 +439,7 @@ export function CarDraftEditor({
               type="number"
               min={0}
               data-testid="wb-airbags-tested-count"
-              disabled={readOnly}
+              disabled={isFieldDisabled('hardware.airbags.testedCount')}
               placeholder="未核实/留空"
               value={car.hardware.airbags.testedCount === null ? '' : car.hardware.airbags.testedCount}
               onChange={(e) => {
@@ -521,7 +524,7 @@ export function CarDraftEditor({
               <span className="text-[var(--text-secondary)]">{label}</span>
               <select
                 data-testid={`wb-bool-${field}`}
-                disabled={readOnly}
+                disabled={isFieldDisabled(`hardware.airbags.${field}`)}
                 value={formatTriStateBool(val)}
                 onChange={(e) =>
                   onChangeCar({
@@ -550,7 +553,7 @@ export function CarDraftEditor({
               <span className="text-[var(--text-secondary)]">{label}</span>
               <select
                 data-testid={`wb-bool-${field}`}
-                disabled={readOnly}
+                disabled={isFieldDisabled(`hardware.activeSafety.${field}`)}
                 value={formatTriStateBool(val)}
                 onChange={(e) =>
                   onChangeCar({
@@ -578,7 +581,7 @@ export function CarDraftEditor({
             </span>
             <select
               data-testid="wb-curtain-type-select"
-              disabled={readOnly}
+              disabled={isFieldDisabled('hardware.airbags.curtainType')}
               value={car.hardware.airbags.curtainType ?? 'unknown'}
               onChange={(e) =>
                 onChangeCar({

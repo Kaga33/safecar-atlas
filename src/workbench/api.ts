@@ -1,5 +1,9 @@
 import type { CarModel } from '../types/car';
 import type {
+  AiActionableDisposition,
+  AiCandidateImportResponse,
+  AiCandidateItem,
+  AiCandidateListResponse,
   AuditChainVerification,
   EvidenceAssetSummary,
   ExportResult,
@@ -37,6 +41,7 @@ async function requestJson<T>(
   options: {
     method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
     body?: unknown;
+    rawBody?: string;
     csrfToken?: string;
     idempotencyKey?: string;
     signal?: AbortSignal;
@@ -44,7 +49,8 @@ async function requestJson<T>(
 ): Promise<T> {
   const base = getWorkbenchApiBase();
   const headers: Record<string, string> = {};
-  if (options.body !== undefined) {
+  const hasPayload = options.rawBody !== undefined || options.body !== undefined;
+  if (hasPayload) {
     headers['Content-Type'] = 'application/json';
   }
   if (options.csrfToken) {
@@ -58,7 +64,12 @@ async function requestJson<T>(
     credentials: 'include',
     headers,
     signal: options.signal,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    body:
+      options.rawBody !== undefined
+        ? options.rawBody
+        : options.body !== undefined
+          ? JSON.stringify(options.body)
+          : undefined,
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
@@ -288,4 +299,54 @@ export function fetchAuditHistory(
     ? `/api/workbench/submissions/${encodeURIComponent(submissionId)}/audit`
     : '/api/workbench/audit';
   return requestJson(url, { signal });
+}
+
+export function fetchAiCandidates(
+  submissionId: string,
+  signal?: AbortSignal,
+): Promise<AiCandidateListResponse> {
+  return requestJson<AiCandidateListResponse>(
+    `/api/workbench/submissions/${encodeURIComponent(submissionId)}/ai-candidates`,
+    { signal },
+  );
+}
+
+export function importAiCandidates(
+  csrfToken: string,
+  submissionId: string,
+  rawBundleJson: string,
+  signal?: AbortSignal,
+): Promise<AiCandidateImportResponse> {
+  return requestJson<AiCandidateImportResponse>(
+    `/api/workbench/submissions/${encodeURIComponent(submissionId)}/ai-candidates`,
+    {
+      method: 'POST',
+      csrfToken,
+      idempotencyKey: makeIdempotencyKey('ai-import'),
+      signal,
+      rawBody: rawBundleJson,
+    },
+  );
+}
+
+export function disposeAiCandidate(
+  csrfToken: string,
+  submissionId: string,
+  itemPk: string,
+  payload: {
+    disposition: AiActionableDisposition;
+    note?: string;
+  },
+  signal?: AbortSignal,
+): Promise<{ submissionId: string; item: AiCandidateItem }> {
+  return requestJson<{ submissionId: string; item: AiCandidateItem }>(
+    `/api/workbench/submissions/${encodeURIComponent(submissionId)}/ai-candidates/${encodeURIComponent(itemPk)}/dispose`,
+    {
+      method: 'POST',
+      csrfToken,
+      idempotencyKey: makeIdempotencyKey(`ai-dispose-${payload.disposition}`),
+      signal,
+      body: payload,
+    },
+  );
 }

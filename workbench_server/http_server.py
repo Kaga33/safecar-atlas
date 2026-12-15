@@ -14,6 +14,7 @@ import sys
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from .ai_candidates import MAX_BUNDLE_BYTES
 from .auth import session_public_dict
 from .config import WorkbenchConfig, check_no_links_in_path
 from .errors import WorkbenchError
@@ -21,6 +22,7 @@ from .service import WorkbenchService
 
 SUBMISSION_ID_RE = re.compile(r"^sub_[0-9a-f]{16}$")
 ASSET_ID_RE = re.compile(r"^ev_[0-9a-f]{20}$")
+AI_ITEM_PK_RE = re.compile(r"^aii_[0-9a-f]{20}$")
 READ_CHUNK_BYTES = 64 * 1024
 MAX_INT_QUERY_DIGITS = 10
 
@@ -165,6 +167,34 @@ def create_workbench_server(
             if not isinstance(parsed, dict):
                 raise WorkbenchError(400, "INVALID_JSON", "JSON body must be an object")
             return parsed
+
+        def _read_raw_body(self, *, max_bytes: int) -> bytes:
+            raw_len = self.headers.get("Content-Length")
+            if raw_len is None:
+                return b""
+            raw_len_s = raw_len.strip()
+            if not re.fullmatch(r"\d{1,10}", raw_len_s):
+                raise WorkbenchError(400, "INVALID_JSON", "Invalid Content-Length")
+            try:
+                length = int(raw_len_s)
+            except (ValueError, OverflowError):
+                raise WorkbenchError(400, "INVALID_JSON", "Invalid Content-Length") from None
+            if length < 0 or length > max_bytes:
+                raise WorkbenchError(413, "PAYLOAD_TOO_LARGE", "Request payload exceeds limit")
+            if length == 0:
+                return b""
+            chunks: list[bytes] = []
+            remaining = length
+            try:
+                while remaining > 0:
+                    piece = self.rfile.read(min(remaining, READ_CHUNK_BYTES))
+                    if not piece:
+                        raise WorkbenchError(400, "INVALID_JSON", "Unexpected EOF while reading request body")
+                    chunks.append(piece)
+                    remaining -= len(piece)
+            except socket.timeout:
+                raise WorkbenchError(408, "REQUEST_TIMEOUT", "Request body read timed out") from None
+            return b"".join(chunks)
 
         def _require_mutation_guards(self) -> Any:
             service.auth.verify_origin(self.headers.get("Origin"))
@@ -422,6 +452,40 @@ def create_workbench_server(
                     limit = _parse_int_query_param(query, "limit", 200, min_value=1, max_value=500)
                     offset = _parse_int_query_param(query, "offset", 0, min_value=0, max_value=100000)
                     self._send_json(200, service.get_audit_history(sess, submission_id=sub_id, limit=limit, offset=offset))
+                    return
+
+                if len(parts) == 2 and parts[1] == "ai-candidates" and method == "GET":
+                    sess = service.auth.require_session(self._extract_session_id())
+                    self._send_json(200, service.list_ai_candidates(sess, submission_id=sub_id))
+                    return
+
+                if len(parts) == 2 and parts[1] == "ai-candidates" and method == "POST":
+                    sess = self._require_mutation_guards()
+                    raw_body = self._read_raw_body(max_bytes=MAX_BUNDLE_BYTES)
+                    res = service.import_ai_candidates(
+                        sess,
+                        submission_id=sub_id,
+                        raw_bytes=raw_body,
+                        idempotency_key=self.headers.get("Idempotency-Key"),
+                    )
+                    self._send_json(201, res)
+                    return
+
+                if len(parts) == 4 and parts[1] == "ai-candidates" and parts[3] == "dispose" and method == "POST":
+                    item_pk = parts[2]
+                    if not AI_ITEM_PK_RE.fullmatch(item_pk):
+                        raise WorkbenchError(404, "NOT_FOUND", "Invalid AI candidate item ID")
+                    sess = self._require_mutation_guards()
+                    body = self._read_json_body()
+                    res = service.dispose_ai_candidate(
+                        sess,
+                        submission_id=sub_id,
+                        item_pk=item_pk,
+                        disposition=body.get("disposition"),
+                        note=body.get("note", ""),
+                        idempotency_key=self.headers.get("Idempotency-Key"),
+                    )
+                    self._send_json(200, res)
                     return
 
             raise WorkbenchError(404, "NOT_FOUND", f"No route for {method} {path}")
