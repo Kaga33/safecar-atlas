@@ -22,8 +22,10 @@ import {
   createBlankNewCarDraft,
   formatDiffValue,
   formatDiffValueFull,
+  hasConflictingStandardCurtainTag,
   isHighRiskDiffChange,
   materializeDraftToCarModel,
+  removeConflictingStandardCurtainTag,
   validateCarDraftHints,
   validateReferenceUrlHint,
 } from '../formHints';
@@ -753,15 +755,14 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
       await setSel('[data-testid="wb-bool-aebStandard"]', 'true');
       await setSel('[data-testid="wb-bool-l2Standard"]', 'false');
 
-      // Missing groupAdvice.oneLiner & recommendedTrim + curtainStandard=true with curtainType='unknown' -> blocked!
+      // Missing groupAdvice.oneLiner & recommendedTrim only; curtainStandard=true with curtainType='unknown' is NOW allowed!
       const midMat = materializeDraftToCarModel(latestDraft);
       expect(midMat.car).toBeNull();
       expect(midMat.missingFields.some((m) => m.includes('groupAdvice.oneLiner'))).toBe(true);
       expect(midMat.missingFields.some((m) => m.includes('groupAdvice.recommendedTrim'))).toBe(true);
-      expect(midMat.missingFields.some((m) => m.includes('curtainType'))).toBe(true);
+      expect(midMat.missingFields.some((m) => m.includes('curtainType'))).toBe(false);
 
-      // Fill groupAdvice.oneLiner, groupAdvice.recommendedTrim, and select valid curtainType='full'.
-      await setSel('[data-testid="wb-curtain-type-select"]', 'full');
+      // Fill groupAdvice.oneLiner & recommendedTrim while curtainType remains 'unknown' -> succeeds!
       await setInp(
         '[data-testid="wb-advice-oneliner-input"]',
         '通过前端控件填写的待核验车型一句话摘要',
@@ -771,6 +772,40 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
         '待核实推荐起买版本',
       );
 
+      for (const ct of ['unknown', 'short', 'full'] as const) {
+        await setSel('[data-testid="wb-curtain-type-select"]', ct);
+        const okStdMat = materializeDraftToCarModel(latestDraft);
+        expect(okStdMat.missingFields).toEqual([]);
+        expect(okStdMat.car).not.toBeNull();
+        expect(okStdMat.car?.hardware.airbags.curtainStandard).toBe(true);
+        expect(okStdMat.car?.hardware.airbags.curtainType).toBe(ct);
+        expect(validateCarDraftHints(latestDraft, 'new_car')).toEqual([]);
+      }
+
+      // Contradictory curtainStandard=true with curtainType='none' / 'high-trim-only' -> blocked!
+      for (const badCt of ['none', 'high-trim-only'] as const) {
+        await setSel('[data-testid="wb-curtain-type-select"]', badCt);
+        const badStdMat = materializeDraftToCarModel(latestDraft);
+        expect(badStdMat.car).toBeNull();
+        expect(badStdMat.missingFields.some((m) => m.includes('不能选择 none 或 high-trim-only'))).toBe(true);
+        expect(validateCarDraftHints(latestDraft, 'edit_car').some((m) => m.includes('不能选择 none 或 high-trim-only'))).toBe(true);
+      }
+
+      // Short curtain with standard-curtain-airbag tag -> blocked by both materialize and hints!
+      const shortTaggedDraft = structuredClone(latestDraft);
+      shortTaggedDraft.hardware.airbags.curtainStandard = true;
+      shortTaggedDraft.hardware.airbags.curtainType = 'short';
+      shortTaggedDraft.safetyTags = ['standard-curtain-airbag'];
+      expect(materializeDraftToCarModel(shortTaggedDraft).car).toBeNull();
+      expect(
+        materializeDraftToCarModel(shortTaggedDraft).missingFields.some((m) => m.includes('standard-curtain-airbag')),
+      ).toBe(true);
+      expect(
+        validateCarDraftHints(shortTaggedDraft, 'edit_car').some((m) => m.includes('standard-curtain-airbag')),
+      ).toBe(true);
+
+      // Select valid curtainType='full' and verify materialized groupAdvice
+      await setSel('[data-testid="wb-curtain-type-select"]', 'full');
       const fullMat = materializeDraftToCarModel(latestDraft);
       expect(fullMat.missingFields).toEqual([]);
       expect(fullMat.car).not.toBeNull();
@@ -788,8 +823,8 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
       expect(badCombo.car).toBeNull();
       expect(badCombo.missingFields.some((m) => m.includes('不能选择 full'))).toBe(true);
 
-      // Valid non-standard combinations: 'unknown' and 'high-trim-only' both succeed.
-      for (const ct of ['unknown', 'high-trim-only'] as const) {
+      // Valid non-standard combinations: 'unknown', 'high-trim-only', 'short', and 'none' all succeed.
+      for (const ct of ['unknown', 'high-trim-only', 'short', 'none'] as const) {
         await act(async () => {
           setSelectValue(dom.container.querySelector('[data-testid="wb-curtain-type-select"]')!, ct);
         });
@@ -1542,7 +1577,7 @@ describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure
     expect(appliedCount?.nextDraft.hardware.airbags.baseCount).toBe(8);
     expect(baseDraft.hardware.airbags.baseCount).toBe(6); // original untouched
 
-    // Ready curtainStandard=standard -> adopts true and emits curtainType=full linkage hint
+    // Ready curtainStandard=standard -> adopts true and emits gentle curtainType check hint (does NOT force full)
     const curtainItem = makeAiItem({
       targetFieldKey: 'hardware.airbags.curtainStandard',
       target: { fieldKey: 'hardware.airbags.curtainStandard' },
@@ -1552,6 +1587,8 @@ describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure
     const appliedCurtain = applyAiCandidateToDraft(baseDraft, curtainItem);
     expect(appliedCurtain?.nextDraft.hardware.airbags.curtainStandard).toBe(true);
     expect(appliedCurtain?.hint).toContain('curtainType');
+    expect(appliedCurtain?.hint).toContain('完整贯穿 / 短气帘 / 待核实');
+    expect(appliedCurtain?.hint).not.toContain('设为 full');
 
     // Ready availability absent -> adopts false
     const kneeAbsent = makeAiItem({
@@ -2902,6 +2939,293 @@ describe('local one-time token login UI', () => {
       expect(notice!.textContent).toContain('已使用并立即作废');
       expect(dom.container.querySelector('[data-testid="wb-local-token-input"]')!.disabled).toBe(true);
       expect(dom.container.querySelector('[data-testid="wb-local-token-submit-btn"]')!.disabled).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    }
+  });
+});
+
+describe('P1-01: conflicting standard-curtain-airbag tag confirmation flow (manual & AI adoption)', () => {
+  it('blocks saving when manual edit switches a tagged full-curtain car to short/non-standard until user confirms removing only the conflicting tag', async () => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+
+    const taggedCar = makeSampleCar({
+      safetyTags: ['standard-curtain-airbag', 'standard-aeb'],
+    });
+    taggedCar.hardware.airbags.curtainStandard = true;
+    taggedCar.hardware.airbags.curtainType = 'full';
+
+    let latestDraft: CarDraftModel = structuredClone(taggedCar);
+    let saveCalls = 0;
+
+    function Harness() {
+      const [car, setCar] = useState<CarDraftModel>(() => structuredClone(taggedCar));
+      return createElement(CarDraftEditor, {
+        kind: 'edit_car',
+        car,
+        title: '修正气帘形态为短气帘',
+        summaryNote: '依据配置表与实拍复核',
+        readOnly: false,
+        busy: false,
+        isDirty: true,
+        onChangeTitle: () => {},
+        onChangeSummaryNote: () => {},
+        onChangeCar: (next) => {
+          latestDraft = next;
+          setCar(next);
+        },
+        onSaveDraft: () => {
+          saveCalls += 1;
+        },
+        onSubmitForReview: () => {},
+        canSubmit: false,
+        isNewDraft: false,
+      });
+    }
+
+    try {
+      await act(async () => {
+        root.render(createElement(Harness));
+      });
+
+      // Initially valid full-curtain car has no conflict banner
+      expect(hasConflictingStandardCurtainTag(latestDraft)).toBe(false);
+      expect(dom.container.querySelector('[data-testid="wb-curtain-tag-conflict-banner"]')).toBeNull();
+
+      // Switch curtainType to 'short' -> conflict banner appears, tag is NOT silently dropped, save/materialize is blocked
+      await act(async () => {
+        setSelectValue(dom.container.querySelector('[data-testid="wb-curtain-type-select"]')!, 'short');
+      });
+      expect(latestDraft.safetyTags).toEqual(['standard-curtain-airbag', 'standard-aeb']);
+      expect(hasConflictingStandardCurtainTag(latestDraft)).toBe(true);
+      expect(materializeDraftToCarModel(latestDraft).car).toBeNull();
+      expect(
+        materializeDraftToCarModel(latestDraft).missingFields.some((m) => m.includes('standard-curtain-airbag')),
+      ).toBe(true);
+      const banner = dom.container.querySelector('[data-testid="wb-curtain-tag-conflict-banner"]');
+      const removeBtn = dom.container.querySelector('[data-testid="wb-remove-curtain-tag-btn"]');
+      expect(banner).not.toBeNull();
+      expect(removeBtn).not.toBeNull();
+
+      // Click explicit confirmation button -> removes ONLY standard-curtain-airbag in local draft, does NOT auto-save
+      await act(async () => {
+        clickElement(removeBtn!);
+      });
+      expect(saveCalls).toBe(0);
+      expect(latestDraft.safetyTags).toEqual(['standard-aeb']);
+      expect(hasConflictingStandardCurtainTag(latestDraft)).toBe(false);
+      expect(dom.container.querySelector('[data-testid="wb-curtain-tag-conflict-banner"]')).toBeNull();
+      const materialized = materializeDraftToCarModel(latestDraft);
+      expect(materialized.missingFields).toEqual([]);
+      expect(materialized.car?.hardware.airbags.curtainStandard).toBe(true);
+      expect(materialized.car?.hardware.airbags.curtainType).toBe('short');
+      expect(materialized.car?.safetyTags).toEqual(['standard-aeb']);
+
+      // Shared pure helper also catches curtainStandard=false with standard-curtain-airbag
+      const falseTagged = structuredClone(taggedCar);
+      falseTagged.hardware.airbags.curtainStandard = false;
+      falseTagged.hardware.airbags.curtainType = 'high-trim-only';
+      expect(hasConflictingStandardCurtainTag(falseTagged)).toBe(true);
+      const cleaned = removeConflictingStandardCurtainTag(falseTagged);
+      expect(cleaned.safetyTags).toEqual(['standard-aeb']);
+      expect(falseTagged.safetyTags).toEqual(['standard-curtain-airbag', 'standard-aeb']); // pure function
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    }
+  });
+
+  it('surfaces conflict confirmation after AI adoption of curtainType=short without silently dropping tag, then unblocks manual save', async () => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const origFetch = globalThis.fetch;
+
+    const contribA: WorkbenchAccount = {
+      userId: 'contrib_a',
+      displayName: '贡献者 A',
+      role: 'contributor',
+      authProvider: 'demo_local',
+    };
+    const taggedCar = makeSampleCar({
+      safetyTags: ['standard-curtain-airbag', 'standard-aeb'],
+    });
+    taggedCar.hardware.airbags.curtainStandard = true;
+    taggedCar.hardware.airbags.curtainType = 'full';
+
+    let savedDraftCar: CarModel = structuredClone(taggedCar);
+    let draftVersion = 1;
+    let putCalls = 0;
+
+    const draftSub = makeSampleSubmission({
+      id: 'sub_6666666666666666',
+      title: 'AI 核对短气帘冲突测试',
+      authorId: 'contrib_a',
+      participantUserIds: ['contrib_a'],
+      status: 'draft',
+      version: 1,
+      carPayload: structuredClone(taggedCar),
+    });
+
+    const itemShort = makeAiItem({
+      itemPk: 'aii_00000000000000000099',
+      itemId: 'cand_short',
+      questionId: 'q_curtain_type',
+      targetFieldKey: 'hardware.airbags.curtainType',
+      target: { fieldKey: 'hardware.airbags.curtainType' },
+      effectiveResult: { kind: 'shape', value: 'short' },
+      rawResult: { kind: 'shape', value: 'short' },
+      locator: { page: 5, section: '气囊覆盖范围', excerpt: '侧气帘未覆盖前排车窗前部（短气帘）' },
+    });
+
+    // Verify pure helper emits conflict hint and does NOT silently remove the tag
+    const pureApplied = applyAiCandidateToDraft(taggedCar, itemShort);
+    expect(pureApplied?.nextDraft.hardware.airbags.curtainType).toBe('short');
+    expect(pureApplied?.nextDraft.safetyTags).toEqual(['standard-curtain-airbag', 'standard-aeb']);
+    expect(pureApplied?.hint).toContain('standard-curtain-airbag');
+    expect(pureApplied?.hint).toContain('未静默删除');
+
+    let batches: AiCandidateBatch[] = [
+      makeAiBatch([itemShort], {
+        submissionId: draftSub.id,
+        baseCommitMismatch: false,
+      }),
+    ];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/workbench/health')) {
+        return makeJsonResponse(200, {
+          enabled: true,
+          baseCommit: 'e6e0934'.padEnd(40, '0'),
+          catalogVersion: '2.0.0',
+          catalogUpdatedAt: '2026-12-08',
+          carCount: 161,
+          verifiedCount: 14,
+          v1Policy: 'strict-unverified-non-safety-only',
+        });
+      }
+      if (url.endsWith('/api/workbench/session')) {
+        return makeJsonResponse(200, {
+          authenticated: true,
+          user: contribA,
+          csrfToken: 'csrf-p101-token',
+          accounts: [contribA],
+        });
+      }
+      if (url.endsWith('/api/workbench/catalog')) {
+        return makeJsonResponse(200, {
+          baseCommit: 'e6e0934'.padEnd(40, '0'),
+          baseCatalogJsonSha256: 'a'.repeat(64),
+          version: '2.0.0',
+          updatedAt: '2026-12-08',
+          cars: [taggedCar],
+        });
+      }
+      if (url.includes('/api/workbench/submissions?')) {
+        return makeJsonResponse(200, {
+          total: 1,
+          page: 1,
+          pageSize: 20,
+          items: [{ ...draftSub, version: draftVersion, carPayload: structuredClone(savedDraftCar) }],
+        });
+      }
+      if (url.endsWith(`/api/workbench/submissions/${draftSub.id}`) && method === 'GET') {
+        return makeJsonResponse(200, { ...draftSub, version: draftVersion, carPayload: structuredClone(savedDraftCar) });
+      }
+      if (url.endsWith(`/api/workbench/submissions/${draftSub.id}`) && method === 'PUT') {
+        putCalls += 1;
+        const body = JSON.parse(String(init?.body || '{}')) as { carPayload: CarModel };
+        savedDraftCar = body.carPayload;
+        draftVersion += 1;
+        return makeJsonResponse(200, { ...draftSub, version: draftVersion, carPayload: structuredClone(savedDraftCar) });
+      }
+      if (url.endsWith(`/api/workbench/submissions/${draftSub.id}/ai-candidates`) && method === 'GET') {
+        return makeJsonResponse(200, {
+          submissionId: draftSub.id,
+          targetCarId: draftSub.targetCarId,
+          activeBaseCommit: 'e6e0934'.padEnd(40, '0'),
+          baseCommitMismatch: false,
+          batches,
+        });
+      }
+      if (url.endsWith(`/api/workbench/submissions/${draftSub.id}/ai-candidates/${itemShort.itemPk}/dispose`) && method === 'POST') {
+        const updatedItem: AiCandidateItem = {
+          ...itemShort,
+          disposition: 'adopted_to_form',
+          dispositionNote: '',
+          disposedBy: 'contrib_a',
+          disposedAt: '2026-12-15T10:00:00Z',
+        };
+        batches = [
+          makeAiBatch([updatedItem], {
+            submissionId: draftSub.id,
+            baseCommitMismatch: false,
+          }),
+        ];
+        return makeJsonResponse(200, { submissionId: draftSub.id, item: updatedItem });
+      }
+      return makeJsonResponse(404, {});
+    }) as typeof fetch;
+
+    try {
+      await act(async () => {
+        root.render(createElement(WorkbenchApp, { onBackToCatalog: () => {} }));
+      });
+
+      // Select draft submission
+      const rowBtn = dom.container.querySelectorAll('button').find((b) => b.textContent.includes(draftSub.title));
+      expect(rowBtn).toBeDefined();
+      await act(async () => {
+        clickElement(rowBtn!);
+      });
+
+      // Adopt AI short-curtain suggestion -> tag NOT silently removed, conflict banners appear in both panels
+      const adoptBtn = dom.container.querySelector('[data-testid="wb-ai-adopt-cand_short"]');
+      expect(adoptBtn).not.toBeNull();
+      await act(async () => {
+        clickElement(adoptBtn!);
+      });
+
+      expect(putCalls).toBe(0);
+      expect(dom.container.querySelector('[data-testid="wb-ai-curtain-tag-conflict-banner"]')).not.toBeNull();
+      expect(dom.container.querySelector('[data-testid="wb-curtain-tag-conflict-banner"]')).not.toBeNull();
+
+      // Attempting to save BEFORE confirming tag removal is blocked on client
+      const saveBtn = dom.container.querySelector('[data-testid="wb-save-draft-btn"]');
+      expect(saveBtn).not.toBeNull();
+      await act(async () => {
+        clickElement(saveBtn!);
+      });
+      expect(putCalls).toBe(0);
+
+      // Confirm removal inside AI panel -> clears conflict locally (still no auto-save)
+      const aiRemoveBtn = dom.container.querySelector('[data-testid="wb-ai-remove-curtain-tag-btn"]');
+      expect(aiRemoveBtn).not.toBeNull();
+      await act(async () => {
+        clickElement(aiRemoveBtn!);
+      });
+      expect(putCalls).toBe(0);
+      expect(dom.container.querySelector('[data-testid="wb-ai-curtain-tag-conflict-banner"]')).toBeNull();
+      expect(dom.container.querySelector('[data-testid="wb-curtain-tag-conflict-banner"]')).toBeNull();
+
+      // Now manual save succeeds with curtainType='short' and only 'standard-aeb' preserved
+      await act(async () => {
+        clickElement(dom.container.querySelector('[data-testid="wb-save-draft-btn"]')!);
+      });
+      expect(putCalls).toBe(1);
+      expect(savedDraftCar.hardware.airbags.curtainStandard).toBe(true);
+      expect(savedDraftCar.hardware.airbags.curtainType).toBe('short');
+      expect(savedDraftCar.safetyTags).toEqual(['standard-aeb']);
     } finally {
       globalThis.fetch = origFetch;
       await act(async () => {

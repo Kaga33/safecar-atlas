@@ -39,7 +39,9 @@ import { StructuredDiffView } from './components/StructuredDiffView';
 import {
   classifyDiffGroup,
   createBlankNewCarDraft,
+  hasConflictingStandardCurtainTag,
   materializeDraftToCarModel,
+  removeConflictingStandardCurtainTag,
 } from './formHints';
 import {
   resetStateOnSessionChange,
@@ -1408,6 +1410,12 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                             onImport={handleImportAiCandidates}
                             onAdoptToForm={handleAdoptAiCandidateToForm}
                             onDispose={handleDisposeAiCandidate}
+                            hasConflictingCurtainTag={hasConflictingStandardCurtainTag(draftCar)}
+                            onRemoveConflictingCurtainTag={() => {
+                              replaceDraftCar(removeConflictingStandardCurtainTag(draftCar));
+                              setIsDirty(true);
+                              setBannerInfo('已从本地草稿移除冲突的 standard-curtain-airbag 标签，请核对后手动保存草稿');
+                            }}
                           />
                         </div>
                       </div>

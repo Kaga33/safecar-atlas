@@ -196,7 +196,7 @@ jobs:
 
       - name: Run offline parser and WebP tests in isolated venv
         env:
-          SCRIPTS_MIN_TESTS: '304'
+          SCRIPTS_MIN_TESTS: '308'
         run: |
           python -I -B -X utf8 -m venv "$RUNNER_TEMP/test-venv"
           "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 -m pip install \

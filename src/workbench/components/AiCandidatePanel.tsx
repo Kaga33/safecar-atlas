@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { hasConflictingStandardCurtainTag } from '../formHints';
 import type {
   AiCandidateBatch,
   AiCandidateDisposition,
@@ -128,9 +129,15 @@ export function applyAiCandidateToDraft(
   if (fieldKey === 'hardware.airbags.curtainStandard' && eff.kind === 'availability') {
     const val = eff.value === 'standard';
     nextDraft.hardware.airbags.curtainStandard = val;
+    if (hasConflictingStandardCurtainTag(nextDraft)) {
+      return {
+        nextDraft,
+        hint: '已填入侧气帘标配设置，但草稿仍保留冲突的旧标签 standard-curtain-airbag（未静默删除），请点击「确认移除冲突的贯穿标配标签」后再保存草稿。',
+      };
+    }
     const hint =
       val && nextDraft.hardware.airbags.curtainType !== 'full'
-        ? '已采纳侧气帘全系标配（true）到表单，请同步确认并将「侧气帘形态（curtainType）」设为 full。'
+        ? '已填入全系标配侧气帘（true），可按原件核对侧气帘形态（curtainType：完整贯穿 / 短气帘 / 待核实）。'
         : undefined;
     return { nextDraft, hint };
   }
@@ -160,6 +167,12 @@ export function applyAiCandidateToDraft(
     (eff.value === 'full' || eff.value === 'short')
   ) {
     nextDraft.hardware.airbags.curtainType = eff.value;
+    if (hasConflictingStandardCurtainTag(nextDraft)) {
+      return {
+        nextDraft,
+        hint: '已填入短气帘（short），但草稿仍保留冲突的旧标签 standard-curtain-airbag（未静默删除），请点击「确认移除冲突的贯穿标配标签」后再保存草稿。',
+      };
+    }
     return { nextDraft };
   }
   return null;
@@ -201,6 +214,8 @@ interface AiCandidatePanelProps {
     disposition: 'ignored' | 'manual_filled',
     note: string,
   ) => Promise<void>;
+  hasConflictingCurtainTag?: boolean;
+  onRemoveConflictingCurtainTag?: () => void;
 }
 
 export function AiCandidatePanel({
@@ -215,6 +230,8 @@ export function AiCandidatePanel({
   onImport,
   onAdoptToForm,
   onDispose,
+  hasConflictingCurtainTag = false,
+  onRemoveConflictingCurtainTag,
 }: AiCandidatePanelProps) {
   const [pasteJson, setPasteJson] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -385,6 +402,29 @@ export function AiCandidatePanel({
           className="p-2.5 rounded-[2px] bg-[#FEF2F2] border border-[#FCA5A5] text-xs text-[#7F1D1D] font-medium"
         >
           {localError || serverError}
+        </div>
+      )}
+
+      {hasConflictingCurtainTag && (
+        <div
+          data-testid="wb-ai-curtain-tag-conflict-banner"
+          role="alert"
+          className="p-2.5 rounded-[2px] bg-[#FEF2F2] border border-[#FCA5A5] text-xs text-[#7F1D1D] space-y-2"
+        >
+          <p className="font-medium leading-relaxed">
+            标签冲突提示：草稿当前包含旧标签「标配侧气帘（standard-curtain-airbag）」，与短气帘或非全系标配设置冲突（采纳不会静默删除旧标签），请确认移除后再保存。
+          </p>
+          {editable && onRemoveConflictingCurtainTag && (
+            <button
+              type="button"
+              disabled={busy}
+              data-testid="wb-ai-remove-curtain-tag-btn"
+              onClick={onRemoveConflictingCurtainTag}
+              className="min-h-[32px] px-3 rounded-[2px] bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              确认移除冲突的贯穿标配标签（仅更新本地草稿）
+            </button>
+          )}
         </div>
       )}
 
@@ -631,7 +671,7 @@ export function AiCandidatePanel({
                           data-testid={`wb-ai-curtain-hint-${item.itemId}`}
                           className="p-2 rounded-[2px] bg-[#F0FDF4] border border-[#BBF7D0] text-xs text-[#166534]"
                         >
-                          联动提示：采纳「标配侧气帘 = true」后，请同步核对并将「侧气帘形态（curtainType）」设为 full。
+                          提示：采纳「标配侧气帘 = true」后，可按原件核对侧气帘形态（curtainType：完整贯穿 / 短气帘 / 待核实）；两者独立，无需强制设为 full。
                         </div>
                       )}
 

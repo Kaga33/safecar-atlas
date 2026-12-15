@@ -247,15 +247,24 @@ function legacyCompatible(car: CarModel, field: SafetyHardwareKey, result: Safet
   const old: Record<string, unknown> = { ...airbags, ...activeSafety };
   const key = field.split('.')[2];
   const tag = tags[field];
-  if (tag && car.safetyTags.includes(tag)) check(['standard', 'full'].includes(result.value));
+  if (tag && car.safetyTags.includes(tag)) {
+    check(result.value === (key === 'curtainType' ? 'full' : 'standard'));
+  }
   if (result.kind === 'count' && result.value === 'known') check(old[key] === result.count);
-  if (result.kind === 'shape') check((old[key] === undefined || old[key] === result.value) &&
-    airbags.curtainStandard === (result.value === 'full'));
+  if (result.kind === 'shape') {
+    check(old[key] === undefined || old[key] === 'unknown' || old[key] === result.value);
+    if (result.value === 'full') check(airbags.curtainStandard === true);
+    else check(typeof airbags.curtainStandard === 'boolean');
+  }
   if (result.kind === 'availability') {
     check(old[key] === (result.value === 'standard'));
     if (key === 'curtainStandard' && airbags.curtainType !== undefined) {
-      check((result.value === 'standard' ? ['full'] : result.value === 'absent' ? ['none'] :
-        ['short', 'high-trim-only']).includes(airbags.curtainType));
+      if (airbags.curtainType === 'short' && car.safetyTags.includes('standard-curtain-airbag')) {
+        check(false);
+      }
+      check((result.value === 'standard' ? ['full', 'short', 'unknown']
+        : result.value === 'absent' ? ['none', 'unknown']
+        : ['short', 'high-trim-only', 'unknown']).includes(airbags.curtainType));
     }
   }
 }
@@ -342,7 +351,7 @@ function validate(car: CarModel, p: SafetyProfileV1) {
           [fieldKey, other.target.fieldKey].every(f => f.startsWith('hardware.airbags.curtain'))) {
         const pair = [c.result.value, other.result.value];
         check((!pair.includes('absent') || pair.includes('unknown')) &&
-          !(pair.includes('short') && pair.includes('standard')));
+          !(pair.includes('partial') && pair.includes('full')));
       }
     }
     claims.push(c);
@@ -417,8 +426,16 @@ export function reportUncertain(car: CarModel, test: CrashTestRecord) {
 }
 
 export function effectiveSafetyTags(car: CarModel) {
-  if (!Object.hasOwn(car, 'safetyProfile')) return car.safetyTags;
-  return car.safetyTags.filter(tag => {
+  const curtainConflict =
+    !car.hardware.airbags.curtainStandard ||
+    car.hardware.airbags.curtainType === 'short' ||
+    car.hardware.airbags.curtainType === 'none' ||
+    car.hardware.airbags.curtainType === 'high-trim-only';
+  const baseTags = curtainConflict
+    ? car.safetyTags.filter(tag => tag !== 'standard-curtain-airbag')
+    : car.safetyTags;
+  if (!Object.hasOwn(car, 'safetyProfile')) return baseTags;
+  return baseTags.filter(tag => {
     if (tag === 'safety-parity') return !resolveFieldEvidence(car, 'hardware.airbags.testedCount') &&
       resolveFieldEvidence(car, 'hardware.airbags.baseCount')?.state !== 'unknown';
     if (tag.startsWith('ciasi-')) return !car.crashTests.some(t => t.agency === 'C-IASI' && reportUncertain(car, t));

@@ -2756,6 +2756,8 @@ class WorkbenchE2ETests(unittest.TestCase):
 
         valid_combos = [
             ("synth-fe-full-2027", True, "full"),
+            ("synth-fe-std-unknown-2027", True, "unknown"),
+            ("synth-fe-std-short-2027", True, "short"),
             ("synth-fe-unknown-2027", False, "unknown"),
             ("synth-fe-hightrim-2027", False, "high-trim-only"),
         ]
@@ -2774,30 +2776,38 @@ class WorkbenchE2ETests(unittest.TestCase):
             )
             self.assertEqual(approved["riskClass"], "v1_paused")
 
-        # Inconsistent curtainStandard=True + curtainType='unknown' MUST fail validate_cars.py -> validation_failed!
-        bad_payload = build_new_unverified_car_payload("synth-fe-badcurtain-2027")
-        bad_payload["hardware"]["airbags"]["curtainStandard"] = True
-        bad_payload["hardware"]["airbags"]["curtainType"] = "unknown"
-        st_c, created, _ = contrib.json(
-            "POST", "/api/workbench/submissions",
-            json_body={
-                "kind": "new_car",
-                "targetCarId": bad_payload["id"],
-                "title": "bad curtain combo",
-                "summaryNote": "n",
-                "carPayload": bad_payload,
-            },
-            idempotency_key="r202-bad-c",
-        )
-        self.assertEqual(st_c, 201, created)
-        st_s, sub, _ = contrib.json(
-            "POST", f"/api/workbench/submissions/{created['id']}/submit",
-            json_body={"expectedVersion": created["version"]},
-            idempotency_key="r202-bad-s",
-        )
-        self.assertEqual(st_s, 200)
-        self.assertEqual(sub["status"], "validation_failed")
-        self.assertTrue(any("curtainType" in e for e in sub["validationErrors"]), sub["validationErrors"])
+        # Contradictory combinations MUST fail validate_cars.py -> validation_failed!
+        bad_combos = [
+            ("synth-fe-badnone-2027", True, "none", []),
+            ("synth-fe-badhightrim-2027", True, "high-trim-only", []),
+            ("synth-fe-badfull-2027", False, "full", []),
+            ("synth-fe-badshorttag-2027", True, "short", ["standard-curtain-airbag"]),
+        ]
+        for idx, (car_id, curtain_std, curtain_type, tags) in enumerate(bad_combos):
+            bad_payload = build_new_unverified_car_payload(car_id)
+            bad_payload["hardware"]["airbags"]["curtainStandard"] = curtain_std
+            bad_payload["hardware"]["airbags"]["curtainType"] = curtain_type
+            bad_payload["safetyTags"] = tags
+            st_c, created, _ = contrib.json(
+                "POST", "/api/workbench/submissions",
+                json_body={
+                    "kind": "new_car",
+                    "targetCarId": bad_payload["id"],
+                    "title": f"bad curtain combo {idx}",
+                    "summaryNote": "n",
+                    "carPayload": bad_payload,
+                },
+                idempotency_key=f"r202-bad-c-{idx}",
+            )
+            self.assertEqual(st_c, 201, created)
+            st_s, sub, _ = contrib.json(
+                "POST", f"/api/workbench/submissions/{created['id']}/submit",
+                json_body={"expectedVersion": created["version"]},
+                idempotency_key=f"r202-bad-s-{idx}",
+            )
+            self.assertEqual(st_s, 200)
+            self.assertEqual(sub["status"], "validation_failed")
+            self.assertTrue(any("curtainType" in e for e in sub["validationErrors"]), sub["validationErrors"])
 
 
     def _export_request(self, tag: str, car: str = "synth-unverified-sedan-2026") -> dict:

@@ -3022,3 +3022,31 @@ class ProfileGuard(unittest.TestCase):
                 with patch.dict(self.p["sources"]["s-a"]["locator"], {"excerpt": text}), \
                         self.assertRaisesRegex(ValueError, "PROFILE_PROTECTED_CHANGE"):
                     self.snap()
+
+    def test_decoupled_curtain_standard_and_type_guarded(self):
+        base = copy.deepcopy(self.car)
+        del base["safetyProfile"]
+        base["hardware"]["airbags"]["curtainStandard"] = True
+        for shape in (None, "full", "short", "unknown"):
+            car = copy.deepcopy(base)
+            if shape is None:
+                car["hardware"]["airbags"].pop("curtainType", None)
+            else:
+                car["hardware"]["airbags"]["curtainType"] = shape
+            snap = self.snap([car])
+            self.assertIn("test-car", snap["cars"])
+
+        # safetyProfile with decoupled standard + short claims is structurally valid and still protected
+        self.car["hardware"]["airbags"]["curtainStandard"] = True
+        self.car["hardware"]["airbags"]["curtainType"] = "short"
+        self.p["claims"]["c-a"]["target"]["fieldKey"] = "hardware.airbags.curtainStandard"
+        self.p["claims"]["c-a"]["result"] = {"kind": "availability", "value": "standard"}
+        self.p["claims"]["c-b"] = {
+            "target": {"fieldKey": "hardware.airbags.curtainType"},
+            "appliesTo": {"versionId": "v-1", "scope": {"kind": "all"}},
+            "sourceIds": ["s-a"],
+            "review": {"status": "pending"},
+            "result": {"kind": "shape", "value": "short"},
+        }
+        old = self.snap([base])
+        self.protected(old)

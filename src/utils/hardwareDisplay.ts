@@ -1,5 +1,12 @@
-import { resolveFieldEvidence } from './fieldEvidence';
-import type { SafetyHardwareKey, CarModel, DltStatus, PriceInfo, SafetyTagId } from '../types/car';
+import { resolveFieldEvidence, type FieldEvidence } from './fieldEvidence';
+import type {
+  CarModel,
+  DltStatus,
+  PriceInfo,
+  SafetyClaimScope,
+  SafetyHardwareKey,
+  SafetyTagId,
+} from '../types/car';
 
 export type Evidence =
   | { state: 'present'; scope: 'standard' | 'partial' | 'short' | 'row'; reason: string }
@@ -37,18 +44,54 @@ export function hardwareKey(field: HardwareField): SafetyHardwareKey {
     ? `hardware.activeSafety.${field}` : `hardware.airbags.${field}`;
 }
 
+function coversScope(outer: SafetyClaimScope, inner: SafetyClaimScope): boolean {
+  if (outer.kind === 'all') return true;
+  if (outer.kind !== inner.kind) return false;
+  if (outer.kind === 'package' && inner.kind === 'package' && outer.packageId !== inner.packageId) {
+    return false;
+  }
+  if (!('trimIds' in outer) || !('trimIds' in inner)) return false;
+  return inner.trimIds.every(t => outer.trimIds.includes(t));
+}
+
+function shapeScopeMatches(shape: FieldEvidence, availability: FieldEvidence | null): boolean {
+  if (shape.state !== 'short' || shape.entries.length === 0) return false;
+  if (shape.entries.some(e => e.claim.appliesTo.scope.kind === 'all')) return true;
+  if (!availability || availability.state !== 'partial' || availability.entries.length === 0) return false;
+  return availability.entries.every(avail =>
+    shape.entries.some(sh =>
+      sh.claim.appliesTo.versionId === avail.claim.appliesTo.versionId &&
+      coversScope(sh.claim.appliesTo.scope, avail.claim.appliesTo.scope),
+    ),
+  );
+}
+
 export function hardwareEvidence(car: CarModel, field: HardwareField): Evidence {
   const old = legacyEvidence(car, field);
   const evidence = resolveFieldEvidence(car, hardwareKey(field));
-  const shape = field === 'curtainStandard' && resolveFieldEvidence(car, 'hardware.airbags.curtainType');
-  if (shape && shape.state === 'unknown') return unknown(shape.reason);
+  const shape = field === 'curtainStandard' ? resolveFieldEvidence(car, 'hardware.airbags.curtainType') : null;
+  if (shape && shape.state === 'unknown') {
+    if (old.state === 'unknown' && old.reason.includes('短气帘与贯穿标配标签冲突')) return old;
+    return unknown(shape.reason);
+  }
+  if (field === 'curtainStandard' && shape && shapeScopeMatches(shape, evidence)) {
+    if (evidence && evidence.state === 'unknown') return unknown(evidence.reason);
+    if (car.safetyTags.includes('standard-curtain-airbag')) {
+      return unknown('短气帘与贯穿标配标签冲突，见原注');
+    }
+    if (evidence?.state === 'standard') {
+      return { state: 'present', scope: 'short', reason: '全系标配 · 短气帘（非完整贯穿）' };
+    }
+    if (old.state === 'present' && old.scope === 'short') return old;
+    return { state: 'present', scope: 'short', reason: '短气帘 · 非完整贯穿' };
+  }
   if (!evidence) return old;
   if (evidence.state === 'unknown') return unknown(evidence.reason);
   // Only details expose new conclusions. Summary badges can only retain or
   // weaken an existing assertion, never promote a boolean.
   if (old.state === 'absent' && evidence.state === 'absent') return old;
   if (old.state === 'present' && (old.scope === evidence.state ||
-      (old.scope === 'short' && evidence.state === 'partial'))) return old;
+      (old.scope === 'short' && (evidence.state === 'partial' || evidence.state === 'standard')))) return old;
   return unknown('具体配置范围见字段证据');
 }
 
@@ -61,14 +104,24 @@ function legacyEvidence(car: CarModel, field: HardwareField): Evidence {
 
   if (field === 'curtainStandard') {
     const shape = airbags.curtainType;
-    if ((shape && (shape === 'full') !== value) || (tagged && !value)) {
-      return unknown('形态与标配记录冲突，覆盖待核实');
+    if (value) {
+      if (shape === 'none' || shape === 'high-trim-only') {
+        return unknown('形态与标配记录冲突，覆盖待核实');
+      }
+      if (shape === 'short') {
+        if (tagged) return unknown('短气帘与贯穿标配标签冲突，见原注');
+        return { state: 'present', scope: 'short', reason: '全系标配 · 短气帘（非完整贯穿）' };
+      }
+    } else {
+      if (shape === 'full' || tagged) {
+        return unknown('形态与标配记录冲突，覆盖待核实');
+      }
+      if (shape === 'short') return { state: 'present', scope: 'short', reason: '短气帘 · 非完整贯穿' };
+      if (shape === 'none') return { state: 'absent', reason: '档案明确记录无侧气帘' };
+      if (shape === 'high-trim-only') return { state: 'present', scope: 'partial', reason: '仅高配' };
+      // 两个数量的差值不能确定缺少的是哪一种气囊。
+      return unknown('覆盖待核实');
     }
-    if (shape === 'short') return { state: 'present', scope: 'short', reason: '短气帘 · 非完整贯穿' };
-    if (shape === 'none') return { state: 'absent', reason: '档案明确记录无侧气帘' };
-    if (shape === 'high-trim-only') return { state: 'present', scope: 'partial', reason: '仅高配' };
-    // 两个数量的差值不能确定缺少的是哪一种气囊。
-    if (!value) return unknown('覆盖待核实');
   }
   if (value === undefined) return unknown('未记录');
   if (!value) return unknown(tagged ? '标配标签与记录冲突，见原注' : '见原注');
@@ -76,7 +129,7 @@ function legacyEvidence(car: CarModel, field: HardwareField): Evidence {
     return { state: 'present', scope: 'standard', reason: '按档案标配 · 已核验档案与标配标签' };
   }
   return unknown(field === 'curtainStandard'
-    ? '贯穿气帘有记录 · 范围待核实' : '有记录 · 范围待核实');
+    ? '侧气帘有记录 · 覆盖待核实' : '有记录 · 范围待核实');
 }
 
 export function dltEvidence(status: DltStatus): Evidence {

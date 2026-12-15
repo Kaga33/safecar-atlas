@@ -263,3 +263,230 @@ class ProfileContract(unittest.TestCase):
         self.checked("absent")
         self.car["hardware"]["airbags"]["center"] = False
         self.reject()
+
+    def test_curtain_standard_and_type_decoupled_profile(self):
+        self.checked("standard")
+        self.claim["target"]["fieldKey"] = "hardware.airbags.curtainStandard"
+        self.car["hardware"]["airbags"]["curtainStandard"] = True
+
+        # curtainStandard=standard allows full / short / unknown / omitted
+        for shape in (None, "full", "short", "unknown"):
+            with self.subTest(standard_shape=shape):
+                airbags = dict(self.car["hardware"]["airbags"])
+                if shape is None:
+                    airbags.pop("curtainType", None)
+                else:
+                    airbags["curtainType"] = shape
+                with patch.dict(self.car["hardware"], {"airbags": airbags}):
+                    self.valid()
+
+        # curtainStandard=standard rejects contradictory none / high-trim-only
+        self.invalid_values(self.car["hardware"]["airbags"], "curtainType", ["none", "high-trim-only"])
+
+        # standard-curtain-airbag tag is allowed for full/unknown/omitted, forbidden for short
+        for shape in (None, "full", "unknown"):
+            airbags = dict(self.car["hardware"]["airbags"])
+            if shape is None:
+                airbags.pop("curtainType", None)
+            else:
+                airbags["curtainType"] = shape
+            with patch.dict(self.car, {"safetyTags": ["standard-curtain-airbag"]}), \
+                    patch.dict(self.car["hardware"], {"airbags": airbags}):
+                self.valid()
+        with patch.dict(self.car, {"safetyTags": ["standard-curtain-airbag"]}), \
+                patch.dict(self.car["hardware"]["airbags"], {"curtainType": "short"}):
+            self.reject()
+
+        # curtainStandard=absent allows none / unknown / omitted; rejects full / short / high-trim-only
+        self.checked("absent")
+        self.car["hardware"]["airbags"]["curtainStandard"] = False
+        for shape in (None, "none", "unknown"):
+            airbags = dict(self.car["hardware"]["airbags"])
+            if shape is None:
+                airbags.pop("curtainType", None)
+            else:
+                airbags["curtainType"] = shape
+            with patch.dict(self.car["hardware"], {"airbags": airbags}):
+                self.valid()
+        self.invalid_values(self.car["hardware"]["airbags"], "curtainType", ["full", "short", "high-trim-only"])
+
+        # curtainStandard=partial allows short / high-trim-only / unknown / omitted; rejects full / none
+        self.checked("partial")
+        self.claim["result"]["mode"] = "high_trim"
+        self.claim["appliesTo"]["scope"] = {"kind": "mid_high", "trimIds": ["t-b"]}
+        for shape in (None, "short", "high-trim-only", "unknown"):
+            airbags = dict(self.car["hardware"]["airbags"])
+            if shape is None:
+                airbags.pop("curtainType", None)
+            else:
+                airbags["curtainType"] = shape
+            with patch.dict(self.car["hardware"], {"airbags": airbags}):
+                self.valid()
+        self.invalid_values(self.car["hardware"]["airbags"], "curtainType", ["full", "none"])
+
+        # curtainType=short allows both curtainStandard=True and curtainStandard=False (without tag)
+        self.claim["appliesTo"]["scope"] = {"kind": "all"}
+        self.claim["target"]["fieldKey"] = "hardware.airbags.curtainType"
+        self.claim["result"] = {"kind": "shape", "value": "short"}
+        for std in (True, False):
+            for legacy_shape in (None, "unknown", "short"):
+                airbags = dict(self.car["hardware"]["airbags"], curtainStandard=std)
+                if legacy_shape is None:
+                    airbags.pop("curtainType", None)
+                else:
+                    airbags["curtainType"] = legacy_shape
+                with patch.dict(self.car["hardware"], {"airbags": airbags}):
+                    self.valid()
+            with patch.dict(self.car, {"safetyTags": ["standard-curtain-airbag"]}), \
+                    patch.dict(self.car["hardware"]["airbags"], {"curtainStandard": std, "curtainType": "short"}):
+                self.reject()
+        with patch.dict(self.car["hardware"]["airbags"], {"curtainStandard": True}):
+            self.invalid_values(self.car["hardware"]["airbags"], "curtainType", ["full", "none", "high-trim-only"])
+
+        # curtainType=full requires curtainStandard=True
+        self.claim["result"] = {"kind": "shape", "value": "full"}
+        with patch.dict(self.car["hardware"]["airbags"], {"curtainStandard": True, "curtainType": "full"}):
+            self.valid()
+        with patch.dict(self.car["hardware"]["airbags"], {"curtainStandard": False, "curtainType": "full"}):
+            self.reject()
+
+        # Overlapping (curtainStandard, curtainType) claims:
+        # (standard, short) and (standard, full) PASS; (partial, full) and (absent, short/full) FAIL.
+        self.car["hardware"]["airbags"]["curtainStandard"] = True
+        self.car["hardware"]["airbags"]["curtainType"] = "short"
+        self.claim["target"]["fieldKey"] = "hardware.airbags.curtainStandard"
+        self.claim["result"] = {"kind": "availability", "value": "standard"}
+        self.p["claims"]["c-shape"] = {
+            "target": {"fieldKey": "hardware.airbags.curtainType"},
+            "appliesTo": {"versionId": "v-1", "scope": {"kind": "all"}},
+            "sourceIds": ["s-a"],
+            "review": {"status": "checked", "checkedAt": "2024-02-29"},
+            "result": {"kind": "shape", "value": "short"},
+        }
+        self.valid()
+        with patch.dict(self.car, {"safetyTags": ["standard-curtain-airbag"]}):
+            self.reject()
+
+        self.car["hardware"]["airbags"]["curtainStandard"] = False
+        self.car["hardware"]["airbags"]["curtainType"] = "short"
+        self.claim["result"] = {"kind": "availability", "value": "partial", "mode": "high_trim"}
+        self.claim["appliesTo"]["scope"] = {"kind": "mid_high", "trimIds": ["t-b"]}
+        self.valid()
+        self.p["claims"]["c-shape"]["result"] = {"kind": "shape", "value": "full"}
+        self.reject()
+        self.claim["result"] = {"kind": "availability", "value": "absent"}
+        self.claim["appliesTo"]["scope"] = {"kind": "all"}
+        self.p["claims"]["c-shape"]["result"] = {"kind": "shape", "value": "short"}
+        self.reject()
+
+
+class CurtainGroup3Semantics(unittest.TestCase):
+    def _base_car(self, *, curtain_std: bool, curtain_type: str | None = None,
+                  tags: list[str] | None = None, verified: bool = False) -> dict:
+        airbags: dict = {
+            "baseCount": 6,
+            "testedCount": 6,
+            "curtainStandard": curtain_std,
+            "knee": False,
+            "center": False,
+            "rearSide": False,
+        }
+        if curtain_type is not None:
+            airbags["curtainType"] = curtain_type
+        car: dict = {
+            "id": "synth-curtain-2027",
+            "brand": "合成品牌",
+            "model": "合成车型",
+            "code": "SYN-01",
+            "imageUrl": None,
+            "energyType": "ev",
+            "bodyType": "sedan",
+            "dataSourceType": "community-untested",
+            "verificationStatus": "community-verified" if verified else "unverified",
+            "price": {"msrpMin": 12.0, "msrpMax": 15.0, "note": "合成报价"},
+            "safetyTags": list(tags or []),
+            "keywords": ["合成"],
+            "crashTests": [],
+            "hardware": {
+                "airbags": airbags,
+                "seatbelts": {
+                    "front": {"type": "火药预紧限力" if verified else "待核实", "dlt": "yes" if verified else "unknown"},
+                    "rear": {"type": "仅限力式" if verified else "待核实", "dlt": "no" if verified else "unknown"},
+                },
+                "bodyStructure": {
+                    "highStrengthSteelRatio": None,
+                    "hotFormedSteelRatio": None,
+                    "frontBumperMaterial": "铝合金" if verified else "待核实",
+                },
+                "activeSafety": {"aebStandard": True, "l2Standard": False},
+                "batterySafety": None,
+            },
+            "groupAdvice": {
+                "oneLiner": "合成一句话安全摘要",
+                "consensusLevel": "reliable" if verified else "pending-review",
+                "recommendedTrim": "入门版",
+                "highlights": [],
+                "pitfalls": [],
+            },
+            "referenceLinks": [],
+        }
+        if verified:
+            car["verifiedAt"] = "2026-12-01"
+        return car
+
+    def _run_validate(self, car: dict) -> list[str]:
+        payload = {"version": "2.0.0", "updatedAt": "2026-12-15", "cars": [car]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cars_file = root / "cars.json"
+            cars_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            with patch.object(validator, "CARS_JSON", cars_file), \
+                    patch.object(validator, "PUBLIC_DIR", root), \
+                    patch.object(validator, "EVIDENCE_DIR", root / "evidence"):
+                errors, _, _ = validator.validate()
+                return errors
+
+    def test_group3_curtain_standard_true_combinations(self):
+        # Allowed curtainType values when curtainStandard=True
+        for ctype in (None, "full", "short", "unknown"):
+            with self.subTest(curtain_type=ctype, tagged=False):
+                self.assertEqual(self._run_validate(self._base_car(curtain_std=True, curtain_type=ctype)), [])
+
+        # standard-curtain-airbag allowed for full / unknown / omitted, forbidden for short
+        for ctype in (None, "full", "unknown"):
+            with self.subTest(curtain_type=ctype, tagged=True):
+                errs = self._run_validate(
+                    self._base_car(curtain_std=True, curtain_type=ctype, tags=["standard-curtain-airbag"])
+                )
+                self.assertEqual(errs, [])
+
+        short_tagged = self._run_validate(
+            self._base_car(curtain_std=True, curtain_type="short", tags=["standard-curtain-airbag"])
+        )
+        self.assertTrue(any("curtainType='short' forbids 'standard-curtain-airbag'" in e for e in short_tagged), short_tagged)
+
+        # Forbidden contradictory curtainType values when curtainStandard=True
+        for ctype in ("none", "high-trim-only"):
+            with self.subTest(bad_curtain_type=ctype):
+                errs = self._run_validate(self._base_car(curtain_std=True, curtain_type=ctype))
+                self.assertTrue(any(f"curtainType='{ctype}' contradicts curtainStandard=true" in e for e in errs), errs)
+
+    def test_group3_curtain_standard_false_combinations_and_verified_rule(self):
+        for ctype in (None, "high-trim-only", "none", "short", "unknown"):
+            with self.subTest(curtain_type=ctype):
+                self.assertEqual(self._run_validate(self._base_car(curtain_std=False, curtain_type=ctype)), [])
+
+        full_false = self._run_validate(self._base_car(curtain_std=False, curtain_type="full"))
+        self.assertTrue(any("curtainType='full' requires curtainStandard=true" in e for e in full_false), full_false)
+
+        tag_false = self._run_validate(
+            self._base_car(curtain_std=False, curtain_type="unknown", tags=["standard-curtain-airbag"])
+        )
+        self.assertTrue(any("curtainStandard=false forbids 'standard-curtain-airbag'" in e for e in tag_false), tag_false)
+
+        # Preserved rule: verified 6+ airbags with curtainStandard=False must explicitly declare short/high-trim-only/none
+        for ctype in ("short", "high-trim-only", "none"):
+            self.assertEqual(self._run_validate(self._base_car(curtain_std=False, curtain_type=ctype, verified=True)), [])
+        for ctype in (None, "unknown"):
+            errs = self._run_validate(self._base_car(curtain_std=False, curtain_type=ctype, verified=True))
+            self.assertTrue(any("must set curtainType" in e for e in errs), errs)

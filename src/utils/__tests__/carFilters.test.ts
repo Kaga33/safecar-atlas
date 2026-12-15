@@ -6,6 +6,7 @@ import {
   filterAndSortCars,
   getBestSameAgencyGradeIds,
   getCurtainAirbagStatus,
+  getFilterGaps,
   isVerifiedCar,
 } from '../carFilters';
 
@@ -492,6 +493,7 @@ describe('getCurtainAirbagStatus', () => {
         baseCount: 6,
         testedCount: 6,
         curtainStandard: true,
+        curtainType: 'full',
         knee: false,
         center: false,
         rearSide: false,
@@ -503,11 +505,58 @@ describe('getCurtainAirbagStatus', () => {
         baseCount: 4,
         testedCount: 6,
         curtainStandard: false,
+        curtainType: 'high-trim-only',
         knee: false,
         center: false,
         rearSide: false,
       }),
     ).toBe('high-trim-only');
+
+    expect(
+      getCurtainAirbagStatus({
+        baseCount: 6,
+        testedCount: 6,
+        curtainStandard: true,
+        knee: false,
+        center: false,
+        rearSide: false,
+      }),
+    ).toBe('unknown');
+
+    expect(
+      getCurtainAirbagStatus({
+        baseCount: 6,
+        testedCount: 6,
+        curtainStandard: true,
+        curtainType: 'short',
+        knee: false,
+        center: false,
+        rearSide: false,
+      }),
+    ).toBe('short');
+
+    expect(
+      getCurtainAirbagStatus({
+        baseCount: 6,
+        testedCount: 6,
+        curtainStandard: true,
+        curtainType: 'unknown',
+        knee: false,
+        center: false,
+        rearSide: false,
+      }),
+    ).toBe('unknown');
+
+    expect(
+      getCurtainAirbagStatus({
+        baseCount: 4,
+        testedCount: 6,
+        curtainStandard: false,
+        knee: false,
+        center: false,
+        rearSide: false,
+      }),
+    ).toBe('unknown');
 
     expect(
       getCurtainAirbagStatus({
@@ -532,7 +581,7 @@ describe('getCurtainAirbagStatus', () => {
     ).toBe('unknown');
   });
 
-  it('distinguishes verified short curtain cars from full curtain cars in real catalog', () => {
+  it('distinguishes explicitly declared short curtain cars from omitted curtainType cars in real catalog', () => {
     const byId = new Map(catalog.cars.map((car) => [car.id, car]));
     const elantra = byId.get('hyundai-elantra-2022');
     const preface = byId.get('geely-preface-2025');
@@ -544,8 +593,21 @@ describe('getCurtainAirbagStatus', () => {
 
     expect(getCurtainAirbagStatus(elantra!.hardware.airbags)).toBe('short');
     expect(getCurtainAirbagStatus(preface!.hardware.airbags)).toBe('short');
-    expect(getCurtainAirbagStatus(lavidaXr!.hardware.airbags)).toBe('full');
+    // vw-lavida-xr-2023 omits curtainType in cars.json; never infer 'full' from curtainStandard=true alone
+    expect(getCurtainAirbagStatus(lavidaXr!.hardware.airbags)).toBe('unknown');
   });
+});
+
+it('旧档案短气帘与贯穿标配标签冲突时不得命中标配侧气帘筛选', () => {
+  const conflictCar = makeCar({ safetyTags: ['standard-curtain-airbag', 'standard-aeb'] });
+  conflictCar.hardware.airbags.curtainStandard = true;
+  conflictCar.hardware.airbags.curtainType = 'short';
+  expect(
+    filterAndSortCars([conflictCar], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] }),
+  ).toEqual([]);
+  expect(
+    filterAndSortCars([conflictCar], { ...DEFAULT_FILTERS, safetyTags: ['standard-aeb'] }),
+  ).toHaveLength(1);
 });
 
 it('待核 AEB 同时撤下标配标签和裸布尔搜索注入', () => {
@@ -570,4 +632,73 @@ it('待核 AEB 同时撤下标配标签和裸布尔搜索注入', () => {
   };
   expect(filtered()).toEqual([]);
   expect(searched()).toEqual([]);
+});
+
+it('getFilterGaps 严格按 packageId 区分选装包短气帘证据，跨包不误排除待核实', () => {
+  const url = 'https://www.miit.gov.cn/synthetic/pkg-gap.pdf';
+  const checked = { status: 'checked', checkedAt: '2026-12-10' } as const;
+  const makePkgCar = (availPkg: 'pkg-a' | 'pkg-b', shapePkg: 'pkg-a' | 'all') => {
+    const car = makeCar({ safetyTags: [] });
+    car.crashTests = [];
+    car.hardware.airbags.curtainStandard = false;
+    delete car.hardware.airbags.curtainType;
+    car.referenceLinks = [{ url, label: '选装包配置表', type: 'official-spec' }];
+    car.safetyProfile = {
+      schemaVersion: 1,
+      seriesId: 'series-pkg',
+      currentVersionId: 'v-1',
+      versions: {
+        'v-1': {
+          market: 'CN',
+          modelYear: 2026,
+          generationId: 'g-a',
+          revisionId: 'rev-a',
+          trims: { 't-a': '配置甲', 't-b': '配置乙' },
+          packages: {
+            'pkg-a': { name: '选装包 A', trimIds: ['t-b'] },
+            'pkg-b': { name: '选装包 B', trimIds: ['t-b'] },
+          },
+          basisSourceIds: ['s-a'],
+        },
+      },
+      sources: {
+        's-a': {
+          kind: 'spec',
+          ref: { type: 'link', url, linkType: 'official-spec' },
+          credit: 'official',
+          subject: { kind: 'sale', versionId: 'v-1', scope: { kind: 'all' } },
+          review: checked,
+          locator: { page: 2, section: '选装包气帘', excerpt: '图例 ● 标配，○ 选装，— 无。侧气帘说明' },
+        },
+      },
+      claims: {
+        'c-avail': {
+          target: { fieldKey: 'hardware.airbags.curtainStandard' },
+          appliesTo: { versionId: 'v-1', scope: { kind: 'package', packageId: availPkg, trimIds: ['t-b'] } },
+          sourceIds: ['s-a'],
+          review: checked,
+          result: { kind: 'availability', value: 'partial', mode: 'package' },
+        },
+        'c-shape': {
+          target: { fieldKey: 'hardware.airbags.curtainType' },
+          appliesTo: {
+            versionId: 'v-1',
+            scope: shapePkg === 'all' ? { kind: 'all' } : { kind: 'package', packageId: shapePkg, trimIds: ['t-b'] },
+          },
+          sourceIds: ['s-a'],
+          review: checked,
+          result: { kind: 'shape', value: 'short' },
+        },
+      },
+    };
+    return car;
+  };
+
+  const samePkg = makePkgCar('pkg-a', 'pkg-a');
+  const crossPkg = makePkgCar('pkg-b', 'pkg-a');
+  const allScope = makePkgCar('pkg-b', 'all');
+
+  expect(getFilterGaps([samePkg], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] })).toEqual([]);
+  expect(getFilterGaps([crossPkg], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] })).toHaveLength(1);
+  expect(getFilterGaps([allScope], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] })).toEqual([]);
 });
