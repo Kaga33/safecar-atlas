@@ -193,4 +193,64 @@ describe('独立版本和字段证据', () => {
     car.crashTests.pop();
     expect(resolveFieldEvidence(car, field, first)?.entries).toEqual([]);
   });
+
+  it('公开文本放行正常空格斜杠并继续拦截真实路径泄露', () => {
+    const allowed = [
+      'Side chest / pelvis airbag',
+      'Side head airbag Side chest / pelvis airbag Centre airbag',
+      'Isofix / i-Size',
+      '标配 / 选装',
+      '标配/选装',
+      '前排 / 后排',
+      '2024 / 2025',
+      '标配\u3000/\u3000选装',
+      'Side\u00a0/\u00a0pelvis',
+    ];
+    for (const excerpt of allowed) {
+      const { car, src } = setup();
+      src.locator.excerpt = excerpt;
+      expect(resolveFieldEvidence(car, center)).toMatchObject({ state: 'unknown', entries: [{ sources: [src] }] });
+    }
+
+    const { car: checkedCar, src: checkedSrc, claim: checkedClaim } = setup();
+    checkedClaim.review = checkedSrc.review = checked;
+    checkedClaim.result = { kind: 'availability', value: 'standard' };
+    checkedSrc.locator.excerpt = '图例 ● 标配 / 选装（本列标配）';
+    expect(resolveFieldEvidence(checkedCar, center)?.state).toBe('standard');
+
+    const blocked = [
+      '/',
+      '/ a',
+      'a /',
+      'a / /',
+      '/etc/passwd',
+      'see /etc/passwd',
+      ' /Users/alice/report.pdf',
+      'see /Users/alice/report.pdf',
+      ' /private/secret',
+      'see /private/a',
+      '//server/share',
+      'see //server/share',
+      '../secret',
+      'see ../a',
+      ' ./local.json',
+      './local.json',
+      'see ./local.json',
+      'C:\\Users\\alice\\doc.pdf',
+      'file:///C:/a',
+    ];
+    for (const excerpt of blocked) {
+      const pendingRow = setup();
+      pendingRow.src.locator.excerpt = excerpt;
+      expect(resolveFieldEvidence(pendingRow.car, center)).toMatchObject({ state: 'unknown', entries: [] });
+
+      const checkedRow = setup();
+      checkedRow.car.safetyTags = ['standard-center-airbag'];
+      checkedRow.src.review = checkedRow.claim.review = checked;
+      checkedRow.claim.result = { kind: 'availability', value: 'standard' };
+      checkedRow.src.locator.excerpt = excerpt;
+      expect(resolveFieldEvidence(checkedRow.car, center)).toMatchObject({ state: 'unknown', entries: [] });
+      expect(effectiveSafetyTags(checkedRow.car)).toEqual([]);
+    }
+  });
 });

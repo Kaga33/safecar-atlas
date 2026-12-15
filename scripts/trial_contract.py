@@ -149,7 +149,7 @@ def check_def(value, name, path="$"):
 
 def safe_text(value, limit=120):
     v1._public_text(value, limit)
-    require(not re.search(r"(?i)[a-z]:/|(?:^|[\s:：])(?:~/|/)|\.\./|api[_ -]?key|bearer\s|"
+    require(not re.search(r"(?i)[a-z]:/|(?:^|[\s:：])~/|(?:^|[:：])/|\s/(?!\s)|\.\./|api[_ -]?key|bearer\s|"
                           r"sk-[\w-]{10,}|AIza[\w-]{20,}|credentials?|密钥|密码|凭据", value),
             "private text")
 

@@ -85,7 +85,7 @@ function year(n: number | 'unknown') {
 
 function safeText(value: string, limit = 120) {
   check(typeof value === 'string' && value.trim() === value && value && [...value].length <= limit &&
-    !/[\x00-\x1f\x7f-\x9f<>\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff\\@]|:\/\/|(?:^|\s)(?:\/|\.\.?\/)|(?:file|data|javascript):|(?:localhost|\.local|\.internal)\b|(?:token|password|secret|workbench|preview|assetId)\b|问卷|手机号|身份证|1[3-9][0-9]{9}/i.test(value) &&
+    !/[\x00-\x1f\x7f-\x9f<>\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff\\@]|:\/\/|(?:^\/|\s\/(?!\s)|(?:^|\s)\.\.?\/)|(?:file|data|javascript):|(?:localhost|\.local|\.internal)\b|(?:token|password|secret|workbench|preview|assetId)\b|问卷|手机号|身份证|1[3-9][0-9]{9}/i.test(value) &&
     !/^(?:详?见|参见|参考|查阅)?(?:用户|使用|车辆)?(?:手册|说明书|官网|附件|原文|配置表|报告)[。.]?$/.test(value.replace(/\s+/g, '')));
 }
 
