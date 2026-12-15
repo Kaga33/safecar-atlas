@@ -128,6 +128,49 @@ class ProfileContract(unittest.TestCase):
                             {"section": " "}, {"region": "图"}, {"excerpt": "a"*161}, {"section": "a"*121},
                             {"excerpt": "x\nb"}, {"section": "<em>注"}, {"excerpt": "C:\\private"}])
 
+    def test_public_text_spaced_slash_and_path_boundaries(self):
+        allowed = [
+            "Side chest / pelvis airbag",
+            "Side head airbag Side chest / pelvis airbag Centre airbag",
+            "Isofix / i-Size",
+            "标配 / 选装",
+            "标配/选装",
+            "前排 / 后排",
+            "2024 / 2025",
+            "标配\u3000/\u3000选装",
+            "Side\u00a0/\u00a0pelvis",
+        ]
+        for text in allowed:
+            with self.subTest(allowed=text):
+                validator._public_text(text)
+                with patch.dict(self.src["locator"], {"excerpt": text}):
+                    self.valid()
+        blocked = [
+            "/",
+            "/ a",
+            "a /",
+            "a / /",
+            "/etc/passwd",
+            "see /etc/passwd",
+            " /Users/alice/report.pdf",
+            "see /Users/alice/report.pdf",
+            " /private/secret",
+            "see /private/a",
+            "//server/share",
+            "see //server/share",
+            "../secret",
+            "see ../a",
+            " ./local.json",
+            "./local.json",
+            "see ./local.json",
+            "C:\\Users\\alice\\doc.pdf",
+            "file:///C:/a",
+        ]
+        for text in blocked:
+            with self.subTest(blocked=text), self.assertRaises(ValueError):
+                validator._public_text(text)
+        self.invalid_values(self.src["locator"], "excerpt", blocked)
+
     def test_same_car_public_only(self):
         self.invalid_values(self.src["ref"], "linkType", ["other", "x"])
         self.invalid_values(self.src["ref"], "url", ["https://www.miit.gov.cn/else"])

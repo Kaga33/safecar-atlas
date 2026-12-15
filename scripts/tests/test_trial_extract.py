@@ -72,6 +72,57 @@ class ContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c.validate_prediction(dict(PRED, locator=dict(LOC, excerpt=text)))
 
+    def test_safe_text_spaced_slash_and_path_boundaries(self):
+        allowed = [
+            "Side chest / pelvis airbag",
+            "Side head airbag Side chest / pelvis airbag Centre airbag",
+            "Isofix / i-Size",
+            "标配 / 选装",
+            "标配/选装",
+            "前排 / 后排",
+            "2024 / 2025",
+            "标配\u3000/\u3000选装",
+            "Side\u00a0/\u00a0pelvis",
+            "配置：标配 / 选装",
+        ]
+        for text in allowed:
+            with self.subTest(allowed=text):
+                c.safe_text(text)
+                c.validate_prediction(dict(PRED, locator=dict(LOC, excerpt=text)))
+        blocked = [
+            "/",
+            "/ a",
+            "a /",
+            "a / /",
+            "/etc/passwd",
+            "see /etc/passwd",
+            " /Users/alice/report.pdf",
+            "see /Users/alice/report.pdf",
+            " /private/secret",
+            "see /private/a",
+            "//server/share",
+            "see //server/share",
+            "../secret",
+            "see ../a",
+            " ./local.json",
+            "./local.json",
+            "see ./local.json",
+            "C:\\Users\\alice\\doc.pdf",
+            "file:///C:/a",
+            "path:/",
+            "path:/ a",
+            "path:/etc/passwd",
+            "路径：/etc/passwd",
+            "~/secret",
+            "D:/private/a",
+        ]
+        for text in blocked:
+            with self.subTest(blocked=text):
+                with self.assertRaises(ValueError):
+                    c.safe_text(text)
+                with self.assertRaises(ValueError):
+                    c.validate_prediction(dict(PRED, locator=dict(LOC, excerpt=text)))
+
     def test_scope_and_rule_downgrades(self):
         for update, code in [(dict(legend=""), "MISSING_LEGEND"), (dict(page=3), "MISSING_ANCHOR"),
                              (dict(market="EU"), "MARKET_MISMATCH"), (dict(modelYear=2026), "YEAR_MISMATCH"),

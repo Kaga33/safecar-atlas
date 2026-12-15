@@ -2976,3 +2976,49 @@ class ProfileGuard(unittest.TestCase):
             rows = [r for r in guard.compare(old, self.snap(cars)) if r["code"] == "BULK_CLEAR"]
             self.assertEqual(bool(rows), i == 4)
         self.assertTrue(any(r["path"] == "safetyProfile.claims.hardware.airbags.knee" for r in rows))
+
+    def test_public_text_spaced_slash_and_path_boundaries(self):
+        allowed = [
+            "Side chest / pelvis airbag",
+            "Side head airbag Side chest / pelvis airbag Centre airbag",
+            "Isofix / i-Size",
+            "标配 / 选装",
+            "标配/选装",
+            "前排 / 后排",
+            "2024 / 2025",
+            "标配\u3000/\u3000选装",
+            "Side\u00a0/\u00a0pelvis",
+        ]
+        for text in allowed:
+            with self.subTest(allowed=text):
+                guard._public_text(text)
+                with patch.dict(self.p["sources"]["s-a"]["locator"], {"excerpt": text}):
+                    self.snap()
+        blocked = [
+            "/",
+            "/ a",
+            "a /",
+            "a / /",
+            "/etc/passwd",
+            "see /etc/passwd",
+            " /Users/alice/report.pdf",
+            "see /Users/alice/report.pdf",
+            " /private/secret",
+            "see /private/a",
+            "//server/share",
+            "see //server/share",
+            "../secret",
+            "see ../a",
+            " ./local.json",
+            "./local.json",
+            "see ./local.json",
+            "C:\\Users\\alice\\doc.pdf",
+            "file:///C:/a",
+        ]
+        for text in blocked:
+            with self.subTest(blocked=text):
+                with self.assertRaises(ValueError):
+                    guard._public_text(text)
+                with patch.dict(self.p["sources"]["s-a"]["locator"], {"excerpt": text}), \
+                        self.assertRaisesRegex(ValueError, "PROFILE_PROTECTED_CHANGE"):
+                    self.snap()
