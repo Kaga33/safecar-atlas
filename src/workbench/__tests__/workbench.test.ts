@@ -2584,3 +2584,330 @@ describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure
     }
   });
 });
+
+describe('local one-time token login UI', () => {
+  const localMaintainer: WorkbenchAccount = {
+    userId: 'local_maintainer',
+    displayName: '本机维护者',
+    role: 'admin',
+    authProvider: 'local_token',
+  };
+  const localContributor: WorkbenchAccount = {
+    userId: 'local_contributor',
+    displayName: '本机贡献者',
+    role: 'contributor',
+    authProvider: 'local_token',
+  };
+
+  function installStorageGuards() {
+    const g = globalThis as Record<string, unknown>;
+    const prevLocal = g.localStorage;
+    const prevSession = g.sessionStorage;
+    const writes: Array<{ store: string; key: string; value: string }> = [];
+    const makeStore = (store: string) => ({
+      getItem: () => null,
+      setItem: (key: string, value: string) => {
+        writes.push({ store, key, value });
+      },
+      removeItem: () => {},
+      clear: () => {},
+    });
+    g.localStorage = makeStore('localStorage');
+    g.sessionStorage = makeStore('sessionStorage');
+    return {
+      writes,
+      restore: () => {
+        if (prevLocal === undefined) delete g.localStorage;
+        else g.localStorage = prevLocal;
+        if (prevSession === undefined) delete g.sessionStorage;
+        else g.sessionStorage = prevSession;
+      },
+    };
+  }
+
+  it('renders one-time token login form with password input when localTokenAuthEnabled=true', async () => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const origFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/workbench/health')) {
+        return makeJsonResponse(200, {
+          enabled: true,
+          baseCommit: '23be7d7'.padEnd(40, '0'),
+          catalogVersion: '2.0.0',
+          catalogUpdatedAt: '2026-12-08',
+          carCount: 161,
+          verifiedCount: 14,
+          v1Policy: 'strict-unverified-non-safety-only',
+          syntheticDemoMode: false,
+          localTokenAuthEnabled: true,
+          localTokenAccounts: [localMaintainer, localContributor],
+        });
+      }
+      if (url.endsWith('/api/workbench/session')) {
+        return makeJsonResponse(200, {
+          authenticated: false,
+          user: null,
+          accounts: [],
+          localTokenAuthEnabled: true,
+          localTokenAccounts: [localMaintainer, localContributor],
+        });
+      }
+      return makeJsonResponse(404, {});
+    }) as typeof fetch;
+
+    try {
+      await act(async () => {
+        root.render(createElement(WorkbenchApp, { onBackToCatalog: () => {} }));
+      });
+      const card = dom.container.querySelector('[data-testid="wb-local-token-login-card"]');
+      expect(card).not.toBeNull();
+      expect(card!.textContent).toContain('本机一次性令牌登录');
+
+      const select = dom.container.querySelector('[data-testid="wb-local-token-account-select"]');
+      expect(select).not.toBeNull();
+      expect(select!.options.map((o) => o.value)).toEqual(['local_maintainer', 'local_contributor']);
+
+      const input = dom.container.querySelector('[data-testid="wb-local-token-input"]');
+      expect(input).not.toBeNull();
+      expect(input!.getAttribute('type')).toBe('password');
+      expect(input!.value).toBe('');
+
+      const submitBtn = dom.container.querySelector('[data-testid="wb-local-token-submit-btn"]');
+      expect(submitBtn).not.toBeNull();
+      expect(submitBtn!.disabled).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    }
+  });
+
+  it('submits token login, clears input immediately, enters workbench editor, and never writes web storage', async () => {
+    const dom = installFakeDom();
+    const storage = installStorageGuards();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const origFetch = globalThis.fetch;
+    const validToken = 'Tok_Valid_0123456789abcdefghijklmnopqrstuvwxyz';
+
+    let authedUser: WorkbenchAccount | null = null;
+    let receivedLoginBody: Record<string, unknown> | null = null;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/workbench/health')) {
+        return makeJsonResponse(200, {
+          enabled: true,
+          baseCommit: '23be7d7'.padEnd(40, '0'),
+          catalogVersion: '2.0.0',
+          catalogUpdatedAt: '2026-12-08',
+          carCount: 161,
+          verifiedCount: 14,
+          v1Policy: 'strict-unverified-non-safety-only',
+          localTokenAuthEnabled: true,
+          localTokenAccounts: [localMaintainer, localContributor],
+        });
+      }
+      if (url.endsWith('/api/workbench/session')) {
+        return makeJsonResponse(200, {
+          authenticated: authedUser !== null,
+          user: authedUser,
+          csrfToken: authedUser ? 'csrf-local-tok' : undefined,
+          accounts: [],
+          localTokenAuthEnabled: true,
+          localTokenAccounts: [localMaintainer, localContributor],
+        });
+      }
+      if (url.endsWith('/api/workbench/auth/local-token-login') && method === 'POST') {
+        receivedLoginBody = JSON.parse(String(init?.body ?? '{}'));
+        authedUser = receivedLoginBody?.userId === 'local_contributor' ? localContributor : localMaintainer;
+        return makeJsonResponse(200, {
+          authenticated: true,
+          user: authedUser,
+          csrfToken: 'csrf-local-tok',
+          expiresAt: '2026-12-16T00:00:00Z',
+          accounts: [],
+          localTokenAuthEnabled: true,
+          localTokenAccounts: [localMaintainer, localContributor],
+        });
+      }
+      if (url.endsWith('/api/workbench/auth/logout') && method === 'POST') {
+        authedUser = null;
+        return makeJsonResponse(200, { authenticated: false });
+      }
+      if (url.endsWith('/api/workbench/catalog')) {
+        return makeJsonResponse(200, { cars: [makeSampleCar()] });
+      }
+      if (url.includes('/api/workbench/submissions?')) {
+        return makeJsonResponse(200, { items: [], total: 0, page: 1, pageSize: 20 });
+      }
+      return makeJsonResponse(404, {});
+    }) as typeof fetch;
+
+    try {
+      await act(async () => {
+        root.render(createElement(WorkbenchApp, { onBackToCatalog: () => {} }));
+      });
+      await act(async () => {
+        setSelectValue(
+          dom.container.querySelector('[data-testid="wb-local-token-account-select"]')!,
+          'local_contributor',
+        );
+      });
+      await act(async () => {
+        setInputValue(dom.container.querySelector('[data-testid="wb-local-token-input"]')!, validToken);
+      });
+      await act(async () => {
+        clickElement(dom.container.querySelector('[data-testid="wb-local-token-submit-btn"]')!);
+      });
+
+      expect(receivedLoginBody).toEqual({ userId: 'local_contributor', token: validToken });
+      expect(dom.container.querySelector('[data-testid="wb-local-token-login-card"]')).toBeNull();
+      expect(dom.container.textContent).toContain('本机贡献者');
+      expect(dom.container.textContent).toContain('编辑与审核队列');
+      expect(storage.writes).toEqual([]);
+
+      // Logging back out shows the login card with an empty password field (token state was cleared)
+      await act(async () => {
+        clickElement(dom.container.querySelector('[data-testid="wb-logout-btn"]')!);
+      });
+      const inputAfterLogout = dom.container.querySelector('[data-testid="wb-local-token-input"]');
+      expect(inputAfterLogout).not.toBeNull();
+      expect(inputAfterLogout!.value).toBe('');
+      expect(storage.writes).toEqual([]);
+    } finally {
+      globalThis.fetch = origFetch;
+      storage.restore();
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    }
+  });
+
+  it('shows error banner on wrong token and never writes to localStorage or sessionStorage', async () => {
+    const dom = installFakeDom();
+    const storage = installStorageGuards();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const origFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/api/workbench/health')) {
+        return makeJsonResponse(200, {
+          enabled: true,
+          baseCommit: '23be7d7'.padEnd(40, '0'),
+          catalogVersion: '2.0.0',
+          catalogUpdatedAt: '2026-12-08',
+          carCount: 161,
+          verifiedCount: 14,
+          v1Policy: 'strict-unverified-non-safety-only',
+          localTokenAuthEnabled: true,
+          localTokenAccounts: [localMaintainer, localContributor],
+        });
+      }
+      if (url.endsWith('/api/workbench/session')) {
+        return makeJsonResponse(200, {
+          authenticated: false,
+          user: null,
+          accounts: [],
+          localTokenAuthEnabled: true,
+          localTokenAccounts: [localMaintainer, localContributor],
+        });
+      }
+      if (url.endsWith('/api/workbench/auth/local-token-login') && method === 'POST') {
+        return makeJsonResponse(401, {
+          error: { code: 'INVALID_TOKEN', message: 'Invalid local authentication token' },
+        });
+      }
+      return makeJsonResponse(404, {});
+    }) as typeof fetch;
+
+    try {
+      await act(async () => {
+        root.render(createElement(WorkbenchApp, { onBackToCatalog: () => {} }));
+      });
+      await act(async () => {
+        setInputValue(dom.container.querySelector('[data-testid="wb-local-token-input"]')!, 'wrong-token-value');
+      });
+      await act(async () => {
+        clickElement(dom.container.querySelector('[data-testid="wb-local-token-submit-btn"]')!);
+      });
+
+      const alertEl = dom.container.querySelector('[role="alert"]');
+      expect(alertEl).not.toBeNull();
+      expect(alertEl!.textContent).toContain('INVALID_TOKEN');
+      expect(dom.container.querySelector('[data-testid="wb-local-token-login-card"]')).not.toBeNull();
+      expect(storage.writes).toEqual([]);
+    } finally {
+      globalThis.fetch = origFetch;
+      storage.restore();
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    }
+  });
+
+  it('shows consumed notice and disables form when one-time token was already used', async () => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const origFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/workbench/health')) {
+        return makeJsonResponse(200, {
+          enabled: true,
+          baseCommit: '23be7d7'.padEnd(40, '0'),
+          catalogVersion: '2.0.0',
+          catalogUpdatedAt: '2026-12-08',
+          carCount: 161,
+          verifiedCount: 14,
+          v1Policy: 'strict-unverified-non-safety-only',
+          localTokenAuthEnabled: true,
+          localTokenConsumed: true,
+          localTokenAccounts: [localMaintainer, localContributor],
+        });
+      }
+      if (url.endsWith('/api/workbench/session')) {
+        return makeJsonResponse(200, {
+          authenticated: false,
+          user: null,
+          accounts: [],
+          localTokenAuthEnabled: true,
+          localTokenConsumed: true,
+          localTokenAccounts: [localMaintainer, localContributor],
+        });
+      }
+      return makeJsonResponse(404, {});
+    }) as typeof fetch;
+
+    try {
+      await act(async () => {
+        root.render(createElement(WorkbenchApp, { onBackToCatalog: () => {} }));
+      });
+      const notice = dom.container.querySelector('[data-testid="wb-local-token-consumed-notice"]');
+      expect(notice).not.toBeNull();
+      expect(notice!.textContent).toContain('已使用并立即作废');
+      expect(dom.container.querySelector('[data-testid="wb-local-token-input"]')!.disabled).toBe(true);
+      expect(dom.container.querySelector('[data-testid="wb-local-token-submit-btn"]')!.disabled).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+      await act(async () => {
+        root.unmount();
+      });
+      dom.cleanup();
+    }
+  });
+});

@@ -1,7 +1,7 @@
 """Configuration and security boundaries for the local workbench service."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import re
@@ -11,6 +11,56 @@ from .errors import WorkbenchError
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 SYNTHETIC_WORKSPACE_MARKER = ".safecar-synthetic-workspace.json"
+LOCAL_TOKEN_ENV_VAR = "SAFECAR_LOCAL_WORKBENCH_TOKEN"
+LOCAL_TOKEN_MIN_LEN = 32
+LOCAL_TOKEN_MAX_LEN = 256
+LOCAL_TOKEN_RE = re.compile(rf"^[A-Za-z0-9_-]{{{LOCAL_TOKEN_MIN_LEN},{LOCAL_TOKEN_MAX_LEN}}}$")
+LOOPBACK_ORIGIN_RE = re.compile(r"^http://(127\.0\.0\.1|localhost|\[::1\])(?::([1-9]\d{0,4}))?$")
+
+
+def format_url_host(host: str) -> str:
+    """Wrap IPv6 host literals in brackets for URLs/Origins."""
+    return f"[{host}]" if ":" in host and not host.startswith("[") else host
+
+
+def format_http_origin(host: str, port: int) -> str:
+    """Format a canonical HTTP Origin/base URL, omitting default port 80 per RFC 6454 / browser behavior."""
+    if not isinstance(port, int) or isinstance(port, bool) or port < 1 or port > 65535:
+        raise ValueError(f"Invalid HTTP port: {port!r}")
+    url_host = format_url_host(host)
+    if port == 80:
+        return f"http://{url_host}"
+    return f"http://{url_host}:{port}"
+
+
+def validate_loopback_origin(raw: str) -> str:
+    """Validate and canonicalize a loopback HTTP Origin (omitting default port :80)."""
+    if not isinstance(raw, str):
+        raise ValueError("Allowed origin must be a string")
+    cleaned = raw.strip()
+    match = LOOPBACK_ORIGIN_RE.fullmatch(cleaned)
+    if not match:
+        raise ValueError(f"Disallowed loopback origin (expected http://<loopback>[:<port>]): {raw!r}")
+    host_token = match.group(1)
+    port_str = match.group(2)
+    port = 80 if port_str is None else int(port_str)
+    if port < 1 or port > 65535:
+        raise ValueError(f"Invalid port in loopback origin: {raw!r}")
+    if port == 80:
+        return f"http://{host_token}"
+    return f"http://{host_token}:{port}"
+
+
+def validate_local_auth_token(token: object) -> str:
+    """Validate an in-memory one-time local authentication token without ever echoing its value."""
+    if not isinstance(token, str):
+        raise ValueError("local_auth_token must be a URL-safe ASCII string")
+    cleaned = token.strip()
+    if not LOCAL_TOKEN_RE.fullmatch(cleaned):
+        raise ValueError(
+            f"local_auth_token must be {LOCAL_TOKEN_MIN_LEN}..{LOCAL_TOKEN_MAX_LEN} URL-safe ASCII characters"
+        )
+    return cleaned
 
 DEFAULT_ALLOWED_REFERENCE_DOMAINS: tuple[str, ...] = (
     "www.ciasi.org.cn",
@@ -162,6 +212,8 @@ class WorkbenchConfig:
     production_cookies: bool = False
     bind_host: str = "127.0.0.1"
     synthetic_demo_mode: bool = False
+    local_token_mode: bool = False
+    local_auth_token: str | None = field(default=None, repr=False)
     staging_dir_override: Path | None = None
     export_dir_override: Path | None = None
     secret_key_path_override: Path | None = None
@@ -207,6 +259,20 @@ class WorkbenchConfig:
             raise ValueError("hmac_secret must be at least 16 bytes")
         if self.synthetic_demo_mode:
             validate_synthetic_workspace_marker(self.repo_root, self.base_commit)
+        if self.local_token_mode:
+            if self.bind_host not in LOOPBACK_HOSTS:
+                raise ValueError("local_token_mode requires a loopback bind_host (127.0.0.1, localhost, or ::1)")
+            if self.production_cookies:
+                raise ValueError("local_token_mode cannot be enabled with production_cookies=True")
+            if self.synthetic_demo_mode:
+                raise ValueError("local_token_mode cannot be combined with synthetic_demo_mode")
+            if self.local_auth_token is None:
+                raise ValueError("local_token_mode requires a valid local_auth_token")
+            cleaned_token = validate_local_auth_token(self.local_auth_token)
+            if cleaned_token != self.local_auth_token:
+                object.__setattr__(self, "local_auth_token", cleaned_token)
+        elif self.local_auth_token is not None:
+            raise ValueError("local_auth_token must not be provided when local_token_mode is False")
 
     @property
     def db_path(self) -> Path:
@@ -259,3 +325,13 @@ class WorkbenchConfig:
     @property
     def demo_auth_allowed(self) -> bool:
         return self.synthetic_demo_mode and self.bind_host in LOOPBACK_HOSTS
+
+    @property
+    def local_token_auth_allowed(self) -> bool:
+        return (
+            self.local_token_mode
+            and not self.production_cookies
+            and not self.synthetic_demo_mode
+            and self.bind_host in LOOPBACK_HOSTS
+            and bool(self.local_auth_token)
+        )

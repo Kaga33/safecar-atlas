@@ -76,6 +76,9 @@ export interface WorkbenchSessionState {
   csrfToken?: string;
   expiresAt?: string;
   accounts: WorkbenchAccount[];
+  localTokenAuthEnabled?: boolean;
+  localTokenConsumed?: boolean;
+  localTokenAccounts?: WorkbenchAccount[];
 }
 
 export interface WorkbenchHealth {
@@ -87,6 +90,9 @@ export interface WorkbenchHealth {
   verifiedCount: number;
   v1Policy: string;
   syntheticDemoMode?: boolean;
+  localTokenAuthEnabled?: boolean;
+  localTokenConsumed?: boolean;
+  localTokenAccounts?: WorkbenchAccount[];
 }
 
 export interface WorkbenchDiffChange {

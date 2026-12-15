@@ -99,6 +99,16 @@ export function loginLocal(userId: string): Promise<WorkbenchSessionState> {
   });
 }
 
+export function loginWithLocalToken(
+  userId: string,
+  token: string,
+): Promise<WorkbenchSessionState> {
+  return requestJson<WorkbenchSessionState>('/api/workbench/auth/local-token-login', {
+    method: 'POST',
+    body: { userId, token },
+  });
+}
+
 export function logoutSession(csrfToken: string): Promise<{ authenticated: false }> {
   return requestJson('/api/workbench/auth/logout', {
     method: 'POST',

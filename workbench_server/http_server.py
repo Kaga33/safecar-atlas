@@ -6,8 +6,10 @@ import base64
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -16,7 +18,15 @@ from urllib.parse import parse_qs, urlsplit
 
 from .ai_candidates import MAX_BUNDLE_BYTES
 from .auth import session_public_dict
-from .config import WorkbenchConfig, check_no_links_in_path
+from .config import (
+    LOCAL_TOKEN_ENV_VAR,
+    LOOPBACK_HOSTS,
+    WorkbenchConfig,
+    check_no_links_in_path,
+    format_http_origin,
+    validate_local_auth_token,
+    validate_loopback_origin,
+)
 from .errors import WorkbenchError
 from .service import WorkbenchService
 
@@ -248,14 +258,7 @@ def create_workbench_server(
                 return
 
             if method == "GET" and path == "/api/workbench/session":
-                sess = service.auth.get_session(self._extract_session_id())
-                accounts = service.auth.list_local_accounts()
-                if sess is None:
-                    self._send_json(200, {"authenticated": False, "user": None, "accounts": accounts})
-                else:
-                    payload = session_public_dict(sess)
-                    payload["accounts"] = accounts
-                    self._send_json(200, payload)
+                self._send_json(200, service.get_session_state(self._extract_session_id()))
                 return
 
             if method == "POST" and path == "/api/workbench/auth/login":
@@ -266,6 +269,29 @@ def create_workbench_server(
                 cookie_header = service.auth.build_set_cookie_header(sess.session_id)
                 payload = session_public_dict(sess)
                 payload["accounts"] = service.auth.list_local_accounts()
+                payload["localTokenAuthEnabled"] = service.config.local_token_auth_allowed
+                payload["localTokenConsumed"] = (
+                    service.auth.local_token_consumed if service.config.local_token_auth_allowed else False
+                )
+                payload["localTokenAccounts"] = service.auth.list_local_token_accounts()
+                self._send_json(200, payload, extra_headers={"Set-Cookie": cookie_header})
+                return
+
+            if method == "POST" and path == "/api/workbench/auth/local-token-login":
+                service.auth.verify_origin(self.headers.get("Origin"))
+                body = self._read_json_body()
+                prev_sid = self._extract_session_id()
+                sess = service.auth.login_local_token(
+                    body.get("userId"),
+                    body.get("token"),
+                    previous_session_id=prev_sid,
+                )
+                cookie_header = service.auth.build_set_cookie_header(sess.session_id)
+                payload = session_public_dict(sess)
+                payload["accounts"] = service.auth.list_local_accounts()
+                payload["localTokenAuthEnabled"] = service.config.local_token_auth_allowed
+                payload["localTokenConsumed"] = service.auth.local_token_consumed
+                payload["localTokenAccounts"] = service.auth.list_local_token_accounts()
                 self._send_json(200, payload, extra_headers={"Set-Cookie": cookie_header})
                 return
 
@@ -490,12 +516,19 @@ def create_workbench_server(
 
             raise WorkbenchError(404, "NOT_FOUND", f"No route for {method} {path}")
 
-    return ThreadingHTTPServer((host, port), WorkbenchHandler)
+    class _WorkbenchHTTPServer(ThreadingHTTPServer):
+        address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
+
+    return _WorkbenchHTTPServer((host, port), WorkbenchHandler)
 
 
 def build_config_from_cli_args(argv: list[str] | None = None) -> tuple[WorkbenchConfig, argparse.Namespace]:
     """R2-09: Parse CLI args and validate raw paths (checking symlinks/reparse points BEFORE resolving)
     using the exact same security order as direct WorkbenchConfig construction."""
+    # Pop the one-time token from process env immediately so no child process (git, image worker, validate_cars)
+    # can ever inherit it.
+    raw_env_token = os.environ.pop(LOCAL_TOKEN_ENV_VAR, None)
+
     parser = argparse.ArgumentParser(description="SafeCar Atlas local workbench HTTP server (Phase 2A MVP)")
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--runtime-dir", type=Path, required=True, help="Directory strictly outside repo-root for SQLite/staging/exports")
@@ -506,6 +539,17 @@ def build_config_from_cli_args(argv: list[str] | None = None) -> tuple[Workbench
     parser.add_argument("--base-commit", default=None)
     parser.add_argument("--enable", action="store_true", help="Initialize WORKBENCH_ENABLED=true (default is false fail-closed)")
     parser.add_argument("--synthetic-demo-mode", action="store_true", help="Enable loopback-only demo_local login for synthetic testing")
+    parser.add_argument(
+        "--local-token-mode",
+        action="store_true",
+        help="Enable loopback-only one-time token login for local real-repo usage (reads SAFECAR_LOCAL_WORKBENCH_TOKEN or generates in-memory token)",
+    )
+    parser.add_argument(
+        "--allowed-origin",
+        action="append",
+        default=None,
+        help="Additional allowed loopback Origin (http://<loopback>:<port>)",
+    )
     args = parser.parse_args(argv)
 
     # Check raw repo_root BEFORE resolving or invoking git!
@@ -515,6 +559,26 @@ def build_config_from_cli_args(argv: list[str] | None = None) -> tuple[Workbench
         check_no_links_in_path(args.staging_dir, allow_missing_leaf=True)
     if args.export_dir is not None:
         check_no_links_in_path(args.export_dir, allow_missing_leaf=True)
+
+    local_auth_token: str | None = None
+    token_auto_generated = False
+    if args.local_token_mode:
+        if raw_env_token is not None:
+            local_auth_token = validate_local_auth_token(raw_env_token)
+        else:
+            local_auth_token = secrets.token_urlsafe(32)
+            token_auto_generated = True
+
+    allowed_origins_list = list(WorkbenchConfig.__dataclass_fields__["allowed_origins"].default)
+    if args.host in LOOPBACK_HOSTS and 1 <= args.port <= 65535:
+        self_origin = format_http_origin(args.host, args.port)
+        if self_origin not in allowed_origins_list:
+            allowed_origins_list.append(self_origin)
+    if args.allowed_origin:
+        for raw_origin in args.allowed_origin:
+            validated_origin = validate_loopback_origin(raw_origin)
+            if validated_origin not in allowed_origins_list:
+                allowed_origins_list.append(validated_origin)
 
     base_commit = args.base_commit or subprocess.check_output(
         ["git", "--no-replace-objects", "rev-parse", "--verify", "HEAD^{commit}"],
@@ -532,7 +596,11 @@ def build_config_from_cli_args(argv: list[str] | None = None) -> tuple[Workbench
         default_enabled=bool(args.enable),
         bind_host=args.host,
         synthetic_demo_mode=bool(args.synthetic_demo_mode),
+        local_token_mode=bool(args.local_token_mode),
+        local_auth_token=local_auth_token,
+        allowed_origins=tuple(allowed_origins_list),
     )
+    args._local_token_auto_generated = token_auto_generated
     return cfg, args
 
 
@@ -540,7 +608,20 @@ def main(argv: list[str] | None = None) -> int:
     cfg, args = build_config_from_cli_args(argv)
     service = WorkbenchService(cfg)
     server = create_workbench_server(service, host=args.host, port=args.port)
-    print(f"[workbench] listening on http://{args.host}:{args.port} (enabled={service.is_enabled()}, base={cfg.base_commit[:12]}, demo={cfg.demo_auth_allowed})")
+    base_url = format_http_origin(args.host, args.port)
+    print(
+        f"[workbench] listening on {base_url} "
+        f"(enabled={service.is_enabled()}, base={cfg.base_commit[:12]}, "
+        f"demo={cfg.demo_auth_allowed}, local_token={cfg.local_token_auth_allowed})",
+        flush=True,
+    )
+    if cfg.local_token_auth_allowed and getattr(args, "_local_token_auto_generated", False):
+        print("=" * 72, flush=True)
+        print("[workbench] 本机一次性随机登录令牌（仅内存持有、单次登录即作废、不落盘）:", flush=True)
+        print(f"  TOKEN: {cfg.local_auth_token}", flush=True)
+        print("  可用本机账号: local_maintainer (维护者/审核员), local_contributor (贡献者)", flush=True)
+        print("  提示: 登录后该令牌立即作废；如需切换账号或重新登录，请按 Ctrl+C 重启进程获取新令牌。", flush=True)
+        print("=" * 72, flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

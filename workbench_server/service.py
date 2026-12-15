@@ -36,9 +36,11 @@ from .audit import (
 from .auth import (
     AuthManager,
     AuthenticatedSession,
+    classify_review_identity,
     enforce_export_identity_policy,
     enforce_no_self_review,
     require_admin,
+    session_public_dict,
 )
 from .config import (
     WorkbenchConfig,
@@ -132,7 +134,12 @@ class WorkbenchService:
             snap, _, _ = self.rules.read_base_snapshot(config.base_commit)
             if marker["catalogCanonicalSha256"] != snap["jsonSha256"]:
                 raise WorkbenchError(403, "SYNTHETIC_WORKSPACE_REQUIRED", "Synthetic catalog baseline digest mismatch")
-        init_database(config.db_path, default_enabled=config.default_enabled, binding=self._binding)
+        init_database(
+            config.db_path,
+            default_enabled=config.default_enabled,
+            binding=self._binding,
+            local_token_mode=config.local_token_mode,
+        )
 
         # Determine if DB is genuinely brand new (zero audit events, zero exports, zero mirrors, no anchor/ledger).
         with read_conn(self.config.db_path) as conn:
@@ -460,6 +467,7 @@ class WorkbenchService:
 
     def get_health(self) -> dict[str, Any]:
         snap, _, _ = self.rules.read_base_snapshot(self.get_active_base_commit())
+        local_token_enabled = self.config.local_token_auth_allowed
         return {
             "enabled": self.is_enabled(),
             "baseCommit": snap["commit"],
@@ -469,7 +477,39 @@ class WorkbenchService:
             "verifiedCount": len(snap["verified"]),
             "v1Policy": "strict-unverified-non-safety-only",
             "syntheticDemoMode": self.config.synthetic_demo_mode,
+            "localTokenAuthEnabled": local_token_enabled,
+            "localTokenConsumed": self.auth.local_token_consumed if local_token_enabled else False,
+            "localTokenAccounts": self.auth.list_local_token_accounts() if local_token_enabled else [],
         }
+
+    def get_session_state(self, session_id: str | None) -> dict[str, Any]:
+        sess = self.auth.get_session(session_id)
+        accounts = self.auth.list_local_accounts()
+        local_token_enabled = self.config.local_token_auth_allowed
+        local_token_consumed = self.auth.local_token_consumed if local_token_enabled else False
+        local_token_accounts = self.auth.list_local_token_accounts() if local_token_enabled else []
+        if sess is None:
+            return {
+                "authenticated": False,
+                "user": None,
+                "accounts": accounts,
+                "localTokenAuthEnabled": local_token_enabled,
+                "localTokenConsumed": local_token_consumed,
+                "localTokenAccounts": local_token_accounts,
+            }
+        payload = session_public_dict(sess)
+        payload["accounts"] = accounts
+        payload["localTokenAuthEnabled"] = local_token_enabled
+        payload["localTokenConsumed"] = local_token_consumed
+        payload["localTokenAccounts"] = local_token_accounts
+        return payload
+
+    def _lookup_user_providers(self, conn: sqlite3.Connection, user_ids: set[str]) -> list[str]:
+        providers: list[str] = []
+        for uid in sorted(user_ids):
+            u_row = conn.execute("SELECT auth_provider FROM users WHERE user_id = ?", (uid,)).fetchone()
+            providers.append(str(u_row["auth_provider"]) if u_row else "demo_local")
+        return providers
 
     # ── Catalog read for editor ────────────────────────────────────────────────
 
@@ -1814,6 +1854,11 @@ class WorkbenchService:
                                 expected_version,
                             ),
                         )
+                        participant_ids = set(json.loads(str(row["participant_user_ids_json"]))) | {str(row["author_id"])}
+                        review_identity_meta = classify_review_identity(
+                            *self._lookup_user_providers(conn, participant_ids),
+                            session.auth_provider,
+                        )
                         evt, total_events = append_review_event_in_tx(
                             conn,
                             anchor_path=self.config.anchor_path,
@@ -1833,13 +1878,7 @@ class WorkbenchService:
                             metadata={
                                 "blockingCodes": eval_res.blocking_codes,
                                 "eligible03cScopes": eval_res.eligible_03c_scopes,
-                                "identityVerificationMode": (
-                                    "synthetic_demo_only"
-                                    if session.auth_provider == "demo_local"
-                                    else "external_authenticated_two_person"
-                                ),
-                                "realIdentityTwoPersonVerified": session.auth_provider != "demo_local",
-                                "demoAccountSeparationVerified": session.auth_provider == "demo_local",
+                                **review_identity_meta,
                             },
                         )
                         anchor_sync = (evt["seq"], total_events, evt["eventHash"])
@@ -2277,6 +2316,12 @@ class WorkbenchService:
                                 exporter=session,
                                 approver_provider=approver_provider,
                             )
+                            author_and_participants = set(participants) | {str(row["author_id"])}
+                            export_identity_meta = classify_review_identity(
+                                *self._lookup_user_providers(conn, author_and_participants),
+                                approver_provider,
+                                session.auth_provider,
+                            )
 
                             ok, drift_reason, eval_res, staged_images = self._verify_frozen_snapshot_no_drift(conn, row)
                             if not ok or eval_res is None:
@@ -2367,6 +2412,7 @@ class WorkbenchService:
                         changes=eval_res.changes,
                         reviewed_at=reviewed_at,
                         synthetic_demo_only=synthetic_demo_only,
+                        identity_verification=export_identity_meta,
                     )
 
                     # Phase A (Step 3): Persist durable exporting_manual_pr + export_jobs (state='staged')!

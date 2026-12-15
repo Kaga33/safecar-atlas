@@ -15,6 +15,7 @@ import stat
 from typing import Any
 
 from .audit import canonical_json_bytes
+from .auth import classify_review_identity
 from .config import WorkbenchConfig, check_no_links_in_path, validate_outside_repo_no_links
 from .errors import WorkbenchError
 from .rules_engine import TrustedRulesEngine
@@ -444,6 +445,7 @@ def stage_sanitized_export_bundle(
     changes: list[dict[str, Any]],
     reviewed_at: str,
     synthetic_demo_only: bool,
+    identity_verification: dict[str, Any] | None = None,
 ) -> tuple[Path, Path, dict[str, Any], str]:
     """P1-R2-01: Build sanitized candidate bundle inside same-filesystem hidden staging area
     `export_dir/.staging/<tmp>` (checked against symlinks/junctions), verify manifest SHA-256,
@@ -499,23 +501,23 @@ def stage_sanitized_export_bundle(
             c = str(row["code"])
             code_counts[c] = code_counts.get(c, 0) + 1
 
-        # P1-R2-04: Never claim real-person twoPersonVerified=true in synthetic demo mode!
+        # P1-R2-04 & P1-01: Never claim realIdentityTwoPersonVerified=True for demo_local OR local_token accounts!
         if synthetic_demo_only:
-            human_review: dict[str, Any] = {
-                "identityVerificationMode": "synthetic_demo_only",
-                "realIdentityTwoPersonVerified": False,
-                "demoAccountSeparationVerified": True,
-                "riskClass": "low_risk_ready",
-                "reviewedAt": reviewed_at,
+            id_meta = classify_review_identity("demo_local")
+        elif identity_verification is not None:
+            id_meta = {
+                "identityVerificationMode": str(identity_verification["identityVerificationMode"]),
+                "realIdentityTwoPersonVerified": bool(identity_verification["realIdentityTwoPersonVerified"]),
+                "demoAccountSeparationVerified": bool(identity_verification["demoAccountSeparationVerified"]),
             }
         else:
-            human_review = {
-                "identityVerificationMode": "external_authenticated_two_person",
-                "realIdentityTwoPersonVerified": True,
-                "demoAccountSeparationVerified": False,
-                "riskClass": "low_risk_ready",
-                "reviewedAt": reviewed_at,
-            }
+            id_meta = classify_review_identity("external")
+
+        human_review: dict[str, Any] = {
+            **id_meta,
+            "riskClass": "low_risk_ready",
+            "reviewedAt": reviewed_at,
+        }
 
         # Strictly sanitized manual PR summary — ZERO submission_id, event_id, asset_id, staging_key, or private indexes.
         summary: dict[str, Any] = {
