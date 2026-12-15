@@ -245,3 +245,110 @@ export const EDITABLE_STATUS_SET = new Set<WorkbenchStatus>([
   'validation_failed',
   'stale_conflict',
 ]);
+
+// ── Stage 08 Read-Only AI Candidate Types ────────────────────────────────────
+
+export type AiExtractability =
+  | 'text_ok'
+  | 'visual_icon_table'
+  | 'scan_image_pdf'
+  | 'garbled_font_map';
+
+export type AiCandidateItemStatus = 'ready' | 'manual_required' | 'manual_visual_required';
+
+export type AiCandidateDisposition =
+  | 'pending_review'
+  | 'adopted_to_form'
+  | 'ignored'
+  | 'manual_filled';
+
+export type AiActionableDisposition = Exclude<AiCandidateDisposition, 'pending_review'>;
+
+export type AiCandidateResult =
+  | { kind: 'availability'; value: 'standard' | 'absent' | 'unknown' }
+  | { kind: 'availability'; value: 'partial'; mode: 'high_trim' | 'option' | 'package' }
+  | { kind: 'shape'; value: 'full' | 'short' | 'unknown' }
+  | { kind: 'count'; value: 'known'; count: number }
+  | { kind: 'count'; value: 'unknown' }
+  | { kind: 'report'; value: 'confirmed' | 'unknown' };
+
+export interface AiCandidateLocator {
+  page: number;
+  section: string;
+  excerpt: string;
+  region?: string;
+}
+
+export interface AiCandidateReportFacts {
+  testMarket: 'EU' | 'CN' | 'US' | 'unknown';
+  testYear: number | 'unknown';
+  sampleModelYear: number | 'unknown';
+  sampleTrim: string;
+  protocolVersion: string;
+  dimensions: string[];
+}
+
+export interface AiCandidateTarget {
+  fieldKey: string;
+  reportKey?: string;
+}
+
+export interface AiCandidateItem {
+  itemPk: string;
+  batchId: string;
+  itemId: string;
+  questionId: string;
+  targetFieldKey: string;
+  extractability: AiExtractability;
+  status: AiCandidateItemStatus;
+  target: AiCandidateTarget;
+  appliesTo: Record<string, unknown> | null;
+  effectiveResult: AiCandidateResult;
+  rawResult: AiCandidateResult | null;
+  locator: AiCandidateLocator | null;
+  reportFacts: AiCandidateReportFacts | null;
+  ruleFlags: string[];
+  conflictReasons: string[];
+  review: { status: 'pending' };
+  fallbackMessage: string | null;
+  disposition: AiCandidateDisposition;
+  dispositionNote: string;
+  disposedBy: string | null;
+  disposedAt: string | null;
+  adoptableToForm: boolean;
+}
+
+export interface AiCandidateBatch {
+  batchId: string;
+  submissionId: string;
+  carId: string;
+  importedBy: string;
+  baseCommit: string;
+  importedActiveBaseCommit: string;
+  activeBaseCommit: string;
+  baseCommitMismatch: boolean;
+  modelName: string;
+  promptVersion: string;
+  adapterMode: 'replay' | 'manual' | 'gemini' | 'openai';
+  generatedAt: string;
+  bundleSha256: string;
+  itemCount: number;
+  createdAt: string;
+  items: AiCandidateItem[];
+}
+
+export interface AiCandidateListResponse {
+  submissionId: string;
+  targetCarId: string;
+  activeBaseCommit: string;
+  baseCommitMismatch: boolean;
+  batches: AiCandidateBatch[];
+}
+
+export interface AiCandidateImportResponse {
+  submissionId: string;
+  targetCarId: string;
+  activeBaseCommit: string;
+  baseCommitMismatch: boolean;
+  batch: AiCandidateBatch;
+}

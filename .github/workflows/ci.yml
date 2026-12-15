@@ -264,8 +264,8 @@ jobs:
               raise SystemExit("Workbench tests require runner temporary storage")
           suite = unittest.defaultTestLoader.discover("workbench_server/tests")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.expectedFailures or result.skipped or result.testsRun < 42:
-              raise SystemExit("Expected at least 42 passing workbench tests with no skips or expected failures")
+          if not result.wasSuccessful() or result.expectedFailures or result.skipped or result.testsRun < 64:
+              raise SystemExit("Expected at least 64 passing workbench tests with no skips or expected failures")
           print(f"WORKBENCH_TESTS_PASS total={result.testsRun} skipped=[]")
           WORKBENCH_PY
 

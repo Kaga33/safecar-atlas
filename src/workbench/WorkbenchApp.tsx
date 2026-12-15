@@ -4,12 +4,15 @@ import {
   WorkbenchApiError,
   createSubmission,
   deleteEvidence,
+  disposeAiCandidate,
   exportSubmission,
+  fetchAiCandidates,
   fetchAuditHistory,
   fetchBaseCatalog,
   fetchHealth,
   fetchSession,
   getSubmission,
+  importAiCandidates,
   listSubmissions,
   loginLocal,
   logoutSession,
@@ -19,6 +22,12 @@ import {
   updateDraft,
   uploadEvidence,
 } from './api';
+import {
+  AiCandidatePanel,
+  applyAiCandidateToDraft,
+  canAdoptCandidateToForm,
+  readAdoptableFieldValue,
+} from './components/AiCandidatePanel';
 import { AuditHistoryTimeline } from './components/AuditHistoryTimeline';
 import { CarDraftEditor } from './components/CarDraftEditor';
 import { EvidencePanel } from './components/EvidencePanel';
@@ -38,6 +47,8 @@ import {
 } from './stateHelpers';
 import {
   EDITABLE_STATUS_SET,
+  type AiCandidateItem,
+  type AiCandidateListResponse,
   type AuditChainVerification,
   type CarDraftModel,
   type ExportResult,
@@ -86,6 +97,12 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const [globalAuditEvents, setGlobalAuditEvents] = useState<ReviewEventRecord[]>([]);
   const [auditVerification, setAuditVerification] = useState<AuditChainVerification | null>(null);
 
+  // Stage 08 read-only AI candidates state (collapsed by default when empty)
+  const [aiCandidates, setAiCandidates] = useState<AiCandidateListResponse | null>(null);
+  const [aiPanelExpanded, setAiPanelExpanded] = useState(false);
+  const [aiPanelError, setAiPanelError] = useState<string | null>(null);
+  const [adoptingFieldKeys, setAdoptingFieldKeys] = useState<ReadonlySet<string>>(() => new Set());
+
   const [busy, setBusy] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerInfo, setBannerInfo] = useState<string | null>(null);
@@ -104,7 +121,36 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const requestSeqRef = useRef(0);
   const selectSeqRef = useRef(0);
   const bootstrapSeqRef = useRef(0);
+  const aiCandidatesReqSeqRef = useRef(0);
+  const adoptingFieldCountsRef = useRef<Map<string, number>>(new Map());
+  const draftCarRef = useRef<CarDraftModel | null>(draftCar);
+  draftCarRef.current = draftCar;
   const activeBusyTokensRef = useRef<Set<number>>(new Set());
+
+  const clearAdoptingFields = useCallback(() => {
+    adoptingFieldCountsRef.current.clear();
+    setAdoptingFieldKeys(new Set());
+  }, []);
+
+  const lockAdoptingField = useCallback((fieldKey: string) => {
+    const counts = adoptingFieldCountsRef.current;
+    counts.set(fieldKey, (counts.get(fieldKey) ?? 0) + 1);
+    setAdoptingFieldKeys(new Set(counts.keys()));
+  }, []);
+
+  const unlockAdoptingField = useCallback((fieldKey: string, reqEpoch: number) => {
+    if (reqEpoch !== sessionEpochRef.current) return;
+    const counts = adoptingFieldCountsRef.current;
+    const next = (counts.get(fieldKey) ?? 0) - 1;
+    if (next <= 0) counts.delete(fieldKey);
+    else counts.set(fieldKey, next);
+    setAdoptingFieldKeys(new Set(counts.keys()));
+  }, []);
+
+  const replaceDraftCar = useCallback((next: CarDraftModel | null) => {
+    draftCarRef.current = next;
+    setDraftCar(next);
+  }, []);
 
   const beginTrackedRequest = useCallback((opts?: { trackBusy?: boolean; submissionId?: string | null }) => {
     const reqId = ++requestSeqRef.current;
@@ -186,7 +232,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     setQueueTotal(clean.queueTotal);
     setQueuePage(1);
     setSelectedSubmission(clean.selectedSubmission);
-    setDraftCar(clean.draftCar);
+    replaceDraftCar(clean.draftCar);
     setDraftTitle(clean.draftTitle);
     setDraftNote(clean.draftNote);
     setIsDirty(clean.isDirty);
@@ -194,8 +240,13 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     setLastExport(clean.lastExport);
     setGlobalAuditEvents(clean.globalAuditEvents);
     setAuditVerification(clean.auditVerification);
+    aiCandidatesReqSeqRef.current += 1;
+    clearAdoptingFields();
+    setAiCandidates(null);
+    setAiPanelExpanded(false);
+    setAiPanelError(null);
     setEditorInstanceKey((k) => k + 1);
-  }, []);
+  }, [clearAdoptingFields, replaceDraftCar]);
 
   const runWithUnsavedGuard = useCallback(
     (label: string, action: () => void) => {
@@ -319,13 +370,41 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         selectedSubmissionIdRef.current = detail.id;
         setSelectedSubmission(detail);
         setEditorMode('existing_sub');
-        setDraftCar(structuredClone(detail.carPayload));
+        replaceDraftCar(structuredClone(detail.carPayload));
         setDraftTitle(detail.title);
         setDraftNote(detail.summaryNote);
         setIsDirty(false);
         setPendingSwitchAction(null);
         setCheckedDiffGroups({});
+        const aiReqSeq = ++aiCandidatesReqSeqRef.current;
+        clearAdoptingFields();
+        setAiCandidates(null);
+        setAiPanelExpanded(false);
+        setAiPanelError(null);
         setEditorInstanceKey((k) => k + 1);
+
+        // Best-effort read-only load of imported AI candidates; never blocks manual editing if absent/unavailable.
+        void fetchAiCandidates(detail.id, ctx.signal).then(
+          (candRes) => {
+            if (
+              aiReqSeq !== aiCandidatesReqSeqRef.current ||
+              !isTrackedRequestValid(ctx, {
+                requireSubmissionMatch: true,
+                requestSeq: selSeq,
+                latestSeq: selectSeqRef.current,
+              })
+            ) {
+              return;
+            }
+            setAiCandidates(candRes);
+            if (candRes.batches.length > 0) {
+              setAiPanelExpanded(true);
+            }
+          },
+          () => {
+            // Gracefully degrade to pure manual workflow without surfacing errors.
+          },
+        );
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         if (!isTrackedRequestValid(ctx, { requestSeq: selSeq, latestSeq: selectSeqRef.current })) return;
@@ -334,7 +413,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         endTrackedRequest(ctx);
       }
     },
-    [beginTrackedRequest, endTrackedRequest, isTrackedRequestValid],
+    [beginTrackedRequest, clearAdoptingFields, endTrackedRequest, isTrackedRequestValid, replaceDraftCar],
   );
 
   const handleSelectSubmission = useCallback(
@@ -429,13 +508,18 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       selectedSubmissionIdRef.current = null;
       setSelectedSubmission(null);
       setEditorMode('new_edit');
-      setDraftCar(structuredClone(found));
+      replaceDraftCar(structuredClone(found));
       setDraftTitle(`修订 ${found.brand} ${found.model} 资料`);
       setDraftNote('');
       setIsDirty(true);
       setPendingSwitchAction(null);
       setLastExport(null);
       setBannerError(null);
+      aiCandidatesReqSeqRef.current += 1;
+      clearAdoptingFields();
+      setAiCandidates(null);
+      setAiPanelExpanded(false);
+      setAiPanelError(null);
       setEditorInstanceKey((k) => k + 1);
     });
   };
@@ -445,13 +529,18 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       selectedSubmissionIdRef.current = null;
       setSelectedSubmission(null);
       setEditorMode('new_car');
-      setDraftCar(createBlankNewCarDraft());
+      replaceDraftCar(createBlankNewCarDraft());
       setDraftTitle('新增待核验车型提案');
       setDraftNote('');
       setIsDirty(true);
       setPendingSwitchAction(null);
       setLastExport(null);
       setBannerError(null);
+      aiCandidatesReqSeqRef.current += 1;
+      clearAdoptingFields();
+      setAiCandidates(null);
+      setAiPanelExpanded(false);
+      setAiPanelError(null);
       setEditorInstanceKey((k) => k + 1);
     });
   };
@@ -504,7 +593,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       selectedSubmissionIdRef.current = savedDetail.id;
       setSelectedSubmission(savedDetail);
       setEditorMode('existing_sub');
-      setDraftCar(structuredClone(savedDetail.carPayload));
+      replaceDraftCar(structuredClone(savedDetail.carPayload));
       setIsDirty(false);
       setPendingSwitchAction(null);
       setEditorInstanceKey((k) => k + 1);
@@ -543,7 +632,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
       selectedSubmissionIdRef.current = submitted.id;
       setSelectedSubmission(submitted);
-      setDraftCar(structuredClone(submitted.carPayload));
+      replaceDraftCar(structuredClone(submitted.carPayload));
       setIsDirty(false);
       setCheckedDiffGroups({});
       setEditorInstanceKey((k) => k + 1);
@@ -654,7 +743,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' })) return;
       selectedSubmissionIdRef.current = updated.id;
       setSelectedSubmission(updated);
-      setDraftCar(structuredClone(updated.carPayload));
+      replaceDraftCar(structuredClone(updated.carPayload));
       setIsDirty(false);
       setEditorInstanceKey((k) => k + 1);
       const q = await fetchQueueWithFilters(queuePage, ctx.signal);
@@ -699,6 +788,185 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' })) return;
       setBannerError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '导出失败');
       await executeSelectSubmission(targetSubId);
+    } finally {
+      endTrackedRequest(ctx);
+    }
+  };
+
+  const handleImportAiCandidates = async (rawBundleJson: string): Promise<boolean> => {
+    if (!session?.csrfToken || !selectedSubmission) return false;
+    const targetSubId = selectedSubmission.id;
+    const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
+    setAiPanelError(null);
+    try {
+      const imported = await importAiCandidates(session.csrfToken, targetSubId, rawBundleJson, ctx.signal);
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return false;
+      // Invalidate any earlier in-flight GET /ai-candidates, render imported batch immediately,
+      // and trigger a version-guarded full refresh so pre-existing historical batches & mismatch warnings are never missed.
+      const refreshSeq = ++aiCandidatesReqSeqRef.current;
+      setAiCandidates((prev) => {
+        const rest = (prev?.batches ?? []).filter((b) => b.batchId !== imported.batch.batchId);
+        const batches = [imported.batch, ...rest];
+        return {
+          submissionId: imported.submissionId,
+          targetCarId: imported.targetCarId,
+          activeBaseCommit: imported.activeBaseCommit,
+          baseCommitMismatch: batches.some((b) => b.baseCommitMismatch),
+          batches,
+        };
+      });
+      setAiPanelExpanded(true);
+      setBannerInfo(
+        imported.baseCommitMismatch
+          ? `已导入 AI 候选包（${imported.batch.itemCount} 条），注意：候选包基线与当前工作台基线不一致`
+          : `已导入 AI 候选包（${imported.batch.itemCount} 条），请逐条人工核对原文后按需采纳`,
+      );
+      void fetchAiCandidates(targetSubId, ctx.signal).then(
+        (freshList) => {
+          if (
+            refreshSeq !== aiCandidatesReqSeqRef.current ||
+            !isTrackedRequestValid(ctx, { requireSubmissionMatch: true })
+          ) {
+            return;
+          }
+          setAiCandidates(freshList);
+          if (freshList.batches.length > 0) {
+            setAiPanelExpanded(true);
+          }
+        },
+        () => {
+          if (
+            refreshSeq !== aiCandidatesReqSeqRef.current ||
+            !isTrackedRequestValid(ctx, { requireSubmissionMatch: true })
+          ) {
+            return;
+          }
+          setAiPanelError('新批次已导入，但刷新完整历史批次列表失败，可稍后重新打开草稿查看历史批次。');
+        },
+      );
+      return true;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return false;
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return false;
+      const msg =
+        err instanceof WorkbenchApiError
+          ? `[${err.code}${err.details?.reasonCode ? `:${String(err.details.reasonCode)}` : ''}] ${err.message}`
+          : '导入 AI 候选包失败';
+      setAiPanelError(msg);
+      return false;
+    } finally {
+      endTrackedRequest(ctx);
+    }
+  };
+
+  const applyDisposedItemUpdate = useCallback((updatedItem: AiCandidateItem) => {
+    aiCandidatesReqSeqRef.current += 1;
+    setAiCandidates((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        batches: prev.batches.map((b) =>
+          b.batchId !== updatedItem.batchId
+            ? b
+            : {
+                ...b,
+                items: b.items.map((it) => (it.itemPk === updatedItem.itemPk ? updatedItem : it)),
+              },
+        ),
+      };
+    });
+  }, []);
+
+  const handleAdoptAiCandidateToForm = async (item: AiCandidateItem, note: string) => {
+    const startDraft = draftCarRef.current ?? draftCar;
+    if (!session?.csrfToken || !selectedSubmission || !startDraft) return;
+    if (!canAdoptCandidateToForm(item)) {
+      setAiPanelError('该条候选不满足一键回填条件，请对照原文手工填写或标记忽略');
+      return;
+    }
+    const fieldKey = item.target.fieldKey;
+    const initialFieldValue = readAdoptableFieldValue(startDraft, fieldKey);
+    const targetSubId = selectedSubmission.id;
+    const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
+    lockAdoptingField(fieldKey);
+    setAiPanelError(null);
+    try {
+      const res = await disposeAiCandidate(
+        session.csrfToken,
+        targetSubId,
+        item.itemPk,
+        { disposition: 'adopted_to_form', note },
+        ctx.signal,
+      );
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
+
+      // Merge ONLY the single target field onto the latest draft via functional update; preserve concurrent human edits.
+      const latestDraft = draftCarRef.current;
+      const hasFieldConflict =
+        latestDraft !== null &&
+        !Object.is(readAdoptableFieldValue(latestDraft, fieldKey), initialFieldValue);
+      const previewApplied = !hasFieldConflict && latestDraft ? applyAiCandidateToDraft(latestDraft, item) : null;
+      if (!hasFieldConflict && previewApplied) {
+        draftCarRef.current = previewApplied.nextDraft;
+      }
+      setDraftCar((prev) => {
+        if (!prev) return prev;
+        if (!Object.is(readAdoptableFieldValue(prev, fieldKey), initialFieldValue)) {
+          return prev;
+        }
+        const applied = applyAiCandidateToDraft(prev, item);
+        return applied ? applied.nextDraft : prev;
+      });
+      setIsDirty(true);
+      applyDisposedItemUpdate(res.item);
+      if (hasFieldConflict) {
+        setAiPanelError(
+          `采纳冲突已保留人工修改：等待期间目标字段 ${fieldKey} 已被手工修改，表单已保留你当前的输入值，未用 AI 候选覆盖。`,
+        );
+      } else {
+        setBannerInfo(
+          previewApplied?.hint ??
+            `已将 AI 候选（${fieldKey}）填入草稿表单并标为未保存，请核对后手动保存草稿`,
+        );
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
+      setAiPanelError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '记录采纳处置失败');
+    } finally {
+      unlockAdoptingField(fieldKey, ctx.reqEpoch);
+      endTrackedRequest(ctx);
+    }
+  };
+
+  const handleDisposeAiCandidate = async (
+    item: AiCandidateItem,
+    disposition: 'ignored' | 'manual_filled',
+    note: string,
+  ) => {
+    if (!session?.csrfToken || !selectedSubmission) return;
+    const targetSubId = selectedSubmission.id;
+    const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
+    setAiPanelError(null);
+    try {
+      const res = await disposeAiCandidate(
+        session.csrfToken,
+        targetSubId,
+        item.itemPk,
+        { disposition, note },
+        ctx.signal,
+      );
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
+      applyDisposedItemUpdate(res.item);
+      setBannerInfo(
+        disposition === 'manual_filled'
+          ? `已标记 ${item.itemId} 为「已人工直填」`
+          : `已忽略 AI 候选 ${item.itemId}`,
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
+      setAiPanelError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '记录人工处置失败');
     } finally {
       endTrackedRequest(ctx);
     }
@@ -916,42 +1184,70 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                 <div className="lg:col-span-8 space-y-4">
                   {draftCar ? (
                     <>
-                      <CarDraftEditor
-                        key={editorInstanceKey}
-                        kind={
-                          editorMode === 'new_car'
-                            ? 'new_car'
-                            : selectedSubmission?.kind ?? 'edit_car'
+                      <div
+                        className={
+                          aiPanelExpanded
+                            ? 'grid grid-cols-1 xl:grid-cols-12 gap-4 items-start'
+                            : 'space-y-3'
                         }
-                        car={draftCar}
-                        title={draftTitle}
-                        summaryNote={draftNote}
-                        readOnly={!isDraftEditable}
-                        busy={busy}
-                        isDirty={isDirty}
-                        onChangeTitle={(v) => {
-                          setDraftTitle(v);
-                          setIsDirty(true);
-                        }}
-                        onChangeSummaryNote={(v) => {
-                          setDraftNote(v);
-                          setIsDirty(true);
-                        }}
-                        onChangeCar={(nextCar) => {
-                          setDraftCar(nextCar);
-                          setIsDirty(true);
-                        }}
-                        onSaveDraft={() => void handleSaveDraft()}
-                        onSubmitForReview={() => void handleSubmitDraft()}
-                        canSubmit={
-                          editorMode === 'existing_sub' &&
-                          selectedSubmission !== null &&
-                          (selectedSubmission.status === 'draft' ||
-                            selectedSubmission.status === 'changes_requested' ||
-                            selectedSubmission.status === 'validation_failed')
-                        }
-                        isNewDraft={editorMode !== 'existing_sub'}
-                      />
+                      >
+                        <div className={aiPanelExpanded ? 'xl:col-span-7' : ''}>
+                          <CarDraftEditor
+                            key={editorInstanceKey}
+                            kind={
+                              editorMode === 'new_car'
+                                ? 'new_car'
+                                : selectedSubmission?.kind ?? 'edit_car'
+                            }
+                            car={draftCar}
+                            title={draftTitle}
+                            summaryNote={draftNote}
+                            readOnly={!isDraftEditable}
+                            busy={busy}
+                            isDirty={isDirty}
+                            lockedFieldKeys={adoptingFieldKeys}
+                            onChangeTitle={(v) => {
+                              setDraftTitle(v);
+                              setIsDirty(true);
+                            }}
+                            onChangeSummaryNote={(v) => {
+                              setDraftNote(v);
+                              setIsDirty(true);
+                            }}
+                            onChangeCar={(nextCar) => {
+                              replaceDraftCar(nextCar);
+                              setIsDirty(true);
+                            }}
+                            onSaveDraft={() => void handleSaveDraft()}
+                            onSubmitForReview={() => void handleSubmitDraft()}
+                            canSubmit={
+                              editorMode === 'existing_sub' &&
+                              selectedSubmission !== null &&
+                              (selectedSubmission.status === 'draft' ||
+                                selectedSubmission.status === 'changes_requested' ||
+                                selectedSubmission.status === 'validation_failed')
+                            }
+                            isNewDraft={editorMode !== 'existing_sub'}
+                          />
+                        </div>
+
+                        <div className={aiPanelExpanded ? 'xl:col-span-5' : ''}>
+                          <AiCandidatePanel
+                            key={`ai-${selectedSubmission?.id ?? editorMode}-${sessionEpoch}`}
+                            submissionId={editorMode === 'existing_sub' ? (selectedSubmission?.id ?? null) : null}
+                            batches={aiCandidates?.batches ?? []}
+                            baseCommitMismatch={aiCandidates?.baseCommitMismatch ?? false}
+                            editable={isDraftEditable && editorMode === 'existing_sub'}
+                            busy={busy}
+                            serverError={aiPanelError}
+                            expanded={aiPanelExpanded}
+                            onExpandedChange={setAiPanelExpanded}
+                            onImport={handleImportAiCandidates}
+                            onAdoptToForm={handleAdoptAiCandidateToForm}
+                            onDispose={handleDisposeAiCandidate}
+                          />
+                        </div>
+                      </div>
 
                       <EvidencePanel
                         key={`ev-${selectedSubmission?.id ?? editorMode}-${sessionEpoch}`}

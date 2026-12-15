@@ -533,3 +533,38 @@ python -I -B -X utf8 scripts/catalog_guard.py bundle-approval \
 
 - 轮换、撤销或丢失恢复均通过独立策略 PR 更新公钥及策略。私钥只用于审批签名。疑似泄露时立即停止审批、删除临时 Secret 并撤销对应公钥。
 - 步骤级绑定无法防止同仓库恶意工作流另行读取 Secret。跨策略 PR、过期绿色检查、管理员误操作和 EdgeOne 独立部署窗口仍有风险。继续逐行审查工作流和策略变更，保留生产回滚能力。**扩大协作写权限前必须进一步解决工作流信任边界**，确保未经信任的工作流无法获得审批 Secret。
+
+### 7.6 阶段 08 离线 AI 辅助提取与本地工作台并排人工采纳
+
+阶段 08 采用「仓外离线提取 + 本地工作台只读并排人工采纳」模式。`workbench_server/` 继续保持 **100% 离线、零外网请求、零模型 API Key**；所有 AI 输出均被限制在只读独立层，绝不自动写入草稿、绝不自动提交、绝不解锁 `car.safetyProfile`、也绝不进入公开导出包（`MANUAL_PR_SUMMARY.json` 与 `src/data/cars.json` 候选快照）。
+
+#### 仓外离线提取流水线（零 Key / `dsh` 回放优先）
+
+在仓库外部私有目录（例如 `D:\Temp\stage08-run`）准备脱敏切片与 `manifest.jsonl` 后，依次执行：
+
+```text
+# 1. 校验仓外目录与当前动态基线，按页分流（text_ok / visual_icon_table / scan_image_pdf / garbled_font_map）
+#    并为每个 text_ok 题目生成独立单题无状态提示文件 prompts/<questionId>.json
+python -I -B -X utf8 scripts/ai_extract_pipeline.py prepare D:\Temp\stage08-run
+
+# 2. 使用 dsh 等本地离线工具逐题独立会话生成脱敏 JSON 答案，存入 D:\Temp\stage08-run\replay\<questionId>.json
+#    再以默认离线模式执行闭合 Schema 校验与规则降级（单题失败自动转 manual_required，不中断整批）
+python -I -B -X utf8 scripts/ai_extract_pipeline.py run D:\Temp\stage08-run --model dsh-deepseek --adapter replay
+
+# 3. 打包并独立复验脱敏只读候选包（Stage08CandidateBundleV1，<= 1 MiB，<= 200 条，全量 review.status="pending"）
+python -I -B -X utf8 scripts/ai_extract_pipeline.py pack D:\Temp\stage08-run --out D:\Temp\stage08-bundle.json
+```
+
+> 若未来确需在仓外 CLI 使用可选免费/低成本 API（`--adapter gemini|openai`），必须显式附加 `--allow-network`、在任务中标记 `networkApproved: true` 并仅通过进程临时环境变量提供密钥（严禁写入仓库或磁盘配置）；触发 `RPM`/`RPD`/`HTTP_429` 时将自动停止后续外网请求并保留已成功条目。
+
+#### 本地贡献者工作台导入与并排人工采纳
+
+1. 在本地工作台打开可编辑草稿（`draft` / `changes_requested` / `validation_failed` / `stale_conflict`）后，点击默认折叠的 **「导入 AI 候选包（可选）」**，选择本地 `.json` 文件或粘贴候选包 JSON。
+2. 工作台后端通过 `POST /api/workbench/submissions/<id>/ai-candidates` 调用 `scripts/ai_extract_pipeline.py::validate_stage08_bundle` 执行零信任二次复验（校验闭合 Schema、重复键、非有限数、≤1 MiB、≤200 条、目标车型一致、`review.status == "pending"`、规则降级完整性与 `safe_text` 隐私/路径/密钥过滤），存入独立辅助表 `ai_candidate_batches` / `ai_candidate_items`，并在 `review_events` 哈希链中记录脱敏摘要。若候选包 `baseCommit` 与当前工作台基线不一致，面板将显示醒目的基线差异警示。
+3. 人工对照原文页码、章节与逐字摘录逐条核对：
+   - 仅当 `status === "ready"`、无 `ruleFlags` 且结论明确时，允许点击 **「采纳到表单」** 将可映射字段（气囊数量、全系标配/未配备布尔项、侧气帘形态）填入前端 `draftCar` 并标为未保存（`isDirty=true`）；**绝不自动保存或提交**，仍须人工复核后手动保存草稿、提交冻结并走双人防自审与 `validate_cars.py` + `catalog_guard.py` 门禁。
+   - 凡触发规则降级、`partial` 部分配置、视觉/扫描/乱码分流页（`visual_icon_table` / `scan_image_pdf` / `garbled_font_map`）或高敏只读字段（`crashTests`、`crashTests.domesticDiffNote`、`blindSpotWarning`、`safetyProfile`），一键回填按钮自动禁用，仅提供原文/页码参考与 **「已人工直填」** / **「忽略」** 处置记录。
+
+#### 无 AI / 断网 / 不可用时的纯人工回退
+
+无 AI 候选包、未配置模型、断网、限流或遇到扫描/图标/乱码 PDF 时，直接保持候选面板折叠或忽略面板，工作台 100% 退化为既有纯人工录入、证据图上传、双人审核与受控导出流程，零阻断、零报错。
