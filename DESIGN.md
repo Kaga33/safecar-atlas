@@ -1,6 +1,6 @@
 # 车安图鉴（safecar-atlas）设计规范
 
-更新：2026-12-07
+更新：2026-12-15
 
 ## 方向
 参照「中保研 C-IASI 碰撞检测报告表 + 瑞士工程参数手册（Swiss Engineering Spec Sheet）」。冷灰工业纸面底色、1px 锐利网格线、高对比度语义评级色块与表格对齐数字；无首屏海报和口号，页头压缩为单行，首屏直接呈现紧凑筛选条与完整车型卡片。
@@ -34,9 +34,16 @@
 - `src/components/FilterBar.tsx`：搜索、排序（默认序/价格/最新核验日期）与多维筛选控制条
 - `src/components/CarCard.tsx`：车型主卡片（共识徽章、客观标签、价格核验日期、多机构主成绩/海外警示/未测硬件占位态）
 - `src/components/CarDetailDrawer.tsx`：多机构碰撞 Tab 切换、海外国产差异警示、行情线索列表、前/后排约束安全带独立模块与多溯源链接按钮组
+- `src/components/HardwareDetails.tsx`：硬件规格、五态配置语义与侧气帘形态分项展示组件
+- `src/components/OverseasNotice.tsx`：海外测试成绩国产版差异统一警示组件
+- `src/components/FieldEvidenceDetails.tsx`：字段级安全证据与适用年款/市场展示组件
 - `src/components/CompareDock.tsx`：底部悬浮已选对比栏（1–3 台）
 - `src/components/CompareModal.tsx`：多车横向 PK 对比矩阵弹窗（含群内共识、多机构速览、前/后排安全带对比与优胜项高亮）
 - `src/utils/carFilters.ts`：关键词同义词检索、价格格式化、多维过滤、排序、机构优先级与优胜项计算
+- `src/utils/hardwareDisplay.ts`：五态硬件未知配置语义解析与侧气帘标配/覆盖形态解耦展示辅助
+- `src/utils/crashReportDisplay.ts`：多机构成绩与 Euro NCAP 2023–2025 / 2026 新四维分规程展示辅助
+- `src/utils/fieldEvidence.ts`：字段级证据解析与公开文本安全校验辅助
+- `src/utils/useDialogFocus.ts`：抽屉与弹窗无障碍焦点陷阱与焦点还原 Hook
 - `src/utils/urlState.ts`：URL 直达参数解析、历史栈返回关闭与对比车单持久化
 
 ## 样板页面
@@ -50,6 +57,8 @@
 - 2026-12-07：顶栏右侧新增集中外链入口「提交车型 / 纠错」，搜索框屏蔽浏览器原生清除图标仅保留自定义清除按钮且 390px 占位文案不截断（用户确认）
 - 2026-12-07：全库批量扩展至四大机构实测，采用 24 台/页渐进分页条（1px 线框、`rounded-[2px]`、`tabular-nums`，无渐变）并将 C-NCAP/Euro-NCAP 星级与 IIHS 奖项徽章纳入统一语义色体系（用户确认）
 - 2026-12-07：新增群友核验闸门（`verificationStatus`）与默认推荐序分层权重（群友核验最高）；未核验底表车型强制标中性灰「待核验」并默认折叠进底部【加载更多】控制栏，详情抽屉提供「本车纠错 / 补录（自动带ID）」入口，并支持紧凑证据图网格（点击全屏 Lightbox 放大）与按人分项的贡献者署名（用户确认）
+- 2026-12-14：阶段 04 引入五态硬件配置语义（已标配 / 选装或高配 / 确认未配备 / 待核实 / 不适用），避免将历史占位 `0`/`false` 误判为确认未配备或 PK 优胜；Euro NCAP 按规程区分 2023–2025 成绩与 2026 新四维展示，禁止误标旧综合分（用户确认）
+- 2026-12-15：侧气帘全系标配（`curtainStandard`）与覆盖形态（`curtainType`）解耦展示，明确区分完整贯穿、全系/高配短气帘、低配减配、无侧气帘与待核实；短气帘绝不显示绿色贯穿标配徽章或挂 `standard-curtain-airbag` 标签（用户确认）
 
 ## 不要做
 - 禁止使用 0–100 主观推荐度数字打分，统一使用群内共识分级与客观硬核标签（用户确认）

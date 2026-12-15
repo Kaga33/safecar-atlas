@@ -13,12 +13,14 @@
 - **多机构切换与海外差异警示**：支持 `C-IASI`、`C-NCAP`、`IIHS`、`Euro-NCAP` 多机构报告 Tab 切换；`IIHS` / `Euro-NCAP` 自动叠加海外版国产差异警示。
 - **约束安全带独立模块与证据图预览**：详情抽屉与多车 PK 矩阵严格按「前排 / 后排」分开对比约束类型与 `DLT` 动态锁舌；详情抽屉支持展示群友实拍/白车身证据图（点击全屏 Lightbox 放大）与按人分项的贡献者署名。
 - **实车图正片叠底与工程蓝图兜底**：`public/images/cars/` 白底左前 45° 官图自动融入冷灰工程方格底纹，缺图时降级为正交车身蓝图线稿。
-- **快捷纠错闭环**：详情抽屉提供「本车纠错 / 补录（自动带ID）」入口；后台原始 CSV 与附件 ZIP 可通过 `scripts/import_survey_csv.py` 自动去重配对并在审核入库后一键清理。
+- **快捷纠错闭环**：详情抽屉提供「本车纠错 / 补录（自动带ID）」入口；后台原始 CSV 与附件 ZIP 可通过 `scripts/import_survey_csv.py` 逐条校验配对，仅生成只读待审核清单与人工确认清理清单，绝不自动删除原始文件。
 
 ## 项目规范文档
 
-- 视觉与组件规范：[DESIGN.md](./DESIGN.md)
+- 跨模型协作总规则：[AGENTS.md](./AGENTS.md)
+- 阶段交接、基线与后续待办：[docs/HANDOFF.md](./docs/HANDOFF.md)
 - 代码架构与日常录入指南：[DEVELOPMENT.md](./DEVELOPMENT.md)
+- 视觉与组件规范：[DESIGN.md](./DESIGN.md)
 
 ## 本地开发与构建
 
@@ -26,8 +28,16 @@
 npm install
 npm run dev       # 本地预览（Windows PowerShell 使用 npm.cmd）
 npm run validate  # 四组数据与核验闸门验收脚本
-npm test          # 运行核心检索/PK/URL 单元测试
+npm run typecheck # TypeScript 严格类型检查
+npm test          # 运行前端与工作台 Vitest 单元测试
 npm run build     # TypeScript 严格校验并生成 dist/ 纯静态产物
+```
+
+**本机编辑与人工审核工作台（仅限本机回环 `127.0.0.1`，零外网凭据，仓外运行库隔离）**：
+
+```bash
+py -3 -B scripts/start_local_workbench.py --check  # 只读预检（不拉起服务、不写文件）
+py -3 -B scripts/start_local_workbench.py          # 一键启动本地工作台后端与 Vite 前端，并生成一次性随机令牌
 ```
 
 ## 日常维护与数据录入
@@ -35,7 +45,7 @@ npm run build     # TypeScript 严格校验并生成 dist/ 纯静态产物
 - 开始维护前阅读 [协作规则](AGENTS.md)、[当前交接](docs/HANDOFF.md) 和 [数据保护流程](DEVELOPMENT.md#7-阶段-0-数据保护)。
 - 三个机构采集脚本及抓图脚本默认仅预览。显式使用 `--candidate-dir` 可导出到仓库外的全新目录，所有候选需人工核对。
 - 在仓库根目录执行 `python scripts/catalog_guard.py compare HEAD` 检查未提交变化。已提交的分支使用可信基础提交代替 HEAD。高风险变更默认拒绝。
-- **问卷纠错解析与清理**：将腾讯问卷原始导出 CSV 与附件 ZIP 放入 `inbox/`，先运行 `python scripts/import_survey_csv.py inbox/<file>.csv` 生成去重待审核清单；人工审核入库完成后再执行 `python scripts/import_survey_csv.py inbox/<file>.csv --mark-processed --cleanup` 标记已处理编号并清理原始文件与隐私字段。
+- **问卷纠错解析与只读清理清单**：将腾讯问卷原始导出 CSV 与附件 ZIP 放入默认仓外收件目录 `../.safecar-atlas-survey-inbox/`（脚本显式拒绝仓内路径，亦可用 `--inbox-dir` 指定其他仓外目录），先运行 `python scripts/import_survey_csv.py "../.safecar-atlas-survey-inbox/<file>.csv"` 生成逐条待审核清单；人工审核入库后再执行 `python scripts/import_survey_csv.py "../.safecar-atlas-survey-inbox/<file>.csv" --mark-processed --cleanup` 标记已处理编号并仅输出只读「待人工确认清理清单」，脚本绝不自动删除原始文件。
 - **实车白底官图**：将左前 45° **纯白底（`#FFFFFF`）**图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），严禁直接入库带实景背景的实拍图（需先抠图铺纯白底并去水印），填 `null` 或加载失败时自动降级为工程蓝图；也可运行 `python scripts/fetch_car_images.py` 从有驾（备用汽车之家 / Bing）抓取并转为白底 WebP（支持 `--id` 定向重抓、`--source` 选源、`--limit N`、`--delay-min`/`--delay-max` 与 `--force`）。
 - **提交/纠错表单外链**：统一在 [src/config/links.ts](./src/config/links.ts) 中修改 `SUBMISSION_FORM_URL`。
 

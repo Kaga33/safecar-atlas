@@ -1,53 +1,97 @@
 # SafeCar Atlas 阶段交接
 
-更新于 2026-12-14。先读 [AGENTS.md](../AGENTS.md)，操作与恢复流程见 [DEVELOPMENT.md 第 7 节](../DEVELOPMENT.md#7-阶段-0-数据保护)。
+更新于 2026-12-15。先读 [AGENTS.md](../AGENTS.md)，工程细则与数据保护见 [DEVELOPMENT.md](../DEVELOPMENT.md)，主站 UI 规范见 [DESIGN.md](../DESIGN.md)。本文件面向任意接手模型（Codex / Claude / Antigravity / Gemini / ChatGPT）与人工维护者。
 
-## 2026-12-14 当前状态（PR #14 合入后，阶段 09 P2-3 本地验证）
+## 2026-12-15 当前状态（PR #21 合入后阶段收口，暂告一段落）
 
-**`main` 基线为 `affa763bac48cd6282b13960568261e8be909394`。** PR #6–#14 已依次合入。据此前交接确认，PR #6–#12 合并后的 `main push` CI 均通过。本轮仅在本地核验，未复查远端运行或生产部署。
+**`main` 基线为 `72f6d72752412c84c3b41a5c91232207a477f11d`。** PR #6–#21 已全部合入 `main` 且云端 PR CI 均通过。当前工作流已补齐「阶段 04 未知值展示 + 阶段 05 字段证据底座 + 阶段 06 离线评测台 + 阶段 07 本机回环一键工作台（全中文）+ 阶段 08 离线 AI 提取与并排人工采纳 + 阶段 09 本地/CI 门禁加固」的完整纯代码底座。
 
-**03-C 正式审批仍关闭，`data-rollback` 继续冻结。** `scripts/approval_policy.json` 中 `approvers` 为 `{}`，`scripts/trusted_approvers.pub` 有效公钥为 0 条。高风险变更仍受阻断。
+**03-C 正式审批仍关闭，`data-rollback` 继续冻结。** `scripts/approval_policy.json` 中 `approvers` 为 `{}`，`scripts/trusted_approvers.pub` 有效公钥为 0 条。高风险正式数据变更保持 fail-closed 阻断。
 
 ### 阶段 00–09 路线图
 
 | 阶段 | 当前状态 | 下一步与前置条件 |
 | --- | --- | --- |
-| 00–02 | 已完成，含 W3 纠错导入 | 继续隔离候选与正式数据，逐项人工复核 |
-| 03 | 审批代码与离线边界测试已合入（PR #4、#6） | 线下 USB 双备份与恢复核验、公钥注册、03-C 正式启用均待独立授权 |
-| 04 | W4 方案 A 已合入（PR #10） | 后续展示须保留未知值与海外车型差异提示 |
-| 05 | 方案 A 纯代码底座已合入（PR #11） | 真实车型补证另开独立纯数据 PR |
-| 06 | 方案 A 离线试验与评测台已合入（PR #12） | 待提供 5 份真实公开原件后执行盲测 |
-| 07 | 本地编辑与人工审核工作台首版已合入（PR #8） | 线上托管与远程协作方案已完成只读调研，按负责人决定暂缓 |
-| 08 | 尚未启动 | 阶段 06 真实盲测五项硬门槛全部通过并另获授权后，方可启动仓外人工审阅试点 |
-| 09 | P2-1、P2-2 已合入，P2-3 已在本地更新 CI | 待授权后通过 PR 实测云端 Linux CI，安全总审与可信贡献者授权另行验收 |
+| 00–02 | 已完成（含 W3 纠错导入与仓外收件目录隔离） | 继续隔离候选与正式数据，逐项人工复核 |
+| 03 | 审批代码与离线边界测试已合入（PR #4、#6）；03-C 保持关闭 | 双离线存储介质备份与恢复演练、远端 `SEC-03` 验证、2 文件公钥注册与工作流信任边界加固均待独立授权 |
+| 04 | W4 方案 A 已合入（PR #10）；PR #20 补齐侧气帘标配与形态解耦展示 | 后续展示继续保留五态未知配置、Euro NCAP 分规程与海外差异提示 |
+| 05 | 方案 A 纯代码底座已合入（PR #11，`safetyProfile?: SafetyProfileV1`） | 首批 1–3 台已核验车型字段级补证另开独立纯数据 PR 试点 |
+| 06 | 离线试验与评测台已合入（PR #12）；PR #16 修复四端公开文本斜杠校验，核心契约已支撑阶段 08 | 如需正式沉淀盲测结论，可用 5 份真实公开原件另行跑通 `trial_score.py` |
+| 07 | 本机回环工作台已完整收口（PR #8 MVP + PR #18 AI 面板 + PR #19 一键启动与一次性令牌 + PR #20 侧气帘冲突 + PR #21 全中文与数值假差异修复） | 开展本机真机闭环试跑与首批待核验车型入库；线上托管版与多账号 OAuth 鉴权按负责人决定暂缓 |
+| 08 | 离线 AI 提取流水线（PR #17）与工作台并排人工采纳面板（PR #18）均已合入 `main` | 保持零外网/零 Key 优先、只读人工逐条采纳；可用真实公开原件仓外试跑闭环 |
+| 09 | P2-1/2/3 已合入（PR #14、#15），CI 测试下限已随 PR #16–#21 演进至 `310 / 83` | 剩余远端 `main push` CI / EdgeOne 生产站目检、GitHub `main` Ruleset 复核及 03-C 启用前置项待负责人核验 |
 
-**接手边界。** 纯代码 PR 与纯数据 PR 严格分开。AI 提取结果仅供人工复核，禁止直接写入正式目录。提交、推送、创建或合并 PR、修改正式数据、启用 03-C、部署、变更平台权限及使用付费或云服务等操作，均须事先另获负责人明确确认。
+### PR #6–#21 合并记录
 
-### PR #6–#14 合并记录
-
-| PR | 合并提交 | 合入内容 |
+| PR | 合并提交 | 主题与核心成果 |
 | --- | --- | --- |
 | #6 · W2 | `633b3a3` | `scripts/tests/test_catalog_guard.py` 新增 8 项审批边界与清单摘要常驻单测，另重命名 1 项，未启用 03-C。 |
-| #7 · W3 | `328a03b` | `scripts/import_survey_csv.py` 防止贡献者纠错导入时误合并，配套 36 项单测和 `DEVELOPMENT.md` §6.1，修复 Linux `O_NOFOLLOW` / `ELOOP` 兼容问题。 |
-| #8 · W3-B 阶段 2A / 阶段 07 | `a88f706` | 本地工作台 MVP（`workbench_server/`、`src/workbench/`）默认关闭，不持有上游仓库写凭据。合入时含 39 项后端端到端测试。 |
+| #7 · W3 | `328a03b` | `scripts/import_survey_csv.py` 防止贡献者纠错导入时误合并、停用自动删除改为只读清理清单，配套 36 项单测，修复 Linux `O_NOFOLLOW`/`ELOOP` 兼容。 |
+| #8 · 阶段 07 | `a88f706` | 本地工作台 MVP（`workbench_server/`、`src/workbench/`）默认关闭，不持有上游仓库写凭据，合入时含 39 项后端端到端测试。 |
 | #9 · W5 | `a8a6a80` | 首轮 W5 交接页更新，原文完整保留在下方历史区。 |
-| #10 · 阶段 04 | `8480d42` | 仅改 17 个 `src/` 前端文件。配置区分已标配、选装或高配、确认未配备、待核实、不适用五态。Euro NCAP 分规程展示 2023–2025 年成绩与 2026 年新四维，补充海外差异提示并防止 PK 误判。 |
-| #11 · 阶段 05 | `ca7adac` | 24 个代码与测试文件引入字段级证据与车型版本体系（`CarModel.safetyProfile?: SafetyProfileV1`）。`scripts/validate_cars.py` 加严单文件校验，`scripts/catalog_guard.py` 新增独立阻断 `PROFILE_PROTECTED_CHANGE`，不纳入 03-C 白名单。工作台严格校验导入与导出往返。 |
-| #12 · 阶段 06 | `271e98d` | 离线 AI 资料提取试验与评测台仅新增 `scripts/trial_contract.py`、`scripts/trial_extract.py`、`scripts/trial_score.py`、`scripts/tests/test_trial_extract.py`。仅依赖 Python 标准库，默认断网、零费用，按五项硬门槛评定 Go/No-Go，材料不足时待补数据，不自动修改正式数据。 |
-| #13 · 交接 | `bf88155` | 仅更新 `docs/HANDOFF.md`，同步 PR #12 合入后的基线与路线图。 |
-| #14 · 阶段 09 | `affa763` | P2-1 将问卷收件目录、附件、状态和锁默认移至仓外，不自动迁移旧状态。P2-2 收窄字段证据的 TypeScript 类型，移除 `SafetyClaimResult` 中 `availability` 的 `na` 取值。 |
+| #10 · 阶段 04 | `8480d42` | 仅改 17 个 `src/` 前端文件。硬件配置区分已标配/选装或高配/确认未配备/待核实/不适用五态；Euro NCAP 分规程展示 2023–2025 与 2026 新四维，补全海外差异提示并防 PK 误判。 |
+| #11 · 阶段 05 | `ca7adac` | 引入字段级证据与车型版本体系（`CarModel.safetyProfile?: SafetyProfileV1`）；`validate_cars.py` 加严单文件校验，`catalog_guard.py` 新增独立阻断 `PROFILE_PROTECTED_CHANGE`（不纳入 03-C 白名单）。 |
+| #12 · 阶段 06 | `271e98d` | 离线 AI 资料提取试验与评测台（`trial_contract.py`、`trial_extract.py`、`trial_score.py` 及单测），纯标准库、默认断网零费用、五项硬门槛 Go/No-Go 评定。 |
+| #13 · 交接 | `bf88155` | 纯文档更新 `docs/HANDOFF.md`，同步 PR #12 合入后的基线与路线图。 |
+| #14 · 阶段 09 | `affa763` | P2-1 将问卷收件目录、附件、状态和锁默认移至仓外 `../.safecar-atlas-survey-inbox/`（拒绝仓内路径）；P2-2 收窄 `SafetyClaimResult` 的 TypeScript 类型，移除 `availability` 的 `na` 取值。 |
+| #15 · 阶段 09 | `9538cf9` | P2-3 在 CI 隔离虚拟环境接入 `workbench_server/tests`（初始下限 42），并将 `scripts/tests` 下限从 158 提至 245。 |
+| #16 · 校验修复 | `4b5eed5` | 在 `catalog_guard.py`、`validate_cars.py`、`trial_contract.py`、`fieldEvidence.ts` 四端同步放行公开文本中间合法的带空格斜杠（如 `A / B`），仍严格拦截路径前缀 `/foo`、`../`、`~/` 与盘符。 |
+| #17 · 阶段 08 | `b27faf7` | 新增纯标准库仓外离线 AI 提取流水线 `scripts/ai_extract_pipeline.py`（`prepare`/`run`/`pack`/`validate-bundle`、按页四态分流、单题无状态隔离、默认零外网 `replay`/`manual` 优先、配额熔断、`Stage08CandidateBundleV1` 脱敏只读候选包 ≤1 MiB / ≤200 条）与专项单测。 |
+| #18 · 阶段 08 | `23be7d7` | 新增工作台 AI 候选导入与并排人工采纳面板：`workbench_server/ai_candidates.py`（零信任二次调用 `validate_stage08_bundle`、只读独立表、100% 离线零 API Key、绝不进入导出包）与默认折叠 `AiCandidatePanel.tsx`（仅 `ready` 且无 `ruleFlags` 允许一键填入 `draftCar` 标为未保存，高敏只读字段禁用自动回填）。 |
+| #19 · 阶段 07 | `e6e0934` | 新增本机回环一键启动器 `scripts/start_local_workbench.py`（`--check` 只读预检、仓外 `.safecar-atlas-workbench-runtime`、HEAD 漂移只读拦截、同时拉起 `127.0.0.1:8787` 与 `5173`）与 `--local-token-mode` 256-bit 一次性随机令牌登录（60 秒 5 次 429 限流、首登即作废、导出标 `local_token_account_separation` 与 `realIdentityTwoPersonVerified=false`）。 |
+| #20 · 侧气帘解耦 | `5059f52` | 解耦 `curtainStandard`（是否全系标配）与 `curtainType`（覆盖形态），允许全系标配短气帘（`curtainStandard: true` + `curtainType: "short"`），同时保持短气帘禁止挂 `standard-curtain-airbag` 红线，并统一校验、展示、筛选与工作台冲突提醒。 |
+| #21 · 工作台收口 | `72f6d72` | 工作台全面大白话中文化（`src/workbench/zhLabels.ts` 集中映射、严格枚举白名单防误译自由文本、`before` 侧防串读、确定性 UTC+8 北京时间、技术哈希 `<details>` 折叠）；修复 `catalog_guard.py` 与 `rules_engine.py` 对 `75.0` vs `75` 的假差异 Bug（有限非布尔数值等价，严格排除 `bool`）；CI 下限同步提至 `310 / 83`。 |
 
-### 正式数据与本次校验
+### 正式数据、测试基线与 3 分钟上手命令
 
-- `src/data/cars.json` v2.0.0 共 161 台车（14 台已核验、147 台待核验），236 条碰撞报告关联。另有停售黑名单 35 台、正式图片 211 张（车型图 161 张、证据图 50 张）。自 PR #4（`5802ddc`）以来，正式数据、黑名单和图片均无业务改动。
-- 规范化 JSON SHA-256 为 `0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6`。
-- **PR #14 合入后的测试基线**为 `scripts/tests` 245 项、`workbench_server/tests` 42 项、前端 Vitest 77 项。本轮未重跑前端类型检查、测试或构建。
-- **P2-3** 仅更新 `.github/workflows/ci.yml` 和本交接页。完整依赖环境下，脚本测试运行数下限从 158 提高到 245，Linux 预计通过 244 项，仅允许跳过 Windows 专属的 `test_sync_guards.Isolated.test_junction`。工作台在同一隔离虚拟环境中独立运行，至少通过 42 项，不允许跳过。云端 Linux CI 待 PR 实测。
-- **Windows 本地验证**（Python 3.14.2）脚本测试 245/245、工作台 42/42 通过，均无跳过。`validate_cars.py` 四组校验、`catalog_guard.py verify` 和 `compare HEAD` 通过，仅有 JSON 换行差异，保留两条指导价提醒和 `PurePath.is_reserved()` 弃用提示。工作流语法、历史正文、备份白名单与 `git diff --check` 检查通过。
+- **正式数据基线（`src/data/cars.json`）**：`v2.0.0`（`updatedAt: "2026-12-08"`），共 **161 台车**（14 已核验 / 147 待核验），**236 条碰撞报告关联**（C-IASI 95 / C-NCAP 80 / Euro-NCAP 34 / IIHS 27），**248 条参考链接**，**35 台停售黑名单**，**211 张正式图片**（161 车型图 + 50 证据图）。自 PR #4（`5802ddc`）以来零业务改动；规范化 JSON SHA-256 为 `0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6`。
+- **现行测试与 CI 基线（共 503 项，0 跳过）**：
+  - `scripts/tests`：**310 项**（CI 下限 `SCRIPTS_MIN_TESTS: '310'`，Linux 仅允许跳过 Windows 专属 `test_junction`）；
+  - `workbench_server/tests`：**83 项**（CI 下限 `>= 83`，在隔离 venv 中独立运行且 0 跳过）；
+  - 前端 Vitest：**110 项**（7 个测试文件：`carFilters`、`crashReportDisplay`、`fieldEvidence`、`hardwareDisplay`、`safetyViews`、`urlState`、`workbench`）。
+- **新模型 3 分钟上手最小命令集（Windows PowerShell）**：
+  ```powershell
+  git status --short --branch
+  git log -n 5 --oneline
+  py -3 -I -B -X utf8 scripts/validate_cars.py
+  py -3 -I -B -X utf8 scripts/catalog_guard.py verify HEAD
+  py -3 -I -B -X utf8 scripts/catalog_guard.py compare HEAD
+  npm.cmd run typecheck
+  npm.cmd test
+  ```
+  本机启动只读/审核工作台预检：`py -3 -B scripts/start_local_workbench.py --check`。
+
+### 暂告一段落后的后续待办（Next Steps / Roadmap）
+
+#### A. 近期可立即实操项（Ready Now）
+
+1. **本机工作台真机试跑与首批待核验车型推进**：运行 `py -3 -B scripts/start_local_workbench.py --check` 与启动器，在浏览器实测 `local_contributor` 起草/证据上传 → 重启换一次性令牌登录 `local_maintainer` 复核大白话 diff 与折叠技术详情 → 导出仓外候选包；推进首批 1–3 台待核验车型（从 147 台中选取）以独立**纯数据 PR** 合入。
+2. **阶段 09 剩余远端与生产站验收**：核对最新 `main`（`72f6d72`）的远端 `main push` CI 状态、EdgeOne 生产站（<https://www.safecar.dpdns.org/>）最新部署 Commit 及桌面端 `1440×900` / 移动端 `390×844` 回归目检，并复核 GitHub `main` Ruleset 完整保护配置。
+3. **阶段 03 离线双备份核验（人工运维）**：在两份独立离线存储介质（如双 U 盘）上基于最新可信 `main` 执行 `scripts/backup_catalog.py backup` 与 `restore-check`，仓外留存提交号与归档 SHA-256。
+4. **阶段 06 / 08 真实原件试跑（可选）**：用真实公开配置表或手册切片在仓外跑通 `scripts/ai_extract_pipeline.py`（`prepare` → `run` → `pack`）并导入本地工作台并排面板实测人工采纳体验；如需沉淀正式盲测结论可补齐 `scripts/trial_score.py` 评分。
+
+#### B. 中期工程演进项（均须另行授权）
+
+1. **阶段 05 `SafetyProfileV1` 首批车型补证试点**：选取 1–3 台已核验车型补齐字段级证据与适用年款/市场，通过独立**纯数据 PR** 验证前端 `FieldEvidenceDetails`、`validate_cars.py` 加严校验与 `PROFILE_PROTECTED_CHANGE` 保护。
+2. **阶段 03-C 正式签名审批启用前置链**：先在授权下完成远端 `SEC-03` 无敏感探针验证，再以严格 2 文件纯注册 PR（仅 `scripts/approval_policy.json` + `scripts/trusted_approvers.pub`）注册离线 Ed25519 公钥；**扩大仓库协作写权限前**须先解决同仓库恶意工作流读取审批 Secret 的信任边界问题。
+3. **阶段 07 线上托管版与多账号 OAuth 鉴权（按需启动，当前暂缓）**：待有真实多人远程协作需求时再升级为托管部署 + 真实多账号认证（使导出清单升格为 `realIdentityTwoPersonVerified=true`），此前严禁暴露工作台至非回环地址。
+4. **已知 P3 技术债专项清理**：Python 3.15 升级前替换 `PurePath.is_reserved()` 弃用调用；将 `sync_cncap.py` / `sync_overseas.py` 合并算法对齐 `sync_ciasi.py` 安全契约；处理阶段 1A-PR2（`R3-OBS-01`/`R3-OBS-02`）与阶段 03 P3 观察项（纯空白凭证错误码归类、Windows ACL 隔离核查）；推进 WebP 文件头加固、Git 可执行位限制、前端 `getCiasiCrashTest()` 选择规则复核及 `cars.json` 数据分块体积优化。
+
+#### C. 永久不可违背的红线清单
+
+- **PR 绝对隔离**：纯代码/纯文档 PR 严禁触碰 `src/data/` 与 `public/images/`；纯数据 PR 严禁混入代码、文档、CI 或策略文件；03-C 注册 PR 仅限 2 个策略文件。
+- **`backup_catalog.allowed()` 白名单硬约束**：新增任何受追踪文件前须先核验 `scripts/backup_catalog.py::allowed()`，禁止在仓内随意新建未登记 `.md`、脚本、临时目录或运行库。
+- **零幻觉与零自动入库**：禁止 AI 编造安全配置；未知不等于未配备；AI 候选包永远只读并排供人工逐条采纳，绝不自动保存/提交、绝不解锁 `safetyProfile`、绝不将候选目录复制到正式目录。
+- **治理与发布纪律**：未经负责人明确批准，禁止提交、Push、合并、部署、启用 03-C 或清理原始资料；**永久禁止**自动合并 PR、使用 `--admin` 绕过分支保护、放宽 CI 测试下限（`310 / 83`）或修改可信基线。
+- **数值等价排除 `bool`**：任何 JSON/字段数值比较必须先排除 `isinstance(v, bool)`（保证 `True != 1`、`False != 0`）并校验 `math.isfinite`，仅对有限非布尔数值视为等价（如 `75.0 == 75`）。
+- **工作台翻译与渲染红线**：`src/workbench/zhLabels.ts` 仅对白名单枚举字段做中文映射，所有自由文本严禁套用枚举翻译；`before` 侧严禁回查新草稿元数据；时间统一使用确定性 UTC+8 北京时间；底层 API/JSON 契约保持不变。
+- **短气帘红线**：`curtainStandard` 与 `curtainType` 已解耦，允许全系标配短气帘（`curtainStandard: true` + `curtainType: "short"`），但只要 `curtainType === "short"`，**永久禁止**挂 `standard-curtain-airbag` 标签。
+- **03-C 与私钥离线**：03-C 当前关闭（0 公钥）、`data-rollback` 冻结；正式审批私钥永远离线，严禁上传或交由 AI/CI 接触。
+- **隐私与仓外隔离**：问卷收件目录（默认 `../.safecar-atlas-survey-inbox/`）、工作台运行库（默认 `../.safecar-atlas-workbench-runtime`）、AI 切片原件、私有备份与一次性令牌均严禁入库或写入构建产物；`import_survey_csv.py` 绝不自动删除用户源文件。
 
 ---
 
-> **以下为历史快照。** 自 W5 页首起保留原文。下文的“当前状态”、待办、授权及验收结果仅对应记录当时的版本。接手请以上方 PR #12 基线为准。
+> **以下为历史快照。** 自 W5 页首起保留原文。下文的“当前状态”、待办、授权及验收结果仅对应记录当时的版本。接手请以上方 PR #21 / `72f6d72` 基线为准。
 
 ## 2026-12-14 当前状态（W5 收尾）
 

@@ -11,39 +11,57 @@
   - `npm.cmd run dev`：启动本地 Vite 开发服务
   - `npm.cmd run validate`：运行全库数据与核验闸门验收脚本（`scripts/validate_cars.py`）
   - `npm.cmd run typecheck`：执行 `tsc --noEmit` 类型检查
-  - `npm.cmd test`：执行 Vitest 单元测试（`carFilters`、`urlState` 与真实目录排序不变量）
+  - `npm.cmd test`：执行 Vitest 单元测试（7 个测试文件，覆盖检索/PK/URL/硬件与碰撞展示/字段证据/工作台前端）
   - `npm.cmd run build`：执行 `tsc --noEmit && vite build` 生成 `dist/`（不依赖 Python，保持 EdgeOne Pages 兼容）
 
 ### 目录与文件职责
 | 路径 | 职责说明 |
 | --- | --- |
-| `src/types/car.ts` | 核心领域模型（`CarModel`、`CrashTestRecord`、`SafetyHardware` 等）与中文枚举字典 |
+| `src/types/car.ts` | 核心领域模型（`CarModel`、`CrashTestRecord`、`SafetyHardware`、`SafetyProfileV1` 等）与中文枚举字典 |
 | `src/data/cars.json` | 唯一车型数据源（当前 `version: "2.0.0"`，默认推荐序见第 5.1 节分层权重） |
 | `src/config/links.ts` | 外部协作链接集中配置（`SUBMISSION_FORM_URL`：顶栏「提交车型 / 纠错」表单链接） |
 | `src/index.css` | CSS 设计变量（语义色、评级色块、共识色条、来源印记、警示色）与 `.engineering-grid-bg` 网格底纹 |
 | `src/utils/carFilters.ts` | 机构优先级排序、同义词检索（`WeakMap` 缓存）、价格格式化（`formatMsrp`）、多维过滤、列表排序与 PK 优胜项计算 |
 | `src/utils/urlState.ts` | URL 直达解析（`?car=` / `?compare=`）、历史栈返回键关闭与 `localStorage` 持久化 |
+| `src/utils/hardwareDisplay.ts` | 阶段 04/PR #20 硬件五态语义解析与侧气帘标配/覆盖形态解耦展示辅助（`getCurtainAirbagStatus` 等） |
+| `src/utils/crashReportDisplay.ts` | 阶段 04 多机构碰撞成绩与 Euro NCAP 2023–2025 / 2026 新四维分规程展示辅助 |
+| `src/utils/fieldEvidence.ts` | 阶段 05 `SafetyProfileV1` 字段级证据解析与公开文本安全校验（与后端四端一致） |
+| `src/utils/useDialogFocus.ts` | 抽屉与弹窗的焦点陷阱、无障碍键盘关闭与焦点还原 Hook |
 | `src/components/HeaderBar.tsx` | 单行顶栏、碰撞评级与来源说明浮层、「提交车型 / 纠错」按钮 |
 | `src/components/FilterBar.tsx` | 搜索框、排序菜单、多维芯片筛选及移动端折叠抽屉 |
 | `src/components/CarSilhouette.tsx` | 白底实车图 `mix-blend-multiply` 正片叠底融合与无图工程蓝图降级、右上角来源印记 |
 | `src/components/SafetyMetaBadges.tsx` | 群内共识徽章、数据来源印记徽章、DLT 动态锁舌徽章、星级格式化与语义配色（`getNcapStarStyle`） |
 | `src/components/GradeBadge.tsx` | 六级碰撞评级徽章（`G+`/`G`/`A`/`M`/`P`/`N/A`） |
+| `src/components/HardwareDetails.tsx` | 详情抽屉与未测聚焦态硬件规格、五态配置语义与侧气帘形态分项展示组件 |
+| `src/components/OverseasNotice.tsx` | IIHS / Euro-NCAP 海外测试成绩国产版差异统一警示组件 |
+| `src/components/FieldEvidenceDetails.tsx` | 阶段 05 `SafetyProfileV1` 字段级证据与适用年款/市场展示组件 |
 | `src/components/CarCard.tsx` | 车型主卡片（实测/海外警示/未测硬件聚焦态、客观标签、核验日期、共识总结） |
-| `src/components/CarDetailDrawer.tsx` | 详情抽屉（多机构 Tab、海外差异警示、行情线索折叠、安全带模块、多溯源按钮组、贡献者致谢） |
+| `src/components/CarDetailDrawer.tsx` | 详情抽屉（多机构 Tab、海外差异警示、行情线索折叠、安全带模块、字段证据、多溯源按钮组、贡献者致谢） |
 | `src/components/CompareDock.tsx` | 底部悬浮已选对比栏（1–3 台） |
 | `src/components/CompareModal.tsx` | 多车横向 PK 弹窗（含群内共识、前/后排安全带对比、移动端 3 车双向横滑） |
+| `src/workbench/` | 懒加载本地编辑与人工审核工作台前端（含 `WorkbenchApp.tsx`、大白话集中映射层 `zhLabels.ts`、`formHints.ts`、`workbenchSwitch.ts`、`components/{AiCandidatePanel,StructuredDiffView,AuditHistoryTimeline,CarDraftEditor,EvidencePanel,ReviewActionPanel,ReviewQueue,SessionBar}.tsx` 及 `src/workbench/__tests__/`） |
+| `workbench_server/` | 100% 离线单机审核工作台后端（`http_server.py`、`service.py`、`rules_engine.py`、`ai_candidates.py`、`auth.py`、`config.py`、`db.py`、`evidence.py`、`exporter.py`、`audit.py` 及 `workbench_server/tests/`；零上游写凭据、零外网请求） |
 | `public/images/cars/` | 本地实车左前 45° 白底官图存放目录（WebP / PNG） |
 | `public/images/evidence/<car-id>/` | 审核通过的群友实拍/白车身证据图（去水印、去 EXIF、转 WebP，详情抽屉缩略图+Lightbox 展示） |
+| `scripts/catalog_guard.py` | 阶段 0/03/05 可信版本快照、结构差异比对、高风险阻断与离线 Ed25519 审批验签引擎（纯标准库） |
+| `scripts/backup_catalog.py` | 可信提交公开白名单（`allowed()`）、仓外备份归档与隔离恢复演练脚本（纯标准库） |
+| `scripts/candidate_output.py` | 机构采集与抓图脚本统一的仓外隔离候选目录输出模块 |
+| `scripts/approval_policy.json` | 阶段 03-C 高风险变更人工审批策略（当前 `approvers: {}`，03-C 关闭态） |
+| `scripts/trusted_approvers.pub` | 阶段 03-C 可信审批人 Ed25519 公钥清单（当前 0 条有效公钥） |
+| `scripts/trial_contract.py` / `trial_extract.py` / `trial_score.py` | 阶段 06 离线 AI 资料提取契约、试验提取与五项硬门槛盲测评分台（纯标准库） |
+| `scripts/ai_extract_pipeline.py` | 阶段 08 仓外离线 AI 提取、按页四态分流、规则降级与 `Stage08CandidateBundleV1` 候选包打包/校验流水线（纯标准库） |
+| `scripts/start_local_workbench.py` | 阶段 07 本机回环一键启动器与 256-bit 一次性随机令牌注入脚本（支持 `--check` 只读预检） |
 | `scripts/sync_ciasi.py` | C-IASI 中保研只读核对与人工审核候选输出脚本（基于可信 `report_key` 索引，保留全部既有车型与历史报告不变，新增与冲突全入审核队列） |
 | `scripts/sync_cncap.py` | C-NCAP 2021/2024 版规程自动化采集与多机构合并脚本 |
 | `scripts/sync_overseas.py` | Euro-NCAP 与 IIHS（2023–2026 年国内在售车型）海外实测采集与国产差异警示合并脚本 |
 | `scripts/fetch_car_images.py` | 实车官图增量抓取脚本（有驾主源含品牌全称别名与子车系车款下钻 + 汽车之家透明图备用 + 标题校验 Bing 兜底，支持 `--id` 定向重抓与 `--source` 选源） |
 | `scripts/discontinued_blacklist.json` | 国内已停售/品牌退市/换代淘汰旧款黑名单，同步与验收脚本自动跳过 |
-| `scripts/import_survey_csv.py` | 腾讯问卷原始导出 CSV 解析、同人/同车合并去重、`=Hyperlink` 提取与歧义提醒脚本 |
+| `scripts/import_survey_csv.py` | 腾讯问卷原始导出 CSV 解析、逐条核验、`=Hyperlink` 提取、歧义提醒与只读清理清单脚本（默认仓外收件目录） |
 | `scripts/validate_cars.py` | 全库四组硬性验收脚本（`npm.cmd run validate`） |
-| `src/utils/__tests__/` | `carFilters` 与 `urlState` 单元测试，及真实 `cars.json` 默认排序不变量验证 |
+| `scripts/tests/` | 脚本与保护核心自动化测试集（310 项，含标准库回归、离线解析/WebP、03-C 审批、阶段 06/08 与启动器单测） |
+| `src/utils/__tests__/` | 前端核心工具与视图单元测试（`carFilters`、`crashReportDisplay`、`fieldEvidence`、`hardwareDisplay`、`safetyViews`、`urlState`） |
 | `scripts/requirements-test.txt` | 离线解析与 WebP 回归测试所需的最小第三方依赖锁文件（精确版本 + wheel SHA-256 哈希，供 CI 隔离虚拟环境使用） |
-| `.github/workflows/ci.yml` | GitHub Actions 自动校验（可信基础版本比较、标准库保护回归、`validate_cars.py`、隔离虚拟环境离线解析/WebP 测试、`typecheck`、`test` 与 `build`） |
+| `.github/workflows/ci.yml` | GitHub Actions 自动校验（可信基础版本比较、标准库保护回归、`validate_cars.py`、隔离虚拟环境 `scripts/tests` 与 `workbench_server/tests` 离线测试、`typecheck`、`test` 与 `build`） |
 | `edgeone.json` | EdgeOne Pages 构建命令、输出目录 `dist`、SPA 回退重写与缓存/安全响应头配置 |
 
 ---
@@ -77,6 +95,7 @@
 | `referenceLinks` | `ReferenceLink[]` | 是 | 精准溯源链接数组（详情页底部渲染为外链按钮组） |
 | `evidenceImages` | `EvidenceImage[]` | 否 | 群友实拍/白车身证据图（`url`、一句话 `caption`、可选 `category` 与 `source`），仅详情抽屉展示并支持 Lightbox 放大 |
 | `contributors` | `ContributorRecord[]` | 否 | 群友数据共创者结构化署名列表（`{ name, items[], date? }`），支持同一车型多人按各自贡献模块署名 |
+| `safetyProfile` | `SafetyProfileV1` | 否 | 阶段 05 字段级安全证据与适用年款/市场版本体系；受 `catalog_guard.py` 独立阻断码 `PROFILE_PROTECTED_CHANGE` 保护（不纳入 03-C 审批白名单），工作台默认只读保留 |
 
 ### 2.2 核心枚举合法取值
 - **群内共识 `consensusLevel`**：
@@ -85,6 +104,9 @@
   - `'caution-low-trim'` → `慎选低配`
   - `'warning'` → `避坑预警`
   - `'pending-review'` → `待核验`（中性灰徽章，所有 `unverified` 底表车型强制使用此项）
+- **侧气帘覆盖形态 `hardware.airbags.curtainType`（`CurtainAirbagType`）**：
+  - `'full'`（完整前后贯穿式）| `'short'`（短气帘，覆盖不全）| `'high-trim-only'`（仅高配/选装）| `'none'`（确认无侧气帘）| `'unknown'`（待核实）
+  - 与布尔字段 `curtainStandard`（是否全系标配侧气帘）独立表达：允许全系标配短气帘（`curtainStandard: true` + `curtainType: 'short'`），但只要 `curtainType === 'short'` 永久禁止挂 `standard-curtain-airbag` 标签（完整规则见第 3.1 节与第 6.2 节）。
 - **客观硬核标签 `safetyTags`**：
   - `'ciasi-core-all-g'`（中保研全G）、`'ciasi-all-g-plus'`（三项全G+）、`'safety-parity'`（全系安全平权）、`'rear-pretensioner'`（后排预紧安全带）、`'high-strength-steel-80'`（高强钢铝>80%）、`'standard-curtain-airbag'`（标配侧气帘，要求 `curtainStandard === true` 且 `curtainType !== 'short'`；仅限全系标配**完整覆盖前后排车窗的贯穿式侧气帘**，短气帘禁止挂此标签）、`'standard-center-airbag'`（标配中置气囊）、`'standard-aeb'`（全系标配AEB）
 - **测试机构 `agency` 与评分制**：
@@ -304,6 +326,8 @@
 12. **渐进分页与检索缓存**：`src/App.tsx` 按 `PAGE_SIZE = 24`（1/2/3 列公倍数）渐进加载卡片并在筛选/排序变化时重置窗口；`carFilters.ts` 使用 `WeakMap` 缓存单车搜索文本，保障百台级目录实时检索流畅。
 13. **未知价格与未知气囊兼容**：`formatMsrp` 兼容单一指导价与 `0`（展示为 `待补充`，缺价车型不命中特定预算段且在升降序排序中置底）；`airbags.testedCount <= 0` 时展示 `未知`，避免误触发低配减配红字警示或 PK 优胜标。
 14. **NCAP 星级与 IIHS 奖项语义色**：`getNcapStarStyle` 与 IIHS 奖项徽章按评级分色（`5★+`/`TSP+` 深绿金框、`5★`/`TSP` 绿标、`4★` 琥珀黄、`3★` 橙、`1★/2★` 红、`None` 中性灰），严禁写死单一绿色。
+15. **五态未知配置与 Euro NCAP 分规程展示（阶段 04）**：`hardwareDisplay.ts` 严格区分「已标配 / 选装或高配 / 确认未配备 / 待核实 / 不适用」五态语义，防止将历史脚本占位 `0`/`false` 误展示为确认未配备或在 PK 矩阵误判优胜；`crashReportDisplay.ts` 按规程区分展示 Euro NCAP 2023–2025 年成绩与 2026 年新四维指标（不将 2026 规程误标为旧综合分），并配合 `OverseasNotice.tsx` 强化海外国产差异提示。
+16. **四端统一的公开文本安全校验（PR #16）**：`scripts/catalog_guard.py`、`scripts/validate_cars.py`、`scripts/trial_contract.py` 与 `src/utils/fieldEvidence.ts` 统一允许公开说明文本中出现合法的带空格斜杠（如 `A / B`），但继续严格拦截本地路径前缀（`/foo`、`../`、`~/`）及 Windows 盘符，防止隐私或本机路径泄漏进公开目录。
 
 ---
 
@@ -345,10 +369,7 @@
    - 后排安全带含「预紧」 ↔ `safetyTags` 必含 `rear-pretensioner`；有后排预紧时文案禁止矛盾出现「无预紧」（明确标注他款减配除外）；
    - `baseCount < testedCount` 禁止挂 `safety-parity`；`curtainStandard === false` 或 `curtainType === "short"` 禁止挂 `standard-curtain-airbag`；`curtainStandard === true` 禁止 `curtainType` 为 `"none" | "high-trim-only"`（允许 `"full" | "short" | "unknown"` 或省略），`curtainStandard === false` 禁止 `curtainType === "full"`，且已核验全系 6+ 气囊但 `curtainStandard === false` 时强制显式声明 `curtainType`（`"short" | "high-trim-only" | "none"`）；`aebStandard === false` 禁止挂 `standard-aeb`；`crashTests` 为空禁止挂 `ciasi-*`；海外机构必须填写 `domesticDiffNote`；禁止机构首页 URL 与黑名单停售车回流。
 4. **构建与视觉验收清单**：
-   - 若改动界面样式、颜色变量或组件结构，先阅读 [DESIGN.md](./DESIGN.md)，改完运行：
-     ```bash
-     python C:\Users\Administrator\.gemini\config\skills\oil-ui-pro\scripts\check_design_md.py DESIGN.md
-     ```
+   - 若改动界面样式、颜色变量或组件结构，先阅读 [DESIGN.md](./DESIGN.md)，改完后使用所用工具的 `check_design_md.py` 校验 `DESIGN.md` 结构完整无报错。
    - 每次修改数据或代码后，依次运行：
      ```bash
      npm.cmd run validate
@@ -383,6 +404,8 @@ python -I -B -X utf8 scripts/validate_cars.py
 - 已有报告的车型新增报告时同时比较卡片主成绩和对比页首选成绩。前者按机构优先级和年份降序选取，同年保持数组顺序，后者优先取首份中保研报告。改变任一既有选择时阻断，首次补充报告或保持选择不变的新增仍按其他规则检查。
 - 删除、身份改变、已有碰撞成绩变化、已核验记录修改、核验变化及原图替换均会拦截。改动已有车型安全字段达到 10 台或原总数的 5%，或至少 5 台同一字段改成同一空值、否定值或零时也会拦截。低于阈值仍输出变化。通过检查不代表真实配置已经核实。
 - 报告重排计入上述批量统计。数字零包括 `0`、`0.0` 和 `-0.0`。布尔否定、删除、null、空字符串、空数组、空对象分别统计。可空比例的 null 不代表零，清除已有电池安全对象需复核。
+- **数值等价比较口径（PR #21）**：`scripts/catalog_guard.py` 通过 `_json_values_equal` 与 `_is_numeric_formatting_only` 将有限非布尔 `int`/`float` 的等值表示（如 `75.0 == 75`、`-0.0 == 0`）视为语义相等（仅当重算规范化 `jsonSha256` 严格匹配双方快照时归为 `FORMATTING`，不触发 `UNEXPLAINED_JSON_CHANGE` 或假字段差异），同时**严格排除 `bool`**（保证 `True != 1`、`False != 0`）与非有限数（`NaN`/`Inf`）。`workbench_server/rules_engine.py` 配套通过 `_preserve_base_numeric_repr` 在编辑既有车型时保留未改动数值字段的基线数字表示，防止浏览器 `JSON.stringify` 将 `75.0` 序列化为 `75` 制造假差异。
+- **`safetyProfile` 独立保护（阶段 05）**：任何针对 `CarModel.safetyProfile` 的未授权变更均触发独立阻断码 `PROFILE_PROTECTED_CHANGE`，该阻断码不纳入阶段 03-C 审批白名单。
 - 新的安全事实必须有人工确认和原始依据。高风险纠错默认阻断，适用的人工签名审批见第 7.5 节。不要修改保护程序、基线或提交信息来绕过。
 
 ### 7.2 隔离候选
@@ -399,7 +422,7 @@ python scripts/sync_ciasi.py --limit 1 --candidate-dir D:\Temp\safecar-review-ne
 
 无法确认分页完整、没有有效评级、选定范围无结果或有采集失败时不生成正常清单。无清单的残留图片视为不完整，脚本不会删除这些文件。其他未完成安全重构的采集脚本（C-NCAP / 海外机构）旧合并算法仍可产生错误，不能直接使用候选中的整份目录。问卷脚本不属于这四个脚本。
 
-**中保研安全同步契约（阶段 1A-PR2，第二轮本地实现待独立复验）**
+**中保研安全同步契约（阶段 1A-PR2）**
 
 - `scripts/sync_ciasi.py` 以 `catalog_guard.report_key()` 识别报告，按每个历史归属分别判断。候选中的 `proposedCatalog` 保持输入目录内容和顺序，不改核验状态、报告、参考链接或时间字段。新车型、新报告只供人工审核。不可把整份候选复制到正式目录。
 - 列表按表头映射必需列，区分测评年份、车型年款与规程年份。校验 HTTP 状态、业务响应、分页和数量声明。在解析相对地址前检查原始路径，逐行核对 `href` 和支持的字面量 `onclick` 导航，不执行脚本。逐跳校验官方 HTTPS 域名和详情报告身份。遇到无法解释的导航、无可靠测试年份、报告身份非法或重复、结构错误、可检测截断或详情抓取失败时不生成正常清单。
@@ -447,7 +470,7 @@ CI 仅取只读仓库权限。面向 main 的 PR 比较 base SHA 与候选合并
 
 文件名主体和车型目录仅使用小写英文字母、数字、短横线和下划线，不得使用测试目录。检查以不区分大小写的方式识别数据目录，再严格核对路径拼写。重命名按删除和新增两端检查。可在同一 PR 更新目录和新增规范图片，删除、替换等操作仍需通过基础版本比较。说明文字可写在 PR 描述中。代码、文档、响应头、审核规则、测试及配置等文件另提 PR。新增合法路径前单独审查工作流、备份允许范围和正反例测试，保持首次引入范围不变。
 
-CI 的 Python 命令全部启用隔离、禁写字节码和显式 UTF-8（`-I -B -X utf8`）。现有 `validate-test-build` 作业严格按顺序先以纯标准库执行可信基础版本比较、标准库保护回归和 `scripts/validate_cars.py`，再在仓库外临时目录（`$RUNNER_TEMP/test-venv`）创建隔离虚拟环境，使用 `--no-deps --require-hashes --only-binary=:all:` 按 `scripts/requirements-test.txt` 安装 `beautifulsoup4`、`httpx`、`pillow` 及其传递依赖，并通过 `pip check` 与离线测试套件验收真实 HTML 解析、WebP 编解码及 OpenSSH `ssh-keygen` 真实签名审批能力。Linux CI 中仅允许 Windows 专属 `test_junction` 跳过，任何第三方依赖缺失、WebP 编解码不可用、`ssh-keygen` 缺失或非预期跳过均直接失败。哈希锁定仅校验下载产物与 PyPI 元数据的一致性，不代表第三方包代码本身绝对安全；工作流自身修改与跨 PR 信任链风险仍依赖人工审查与平台强制保护。`scripts/requirements-test.txt`、`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub` 属于策略/保护文件，已纳入 `scripts/backup_catalog.py` 公开允许清单，且不可与正式目录数据同 PR 修改。
+CI 的 Python 命令全部启用隔离、禁写字节码和显式 UTF-8（`-I -B -X utf8`）。现有 `validate-test-build` 作业严格按顺序先以纯标准库执行可信基础版本比较、标准库保护回归和 `scripts/validate_cars.py`，再在仓库外临时目录（`$RUNNER_TEMP/test-venv`）创建隔离虚拟环境，使用 `--no-deps --require-hashes --only-binary=:all:` 按 `scripts/requirements-test.txt` 安装 `beautifulsoup4`、`httpx`、`pillow` 及其传递依赖，并通过 `pip check` 与离线测试套件验收真实 HTML 解析、WebP 编解码及 OpenSSH `ssh-keygen` 真实签名审批能力（现行 `SCRIPTS_MIN_TESTS` 下限为 **310 项**，Linux CI 中仅允许 Windows 专属 `test_junction` 跳过），随后在同一隔离虚拟环境中独立执行 `workbench_server/tests`（`TMPDIR="$RUNNER_TEMP"`，下限 **>= 83 项**且零跳过），最后执行前端 `typecheck`、Vitest（**110 项**，全仓合计 **503 项**测试）与 `build`。任何第三方依赖缺失、WebP 编解码不可用、`ssh-keygen` 缺失、测试数低于下限或非预期跳过均直接失败。哈希锁定仅校验下载产物与 PyPI 元数据的一致性，不代表第三方包代码本身绝对安全；工作流自身修改与跨 PR 信任链风险仍依赖人工审查与平台强制保护。`scripts/requirements-test.txt`、`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub` 属于策略/保护文件，已纳入 `scripts/backup_catalog.py` 公开允许清单，且不可与正式目录数据同 PR 修改。
 
 ### 7.5 高风险变更可信人工审批机制（阶段 03 PR-1）
 
@@ -493,7 +516,7 @@ CI 的 Python 命令全部启用隔离、禁写字节码和显式 UTF-8（`-I -B
 
 [GitHub 的 Secret 可用性说明](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)指出，来自 Fork 的 PR 在默认配置下及 Dependabot 触发的工作流无法使用该 Actions Secret。空值视为缺失。无阻断普通 PR 照常比较，纯注册只检查注册内容，高风险变更缺少有效审批则拒绝。禁止为绕过限制改用高权限事件或在 PR 中携带凭证。
 
-**SEC-03 远端隔离 NOT VERIFIED**。[GitHub 日志脱敏](https://docs.github.com/en/actions/reference/security/secure-use)无法保证覆盖所有结构化或转换后的值。另获授权后仅用无敏感内容的临时测试标记，分别核查新增、替换、删除、过期、损坏及缺失凭证的结果。覆盖新 PR 运行和 main push，检查步骤启动信息、正常与异常日志、下载日志和获准的调试日志，确认没有传输串、解码内容、原因、证据或签名泄漏。泄漏时停止投递。另验 Linux 锁定依赖下至少 158 项测试，其中真实审批端到端至少 20 项、传输专项至少 7 项，仅允许 Windows junction 跳过。
+**SEC-03 远端隔离 NOT VERIFIED**。[GitHub 日志脱敏](https://docs.github.com/en/actions/reference/security/secure-use)无法保证覆盖所有结构化或转换后的值。另获授权后仅用无敏感内容的临时测试标记，分别核查新增、替换、删除、过期、损坏及缺失凭证的结果。覆盖新 PR 运行和 main push，检查步骤启动信息、正常与异常日志、下载日志和获准的调试日志，确认没有传输串、解码内容、原因、证据或签名泄漏。泄漏时停止投递。另验 Linux 锁定依赖下 `scripts/tests` 至少 **310 项**测试（保留子套件门槛：`OfflineCiasi >= 5`、`OfflineCiasiEndToEnd >= 20`、`OfflineWebP >= 1`、`TrustedApprovalEndToEnd >= 20`、`ApprovalTransport >= 7`，仅允许 Windows `test_junction` 跳过），以及隔离虚拟环境下 `workbench_server/tests` 至少 **83 项**（零跳过）。
 
 #### 负责人离线审批操作步骤（人工补偿控制）
 正式审批私钥永远离线，禁止上传，AI 和 CI 均不得读取。仅由负责人本机独立生成与保管（明确指定独立存放路径，禁止覆盖既有密钥。建议带强口令、`ssh-keygen -t ed25519 -C ""` 无邮箱注释，与日常 Git SSH 密钥隔离），**严禁交给 AI Agent 或由 AI 自动签名**。
@@ -584,3 +607,11 @@ py -3 -B scripts/start_local_workbench.py
 - 启动器默认使用仓外运行目录 `<仓库父目录>/.safecar-atlas-workbench-runtime`（可通过 `--runtime-dir` 指定其他仓外非符号链接目录，拒绝仓内路径与非回环地址），在内存中生成 256-bit 一次性随机令牌并通过后端子进程私有环境变量 `SAFECAR_LOCAL_WORKBENCH_TOKEN` 传递（后端读取后立即从进程环境移除，绝不传入 CLI 参数、不暴露给 Vite、不落盘）。若主干 `HEAD` 更新导致已有运行库绑定基线与当前 `HEAD` 不一致，`--check` 与启动预检均会只读拦截并原样保留旧库，提示改用新基线隔离目录（例如 `--runtime-dir <父目录>/.safecar-atlas-workbench-runtime-<新提交前12位>`）。
 - 在浏览器打开终端输出的 URL（默认 `http://127.0.0.1:5173/workbench`，若指定 `--vite-port 80` 则自动省略 `:80` 为 `http://127.0.0.1/workbench`），在「本机一次性令牌登录」卡片中选择 `local_contributor`（贡献者，起草/上传证据/采纳 AI 候选/提交审核）或 `local_maintainer`（维护者/审核员，复核他人提交/导出仓外候选包/控制写开关），粘贴终端打印的一次性令牌即可登录。本机账号分离在审计日志与导出 `MANUAL_PR_SUMMARY.json` 中明确记为 `local_token_account_separation` 且 `realIdentityTwoPersonVerified=false`（绝不伪装为真人双人认证）。
 - **严格单次消费**：令牌仅通过常量时间比对校验（60 秒内超过 5 次失败触发 `429 TOO_MANY_ATTEMPTS`），**首次成功登录后立即在服务端作废**（再次复用返回 `401 TOKEN_ALREADY_USED`），前端同步清空输入框且绝不写入 `localStorage`/`sessionStorage`。如需切换另一枚本机账号或重新登录，按 `Ctrl+C` 安全停止并重启启动脚本即可获取新的一次性令牌。
+
+#### 工作台全面大白话中文化与展示红线（PR #21）
+
+- **集中映射层与契约隔离**：工作台前端展示文案统一收敛于 `src/workbench/zhLabels.ts`（涵盖字段中文名、审核状态、阻断/校验错误码、AI 候选状态与分流标签、审计事件与结构差异描述），底层 HTTP API 字段名、枚举值与 JSON 载荷 **100% 保持不变**，严禁因中文化修改接口契约。
+- **自由文本防误译红线**：`formatEnumStringZh` 仅允许对显式白名单字段路径执行枚举翻译；所有自由文本字段（如 `price.note`、`groupAdvice.oneLiner`、`dataSourceNote`、`keywords` 等）严禁套用枚举映射，必须原样透传，避免将英文车型名或说明词误译。
+- **`before` 侧防串读红线**：`formatImageObjectZh` 渲染变更前（`side === 'before'`）快照时严禁回查新草稿（`draftCar`）中的图片元数据，确保改动前后的真实差异不被掩盖。
+- **确定性北京时间**：`formatBeijingTime` 固定按 UTC+8 计算时间戳展示，不依赖宿主机时区或浏览器 Locale，保障跨设备与单测断言一致。
+- **技术详情默认折叠**：SHA-256 摘要、审计哈希链、原始 `structuralDiffs` 载荷与技术错误码统一默认折叠进 `<details>`「技术详情」，日常人工审阅直接阅读大白话摘要，需复核零信任证据时可一键展开原始字段。
