@@ -237,7 +237,7 @@ export interface AirbagSpec {
   baseCount: number;
   /** 送测版本气囊数量 */
   testedCount: number;
-  /** 前后排贯穿式侧气帘是否全系标配 */
+  /** 侧气帘是否全系标配（所有配置均配备侧气帘，与是否前后贯穿形态独立） */
   curtainStandard: boolean;
   /** 侧气帘覆盖形态/配置细分（短气帘、低配减配、无侧气帘等） */
   curtainType?: CurtainAirbagType;

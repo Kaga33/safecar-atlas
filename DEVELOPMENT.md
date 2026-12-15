@@ -86,7 +86,7 @@
   - `'warning'` → `避坑预警`
   - `'pending-review'` → `待核验`（中性灰徽章，所有 `unverified` 底表车型强制使用此项）
 - **客观硬核标签 `safetyTags`**：
-  - `'ciasi-core-all-g'`（中保研全G）、`'ciasi-all-g-plus'`（三项全G+）、`'safety-parity'`（全系安全平权）、`'rear-pretensioner'`（后排预紧安全带）、`'high-strength-steel-80'`（高强钢铝>80%）、`'standard-curtain-airbag'`（标配侧气帘，仅限全系标配**完整覆盖前后排车窗的贯穿式侧气帘**）、`'standard-center-airbag'`（标配中置气囊）、`'standard-aeb'`（全系标配AEB）
+  - `'ciasi-core-all-g'`（中保研全G）、`'ciasi-all-g-plus'`（三项全G+）、`'safety-parity'`（全系安全平权）、`'rear-pretensioner'`（后排预紧安全带）、`'high-strength-steel-80'`（高强钢铝>80%）、`'standard-curtain-airbag'`（标配侧气帘，要求 `curtainStandard === true` 且 `curtainType !== 'short'`；仅限全系标配**完整覆盖前后排车窗的贯穿式侧气帘**，短气帘禁止挂此标签）、`'standard-center-airbag'`（标配中置气囊）、`'standard-aeb'`（全系标配AEB）
 - **测试机构 `agency` 与评分制**：
   - `'C-IASI'`：填写 `summary`（四大主项 `SafetyGrade`）及可选 `details`
   - `'C-NCAP'` / `'Euro-NCAP'`：填写 `ncapScores`（`stars` 用 `5` 或 `5.5` 表示 5★+、`overallRate`、`occupantRate`、`childOccupantRate`、`pedestrianRate`、`activeSafetyRate`）
@@ -237,7 +237,7 @@
   - 官网报告未披露的硬件/价格字段必须标记为 `"待核实"` / `"unknown"` / `"未知（待群友补充）"` / `null` / `0`，严禁模型猜测补全；历史脚本可能使用 0 或 false 占位，不可视作明确结论。候选可能包含覆盖、错误归并或移除历史报告的提议，逐项核实后再由维护者录入。
   - **`referenceLinks[].type` 严格区分**：`teardown`（拆车实测）**仅限实体拆车或白车身切割实测**；基于维修手册、官方配置表或白车身宣传图制作的视频/图文解析一律使用 `other`（参考资料）。
   - **同代同平台气囊红线**：严禁将老平台/经典版（如老平台经典轩逸 2 气囊）混填入新一代车型（如第 14 代轩逸 4 气囊）的 `hardware.airbags.baseCount`。
-  - **完整贯穿侧气帘口径**：仅全系标配**完整覆盖前后排车窗的贯穿式侧气帘**时 `curtainStandard` 填 `true` 并挂 `standard-curtain-airbag`；虽全系 6 气囊但已证实为「短气帘/无法覆盖车窗前部」（如伊兰特、星瑞）的车型，`curtainStandard` 填 `false` 且**必须显式填写 `hardware.airbags.curtainType: "short"`**（不挂 `standard-curtain-airbag` 并在备注与避坑中写明），无侧气帘填 `"none"`，高配才有填 `"high-trim-only"`，仅高配选测 `*` 待核实可省略或填 `"unknown"`。前端卡片、详情抽屉与 PK 矩阵统一通过 `getCurtainAirbagStatus` 区分展示「短气帘」「低配减配」「无侧气帘」与「待核实」。
+  - **侧气帘标配与形态解耦口径**：`curtainStandard`（是否全系所有配置均配备侧气帘）与 `curtainType`（侧气帘覆盖形态：`full` 完整贯穿 / `short` 短气帘 / `high-trim-only` 仅高配 / `none` 无侧气帘 / `unknown` 待核实）独立表达：`curtainStandard: true` 允许搭配 `full`、`short`（全系标配短气帘）、`unknown` 或省略，仅禁止自相矛盾的 `none` / `high-trim-only`；`curtainStandard: false` 禁止搭配 `full`，允许 `high-trim-only` / `none` / `short`（兼容伊兰特、星瑞等既有记录与仅高配短气帘）/ `unknown` 或省略。**短气帘避坑红线不变**：`standard-curtain-airbag` 标签仅允许在 `curtainStandard === true` 且 `curtainType !== "short"` 时挂载，`curtainType: "short"` 一律禁止挂 `standard-curtain-airbag` 并在备注与避坑中写明。前端卡片、详情抽屉与 PK 矩阵统一通过 `hardwareEvidence` / `getCurtainAirbagStatus` 区分展示完整贯穿、全系/高配短气帘、低配减配、无侧气帘与待核实。
 - **联网预览命令**（默认不落盘，保留 `--dry-run` 与 `--limit N`，候选导出见第 7 节）：
   - `python scripts/sync_ciasi.py`
   - `python scripts/sync_cncap.py`
@@ -343,7 +343,7 @@
    - `sortBy === 'default'` 下所有 `community-verified` 严格排在 `unverified` 前；`community-submission` / 含真实贡献者车型严格优先于其他已核验车型（同步由 Vitest 在真实 `cars.json` 上验证）。
 3. **跨字段语义一致性红线**：
    - 后排安全带含「预紧」 ↔ `safetyTags` 必含 `rear-pretensioner`；有后排预紧时文案禁止矛盾出现「无预紧」（明确标注他款减配除外）；
-   - `baseCount < testedCount` 禁止挂 `safety-parity`；`curtainStandard === false` 禁止挂 `standard-curtain-airbag`；`curtainType` 与 `curtainStandard` 必须语义一致，且已核验全系 6+ 气囊但 `curtainStandard === false` 时强制显式声明 `curtainType`（`"short" | "high-trim-only" | "none"`）；`aebStandard === false` 禁止挂 `standard-aeb`；`crashTests` 为空禁止挂 `ciasi-*`；海外机构必须填写 `domesticDiffNote`；禁止机构首页 URL 与黑名单停售车回流。
+   - `baseCount < testedCount` 禁止挂 `safety-parity`；`curtainStandard === false` 或 `curtainType === "short"` 禁止挂 `standard-curtain-airbag`；`curtainStandard === true` 禁止 `curtainType` 为 `"none" | "high-trim-only"`（允许 `"full" | "short" | "unknown"` 或省略），`curtainStandard === false` 禁止 `curtainType === "full"`，且已核验全系 6+ 气囊但 `curtainStandard === false` 时强制显式声明 `curtainType`（`"short" | "high-trim-only" | "none"`）；`aebStandard === false` 禁止挂 `standard-aeb`；`crashTests` 为空禁止挂 `ciasi-*`；海外机构必须填写 `domesticDiffNote`；禁止机构首页 URL 与黑名单停售车回流。
 4. **构建与视觉验收清单**：
    - 若改动界面样式、颜色变量或组件结构，先阅读 [DESIGN.md](./DESIGN.md)，改完运行：
      ```bash

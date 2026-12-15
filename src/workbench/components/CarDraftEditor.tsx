@@ -10,7 +10,12 @@ import {
   type ReferenceLinkType,
   type SeatbeltRestraintType,
 } from '../../types/car';
-import { validateCarDraftHints, validateReferenceUrlHint } from '../formHints';
+import {
+  hasConflictingStandardCurtainTag,
+  removeConflictingStandardCurtainTag,
+  validateCarDraftHints,
+  validateReferenceUrlHint,
+} from '../formHints';
 import type { CarDraftModel } from '../types';
 
 const CURTAIN_TYPE_OPTIONS: { value: CurtainAirbagType; label: string }[] = [
@@ -96,6 +101,7 @@ export function CarDraftEditor({
 
   const hints = validateCarDraftHints(car, kind);
   const isVerifiedCar = car.verificationStatus === 'community-verified';
+  const hasCurtainTagConflict = hasConflictingStandardCurtainTag(car);
 
   const handleAddReferenceLink = () => {
     const urlErr = validateReferenceUrlHint(newLinkUrl);
@@ -172,7 +178,15 @@ export function CarDraftEditor({
           data-testid="wb-dirty-draft-banner"
           className="p-2.5 rounded-[2px] bg-[#FFFBEB] border border-[#FCD34D] text-xs text-[#78350F] font-medium"
         >
-          当前表单存在未保存修改：请先点击「{isNewDraft ? '创建并保存草稿' : '保存草稿更新'}」后再提交审核或上传/移除证据图，避免未保存内容丢失或送审旧稿。
+          当前表单存在未保存修改：请先点击右上角「{isNewDraft ? '创建并保存草稿' : '保存草稿更新'}」，保存后即可上传/移除证据图{isNewDraft ? '、导入 AI 候选包' : ''}或提交审核，避免未保存内容丢失或送审旧稿。
+        </div>
+      )}
+      {!readOnly && isNewDraft && !isDirty && (
+        <div
+          data-testid="wb-save-first-hint"
+          className="p-2.5 rounded-[2px] bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E3A8A] font-medium"
+        >
+          操作提示：如需上传证据图片或导入 AI 候选包，请先点击右上角「创建并保存草稿」生成草稿单，保存后下方证据图上传区与 AI 候选面板将自动解锁。
         </div>
       )}
 
@@ -577,7 +591,7 @@ export function CarDraftEditor({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="block text-xs">
             <span className="text-[var(--text-secondary)]">
-              侧气帘形态（curtainType，标配时须选 full）
+              侧气帘形态（curtainType，独立于是否全系标配：可选 完整贯穿 / 短气帘 / 形态待核实）
             </span>
             <select
               data-testid="wb-curtain-type-select"
@@ -623,6 +637,29 @@ export function CarDraftEditor({
             />
           </label>
         </div>
+
+        {hasCurtainTagConflict && (
+          <div
+            data-testid="wb-curtain-tag-conflict-banner"
+            role="alert"
+            className="p-2.5 rounded-[2px] bg-[#FEF2F2] border border-[#FCA5A5] text-xs text-[#7F1D1D] flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="font-medium leading-relaxed">
+              标签冲突提示：当前草稿仍保留旧的「标配侧气帘（standard-curtain-airbag）」标签，但侧气帘已设为短气帘或非全系标配，保存与校验将被拦截。请确认移除该冲突标签后再保存。
+            </span>
+            {!readOnly && (
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="wb-remove-curtain-tag-btn"
+                onClick={() => onChangeCar(removeConflictingStandardCurtainTag(car))}
+                className="min-h-[34px] px-3 rounded-[2px] bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                确认移除冲突的贯穿标配标签（仅更新本地草稿）
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* P1-R2-02: Required groupAdvice controls (no fabricated defaults) */}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import raw from '../../data/cars.json';
-import type { CarCatalogData, CarModel, FilterState } from '../../types/car';
+import type { CarCatalogData, CarModel, FilterState, SafetyClaimScope, SafetyProfileV1 } from '../../types/car';
 import {
   DEFAULT_FILTERS, filterAndSortCars, formatMsrp, getBestNumberIds, getBestSeatbeltIds, getFilterGaps,
 } from '../carFilters';
@@ -70,24 +70,73 @@ describe('U1–U3 档案范围与气帘', () => {
     expect(counts).toEqual({ short: 2, empty: 52, equal: 21, different: 6 });
   });
 
-  it('显式形态优先，结构冲突回退未知', () => {
+  it('显式形态优先，解耦标配与形态且结构冲突回退未知', () => {
     const car = sample();
     const bag = car.hardware.airbags;
     const evidence = () => hardwareEvidence(car, 'curtainStandard');
-    bag.curtainType = 'full';
-    expect(evidence()).toMatchObject({ scope: 'standard' });
-    car.safetyTags = [];
-    bag.curtainStandard = false;
-    expect(evidence().state).toBe('unknown');
-    bag.curtainType = 'none';
-    expect(evidence().state).toBe('absent');
-    bag.curtainType = 'high-trim-only';
-    expect(evidence()).toMatchObject({ scope: 'partial' });
-    bag.curtainType = 'unknown';
-    expect(evidence().state).toBe('unknown');
+
+    // curtainStandard=true + full (reviewed & tagged) -> standard
     bag.curtainStandard = true;
+    bag.curtainType = 'full';
+    expect(evidence()).toMatchObject({ state: 'present', scope: 'standard' });
+
+    // curtainStandard=true + unknown / undefined (untagged) -> 侧气帘有记录 · 覆盖待核实
+    car.safetyTags = [];
+    bag.curtainType = 'unknown';
+    expect(evidence()).toEqual({ state: 'unknown', reason: '侧气帘有记录 · 覆盖待核实' });
+    delete bag.curtainType;
+    expect(evidence()).toEqual({ state: 'unknown', reason: '侧气帘有记录 · 覆盖待核实' });
+
+    // curtainStandard=true + short (untagged) -> present(short) 全系标配短气帘提示
     bag.curtainType = 'short';
-    expect(evidence().state).toBe('unknown');
+    expect(evidence()).toEqual({ state: 'present', scope: 'short', reason: '全系标配 · 短气帘（非完整贯穿）' });
+    // curtainStandard=true + short + standard-curtain-airbag tag -> conflict unknown
+    car.safetyTags = ['standard-curtain-airbag'];
+    expect(evidence()).toEqual({ state: 'unknown', reason: '短气帘与贯穿标配标签冲突，见原注' });
+    car.safetyTags = [];
+
+    // curtainStandard=true + none / high-trim-only -> conflict unknown
+    for (const bad of ['none', 'high-trim-only'] as const) {
+      bag.curtainType = bad;
+      expect(evidence()).toEqual({ state: 'unknown', reason: '形态与标配记录冲突，覆盖待核实' });
+    }
+
+    // curtainStandard=false combinations
+    bag.curtainStandard = false;
+    bag.curtainType = 'full';
+    expect(evidence()).toEqual({ state: 'unknown', reason: '形态与标配记录冲突，覆盖待核实' });
+    bag.curtainType = 'short';
+    expect(evidence()).toEqual({ state: 'present', scope: 'short', reason: '短气帘 · 非完整贯穿' });
+    bag.curtainType = 'none';
+    expect(evidence()).toEqual({ state: 'absent', reason: '档案明确记录无侧气帘' });
+    bag.curtainType = 'high-trim-only';
+    expect(evidence()).toEqual({ state: 'present', scope: 'partial', reason: '仅高配' });
+    bag.curtainType = 'unknown';
+    expect(evidence()).toEqual({ state: 'unknown', reason: '覆盖待核实' });
+    car.safetyTags = ['standard-curtain-airbag'];
+    expect(evidence()).toEqual({ state: 'unknown', reason: '形态与标配记录冲突，覆盖待核实' });
+
+    // Full-lineup short curtain car (curtainStandard=true, curtainType='short') is excluded from standard-curtain-airbag filter gaps
+    const shortStdCar = sample();
+    shortStdCar.safetyTags = [];
+    shortStdCar.hardware.airbags.curtainStandard = true;
+    shortStdCar.hardware.airbags.curtainType = 'short';
+    expect(
+      getFilterGaps([shortStdCar], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] }),
+    ).toEqual([]);
+
+    // Conflicting legacy short curtain + standard-curtain-airbag tag: badge falls back to unknown AND filter excludes it
+    const conflictShortCar = sample();
+    conflictShortCar.safetyTags = ['standard-curtain-airbag'];
+    conflictShortCar.hardware.airbags.curtainStandard = true;
+    conflictShortCar.hardware.airbags.curtainType = 'short';
+    expect(hardwareEvidence(conflictShortCar, 'curtainStandard')).toEqual({
+      state: 'unknown',
+      reason: '短气帘与贯穿标配标签冲突，见原注',
+    });
+    expect(
+      filterAndSortCars([conflictShortCar], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] }),
+    ).toEqual([]);
   });
 });
 
@@ -211,4 +260,136 @@ it('覆盖后丢失证据或解析失败不得回到更强的档案标配', () =
     expect(hardwareEvidence(car, 'aebStandard')).toMatchObject({ state: 'unknown' });
     expect(airbagText(car)).toBe('未知');
   }
+});
+
+describe('选装包（packageId）级短气帘适用范围匹配边界', () => {
+  const checked = { status: 'checked', checkedAt: '2026-12-10' } as const;
+  const url = 'https://www.miit.gov.cn/synthetic/package-spec.pdf';
+
+  function makePackagedShortCar(
+    availScope: SafetyClaimScope,
+    availMode: 'package' | 'high_trim' | 'option',
+    shapeScope: SafetyClaimScope,
+  ): CarModel & { safetyProfile: SafetyProfileV1 } {
+    const car = sample();
+    car.id = 'synthetic-pkg-curtain';
+    car.safetyTags = [];
+    car.crashTests = [];
+    car.hardware.airbags.curtainStandard = false;
+    delete car.hardware.airbags.curtainType;
+    car.referenceLinks = [{ url, label: '合成选装包配置表', type: 'official-spec' }];
+    const safetyProfile: SafetyProfileV1 = {
+      schemaVersion: 1,
+      seriesId: 'series-pkg',
+      currentVersionId: 'v-1',
+      versions: {
+        'v-1': {
+          market: 'CN',
+          modelYear: 2026,
+          generationId: 'g-a',
+          revisionId: 'rev-a',
+          trims: { 't-a': '配置甲', 't-b': '配置乙' },
+          packages: {
+            'pkg-a': { name: '选装包 A', trimIds: ['t-b'] },
+            'pkg-b': { name: '选装包 B', trimIds: ['t-b'] },
+          },
+          basisSourceIds: ['s-all'],
+        },
+      },
+      sources: {
+        's-all': {
+          kind: 'spec',
+          ref: { type: 'link', url, linkType: 'official-spec' },
+          credit: 'official',
+          subject: { kind: 'sale', versionId: 'v-1', scope: { kind: 'all' } },
+          review: checked,
+          locator: { page: 3, section: '选装包与气囊表', excerpt: '图例 ● 标配，○ 选装，— 无。侧气帘选装包说明' },
+        },
+      },
+      claims: {
+        'c-avail': {
+          target: { fieldKey: 'hardware.airbags.curtainStandard' },
+          appliesTo: { versionId: 'v-1', scope: availScope },
+          sourceIds: ['s-all'],
+          review: checked,
+          result: { kind: 'availability', value: 'partial', mode: availMode },
+        },
+        'c-shape': {
+          target: { fieldKey: 'hardware.airbags.curtainType' },
+          appliesTo: { versionId: 'v-1', scope: shapeScope },
+          sourceIds: ['s-all'],
+          review: checked,
+          result: { kind: 'shape', value: 'short' },
+        },
+      },
+    };
+    return { ...car, safetyProfile };
+  }
+
+  it('同配置同选装包（pkg-a === pkg-a）匹配短气帘且筛选缺口为 0', () => {
+    const car = makePackagedShortCar(
+      { kind: 'package', packageId: 'pkg-a', trimIds: ['t-b'] },
+      'package',
+      { kind: 'package', packageId: 'pkg-a', trimIds: ['t-b'] },
+    );
+    expect(hardwareEvidence(car, 'curtainStandard')).toEqual({
+      state: 'present',
+      scope: 'short',
+      reason: '短气帘 · 非完整贯穿',
+    });
+    expect(getFilterGaps([car], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] })).toEqual([]);
+  });
+
+  it('同配置不同选装包（pkg-a vs pkg-b）不匹配，保持待核实且保留在筛选缺口中', () => {
+    const car = makePackagedShortCar(
+      { kind: 'package', packageId: 'pkg-b', trimIds: ['t-b'] },
+      'package',
+      { kind: 'package', packageId: 'pkg-a', trimIds: ['t-b'] },
+    );
+    expect(hardwareEvidence(car, 'curtainStandard')).toEqual({
+      state: 'unknown',
+      reason: '具体配置范围见字段证据',
+    });
+    expect(getFilterGaps([car], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] })).toHaveLength(1);
+  });
+
+  it('不同配置或选装包越界覆盖整配置均不匹配，保持待核实且保留在筛选缺口中', () => {
+    // 选装包 A (配置乙) vs 配置甲 (specific t-a)
+    const diffTrimCar = makePackagedShortCar(
+      { kind: 'specific', trimIds: ['t-a'] },
+      'option',
+      { kind: 'package', packageId: 'pkg-a', trimIds: ['t-b'] },
+    );
+    expect(hardwareEvidence(diffTrimCar, 'curtainStandard')).toEqual({
+      state: 'unknown',
+      reason: '具体配置范围见字段证据',
+    });
+    expect(getFilterGaps([diffTrimCar], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] })).toHaveLength(1);
+
+    // 选装包 A (配置乙) 不得越界覆盖整款配置乙 (mid_high t-b，无 packageId)
+    const trimWideCar = makePackagedShortCar(
+      { kind: 'mid_high', trimIds: ['t-b'] },
+      'high_trim',
+      { kind: 'package', packageId: 'pkg-a', trimIds: ['t-b'] },
+    );
+    expect(hardwareEvidence(trimWideCar, 'curtainStandard')).toEqual({
+      state: 'unknown',
+      reason: '具体配置范围见字段证据',
+    });
+    expect(getFilterGaps([trimWideCar], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] })).toHaveLength(1);
+  });
+
+  it('全系短气帘证据（scope: all）继续覆盖选装包级配备，显示短气帘且筛选缺口为 0', () => {
+    const allShapeCar = makePackagedShortCar(
+      { kind: 'package', packageId: 'pkg-a', trimIds: ['t-b'] },
+      'package',
+      { kind: 'all' },
+    );
+    expect(hardwareEvidence(allShapeCar, 'curtainStandard')).toEqual({
+      state: 'present',
+      scope: 'short',
+      reason: '短气帘 · 非完整贯穿',
+    });
+    expect(getFilterGaps([allShapeCar], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] })).toEqual([]);
+  });
 });

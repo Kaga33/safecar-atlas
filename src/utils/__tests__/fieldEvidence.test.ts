@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import raw from '../../data/cars.json';
 import type { CarCatalogData, CarModel, SafetyProfileV1 } from '../../types/car';
+import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps } from '../carFilters';
 import { effectiveSafetyTags, resolveFieldEvidence, resolveReportEvidence } from '../fieldEvidence';
 import { hardwareEvidence, visibleCounts } from '../hardwareDisplay';
 
@@ -251,6 +252,169 @@ describe('独立版本和字段证据', () => {
       checkedRow.src.locator.excerpt = excerpt;
       expect(resolveFieldEvidence(checkedRow.car, center)).toMatchObject({ state: 'unknown', entries: [] });
       expect(effectiveSafetyTags(checkedRow.car)).toEqual([]);
+    }
+  });
+
+  it('侧气帘全系标配与短气帘形态解耦：允许 standard+short，禁止短气帘挂贯穿标配标签与矛盾组合', () => {
+    // 1) curtainStandard=true + curtainType='short' (no tag) with overlapping (standard, short) claims
+    const { car, p, src, claim } = setup();
+    claim.review = src.review = checked;
+    claim.target = { fieldKey: 'hardware.airbags.curtainStandard' };
+    claim.result = { kind: 'availability', value: 'standard' };
+    Object.assign(car.hardware.airbags, { curtainStandard: true, curtainType: 'short' });
+    p.claims['c-shape'] = {
+      target: { fieldKey: 'hardware.airbags.curtainType' },
+      appliesTo: { versionId: 'v-1', scope: { kind: 'all' } },
+      sourceIds: ['s-a'],
+      review: checked,
+      result: { kind: 'shape', value: 'short' },
+    };
+    expect(resolveFieldEvidence(car, 'hardware.airbags.curtainStandard')?.state).toBe('standard');
+    expect(resolveFieldEvidence(car, 'hardware.airbags.curtainType')?.state).toBe('short');
+    expect(hardwareEvidence(car, 'curtainStandard')).toEqual({
+      state: 'present',
+      scope: 'short',
+      reason: '全系标配 · 短气帘（非完整贯穿）',
+    });
+
+    // Adding standard-curtain-airbag tag to short curtain triggers conflict & strips tag
+    car.safetyTags = ['standard-curtain-airbag'];
+    expect(resolveFieldEvidence(car, 'hardware.airbags.curtainType')?.state).toBe('unknown');
+    expect(effectiveSafetyTags(car)).toEqual([]);
+
+    // 2) curtainStandard=standard allows legacy curtainType in (undefined, 'full', 'short', 'unknown'), rejects 'none'/'high-trim-only'
+    for (const shape of [undefined, 'full', 'short', 'unknown'] as const) {
+      const row = setup();
+      row.claim.review = row.src.review = checked;
+      row.claim.target = { fieldKey: 'hardware.airbags.curtainStandard' };
+      row.claim.result = { kind: 'availability', value: 'standard' };
+      row.car.hardware.airbags.curtainStandard = true;
+      row.car.hardware.airbags.curtainType = shape;
+      expect(resolveFieldEvidence(row.car, 'hardware.airbags.curtainStandard')?.state).toBe('standard');
+    }
+    for (const badShape of ['none', 'high-trim-only'] as const) {
+      const row = setup();
+      row.claim.review = row.src.review = checked;
+      row.claim.target = { fieldKey: 'hardware.airbags.curtainStandard' };
+      row.claim.result = { kind: 'availability', value: 'standard' };
+      row.car.hardware.airbags.curtainStandard = true;
+      row.car.hardware.airbags.curtainType = badShape;
+      expect(resolveFieldEvidence(row.car, 'hardware.airbags.curtainStandard')).toMatchObject({
+        state: 'unknown',
+        entries: [],
+      });
+    }
+
+    // 3) Overlapping (partial, full) and (absent, short) claims are rejected
+    const badOverlap = setup();
+    badOverlap.claim.review = badOverlap.src.review = checked;
+    badOverlap.claim.target = { fieldKey: 'hardware.airbags.curtainStandard' };
+    badOverlap.claim.result = { kind: 'availability', value: 'partial', mode: 'high_trim' };
+    badOverlap.claim.appliesTo.scope = { kind: 'mid_high', trimIds: ['t-b'] };
+    badOverlap.car.hardware.airbags.curtainStandard = false;
+    badOverlap.car.hardware.airbags.curtainType = 'short';
+    badOverlap.p.claims['c-shape'] = {
+      target: { fieldKey: 'hardware.airbags.curtainType' },
+      appliesTo: { versionId: 'v-1', scope: { kind: 'all' } },
+      sourceIds: ['s-a'],
+      review: checked,
+      result: { kind: 'shape', value: 'full' },
+    };
+    expect(resolveFieldEvidence(badOverlap.car, 'hardware.airbags.curtainStandard')).toMatchObject({
+      state: 'unknown',
+      entries: [],
+    });
+  });
+
+  it('P1-03: Stage 05 已核验短气帘统一摘要展示与零筛选缺口，并严格区分非当前版本与仅局部版本边界', () => {
+    // 1) Valid Stage 05 (standard, short) with legacy curtainType omitted / 'unknown' / 'short':
+    //    summary badge is ALWAYS short (never green full standard), filter gaps = 0, original evidence intact
+    for (const legacyShape of [undefined, 'unknown', 'short'] as const) {
+      const { car, p, src, claim } = setup();
+      claim.review = src.review = checked;
+      claim.target = { fieldKey: 'hardware.airbags.curtainStandard' };
+      claim.result = { kind: 'availability', value: 'standard' };
+      car.hardware.airbags.curtainStandard = true;
+      if (legacyShape === undefined) delete car.hardware.airbags.curtainType;
+      else car.hardware.airbags.curtainType = legacyShape;
+      p.claims['c-shape'] = {
+        target: { fieldKey: 'hardware.airbags.curtainType' },
+        appliesTo: { versionId: 'v-1', scope: { kind: 'all' } },
+        sourceIds: ['s-a'],
+        review: checked,
+        result: { kind: 'shape', value: 'short' },
+      };
+
+      expect(hardwareEvidence(car, 'curtainStandard')).toEqual({
+        state: 'present',
+        scope: 'short',
+        reason: '全系标配 · 短气帘（非完整贯穿）',
+      });
+      expect(
+        filterAndSortCars([car], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] }),
+      ).toEqual([]);
+      expect(
+        getFilterGaps([car], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] }),
+      ).toEqual([]);
+      expect(resolveFieldEvidence(car, 'hardware.airbags.curtainType')).toMatchObject({
+        state: 'short',
+        entries: [{ claim: p.claims['c-shape'], sources: [src] }],
+      });
+      expect(resolveFieldEvidence(car, 'hardware.airbags.curtainStandard')).toMatchObject({
+        state: 'standard',
+        entries: [{ claim, sources: [src] }],
+      });
+    }
+
+    // 2) Non-current version (v-old) short curtain claim does NOT override current version (v-1) full standard curtain
+    {
+      const { car, p, src, version, claim } = setup();
+      car.verificationStatus = 'community-verified';
+      car.dataSourceType = 'official-tested';
+      car.hardware.airbags.curtainStandard = true;
+      car.hardware.airbags.curtainType = 'full';
+      car.safetyTags = ['standard-curtain-airbag'];
+      claim.review = src.review = checked;
+      claim.target = { fieldKey: 'hardware.airbags.curtainStandard' };
+      claim.result = { kind: 'availability', value: 'standard' };
+      p.versions['v-old'] = { ...structuredClone(version), generationId: 'g-old', modelYear: 2024, basisSourceIds: ['s-old'] };
+      p.sources['s-old'] = { ...structuredClone(src), subject: { kind: 'sale', versionId: 'v-old', scope: { kind: 'all' } }, review: checked };
+      p.claims['c-old-short'] = {
+        target: { fieldKey: 'hardware.airbags.curtainType' },
+        appliesTo: { versionId: 'v-old', scope: { kind: 'all' } },
+        sourceIds: ['s-old'],
+        review: checked,
+        result: { kind: 'shape', value: 'short' },
+      };
+
+      expect(resolveFieldEvidence(car, 'hardware.airbags.curtainType')).toBeNull();
+      expect(hardwareEvidence(car, 'curtainStandard')).toMatchObject({ state: 'present', scope: 'standard' });
+      expect(effectiveSafetyTags(car)).toEqual(['standard-curtain-airbag']);
+      expect(
+        filterAndSortCars([car], { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] }),
+      ).toHaveLength(1);
+    }
+
+    // 3) Local trim-only short claim (scope: specific t-a) when availability is standard(all) does NOT mislabel whole car as short
+    {
+      const { car, p, src, claim } = setup();
+      claim.review = src.review = checked;
+      claim.target = { fieldKey: 'hardware.airbags.curtainStandard' };
+      claim.result = { kind: 'availability', value: 'standard' };
+      car.hardware.airbags.curtainStandard = true;
+      delete car.hardware.airbags.curtainType;
+      p.claims['c-local-short'] = {
+        target: { fieldKey: 'hardware.airbags.curtainType' },
+        appliesTo: { versionId: 'v-1', scope: { kind: 'specific', trimIds: ['t-a'] } },
+        sourceIds: ['s-a'],
+        review: checked,
+        result: { kind: 'shape', value: 'short' },
+      };
+
+      expect(hardwareEvidence(car, 'curtainStandard')).toEqual({
+        state: 'unknown',
+        reason: '具体配置范围见字段证据',
+      });
     }
   });
 });

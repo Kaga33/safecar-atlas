@@ -494,20 +494,28 @@ def _check_old(car, field, result):
     tag = {"curtainStandard": "standard-curtain-airbag", "curtainType": "standard-curtain-airbag",
            "center": "standard-center-airbag", "aebStandard": "standard-aeb"}.get(key)
     if tag in car["safetyTags"]:
-        _need(value in ("standard", "full"), "conflicting standard tag")
+        _need(value == ("full" if key == "curtainType" else "standard"), "conflicting standard tag")
     if value == "unknown":
         return
     if result["kind"] == "count":
         _need(type(old) is int and old == result["count"], "legacy count mismatch")
     elif key == "curtainType":
-        _need((old is None or old == value) and car["hardware"]["airbags"]["curtainStandard"] is (value == "full"),
-              "legacy curtain shape mismatch")
+        curtain_std = car["hardware"]["airbags"]["curtainStandard"]
+        _need(old in (None, "unknown", value), "legacy curtain shape mismatch")
+        if value == "full":
+            _need(curtain_std is True, "legacy curtain shape mismatch")
+        elif value in ("none", "high-trim-only"):
+            _need(curtain_std is False, "legacy curtain shape mismatch")
+        else:
+            _need(type(curtain_std) is bool, "legacy curtain shape mismatch")
     else:
         _need(old is (value == "standard"), "legacy availability mismatch")
         if key == "curtainStandard":
             shape = car["hardware"]["airbags"].get("curtainType")
-            valid = {"standard": (None, "full"), "absent": (None, "none"),
-                     "partial": (None, "short", "high-trim-only")}
+            if shape == "short" and "standard-curtain-airbag" in car["safetyTags"]:
+                _need(False, "conflicting standard tag")
+            valid = {"standard": (None, "full", "short", "unknown"), "absent": (None, "none", "unknown"),
+                     "partial": (None, "short", "high-trim-only", "unknown")}
             _need(shape in valid[value], "curtain supply conflicts with shape")
 
 
@@ -551,7 +559,7 @@ def _profile_semantics(car, samples):
                     "hardware.airbags.curtainStandard", "hardware.airbags.curtainType"}:
                 pair = {value, other["result"]["value"]}
                 _need("absent" not in pair or "unknown" in pair, "shape of absent curtain")
-                _need(pair != {"standard", "short"}, "short curtain is not full coverage")
+                _need(pair != {"partial", "full"}, "full curtain requires standard availability")
         previous.append(claim)
         if claim["review"]["status"] == "pending":
             _need(value == "unknown", "pending conclusion")
@@ -912,13 +920,15 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
         if tested_cnt > 0 and base_cnt < tested_cnt and "safety-parity" in tags:
             errors.append(f"[Group3] {cid}: baseCount ({base_cnt}) < testedCount ({tested_cnt}) forbids 'safety-parity'")
 
+        curtain_type = airbags.get("curtainType")
         if not airbags.get("curtainStandard") and "standard-curtain-airbag" in tags:
             errors.append(f"[Group3] {cid}: curtainStandard=false forbids 'standard-curtain-airbag'")
+        if curtain_type == "short" and "standard-curtain-airbag" in tags:
+            errors.append(f"[Group3] {cid}: curtainType='short' forbids 'standard-curtain-airbag'")
 
-        curtain_type = airbags.get("curtainType")
         if curtain_type == "full" and not airbags.get("curtainStandard"):
             errors.append(f"[Group3] {cid}: curtainType='full' requires curtainStandard=true")
-        if curtain_type in ("short", "high-trim-only", "none", "unknown") and airbags.get("curtainStandard"):
+        if curtain_type in ("high-trim-only", "none") and airbags.get("curtainStandard"):
             errors.append(f"[Group3] {cid}: curtainType='{curtain_type}' contradicts curtainStandard=true")
         if (
             vstatus == "community-verified"
