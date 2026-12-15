@@ -6,6 +6,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -639,13 +640,51 @@ def safety_type_changed(before, after, path):
     return not (type(before) in (int, float) and type(after) in (int, float))
 
 
+def _json_values_equal(before, after) -> bool:
+    """Compare JSON values semantically: finite non-bool int/float with equal numeric value are equal
+    (e.g. 75.0 == 75, -0.0 == 0), while bool/int, number/str, number/None, and non-finite remain distinct."""
+    if before is ABSENT or after is ABSENT:
+        return before is after
+    if isinstance(before, bool) or isinstance(after, bool):
+        return type(before) is type(after) and before is after
+    if isinstance(before, (int, float)) and isinstance(after, (int, float)):
+        return math.isfinite(before) and math.isfinite(after) and before == after
+    if type(before) is not type(after):
+        return False
+    if isinstance(before, list):
+        return len(before) == len(after) and all(_json_values_equal(x, y) for x, y in zip(before, after))
+    if isinstance(before, dict):
+        return before.keys() == after.keys() and all(_json_values_equal(before[k], after[k]) for k in before)
+    return before == after
+
+
+def _reconstructed_catalog_sha256(snap: dict) -> str:
+    data = {**snap["metadata"], "cars": [snap["cars"][cid]["record"] for cid in snap["order"]]}
+    return digest(encoded(data))
+
+
+def _is_numeric_formatting_only(old: dict, new: dict) -> bool:
+    """True only when both snapshots' jsonSha256 genuinely match their records and the sole
+    JSON difference is semantically equal finite numeric representation (e.g. 75.0 vs 75)."""
+    if old["order"] != new["order"]:
+        return False
+    if not _json_values_equal(old["metadata"], new["metadata"]):
+        return False
+    if not all(_json_values_equal(old["cars"][cid]["record"], new["cars"][cid]["record"]) for cid in old["order"]):
+        return False
+    return (
+        _reconstructed_catalog_sha256(old) == old["jsonSha256"]
+        and _reconstructed_catalog_sha256(new) == new["jsonSha256"]
+    )
+
+
 def fields(before, after, path=""):
     """Compare JSON types as well as values (Python otherwise equates False and 0)."""
     if isinstance(before, dict) and isinstance(after, dict):
         for key in sorted(before.keys() | after.keys()):
             yield from fields(before.get(key, ABSENT), after.get(key, ABSENT),
                               f"{path}.{key}" if path else key)
-    elif before is ABSENT or after is ABSENT or encoded(before) != encoded(after):
+    elif before is ABSENT or after is ABSENT or not _json_values_equal(before, after):
         yield path, before, after
 
 
@@ -688,7 +727,7 @@ def _profile_changes(before, after, cleared, cid):
         previous, current = before.get(collection, {}), after.get(collection, {})
         for key, entity in previous.items():
             replacement = current.get(key)
-            if encoded(entity) == encoded(replacement):
+            if _json_values_equal(entity, replacement):
                 continue
             protected = True
             group = "safetyProfile." + collection
@@ -725,14 +764,14 @@ def _protect_profiles(old, new, note, touched, cleared):
         if not (before or after):
             continue
         protected = _profile_changes(before, after, cleared, cid)
-        if encoded(before) != encoded(after):
+        if not _json_values_equal(before, after):
             touched.add(cid)
             if left.get("verificationStatus") != "unverified" or right.get("verificationStatus") != "unverified":
                 protected = True
         if before and right:
             previous = _profile_dependencies(left, before, old["images"])
             current = _profile_dependencies(right, before, new["images"])
-            if encoded(previous) != encoded(current):
+            if not _json_values_equal(previous, current):
                 protected = True
         for source in after.get("sources", {}).values():
             ref = source["ref"]
@@ -840,8 +879,12 @@ def compare(old, new):
         elif ":url:" in key and current:
             note("UNRECOGNIZED_REPORT_URL", key, after=sorted(current), block=True)
 
+    numeric_formatting_only = False
     if not changes and old["jsonSha256"] != new["jsonSha256"]:
-        note("UNEXPLAINED_JSON_CHANGE", CATALOG, "jsonSha256", old["jsonSha256"], new["jsonSha256"], block=True)
+        if _is_numeric_formatting_only(old, new):
+            numeric_formatting_only = True
+        else:
+            note("UNEXPLAINED_JSON_CHANGE", CATALOG, "jsonSha256", old["jsonSha256"], new["jsonSha256"], block=True)
 
     for path in sorted(old["images"].keys() | new["images"].keys()):
         previous, latest = old["images"].get(path), new["images"].get(path)
@@ -857,7 +900,11 @@ def compare(old, new):
     for (path, value), ids in sorted(cleared.items()):
         if len(ids) >= 5:
             note("BULK_CLEAR", value, path, after=sorted(ids), block=True)
-    if not changes and old["jsonSha256"] == new["jsonSha256"] and old["rawSha256"] != new["rawSha256"]:
+    if (
+        not changes
+        and (old["jsonSha256"] == new["jsonSha256"] or numeric_formatting_only)
+        and old["rawSha256"] != new["rawSha256"]
+    ):
         note("FORMATTING", CATALOG, "rawSha256", old["rawSha256"], new["rawSha256"])
     return changes
 
@@ -1117,7 +1164,7 @@ def _walk_struct_diff(before, after, path: tuple[str, ...] = ()):
         for key in sorted(before.keys() | after.keys()):
             yield from _walk_struct_diff(before.get(key, ABSENT), after.get(key, ABSENT), (*path, key))
         return
-    if before is ABSENT or after is ABSENT or encoded(before) != encoded(after):
+    if before is ABSENT or after is ABSENT or not _json_values_equal(before, after):
         yield path, before, after
         if isinstance(before, dict):
             yield from _expand_dict_leaves(before, path, "before")

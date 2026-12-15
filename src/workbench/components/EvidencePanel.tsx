@@ -2,17 +2,18 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { EVIDENCE_CATEGORY_LABELS, type EvidenceImageCategory } from '../../types/car';
 import type { EvidenceAssetSummary } from '../types';
 import { getWorkbenchApiBase } from '../workbenchSwitch';
+import { formatFieldPathZh } from '../zhLabels';
 
 const CATEGORIES: EvidenceImageCategory[] = ['spec-sheet', 'airbag', 'seatbelt', 'body-structure', 'other'];
 
 const BOUND_FIELD_OPTIONS: { value: string; label: string }[] = [
-  { value: 'price.note', label: 'price.note（价格说明）' },
-  { value: 'evidenceImages', label: 'evidenceImages（通用实拍证据）' },
-  { value: 'hardware.airbags.note', label: 'hardware.airbags.note（气囊说明）' },
-  { value: 'hardware.seatbelts.front.type', label: 'hardware.seatbelts.front.type（前排安全带）' },
-  { value: 'hardware.seatbelts.rear.type', label: 'hardware.seatbelts.rear.type（后排安全带）' },
-  { value: 'hardware.bodyStructure.frontBumperMaterial', label: 'hardware.bodyStructure.frontBumperMaterial（前防撞梁）' },
-  { value: 'dataSourceNote', label: 'dataSourceNote（资料来源说明）' },
+  { value: 'price.note', label: '价格补充说明' },
+  { value: 'evidenceImages', label: '通用实拍证据' },
+  { value: 'hardware.airbags.note', label: '气囊配置说明' },
+  { value: 'hardware.seatbelts.front.type', label: '前排安全带类型' },
+  { value: 'hardware.seatbelts.rear.type', label: '后排安全带类型' },
+  { value: 'hardware.bodyStructure.frontBumperMaterial', label: '前防撞梁材质' },
+  { value: 'dataSourceNote', label: '资料来源补充说明' },
 ];
 
 interface EvidencePanelProps {
@@ -95,7 +96,7 @@ export function EvidencePanel({
     setLocalError(null);
     const f = e.target.files?.[0] ?? null;
     if (f && f.size > 5 * 1024 * 1024) {
-      setLocalError('单张图片不能超过 5 MiB');
+      setLocalError('单张图片不能超过 5 MB');
       setSelectedFile(null);
       return;
     }
@@ -112,11 +113,11 @@ export function EvidencePanel({
       return;
     }
     if (!selectedFile) {
-      setLocalError('请选择 JPEG / PNG / WebP 图片文件');
+      setLocalError('请选择常见图片文件（JPG / PNG / WebP）');
       return;
     }
     if (!caption.trim()) {
-      setLocalError('请填写图片说明（caption）');
+      setLocalError('请填写图片说明');
       return;
     }
     setLocalError(null);
@@ -194,11 +195,14 @@ export function EvidencePanel({
   return (
     <section className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
-        <h3 className="text-xs font-bold text-[var(--text-primary)]">
-          证据图片管理与字段绑定（服务端强制剥离 EXIF 重编码 WebP · 私有暂存鉴权预览 · CAS 乐观锁）
-        </h3>
+        <div>
+          <h3 className="text-xs font-bold text-[var(--text-primary)]">证据图片管理</h3>
+          <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
+            图片上传后自动清除拍摄隐私信息并压缩存档
+          </p>
+        </div>
         <span className="font-mono-num text-[12px] text-[var(--text-muted)]">
-          已暂存 {assets.length} 张
+          已上传 {assets.length} 张
         </span>
       </div>
 
@@ -214,7 +218,7 @@ export function EvidencePanel({
       {editable && (
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end bg-[var(--bg-canvas)] p-3 rounded-[2px] border border-[var(--border-subtle)]">
           <label className="sm:col-span-3 block text-xs">
-            <span className="text-[var(--text-secondary)]">选择图片（≤5 MiB）</span>
+            <span className="text-[var(--text-secondary)]">选择图片（不超过 5 MB）</span>
             <input
               ref={fileInputRef}
               type="file"
@@ -254,13 +258,13 @@ export function EvidencePanel({
             </select>
           </label>
           <label className="sm:col-span-2 block text-xs">
-            <span className="text-[var(--text-secondary)]">语义绑定字段</span>
+            <span className="text-[var(--text-secondary)]">对应资料项</span>
             <select
               data-testid="wb-evidence-bound-field-select"
               disabled={hasUnsavedChanges}
               value={boundFieldPath}
               onChange={(e) => setBoundFieldPath(e.target.value)}
-              className="mt-1 w-full min-h-[38px] px-2 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] font-mono-num text-xs"
+              className="mt-1 w-full min-h-[38px] px-2 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs"
             >
               {BOUND_FIELD_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -276,7 +280,7 @@ export function EvidencePanel({
             onClick={() => void handleUploadClick()}
             className="sm:col-span-2 min-h-[38px] px-3 rounded-[2px] bg-[#111418] hover:bg-[#272D35] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
-            上传并清洗 WebP
+            上传证据图片
           </button>
           <label className="sm:col-span-12 block text-xs">
             <span className="text-[var(--text-secondary)]">图片来源说明（可选）</span>
@@ -313,15 +317,17 @@ export function EvidencePanel({
               />
               <div className="min-w-0 flex-1 text-xs space-y-0.5">
                 <div className="font-semibold text-[var(--text-primary)] truncate">{asset.caption}</div>
-                <div className="font-mono-num text-[12px] text-[var(--text-muted)] truncate">
-                  {asset.canonicalUrl}
+                <div className="text-[12px] text-[var(--text-secondary)]">
+                  关联资料：{formatFieldPathZh(asset.boundFieldPath)} · {asset.width}×{asset.height} ·{' '}
+                  {(asset.sizeBytes / 1024).toFixed(1)} KB
                 </div>
-                <div className="font-mono-num text-[12px] text-[var(--text-secondary)]">
-                  绑定：{asset.boundFieldPath} · {asset.width}×{asset.height} · {(asset.sizeBytes / 1024).toFixed(1)} KB
-                </div>
-                <div className="font-mono-num text-[12px] text-[var(--text-muted)] truncate">
-                  SHA-256: {asset.sha256.slice(0, 16)}…
-                </div>
+                <details className="text-[11px] text-[var(--text-muted)]">
+                  <summary className="cursor-pointer select-none">查看文件技术信息</summary>
+                  <div className="font-mono-num mt-0.5 space-y-0.5 break-all">
+                    <div>路径：{asset.canonicalUrl}</div>
+                    <div>校验摘要：{asset.sha256}</div>
+                  </div>
+                </details>
               </div>
               {editable && (
                 <button

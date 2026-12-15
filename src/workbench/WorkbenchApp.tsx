@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CarModel } from '../types/car';
 import {
-  WorkbenchApiError,
   createSubmission,
   deleteEvidence,
   disposeAiCandidate,
@@ -62,6 +61,13 @@ import {
   type WorkbenchRole,
   type WorkbenchSessionState,
 } from './types';
+import {
+  PLAIN_STATUS_LABELS,
+  formatApiErrorZh,
+  formatFieldPathZh,
+  formatRoleLabel,
+  type FormattedApiError,
+} from './zhLabels';
 
 const QUEUE_PAGE_SIZE = 20;
 
@@ -103,11 +109,11 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   // Stage 08 read-only AI candidates state (collapsed by default when empty)
   const [aiCandidates, setAiCandidates] = useState<AiCandidateListResponse | null>(null);
   const [aiPanelExpanded, setAiPanelExpanded] = useState(false);
-  const [aiPanelError, setAiPanelError] = useState<string | null>(null);
+  const [aiPanelError, setAiPanelError] = useState<FormattedApiError | null>(null);
   const [adoptingFieldKeys, setAdoptingFieldKeys] = useState<ReadonlySet<string>>(() => new Set());
 
   const [busy, setBusy] = useState(false);
-  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<FormattedApiError | null>(null);
   const [bannerInfo, setBannerInfo] = useState<string | null>(null);
   const [localTokenUserId, setLocalTokenUserId] = useState('');
   const [localTokenInput, setLocalTokenInput] = useState('');
@@ -361,7 +367,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (ctx.reqEpoch !== sessionEpochRef.current || bootSeq !== bootstrapSeqRef.current) return;
-      setBannerError(err instanceof Error ? err.message : '无法连接本地工作台后端服务');
+      setBannerError(formatApiErrorZh(err, '无法连接本地工作台后端服务'));
     }
   }, [applySessionCleanup, beginTrackedRequest, fetchQueueWithFilters, queuePage]);
 
@@ -427,7 +433,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         if (!isTrackedRequestValid(ctx, { requestSeq: selSeq, latestSeq: selectSeqRef.current })) return;
-        setBannerError(err instanceof Error ? err.message : '加载提交详情失败');
+        setBannerError(formatApiErrorZh(err, '加载提交详情失败'));
       } finally {
         endTrackedRequest(ctx);
       }
@@ -469,7 +475,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       setBannerInfo(`已切换为 ${nextSession.user?.displayName}`);
     } catch (err) {
       if (ctx.reqEpoch !== sessionEpochRef.current) return;
-      setBannerError(err instanceof Error ? err.message : '登录失败');
+      setBannerError(formatApiErrorZh(err, '登录失败'));
     } finally {
       endTrackedRequest(ctx);
     }
@@ -482,11 +488,11 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       : (tokenAccs[0]?.userId ?? '');
     const tokenValue = localTokenInput.trim();
     if (!targetUserId) {
-      setBannerError('未检测到可用的本机账号，请确认后端已启用 --local-token-mode');
+      setBannerError({ message: '未检测到可用的本机账号，请确认已通过本地启动脚本运行工作台' });
       return;
     }
     if (!tokenValue) {
-      setBannerError('请输入启动终端打印的本机一次性登录令牌');
+      setBannerError({ message: '请输入启动终端打印的本机一次性登录口令' });
       return;
     }
     setBannerError(null);
@@ -516,13 +522,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       if (prevUnauthSession && !prevUnauthSession.authenticated) {
         setSession(prevUnauthSession);
       }
-      setBannerError(
-        err instanceof WorkbenchApiError
-          ? `[${err.code}] ${err.message}`
-          : err instanceof Error
-            ? err.message
-            : '本机令牌登录失败',
-      );
+      setBannerError(formatApiErrorZh(err, '本机令牌登录失败'));
     } finally {
       endTrackedRequest(ctx);
     }
@@ -543,7 +543,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       await loadBootstrap();
     } catch (err) {
       if (ctx.reqEpoch !== sessionEpochRef.current) return;
-      setBannerError(err instanceof Error ? err.message : '登出失败');
+      setBannerError(formatApiErrorZh(err, '登出失败'));
     } finally {
       endTrackedRequest(ctx);
     }
@@ -567,7 +567,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
-      setBannerError(err instanceof Error ? err.message : '切换开关失败');
+      setBannerError(formatApiErrorZh(err, '切换开关失败'));
     } finally {
       endTrackedRequest(ctx);
     }
@@ -621,7 +621,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     if (!session?.csrfToken || !draftCar) return;
     const { car: materialized, missingFields } = materializeDraftToCarModel(draftCar);
     if (!materialized) {
-      setBannerError(`请补齐必填项后再保存草稿：${missingFields.join('；')}`);
+      setBannerError({ message: `请补齐必填项后再保存草稿：${missingFields.join('；')}` });
       return;
     }
     const isExisting = editorMode === 'existing_sub' && selectedSubmission !== null;
@@ -678,7 +678,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: isExisting })) return;
-      setBannerError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '保存草稿失败');
+      setBannerError(formatApiErrorZh(err, '保存草稿失败'));
     } finally {
       endTrackedRequest(ctx);
     }
@@ -687,7 +687,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const handleSubmitDraft = async () => {
     if (!session?.csrfToken || !selectedSubmission) return;
     if (isDirty) {
-      setBannerError('存在未保存草稿改动，请先保存草稿后再提交人工审核');
+      setBannerError({ message: '存在未保存草稿改动，请先保存草稿后再提交人工审核' });
       return;
     }
     const targetSubId = selectedSubmission.id;
@@ -710,8 +710,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       setEditorInstanceKey((k) => k + 1);
       setBannerInfo(
         submitted.status === 'submitted'
-          ? '已提交人工审核并冻结全量快照（已由后端 catalog_guard.py + validate_cars.py 校验）'
-          : '提交未通过数据校验，请根据错误提示修正后重新提交',
+          ? '已提交人工审核，并由系统完成规则校验与修改对照'
+          : '提交未通过资料校验，请根据下方提示修正后重新提交',
       );
       const q = await fetchQueueWithFilters(queuePage, ctx.signal);
       if (!isTrackedRequestValid(ctx)) return;
@@ -720,7 +720,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      setBannerError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '提交审核失败');
+      setBannerError(formatApiErrorZh(err, '提交审核失败'));
     } finally {
       endTrackedRequest(ctx);
     }
@@ -736,7 +736,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   }) => {
     if (!session?.csrfToken || !selectedSubmission) return;
     if (isDirty) {
-      setBannerError('请先保存当前草稿后再上传证据图，避免未保存修改被覆盖');
+      setBannerError({ message: '请先保存当前草稿后再上传证据图，避免未保存修改被覆盖' });
       return;
     }
     const targetSubId = selectedSubmission.id;
@@ -756,11 +756,11 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
       await executeSelectSubmission(targetSubId);
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      setBannerInfo('证据图已去 EXIF 重编码为 WebP 并存入私有暂存区');
+      setBannerInfo('证据图片已自动清除拍摄隐私信息并压缩存档');
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      setBannerError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '上传证据失败');
+      setBannerError(formatApiErrorZh(err, '上传证据图片失败'));
     } finally {
       endTrackedRequest(ctx);
     }
@@ -769,7 +769,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const handleDeleteEvidence = async (assetId: string) => {
     if (!session?.csrfToken || !selectedSubmission) return;
     if (isDirty) {
-      setBannerError('请先保存当前草稿后再移除证据图');
+      setBannerError({ message: '请先保存当前草稿后再移除证据图' });
       return;
     }
     const targetSubId = selectedSubmission.id;
@@ -788,7 +788,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      setBannerError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '移除证据失败');
+      setBannerError(formatApiErrorZh(err, '移除证据图片失败'));
     } finally {
       endTrackedRequest(ctx);
     }
@@ -822,11 +822,11 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
       setQueue(q.items);
       setQueueTotal(q.total);
-      setBannerInfo(`审核操作已完成，当前状态：${updated.status}`);
+      setBannerInfo(`审核操作已完成，当前状态：${PLAIN_STATUS_LABELS[updated.status]}`);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' })) return;
-      setBannerError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '审核操作失败');
+      setBannerError(formatApiErrorZh(err, '审核操作失败'));
       await executeSelectSubmission(targetSubId);
     } finally {
       endTrackedRequest(ctx);
@@ -854,11 +854,11 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
       setQueue(q.items);
       setQueueTotal(q.total);
-      setBannerInfo(`已导出受控纯数据候选包：${res.exportBundleName}`);
+      setBannerInfo(`已导出候选包：${res.exportBundleName}`);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' })) return;
-      setBannerError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '导出失败');
+      setBannerError(formatApiErrorZh(err, '导出候选包失败'));
       await executeSelectSubmission(targetSubId);
     } finally {
       endTrackedRequest(ctx);
@@ -913,18 +913,16 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
           ) {
             return;
           }
-          setAiPanelError('新批次已导入，但刷新完整历史批次列表失败，可稍后重新打开草稿查看历史批次。');
+          setAiPanelError({
+            message: '新批次已导入，但刷新完整历史批次列表失败，可稍后重新打开草稿查看历史批次。',
+          });
         },
       );
       return true;
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return false;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return false;
-      const msg =
-        err instanceof WorkbenchApiError
-          ? `[${err.code}${err.details?.reasonCode ? `:${String(err.details.reasonCode)}` : ''}] ${err.message}`
-          : '导入 AI 候选包失败';
-      setAiPanelError(msg);
+      setAiPanelError(formatApiErrorZh(err, '导入 AI 候选包失败'));
       return false;
     } finally {
       endTrackedRequest(ctx);
@@ -953,7 +951,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     const startDraft = draftCarRef.current ?? draftCar;
     if (!session?.csrfToken || !selectedSubmission || !startDraft) return;
     if (!canAdoptCandidateToForm(item)) {
-      setAiPanelError('该条候选不满足一键回填条件，请对照原文手工填写或标记忽略');
+      setAiPanelError({ message: '该条候选不满足一键回填条件，请对照原文手工填写或标记忽略' });
       return;
     }
     const fieldKey = item.target.fieldKey;
@@ -992,19 +990,19 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       setIsDirty(true);
       applyDisposedItemUpdate(res.item);
       if (hasFieldConflict) {
-        setAiPanelError(
-          `采纳冲突已保留人工修改：等待期间目标字段 ${fieldKey} 已被手工修改，表单已保留你当前的输入值，未用 AI 候选覆盖。`,
-        );
+        setAiPanelError({
+          message: `采纳冲突已保留人工修改：等待期间「${formatFieldPathZh(fieldKey)}」已被手工修改，表单已保留你当前的输入值，未用 AI 建议覆盖。`,
+        });
       } else {
         setBannerInfo(
           previewApplied?.hint ??
-            `已将 AI 候选（${fieldKey}）填入草稿表单并标为未保存，请核对后手动保存草稿`,
+            `已将 AI 建议填入「${formatFieldPathZh(fieldKey)}」并标为未保存，请核对后手动保存草稿`,
         );
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      setAiPanelError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '记录采纳处置失败');
+      setAiPanelError(formatApiErrorZh(err, '记录采纳处置失败'));
     } finally {
       unlockAdoptingField(fieldKey, ctx.reqEpoch);
       endTrackedRequest(ctx);
@@ -1032,13 +1030,13 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       applyDisposedItemUpdate(res.item);
       setBannerInfo(
         disposition === 'manual_filled'
-          ? `已标记 ${item.itemId} 为「已人工直填」`
-          : `已忽略 AI 候选 ${item.itemId}`,
+          ? '已标记该条 AI 建议为「已人工直填」'
+          : '已忽略该条 AI 建议',
       );
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      setAiPanelError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '记录人工处置失败');
+      setAiPanelError(formatApiErrorZh(err, '记录人工处置失败'));
     } finally {
       endTrackedRequest(ctx);
     }
@@ -1057,7 +1055,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
-      setBannerError(err instanceof WorkbenchApiError ? `[${err.code}] ${err.message}` : '加载全局审计失败');
+      setBannerError(formatApiErrorZh(err, '加载全局审核历史失败'));
     } finally {
       endTrackedRequest(ctx);
     }
@@ -1101,9 +1099,17 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         {bannerError && (
           <div
             role="alert"
-            className="p-3 rounded-[2px] bg-[#FEF2F2] border border-[#FCA5A5] text-xs font-medium text-[#7F1D1D]"
+            className="p-3 rounded-[2px] bg-[#FEF2F2] border border-[#FCA5A5] text-xs font-medium text-[#7F1D1D] space-y-1"
           >
-            {bannerError}
+            <div>{bannerError.message}</div>
+            {bannerError.technicalCode && (
+              <details className="text-[11px] font-normal text-[#991B1B]">
+                <summary className="cursor-pointer select-none">查看排障错误码</summary>
+                <div className="font-mono-num mt-0.5">
+                  [{bannerError.technicalCode}] {bannerError.rawMessage ?? ''}
+                </div>
+              </details>
+            )}
           </div>
         )}
         {bannerInfo && (
@@ -1157,8 +1163,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
               <div className="space-y-1">
                 <h2 className="text-base font-bold text-[var(--text-primary)]">本机一次性令牌登录</h2>
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  仅限本机回环地址使用。本机启动令牌仅限单次登录使用，登录后立即作废且自动清空输入框，绝不写入
-                  localStorage 或 sessionStorage；如需切换账号或重新登录，请按 Ctrl+C 重启启动脚本获取新令牌。
+                  仅限本机访问使用。启动脚本打印的一次性登录口令仅能使用一次，登录后自动作废并清空输入框，不会保存在浏览器本地存储中；如需切换账号或重新登录，请重启本地工作台获取新口令。
                 </p>
               </div>
               {session.localTokenConsumed && (
@@ -1167,8 +1172,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                   role="status"
                   className="p-3 rounded-[2px] bg-[#FFFBEB] border border-[#F59E0B] text-xs text-[#78350F] leading-relaxed"
                 >
-                  本次启动生成的一次性令牌已使用并立即作废（无法重复登录）。如需切换另一枚本机账号或重新登录，请按
-                  Ctrl+C 停止并重启启动脚本获取新令牌。
+                  本次启动生成的一次性令牌已使用并立即作废（无法重复登录）。如需切换另一枚本机账号或重新登录，请重启本地启动脚本获取新令牌。
                 </div>
               )}
               <form
@@ -1183,7 +1187,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                     htmlFor="wb-local-token-account"
                     className="block text-xs font-semibold text-[var(--text-primary)]"
                   >
-                    本机账号（保留双人防自审红线）
+                    本机账号（保留双人防自审规则）
                   </label>
                   <select
                     id="wb-local-token-account"
@@ -1196,7 +1200,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                   >
                     {(session.localTokenAccounts ?? []).map((acc) => (
                       <option key={acc.userId} value={acc.userId}>
-                        {acc.displayName} ({acc.userId} · {acc.role === 'admin' ? '维护者/审核员' : '贡献者'})
+                        {acc.displayName}（{formatRoleLabel(acc.role)}）
                       </option>
                     ))}
                   </select>
@@ -1226,7 +1230,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
 
                 <div className="flex items-center justify-between gap-3 pt-1">
                   <span className="text-[11px] text-[var(--text-muted)]">
-                    会话 Cookie 受 HttpOnly、SameSite=Strict 与 CSRF Token 保护。
+                    本机登录会话受浏览器安全会话机制保护，退出或关闭后失效。
                   </span>
                   <button
                     type="button"
@@ -1244,8 +1248,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
             <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-8 text-center space-y-2 max-w-xl mx-auto">
               <h2 className="text-base font-bold text-[var(--text-primary)]">请先登录本地工作台账号</h2>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                所有草稿、私有证据预览、待审核队列与审核历史均受服务端会话认证、同源 Origin 与 CSRF Token 保护。
-                本地演示账号仅在回环合成测试模式下可用。
+                所有草稿、私有证据预览、待审核队列与审核历史均需要登录后查看与操作。
               </p>
             </div>
           )
@@ -1274,7 +1277,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                         : 'border border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
                     }`}
                   >
-                    全局审核历史与哈希链验真
+                    全局审核历史
                   </button>
                 )}
               </div>
@@ -1313,7 +1316,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
               <AuditHistoryTimeline
                 events={globalAuditEvents}
                 verification={auditVerification}
-                title="全局只读审核历史时间线（管理员视角）"
+                title="全局审核历史"
               />
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -1404,7 +1407,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                             baseCommitMismatch={aiCandidates?.baseCommitMismatch ?? false}
                             editable={isDraftEditable && editorMode === 'existing_sub'}
                             busy={busy}
-                            serverError={aiPanelError}
+                            serverError={aiPanelError?.message ?? null}
+                            serverErrorTechnicalCode={aiPanelError?.technicalCode ?? null}
                             expanded={aiPanelExpanded}
                             onExpandedChange={setAiPanelExpanded}
                             onImport={handleImportAiCandidates}
@@ -1414,7 +1418,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                             onRemoveConflictingCurtainTag={() => {
                               replaceDraftCar(removeConflictingStandardCurtainTag(draftCar));
                               setIsDirty(true);
-                              setBannerInfo('已从本地草稿移除冲突的 standard-curtain-airbag 标签，请核对后手动保存草稿');
+                              setBannerInfo('已从本地草稿移除冲突的「标配侧气帘」标签，请核对后手动保存草稿');
                             }}
                           />
                         </div>
@@ -1458,14 +1462,14 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                           <AuditHistoryTimeline
                             events={selectedSubmission.reviewHistory}
                             verification={null}
-                            title="本提交只读审核历史"
+                            title="本提交审核历史"
                           />
                         </>
                       )}
                     </>
                   ) : (
                     <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-10 text-center text-xs text-[var(--text-secondary)]">
-                      请从左侧提交队列选择一条记录查看 Diff 与审核，或在上方选择车型新建编辑草稿。
+                      请从左侧提交列表选择一条记录查看修改对照与审核，或在上方选择车型新建编辑草稿。
                     </div>
                   )}
                 </div>

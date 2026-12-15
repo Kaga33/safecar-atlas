@@ -5,6 +5,7 @@ import {
   type SubmissionDetail,
   type WorkbenchAccount,
 } from '../types';
+import { PLAIN_STATUS_LABELS, formatActorLabel } from '../zhLabels';
 
 interface ReviewActionPanelProps {
   submission: SubmissionDetail;
@@ -48,7 +49,7 @@ export function ReviewActionPanel({
       return;
     }
     if (action === 'approve_human' && !allGroupsChecked) {
-      setLocalError('请先在上方 Diff 表格中勾选全部差异分组的“已核对原始证据”确认框');
+      setLocalError('请先在上方修改对照清单中勾选全部变更分组的「已核对原始证据」确认框');
       return;
     }
     setLocalError(null);
@@ -62,12 +63,12 @@ export function ReviewActionPanel({
       className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-4 space-y-3"
     >
       <h3 className="text-sm font-bold text-[var(--text-primary)] pb-2 border-b border-[var(--border-subtle)]">
-        人工审核决策与受控候选包导出台
+        人工审核与候选包导出
       </h3>
 
       {!isAdmin && (
         <p className="text-xs text-[var(--text-secondary)]">
-          当前账号为贡献者角色（contributor），仅审核员（admin）可执行批准、退回修改、驳回或导出操作。
+          当前账号为资料维护员角色，仅管理员或审核员可执行批准、退回修改、驳回或导出操作。
         </p>
       )}
 
@@ -76,8 +77,9 @@ export function ReviewActionPanel({
           data-testid="wb-self-review-guard"
           className="p-3 rounded-[2px] bg-[#FEF2F2] border-l-[3px] border-l-[#B91C1C] text-xs text-[#7F1D1D] font-medium"
         >
-          严格双人审核防自审拦截：你是本提交的作者或编辑参与者（{submission.participantUserIds.join(', ')}
-          ），禁止对本提交执行批准、退回或驳回，请切换至另一位未参与编辑的审核员账号。
+          双人复核防自审拦截：你是本提交的创建人或编辑参与者（
+          {submission.participantUserIds.map((id) => formatActorLabel(id)).join('、')}
+          ），不能自行批准、退回或驳回，请切换至另一位未参与编辑的审核员账号。
         </div>
       )}
 
@@ -141,11 +143,10 @@ export function ReviewActionPanel({
           data-testid="wb-high-risk-hard-block"
           className="p-3 rounded-[2px] bg-[#FEF2F2] border border-[#FCA5A5] text-xs text-[#7F1D1D] space-y-1"
         >
-          <div className="font-bold">高风险 / 首版暂停发布硬阻塞（无解锁入口）</div>
+          <div className="font-bold">高风险 / 首版暂缓发布拦截（无直接导出入口）</div>
           <p>
-            本条记录已完成人工内容复核（复核人：{submission.humanApprovedBy}），但处于阻塞状态「
-            {submission.status}」。服务端导出接口对全部阻塞状态强制返回 409 HIGH_RISK_RELEASE_BLOCKED，
-            工作台绝不提供在线私钥签名或放行开关。
+            本条记录已完成人工内容复核（复核人：{formatActorLabel(submission.humanApprovedBy)}），当前处于「
+            {PLAIN_STATUS_LABELS[submission.status]}」状态。系统已自动拦截导出，工作台不提供直接放行或在线签名开关。
           </p>
         </div>
       )}
@@ -154,7 +155,7 @@ export function ReviewActionPanel({
       {canExport && (
         <div className="p-3 rounded-[2px] bg-[#F0FDF4] border border-[#86EFAC] space-y-2">
           <div className="text-xs text-[#14532D] font-semibold">
-            双人人工复核通过且满足首版低风险白名单条件：可导出受控纯数据候选包，由授权维护者复核后手工创建纯数据 PR（Web 端零仓库写凭据）。
+            双人人工复核已通过且符合首版低风险导出范围：可导出纯数据候选包，由授权维护者复核后手工合入正式目录。
           </div>
           <button
             type="button"
@@ -163,20 +164,20 @@ export function ReviewActionPanel({
             onClick={() => void onExport()}
             className="min-h-[40px] px-4 rounded-[2px] bg-[#111418] hover:bg-[#272D35] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
-            导出受控纯数据候选包
+            导出纯数据候选包
           </button>
         </div>
       )}
 
       {submission.status === 'exported_for_manual_pr' && (
         <div className="p-3 rounded-[2px] bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E3A8A] space-y-1">
-          <div className="font-bold">已导出受控候选包：{submission.exportBundleName}</div>
+          <div className="font-bold">已导出候选包：{submission.exportBundleName}</div>
           <p>
-            候选包仅包含经冻结验证的 cars.json、新增规范 .webp 证据图及脱敏人工复核摘要，不含任何内部事件 ID 或私有索引。
+            候选包仅包含经校验的车型资料、新增证据图片及脱敏人工复核摘要，不含任何内部记录编号或隐私信息。
           </p>
           {lastExport && (
-            <p className="font-mono-num text-[12px]">
-              跨单累计防拆单账本：已触及 {lastExport.ledgerSnapshot.cumulativeTouchedCarCount} /{' '}
+            <p className="text-[12px]">
+              本批防拆单累计进度：已触及 {lastExport.ledgerSnapshot.cumulativeTouchedCarCount} /{' '}
               {lastExport.ledgerSnapshot.maxCumulativeExportedCars} 台车
             </p>
           )}
