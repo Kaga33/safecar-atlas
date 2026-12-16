@@ -11,3 +11,4 @@
 # Security rules:
 # - Never commit private keys, emails, personal names, hostnames, or test keys.
 # - Every principal listed here MUST also be explicitly mapped in scripts/approval_policy.json.
+maintainer-k1 namespaces="safecar-atlas-catalog-approval" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILKiqUibIen/FKoqZeA00qrcLiVfuSPTz1pje9GglFUi
