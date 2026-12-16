@@ -1405,6 +1405,127 @@ class OfflineCiasiEndToEnd(unittest.TestCase):
                     client, "https://www.ciasi.org.cn/products/show-974.html", expected_show_id=974
                 )
 
+    # Reduced C-IASI rows: the result label and its value have separate block parents.
+    ASSIST_NEW = """
+        <div class="boxsecondR"><div class="threeListItem active"><table>
+          <tr><td rowspan="5"></td><td></td><td><p>车对车自动紧急制动系统（AEB C2C,满分44分）</p></td><td><div>41</div></td></tr>
+          <tr><td></td><td>车道辅助系统（LSS,满分14分）</td><td>14</td></tr>
+          <tr><td></td><td>整车前照灯（满分22分）</td><td>19.62</td></tr>
+          <tr><td colspan="2"><p>总得分（满分83分）</p></td><td><div>79.62</div></td></tr>
+          <tr><td colspan="2"><p>得分率</p></td><td><div>95.9%</div></td></tr>
+        </table></div></div>"""
+    ASSIST_OLD = """
+        <div class="pa_tab_box"><table>
+          <tr><td>G</td><td></td><td>车对车自动紧急制动系统<br>（AEB C2C,满分22分）</td><td>21</td></tr>
+          <tr><td>行人与骑行者自动紧急制动系统<br>（AEB VRU,满分56分）</td><td>48</td></tr>
+          <tr><td>车道辅助系统<br>（LSS,满分14分）</td><td>14</td></tr>
+          <tr><td>整车前照灯<br>（HEADLAMP,满分22分）</td><td>19.13</td></tr>
+          <tr><td colspan="2"><p>总得分（满分114分）</p></td><td><div><span>104.13</span></div></td></tr>
+          <tr><td colspan="2"><p>得分率</p></td><td><div><span>91.3%</span></div></td></tr>
+        </table></div>"""
+
+    def _parse_tables(self, markup):
+        real, _ = self._real_modules()
+        return real.parse_detail_page(self.OLD_DETAIL_HTML_NO_PROTOCOL.replace("<footer>", markup + "<footer>"))
+
+    def test_assist_tables_isolate_other_indices(self):
+        other = """
+          <div class="boxsecondR"><div class="threeListItem">
+            <table><tr><td>低速主动安全</td><td>得分率（满分100分）</td><td>89.01%</td></tr></table>
+            <table><tr><td>头型试验（满分18分）</td><td>12.517</td></tr>
+              <tr><td>AEB VRU（满分18分）</td><td>17.400</td></tr><tr><td>得分率</td><td>81.4%</td></tr></table>
+            <table><tr><td>总得分(21分)</td><td>21</td></tr><tr><td>得分率</td><td>100.0%</td></tr></table>
+          </div></div>"""
+        self.assertIsNone(self._parse_tables(other)["assist_rate"])
+        new = self._parse_tables(other + self.ASSIST_NEW)
+        self.assertEqual((new["assist_rate"], new["c2c_score"], new["vru_score"]), ("95.9%", "41/44分", None))
+        pedestrian = '<div class="pa_tab_box"><table><tr><td>得分率</td><td>74%</td></tr></table></div>'
+        old = self._parse_tables(pedestrian + self.ASSIST_OLD)
+        self.assertEqual((old["assist_rate"], old["c2c_score"], old["vru_score"]), ("91.3%", "21/22分", "48/56分"))
+        self.assertFalse(any(a["field"] == "assistRate" for a in old["score_anomalies"]))
+
+    def test_assist_preserves_explicit_precision_and_truncation(self):
+        for table, expected in (
+            (self.ASSIST_NEW.replace("95.9%", "95.90%") + '<div class="report_body">辅助安全得分率 95.9%</div>', "95.90%"),
+            (self.ASSIST_NEW.replace("79.62", "74.36").replace("19.62", "15.36").replace("95.9%", "89.5%"), "89.5%"),
+            (self.ASSIST_NEW.replace("79.62", "83.00").replace("95.9%", "100.0%"), "100.0%"),
+            (self.ASSIST_OLD.replace("104.13", "99.5").replace("91.3%", "87.30%"), "87.30%"),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(self._parse_tables(table)["assist_rate"], expected)
+
+    def test_assist_requires_one_complete_consistent_table(self):
+        table = self.ASSIST_NEW
+        for before, after in (
+            ("整车前照灯", "其他项目"), ("车道辅助系统", "其他项目"), ("车对车自动紧急制动系统", "其他项目"),
+            ("总得分", "分项"), ("得分率", "未公布"), ("得分率", "历史得分率"),
+            ("满分44分", "满分84分"), ("满分83分", "满分84分"), ("79.62", "84"), ("79.62", "0"), ("79.62", "NaN"),
+            ("95.9%", ""), ("95.9%", "100.1%"), ("95.9%", "-1%"), ("95.9%", "95.9% 81.4%"),
+            ("</table>", "<tr><td>得分率</td><td>95.9%</td></tr></table>"),
+            ("</table>", "<tr><td>整车前照灯</td><td>12</td></tr></table>"),
+            ("</table>", "<tr><td>总得分（满分83分）</td><td>79.62</td></tr></table>"),
+            ("</table>", "<tr><td>低速主动安全</td><td>89.01%</td></tr></table>"),
+        ):
+            with self.subTest(before=before, after=after):
+                detail = self._parse_tables(table.replace(before, after))
+                self.assertIsNone(detail["assist_rate"])
+                self.assertTrue(any(x["field"] == "assistRate" for x in detail["score_anomalies"]))
+                self.assertTrue(any(x["field"] == "assistRate" for x in detail["raw_score_observations"]))
+
+    def test_assist_ignores_outside_and_historical_tables(self):
+        for noise in ('<aside>{}</aside>', '<div class="history">{}</div>', '<footer>{}</footer>'):
+            with self.subTest(noise=noise):
+                self.assertIsNone(self._parse_tables(noise.format(self.ASSIST_NEW))["assist_rate"])
+                self.assertEqual(self._parse_tables(noise.format(self.ASSIST_NEW) + self.ASSIST_OLD)["assist_rate"], "91.3%")
+        self.assertIsNone(self._parse_tables(self.ASSIST_NEW.replace("threeListItem", "other"))["assist_rate"])
+
+    def test_assist_table_context_can_disqualify_the_whole_result(self):
+        for table in (self.ASSIST_NEW, self.ASSIST_OLD):
+            for heading in ("<h3>上一款车型历史结果</h3>", "<p>其他车型对比</p>"):
+                with self.subTest(heading=heading, old=table == self.ASSIST_OLD):
+                    detail = self._parse_tables(table.replace("<table>", heading + "<table>"))
+                    self.assertIsNone(detail["assist_rate"])
+                    self.assertIsNone(detail["c2c_score"])
+                    self.assertIsNone(detail["vru_score"])
+                    self.assertTrue(any(x["field"] == "assistRate" for x in detail["score_anomalies"]))
+
+    def test_assist_multiple_tables_and_conflicting_prose(self):
+        for other, reason in (
+            (self.ASSIST_NEW, "multiple_assist_tables"),
+            (self.ASSIST_OLD, "conflicting_scores"),
+            ('<div class="report_body">辅助安全得分率 71%</div>', "conflicting_scores"),
+        ):
+            with self.subTest(reason=reason):
+                detail = self._parse_tables(self.ASSIST_NEW + other)
+                self.assertIsNone(detail["assist_rate"])
+                self.assertIn(reason, [a["reason"] for a in detail["score_anomalies"]])
+                if reason == "multiple_assist_tables":
+                    self.assertIsNone(detail["c2c_score"])
+                self.assertEqual(sum(o["field"] == "assistRate" for o in detail["raw_score_observations"]), 2)
+
+    def test_protocol_page_year_is_evidence_only(self):
+        real, _ = self._real_modules()
+        for year in ("2023", "2024"):
+            markup = f'<div class="carTopRTxt"><p>测评年份：2025年</p><p>规程版本：{year}年</p></div>'
+            declarations = self._parse_tables(markup)["protocol_mentions"]
+            for listing in ([], ["2023版规程"]):
+                with self.subTest(year=year, listing=listing):
+                    proto = real.resolve_protocol(listing, declarations)
+                    self.assertEqual(proto["status"], "unknown")
+                    self.assertIsNone(proto["version"])
+                    self.assertFalse(proto["inferredFromYear"])
+                    self.assertIn(f"规程版本：{year}年", [x["text"] for x in proto["rawDeclarations"]])
+
+    def test_assist_table_cli_reports_note_conflict_without_mutation(self):
+        page = self.NEW_DETAIL_HTML.replace("<div>AEB C2C，满分 44 分 <td>41</td> 辅助安全 得分率 89.01%</div>", "")
+        page = page.replace("<footer>", self.ASSIST_NEW + "<footer>")
+        audit = self._cli(self._table(2024, self._l6()), page)["audit"]
+        self.assertFalse(audit["matchedUnchanged"])
+        hit, = audit["conflicts"]
+        self.assertIn("note_score_changed", hit["conflictReasons"])
+        self.assertEqual([d["field"] for d in hit["diffs"]], ["scores.assistRate"])
+        self.assertEqual(hit["fetched"]["scores"]["assistRate"], "95.9%")
+
     def test_p1_04_scoped_protocol_excludes_nav_footer_and_history(self):
         real, _ = self._real_modules()
         # 1. Nav/footer/history noise ignored; report-bound heading protocol recognized.
