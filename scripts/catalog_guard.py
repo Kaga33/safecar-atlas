@@ -33,7 +33,12 @@ GIT_SUBPROCESS_TIMEOUT_SECONDS = 60
 PRINCIPAL_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,63}$")
 CORRECTION = "verified-safety-correction"
 MIGRATION = "stage03-unknown-migration"
-ACTIVE_SCOPES = frozenset({CORRECTION, MIGRATION})
+CIASI_ASSIST_NOTE = "ciasi-assist-note-correction"
+REQUIRED_SCOPES = frozenset({CORRECTION, MIGRATION})
+ACTIVE_SCOPES = frozenset({CORRECTION, MIGRATION, CIASI_ASSIST_NOTE})
+CIASI_ASSIST_NOTE_PATH_RE = re.compile(r"\AcrashTests\[C-IASI:[0-9]+\]\.details\.additionalNotes\Z")
+CIASI_ASSIST_RATE_RE = re.compile(r"(辅助安全得分率\s*[：:]?\s*)([0-9]+(?:\.[0-9]+)?)%")
+CIASI_PERCENT_NUM_RE = re.compile(r"\A(?:0|[1-9][0-9]*)(?:\.[0-9]{1,2})?\Z")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 UTC_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
@@ -77,6 +82,9 @@ SCOPE_FIELDS = {
         ("hardware", "batterySafety"): (dict, type(None)),
         **{("hardware", "batterySafety", k): (str,)
            for k in ("chemistry", "packProtection", "cellSupplier", "note")},
+    },
+    CIASI_ASSIST_NOTE: {
+        ("crashTests",): (list,),
     },
 }
 ALLOWED_METADATA_KEYS = frozenset({"version", "updatedAt"})
@@ -1017,8 +1025,8 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
     if not CORE_NEVER_APPROVABLE.issubset(never_set):
         raise ApprovalError("APPROVAL_POLICY_INVALID", "missing core neverApprovableBlockCodes")
     scopes = policy["scopes"]
-    if not isinstance(scopes, dict) or set(scopes) != ACTIVE_SCOPES:
-        raise ApprovalError("APPROVAL_POLICY_INVALID", "expected only the two supported approval scopes")
+    if not isinstance(scopes, dict) or not (REQUIRED_SCOPES <= set(scopes) <= ACTIVE_SCOPES):
+        raise ApprovalError("APPROVAL_POLICY_INVALID", "unsupported approval scopes set")
     scope_keys = {
         "description", "maxAffectedCars", "allowedBlockCodes", "allowedInfoCodes",
         "allowedCatalogMetadata", "allowedCarFieldPaths", "allowCarAdditions",
@@ -1041,6 +1049,8 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
                 raise ApprovalError("APPROVAL_POLICY_INVALID", "unsupported scope capability")
         if sname == CORRECTION and (max_cars is None or max_cars > 5):
             raise ApprovalError("APPROVAL_POLICY_INVALID", "correction limit exceeds five cars")
+        if sname == CIASI_ASSIST_NOTE and (max_cars is None or max_cars > 8):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", "ciasi assist note limit exceeds eight cars")
         for list_key in ("allowedBlockCodes", "allowedInfoCodes"):
             vals = sdef[list_key]
             if (not isinstance(vals, list)
@@ -1049,16 +1059,24 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
                 raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname}.{list_key} invalid")
         if not sdef["allowedBlockCodes"]:
             raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname}.allowedBlockCodes cannot be empty")
-        if never_set.intersection(sdef["allowedBlockCodes"]):
+        forbidden_overlap = never_set.intersection(sdef["allowedBlockCodes"])
+        if sname == CIASI_ASSIST_NOTE:
+            forbidden_overlap.discard("REPORT_CHANGED")
+        if forbidden_overlap:
             raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname} overlaps neverApprovableBlockCodes")
-        permitted = {"VERIFIED_FIELD", "SAFETY_FIELD_REMOVED", "SAFETY_TYPE_CHANGED"}
-        if sname == MIGRATION:
-            permitted.update({"BULK_SAFETY", "BULK_CLEAR"})
-        if set(sdef["allowedBlockCodes"]) - permitted or set(sdef["allowedInfoCodes"]) - {"CATALOG", "SAFETY"}:
+        if sname == CIASI_ASSIST_NOTE:
+            permitted = {"REPORT_CHANGED"}
+            permitted_info = {"CATALOG"}
+        else:
+            permitted = {"VERIFIED_FIELD", "SAFETY_FIELD_REMOVED", "SAFETY_TYPE_CHANGED"}
+            if sname == MIGRATION:
+                permitted.update({"BULK_SAFETY", "BULK_CLEAR"})
+            permitted_info = {"CATALOG", "SAFETY"}
+        if set(sdef["allowedBlockCodes"]) - permitted or set(sdef["allowedInfoCodes"]) - permitted_info:
             raise ApprovalError("APPROVAL_POLICY_INVALID", "unsupported change code")
         meta = sdef["allowedCatalogMetadata"]
         if (not isinstance(meta, list) or not all(isinstance(k, str) for k in meta)
-                or (sname == CORRECTION and "version" in meta)
+                or (sname in (CORRECTION, CIASI_ASSIST_NOTE) and "version" in meta)
                 or len(set(meta)) != len(meta) or not set(meta).issubset(ALLOWED_METADATA_KEYS)):
             raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname}.allowedCatalogMetadata invalid")
         paths = sdef["allowedCarFieldPaths"]
@@ -1224,7 +1242,69 @@ def _match_path_pattern(path_segments: list[str], patterns: list[list[str]]) -> 
     return path_segments in patterns
 
 
+def _parse_ciasi_percent(token: str) -> float | None:
+    if not CIASI_PERCENT_NUM_RE.fullmatch(token):
+        return None
+    val = float(token)
+    if not math.isfinite(val) or not (0.0 <= val <= 100.0):
+        return None
+    return val
+
+
+def _is_valid_ciasi_assist_note_change(before_note, after_note) -> bool:
+    if type(before_note) is not str or type(after_note) is not str or before_note == after_note:
+        return False
+    b_matches = list(CIASI_ASSIST_RATE_RE.finditer(before_note))
+    a_matches = list(CIASI_ASSIST_RATE_RE.finditer(after_note))
+    if len(b_matches) != 1 or len(a_matches) != 1:
+        return False
+    bm, am = b_matches[0], a_matches[0]
+    if (before_note[:bm.start()] != after_note[:am.start()]
+            or bm.group(1) != am.group(1)
+            or before_note[bm.end():] != after_note[am.end():]):
+        return False
+    b_val = _parse_ciasi_percent(bm.group(2))
+    a_val = _parse_ciasi_percent(am.group(2))
+    return b_val is not None and a_val is not None and b_val != a_val
+
+
+def _check_ciasi_assist_note_diff(diff: dict):
+    if tuple(diff["path"]) != ("crashTests",) or "before" not in diff or "after" not in diff:
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "ciasi assist note scope requires crashTests list diff")
+    before, after = diff["before"], diff["after"]
+    if type(before) is not list or type(after) is not list or not before or len(before) != len(after):
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "crashTests list length or type invalid for ciasi note scope")
+    changed_reports = 0
+    for b_rep, a_rep in zip(before, after):
+        if type(b_rep) is not dict or type(a_rep) is not dict:
+            raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "crashTests entry must be an object")
+        if encoded(b_rep) == encoded(a_rep):
+            continue
+        if (b_rep.get("agency") != "C-IASI" or a_rep.get("agency") != "C-IASI"
+                or set(b_rep.keys()) != set(a_rep.keys()) or "details" not in b_rep):
+            raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "only existing C-IASI report details may change")
+        for key in b_rep:
+            if key != "details" and encoded(b_rep[key]) != encoded(a_rep[key]):
+                raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"C-IASI report field {key!r} is read-only")
+        b_det, a_det = b_rep["details"], a_rep["details"]
+        if (type(b_det) is not dict or type(a_det) is not dict
+                or set(b_det.keys()) != set(a_det.keys()) or "additionalNotes" not in b_det):
+            raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "only C-IASI details.additionalNotes may change")
+        for dkey in b_det:
+            if dkey != "additionalNotes" and encoded(b_det[dkey]) != encoded(a_det[dkey]):
+                raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"C-IASI details.{dkey} is read-only")
+        if not _is_valid_ciasi_assist_note_change(b_det["additionalNotes"], a_det["additionalNotes"]):
+            raise ApprovalError("APPROVAL_DISALLOWED_CHANGE",
+                                "additionalNotes change must replace only the single assist-safety percentage")
+        changed_reports += 1
+    if changed_reports < 1:
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "expected at least one changed C-IASI assist note")
+
+
 def _check_field_values(scope_name, diff):
+    if scope_name == CIASI_ASSIST_NOTE:
+        _check_ciasi_assist_note_diff(diff)
+        return
     types = SCOPE_FIELDS[scope_name].get(tuple(diff["path"]), ())
     for side in ("before", "after"):
         if side not in diff:
@@ -1305,8 +1385,12 @@ def check_scope_authorization(policy: dict, scope_name: str, all_changes: list[d
     for row in all_changes:
         code = row["code"]
         if row["block"]:
-            if code in never_set or code not in allowed_blocks:
+            blocked_by_never = code in never_set and not (scope_name == CIASI_ASSIST_NOTE and code == "REPORT_CHANGED")
+            if blocked_by_never or code not in allowed_blocks:
                 raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"blocking code {code} not allowed in scope {scope_name}")
+            if scope_name == CIASI_ASSIST_NOTE and not CIASI_ASSIST_NOTE_PATH_RE.fullmatch(row["path"]):
+                raise ApprovalError("APPROVAL_DISALLOWED_CHANGE",
+                                    f"REPORT_CHANGED path {row['path']!r} not allowed in scope {scope_name}")
             if code == "BULK_CLEAR":
                 segs = row["path"].split(".") if row["path"] else []
                 if not _match_path_pattern(segs, allowed_paths):
