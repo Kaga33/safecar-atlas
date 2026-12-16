@@ -2,13 +2,29 @@
 
 更新于 2026-12-16。先读 [AGENTS.md](../AGENTS.md)，工程细则与数据保护见 [DEVELOPMENT.md](../DEVELOPMENT.md)，主站 UI 规范见 [DESIGN.md](../DESIGN.md)。本文件面向任意接手模型（Codex / Claude / Antigravity / Gemini / ChatGPT）与人工维护者。
 
-## 2026-12-16 当前状态（PR #22 后，中保研报告备注专项核查）
+## 2026-12-16 当前状态（PR #23–#27 已合入，理想 L6 #974 试点跑通）
 
-**本地 `main` 与本地跟踪引用 `origin/main` 均指向 `7f0f1b7ed8838abae7cc95eafd464c65f7c60765`（PR #22，仅更新 5 份文档）。** 代码与数据仍沿用 PR #21 的 `72f6d72752412c84c3b41a5c91232207a477f11d`。据上次交接，PR #6–#21 已全部合入 `main` 且云端 PR CI 均通过。本次未查询远端 CI 或部署状态。
+**本地与远端 `main` 均已推进至 PR #26（`b2f8502`，理想 L6 `#974` 纯数据试点合入）及本交接文档提交。** PR #23–#27 云端 `validate-test-build` 与 `main push CI` 均全部通过；Actions Secrets 已清零（`CATALOG_APPROVAL_BUNDLE` 已在 `main push CI` Run `49797754641` 通过后立即删除，`total_count: 0`）。
 
-**中保研 94 条含「辅助安全得分率」的备注已逐一对照，93 条与官网不同，涉及 91 台车。** 优先人工复核下方 6 台已核验车型及零跑 C16 的购车提示。正式数据尚未修改。
+**正式数据基线更新（`src/data/cars.json`）**：161 台车（14 已核验 / 147 待核验）、236 条碰撞报告、248 条参考链接、211 张正式图片不变；仅修正理想 L6（`li-auto-l6-2024`）中保研 `#974` 报告 `details.additionalNotes` 辅助安全得分率 `89.01%` → `95.9%`，新规范化 JSON SHA-256 为 `66b1aa9cac730fdfe9ee093e5657b34ec387a30046ab868093f13d40a6ea0e1e`。剩余 **92 条**中保研辅助安全得分率备注待分批收口（84 台待核验车型 + 6 台已核验车型；零跑 C16 须另联动复核 `groupAdvice.pitfalls[0]`，零跑 D19 `#1016` 型号差异继续暂缓）。
 
-**03-C 正式审批仍关闭，`data-rollback` 继续冻结。** `scripts/approval_policy.json` 中 `approvers` 为 `{}`，`scripts/trusted_approvers.pub` 有效公钥为 0 条。高风险正式数据变更保持 fail-closed 阻断。
+**离线审批状态**：`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub` 已注册站长匿名审批标识 `maintainer-k1`（1 把本机独立离线 Ed25519 公钥），**仅授权极窄范围 `ciasi-assist-note-correction`**（单批上限 `8` 台、仅允许 C-IASI `details.additionalNotes` 内唯一 ASCII 百分比替换）；`REPORT_CHANGED` 仍保留在 `CORE_NEVER_APPROVABLE` 并对普通 PR 及其他范围默认硬阻断；`verified-safety-correction`、`stage03-unknown-migration` 仍未授权审批人，`data-rollback` 继续冻结。
+
+### 2026-12-16 PR #23–#27 合并记录与试点验收（供新对话直接接续）
+
+| PR | 合并提交 | 范围与核心成果 |
+| --- | --- | --- |
+| #23 · 中保研采集 | `413f5d6` | 合入 `scripts/sync_ciasi.py`、`scripts/tests/test_ciasi_sync.py` 与 `docs/HANDOFF.md`（11 个双签/TECS 离线勘误文件已 SHA-256 核验归档至仓外 `../.safecar-atlas-archive-v2-correction-20261216`，不合入 `main`）。 |
+| #24 · 瘦身勘误门禁 | `786e518` | `scripts/catalog_guard.py` 新增 `ciasi-assist-note-correction` 极窄范围与 `scripts/tests/test_catalog_guard.py` 回归测试；经独立安全审查者初审 + 复审 0 Blocker / 0 High / 0 Medium。 |
+| #25 · 2 文件注册 | `9feb936` | 仅改 `scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub`，启用 `ciasi-assist-note-correction` 并注册站长匿名公钥 `maintainer-k1`。 |
+| #27 · 测试解耦 | `8345205` | 解除 `scripts/tests/test_catalog_guard.py` 对可变 `HEAD` `cars.json` 摘要及 L6 原文案的硬编码耦合（保留对历史不可变 `INITIAL` 提交的摘要校验），扫清所有后续纯数据 PR 障碍。 |
+| #26 · L6 #974 试点 | `b2f8502` | 纯数据试点（仅改 `src/data/cars.json` 1 行：`89.01%` → `95.9%`），由站长本机离线 Ed25519 签批并通过 PR CI（4m21s）与 `main push CI`（Run `49797754641`，3m39s），随后立即清零临时 Secret。 |
+
+- **当前测试基线**：`scripts/tests` 已增至 **321 项**（CI 下限仍保持 `310`）、`workbench_server/tests` **83 项**、前端 Vitest **110 项**，合计 **514 项**；远端 `main push CI` 已全绿。
+- **未执行项（待新对话按负责人选择推进）**：
+  1. 线上 EdgeOne 生产页目检确认（`https://www.safecar.dpdns.org/?car=li-auto-l6-2024` 已更新为 `95.9%`）；
+  2. **选项 A**：按每批 ≤ 8 台分批收口剩余 92 条中保研辅助安全得分率备注（沿用已跑通的 `prepare-approval` → 站长本机离线 `ssh-keygen -Y sign` → `bundle-approval` → 临时 `CATALOG_APPROVAL_BUNDLE` → 合并后清零 Secret 流程；零跑 C16 与 D19 `#1016` 单独核对，6 台已核验车型单独审慎处理）；
+  3. **选项 B**：启动**阶段 07 线上多账号工作台**（独立私有运维仓 + Cloudflare Workers + D1 存去 EXIF WebP 证据图、免绑卡不启用 R2 + Cloudflare Access 免费邮箱验证码登录 + 站长批准后自动向 `safecar-atlas` 开启 GitHub PR，复用主站 `src/workbench/` 全中文前端）。
 
 ### 2026-12-16 PR-A 收尾与平台核查（站长终审极简路线启动）
 
