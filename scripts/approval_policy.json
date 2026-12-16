@@ -134,7 +134,31 @@
       "allowCarRemovals": false,
       "allowCarReorder": false,
       "allowImageChanges": false
+    },
+    "ciasi-assist-note-correction": {
+      "description": "Targeted single-maintainer correction of the single C-IASI assist-safety percentage inside details.additionalNotes (forbids rating, link, order, verification, image, or any other field change).",
+      "maxAffectedCars": 8,
+      "allowedBlockCodes": [
+        "REPORT_CHANGED"
+      ],
+      "allowedInfoCodes": [
+        "CATALOG"
+      ],
+      "allowedCatalogMetadata": [
+        "updatedAt"
+      ],
+      "allowedCarFieldPaths": [
+        ["crashTests"]
+      ],
+      "allowCarAdditions": false,
+      "allowCarRemovals": false,
+      "allowCarReorder": false,
+      "allowImageChanges": false
     }
   },
-  "approvers": {}
+  "approvers": {
+    "maintainer-k1": [
+      "ciasi-assist-note-correction"
+    ]
+  }
 }
