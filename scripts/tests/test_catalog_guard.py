@@ -2878,8 +2878,11 @@ class ProfileGuard(unittest.TestCase):
     def test_existing_format_identity_and_stdin(self):
         snap = guard.read_snapshot("HEAD")
         self.assertEqual(snap["format"], 1)
-        self.assertEqual(snap["jsonSha256"], "0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6")
-        self.assertEqual(snap["rawSha256"], hashlib.sha256(guard.git("show", "HEAD:" + guard.CATALOG)).hexdigest())
+        head_raw = guard.git("show", "HEAD:" + guard.CATALOG)
+        self.assertEqual(snap["jsonSha256"], hashlib.sha256(guard.encoded(json.loads(head_raw))).hexdigest())
+        self.assertEqual(snap["rawSha256"], hashlib.sha256(head_raw).hexdigest())
+        self.assertEqual(guard.read_snapshot(guard.INITIAL)["jsonSha256"],
+                         "0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6")
         for item in snap["cars"].values():
             self.assertEqual(item["sha256"], hashlib.sha256(guard.encoded(item["record"])).hexdigest())
         for args in (["verify"], ["compare", "HEAD"]):
@@ -3226,8 +3229,18 @@ class CiasiAssistNoteApprovalTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         repo_root = Path(__file__).resolve().parents[2]
-        cls.base_files = {guard.CATALOG: (repo_root / guard.CATALOG).read_bytes()}
-        cls.base_catalog = json.loads(cls.base_files[guard.CATALOG].decode("utf-8"))
+        catalog = json.loads((repo_root / guard.CATALOG).read_bytes().decode("utf-8"))
+        # Pin fixture baselines in memory so tests stay independent of future pure-data updates.
+        l6 = next(c for c in catalog["cars"] if c["id"] == "li-auto-l6-2024")
+        next(r for r in l6["crashTests"] if r["agency"] == "C-IASI")["details"]["additionalNotes"] = (
+            "官方实测细项：AEB车对车 41/44分，辅助安全得分率 89.01%。"
+        )
+        civic = next(c for c in catalog["cars"] if c["id"] == "honda-civic-2023")
+        next(r for r in civic["crashTests"] if r["agency"] == "C-IASI")["details"]["additionalNotes"] = (
+            "官方实测细项：辅助安全得分率 86%。"
+        )
+        cls.base_catalog = catalog
+        cls.base_files = {guard.CATALOG: guard.encoded(catalog)}
         cls.base_policy = json.loads((repo_root / guard.APPROVAL_POLICY_PATH).read_text(encoding="utf-8"))
 
     def _policy_with_ciasi_scope(self, *, max_cars=1, approver="maintainer-k1"):
