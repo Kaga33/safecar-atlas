@@ -1406,9 +1406,7 @@ def parse_config_status(img_src: str) -> str:
 
 
 def _extract_scoped_detail_containers(soup: BeautifulSoup) -> tuple[list[tuple[str, Tag]], bool]:
-    """
-    Collect report-bound containers from detail HTML while excluding nav/footer/aside/history regions.
-    """
+    """Keep nodes in the same cleaned document so overlapping scopes share table identity."""
     containers: list[tuple[str, Tag]] = []
     selectors = (
         ("detail_twoList", ".twoList"),
@@ -1416,6 +1414,7 @@ def _extract_scoped_detail_containers(soup: BeautifulSoup) -> tuple[list[tuple[s
         ("detail_pur_left", ".pur_left_con"),
         ("detail_pur_right", ".pur_right_con"),
         ("detail_pa_tab_box", ".pa_tab_box"),
+        ("detail_car_top", ".carTopRTxt p"),
         ("detail_report_body", ".report_body"),
         ("detail_report_meta", ".report_header, .report_meta, .car_title, .car_info, .detail_title, .detail_header"),
         ("detail_heading", "h1"),
@@ -1426,24 +1425,11 @@ def _extract_scoped_detail_containers(soup: BeautifulSoup) -> tuple[list[tuple[s
         or soup.select(".pur_left_con")
         or soup.select(".pur_right_con table")
         or soup.select(".pa_tab_box")
+        or soup.select(".boxsecondR .threeListItem table")
     )
     for region_name, selector in selectors:
         for node in soup.select(selector):
-            # Skip nodes nested inside boilerplate parents.
-            if node.find_parent(["nav", "footer", "aside"]):
-                continue
-            parent_boilerplate = False
-            for parent in node.parents:
-                if getattr(parent, "attrs", None) is None:
-                    continue
-                p_cls = " ".join(parent.get("class") or [])
-                p_id = str(parent.get("id") or "")
-                if _BOILERPLATE_ATTR_RE.search(p_cls) or _BOILERPLATE_ATTR_RE.search(p_id):
-                    parent_boilerplate = True
-                    break
-            if parent_boilerplate:
-                continue
-            containers.append((region_name, _remove_non_report_nodes(node)))
+            containers.append((region_name, node))
     return containers, has_structure
 
 
@@ -1474,11 +1460,13 @@ def _validate_fraction_score(
     return f"{raw_got}/{raw_full}分"
 
 
-def _text_blocks(node: Tag) -> list[str]:
+def _text_blocks(node: Tag, *, skip_tables: set[int] | None = None) -> list[str]:
     """Group inline fragments within, never across, structural report blocks."""
     blocks: dict[int, list[str]] = {}
     for text in node.find_all(string=True):
         if not text.strip() or type(text) is not NavigableString:
+            continue
+        if skip_tables and id(text.find_parent("table")) in skip_tables:
             continue
         parent = text.find_parent(["p", "div", "tr", "li", "h1", "h2", "h3", "section"])
         blocks.setdefault(id(parent), []).append(str(text))
@@ -1489,14 +1477,109 @@ _SCORE_LABELS = {"辅助安全": "assistRate", "行人保护": "pedRate", "AEBC2
 _SCORE_LABEL = re.compile(r"辅助安全|行人保护|AEB\s*(?:C2C|VRU)", re.I)
 
 
-def _collect_scores(containers: list[tuple[str, Tag]]) -> tuple[dict, list, list]:
+_ASSIST_PROJECTS = {
+    "车对车自动紧急制动系统": r"AEBC2C[,，]满分(?:22|44)分",
+    "车道辅助系统": r"LSS[,，]满分14分",
+    "整车前照灯": r"(?:HEADLAMP[,，])?满分22分",
+}
+_AEB_PROJECTS = {
+    "c2cScore": re.compile(r"车对车自动紧急制动系统[（(]AEBC2C[,，]满分(22|44)分[）)]"),
+    "vruScore": re.compile(r"行人与骑行者自动紧急制动系统[（(]AEBVRU[,，]满分(56)分[）)]"),
+}
+_TABLE_NUMBER = r"[0-9]{1,3}(?:\.[0-9]{1,6})?"
+
+
+def _has_assist_projects(projects: list[tuple[str, str]]) -> bool:
+    for name, description in _ASSIST_PROJECTS.items():
+        labels = [label for label, _ in projects if name in label]
+        if len(labels) != 1 or not re.fullmatch(rf"{name}(?:[（(]{description}[）)])?", labels[0]):
+            return False
+    return True
+
+
+def _assist_result(rows: list[list[str]]) -> tuple[str, str] | None:
+    """Validate a single result and keep the original spelling, including trailing zeros."""
+    totals = [row for row in rows if any("总得分" in cell for cell in row)]
+    rates = [row for row in rows if any("得分率" in cell for cell in row)]
+    if (len(totals) != 1 or len(totals[0]) != 2 or len(rates) != 1 or len(rates[0]) != 2
+            or rates[0][0] != "得分率"):
+        return None
+    maximum = re.fullmatch(r"总得分\s*[（(]\s*满分\s*(83|114)\s*分\s*[）)]", totals[0][0])
+    points = totals[0][1]
+    rate = re.fullmatch(rf"({_TABLE_NUMBER})\s*%", rates[0][1])
+    if not maximum or not re.fullmatch(_TABLE_NUMBER, points) or not rate:
+        return None
+    # #906 shows 89.5% for 74.36/83, #784 pads 87.3% to 87.30%.
+    # Reject discrepancies of >= 0.1 percentage point; never recompute a missing rate.
+    full, percent = Decimal(maximum[1]), Decimal(rate[1])
+    if (Decimal(points) > full or percent > 100
+            or abs(Decimal(points) * 100 - full * percent) >= full * Decimal("0.1")):
+        return None
+    return maximum[1], rate[1] + "%"
+
+
+def _collect_assist_tables(
+    soup: BeautifulSoup, values: dict[str, set[str]], anomalies: list[dict], observations: list[dict],
+) -> set[int]:
+    """Read explicit results from one project table, never from adjacent tabs or flat page text."""
+    handled = set()
+    for table in soup.select(".boxsecondR .threeListItem table, .pa_tab_box table"):
+        raw = clean_text(table.get_text(" "))
+        if not any(project in raw for project in _ASSIST_PROJECTS):
+            continue
+        handled.add(id(table))
+        panel = table.find_parent(class_=["pa_tab_box", "threeListItem"])
+        region = "detail_pa_tab_box" if "pa_tab_box" in panel["class"] else "detail_threeListItem"
+        observations.append({"field": "assistRate", "raw": raw, "region": region})
+        # A heading or explanatory paragraph can qualify the whole table as historical.
+        context = clean_text(panel.get_text(" "))
+        if _HISTORICAL.search(context) or re.search(r"对比|参考|示例|未公布|待定", context):
+            anomalies.append({"field": "assistRate", "raw": context, "reason": "unattributed_score"})
+            continue
+        rows = []
+        for tr in table.find_all("tr"):
+            cells = tr.find_all(["td", "th"], recursive=False)
+            rows.append([clean_text(cell.get_text(" ")) for cell in cells])
+        projects = [(re.sub(r"\s+", "", row[-2]), row[-1]) for row in rows if len(row) >= 2]
+        result = _assist_result(rows)
+        if (table.find("table") or table.find_parent("table")
+                or re.search(r"低速主动安全|头型试验|行人保护|新能源汽车专项", raw)
+                or not _has_assist_projects(projects)
+                or raw.count("%") != 1 or result is None):
+            anomalies.append({"field": "assistRate", "raw": raw, "reason": "ambiguous_assist_table"})
+            continue
+        maximum, rate = result
+        values.setdefault("assistRate", set()).add(rate)
+        expected = {"c2cScore": "44"} if maximum == "83" else {"c2cScore": "22", "vruScore": "56"}
+        for field, pattern in _AEB_PROJECTS.items():
+            for label, points in projects:
+                project = pattern.fullmatch(label)
+                if not project:
+                    continue
+                observations.append({"field": field, "raw": f"{label} {points}", "region": region})
+                if project[1] != expected.get(field) or not re.fullmatch(_TABLE_NUMBER, points):
+                    anomalies.append({"field": field, "raw": label + " " + points, "reason": "ambiguous_fraction"})
+                    continue
+                score = _validate_fraction_score(points, project[1], field, anomalies)
+                if score:
+                    values.setdefault(field, set()).add(score)
+    if len(handled) > 1:
+        for field in sorted({"assistRate", "c2cScore", "vruScore"} & values.keys()):
+            anomalies.append({"field": field, "raw": len(handled), "reason": "multiple_assist_tables"})
+    return handled
+
+
+def _collect_scores(soup: BeautifulSoup, containers: list[tuple[str, Tag]]) -> tuple[dict, list, list]:
     observations = []
     anomalies = []
     values: dict[str, set[str]] = {}
+    handled = _collect_assist_tables(soup, values, anomalies, observations)
+    # Equal prose values may use a different number of decimal places.
+    table_spelling = {key: next(iter(seen)) for key, seen in values.items() if len(seen) == 1}
     for region, node in containers:
         if region not in {"detail_twoList_right", "detail_pur_right", "detail_pa_tab_box", "detail_report_body"}:
             continue
-        for block in _text_blocks(node):
+        for block in _text_blocks(node, skip_tables=handled):
             for sentence in re.split(r"[。；;]", block):
                 matches = list(_SCORE_LABEL.finditer(sentence))
                 if not matches and re.search(r"得分率|(?<![\d.])-?\d+(?:\.\d+)?\s*%(?!\s*偏置)", sentence):
@@ -1529,7 +1612,7 @@ def _collect_scores(containers: list[tuple[str, Tag]]) -> tuple[dict, list, list
         if len({_score_value(value) for value in scores}) > 1:
             anomalies.append({"field": field, "raw": sorted(scores), "reason": "conflicting_scores"})
         elif scores and not any(a["field"] == field for a in anomalies):
-            result[field] = min(scores)
+            result[field] = table_spelling.get(field, min(scores))
     return result, anomalies, observations
 
 
@@ -1537,13 +1620,12 @@ def parse_detail_page(html_text: str) -> dict[str, Any]:
     if not isinstance(html_text, str) or not html_text.strip():
         raise ValueError("C-IASI 详情无有效评级或缺失必要结构")
 
-    soup = BeautifulSoup(html_text, "html.parser")
-    scoped_containers, has_known_structure = _extract_scoped_detail_containers(soup)
+    cleaned_soup = _remove_non_report_nodes(BeautifulSoup(html_text, "html.parser"))
+    scoped_containers, has_known_structure = _extract_scoped_detail_containers(cleaned_soup)
     if not has_known_structure:
         raise ValueError("C-IASI 详情无有效评级或缺失必要结构")
 
     # Clean document copy for report-bound parsing (never scanning <nav>/<footer>/<aside>).
-    cleaned_soup = _remove_non_report_nodes(soup)
     is_new = bool(cleaned_soup.select(".twoList .boxTwo"))
     has_new_ratings = bool(cleaned_soup.select(".twoList_right .boxfirstR"))
 
@@ -1647,7 +1729,7 @@ def parse_detail_page(html_text: str) -> dict[str, Any]:
             sub_ratings[key] = valid_grades[0]
 
     # 4. AEB C2C / AEB VRU 与得分率摘录（仅在报告正文容器内抽取并校验数值范围）
-    scores, score_anomalies, score_observations = _collect_scores(scoped_containers)
+    scores, score_anomalies, score_observations = _collect_scores(cleaned_soup, scoped_containers)
     c2c_score = scores.get("c2cScore")
     vru_score = scores.get("vruScore")
     assist_rate = scores.get("assistRate")
