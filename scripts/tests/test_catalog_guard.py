@@ -1381,14 +1381,17 @@ class TrustedApprovalPolicyAndParsing(unittest.TestCase):
         for name, scope in policy["scopes"].items():
             for code in sorted(codes):
                 with self.subTest(scope=name, code=code):
-                    self.assertNotIn(code, scope["allowedBlockCodes"])
+                    if name == guard.CIASI_ASSIST_NOTE and code == "REPORT_CHANGED":
+                        self.assertEqual(scope["allowedBlockCodes"], ["REPORT_CHANGED"])
+                    else:
+                        self.assertNotIn(code, scope["allowedBlockCodes"])
 
     def test_scope_and_registry_contract(self):
         raw, keys = empty_registry()
         policy, _ = guard.validate_registry(raw, keys)
-        self.assertEqual(set(policy["scopes"]), {guard.CORRECTION, guard.MIGRATION})
-        for name, fields in guard.SCOPE_FIELDS.items():
-            self.assertEqual(set(map(tuple, policy["scopes"][name]["allowedCarFieldPaths"])), set(fields))
+        self.assertTrue(guard.REQUIRED_SCOPES <= set(policy["scopes"]) <= guard.ACTIVE_SCOPES)
+        for name, sdef in policy["scopes"].items():
+            self.assertEqual(set(map(tuple, sdef["allowedCarFieldPaths"])), set(guard.SCOPE_FIELDS[name]))
         for mutate in (
             lambda p: p["scopes"].update({"data-rollback": p["scopes"][guard.CORRECTION]}),
             lambda p: p["approvers"].update({"reviewer": ["data-rollback"]}),
@@ -3217,3 +3220,250 @@ class NumericEquivalenceTests(unittest.TestCase):
             ("FIELD", cid, "price.referenceOtdMax"),
             [(c["code"], c["target"], c["path"]) for c in guard.compare(old, self._snap(mod_price))],
         )
+
+
+class CiasiAssistNoteApprovalTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        repo_root = Path(__file__).resolve().parents[2]
+        cls.base_files = {guard.CATALOG: (repo_root / guard.CATALOG).read_bytes()}
+        cls.base_catalog = json.loads(cls.base_files[guard.CATALOG].decode("utf-8"))
+        cls.base_policy = json.loads((repo_root / guard.APPROVAL_POLICY_PATH).read_text(encoding="utf-8"))
+
+    def _policy_with_ciasi_scope(self, *, max_cars=1, approver="maintainer-k1"):
+        policy = copy.deepcopy(self.base_policy)
+        policy["scopes"][guard.CIASI_ASSIST_NOTE] = {
+            "description": "Targeted C-IASI assist-safety percentage note correction only.",
+            "maxAffectedCars": max_cars,
+            "allowedBlockCodes": ["REPORT_CHANGED"],
+            "allowedInfoCodes": ["CATALOG"],
+            "allowedCatalogMetadata": ["updatedAt"],
+            "allowedCarFieldPaths": [["crashTests"]],
+            "allowCarAdditions": False,
+            "allowCarRemovals": False,
+            "allowCarReorder": False,
+            "allowImageChanges": False,
+        }
+        if approver:
+            policy["approvers"] = {approver: [guard.CIASI_ASSIST_NOTE]}
+        return policy
+
+    def _make_key_and_signer(self, root: Path, principal: str):
+        key_path = root / f"{principal}_ed25519"
+        subprocess.run(
+            [guard.find_ssh_keygen(), "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", str(key_path)],
+            check=True, stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=30, env=guard._minimal_subprocess_env(),
+        )
+        pub_parts = (key_path.with_suffix(".pub")).read_text(encoding="utf-8").strip().split()
+        signer_line = (
+            f'{principal} namespaces="{self.base_policy["signatureNamespace"]}" '
+            f"{pub_parts[0]} {pub_parts[1]}\n"
+        ).encode("utf-8")
+        return key_path, signer_line
+
+    def _sign(self, key_path: Path, payload_bytes: bytes, root: Path, name: str = "payload.json") -> bytes:
+        pfile = root / name
+        pfile.write_bytes(payload_bytes)
+        sig_file = Path(str(pfile) + ".sig")
+        if sig_file.exists():
+            sig_file.unlink()
+        subprocess.run(
+            [guard.find_ssh_keygen(), "-Y", "sign", "-f", str(key_path),
+             "-n", self.base_policy["signatureNamespace"], str(pfile)],
+            check=True, stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=30, env=guard._minimal_subprocess_env(),
+        )
+        sig_bytes = sig_file.read_bytes()
+        return guard.create_approval_bundle(payload_bytes, sig_bytes)
+
+    def test_policy_validation_and_backwards_compatibility(self):
+        # Disk policy must be valid both before and after PR-2 registration.
+        parsed_disk = guard.parse_approval_policy(guard.encoded(self.base_policy))
+        self.assertTrue(guard.REQUIRED_SCOPES <= set(parsed_disk["scopes"]) <= guard.ACTIVE_SCOPES)
+
+        # Synthetic 2-scope policy remains backwards-compatible.
+        old_policy = copy.deepcopy(self.base_policy)
+        old_policy["scopes"].pop(guard.CIASI_ASSIST_NOTE, None)
+        old_policy["approvers"] = {}
+        parsed_old = guard.parse_approval_policy(guard.encoded(old_policy))
+        self.assertEqual(set(parsed_old["scopes"]), guard.REQUIRED_SCOPES)
+
+        # 3-scope policy with ciasi-assist-note-correction (max 1..8) is valid.
+        parsed_new = guard.parse_approval_policy(guard.encoded(self._policy_with_ciasi_scope(max_cars=8)))
+        self.assertIn(guard.CIASI_ASSIST_NOTE, parsed_new["scopes"])
+
+        # Reject > 8 cars, bool/0/None limit, version metadata, extra block/info codes, or REPORT_CHANGED in other scopes.
+        bad_policies = []
+        bad_policies.append(("over_max_cars", self._policy_with_ciasi_scope(max_cars=9)))
+        bad_policies.append(("zero_max_cars", self._policy_with_ciasi_scope(max_cars=0)))
+        bad_policies.append(("bool_max_cars", self._policy_with_ciasi_scope(max_cars=True)))
+        bad_policies.append(("none_max_cars", self._policy_with_ciasi_scope(max_cars=None)))
+        p_ver = self._policy_with_ciasi_scope()
+        p_ver["scopes"][guard.CIASI_ASSIST_NOTE]["allowedCatalogMetadata"] = ["version"]
+        bad_policies.append(("version_meta", p_ver))
+        p_extra_block = self._policy_with_ciasi_scope()
+        p_extra_block["scopes"][guard.CIASI_ASSIST_NOTE]["allowedBlockCodes"] = ["REPORT_CHANGED", "VERIFIED_FIELD"]
+        bad_policies.append(("extra_block", p_extra_block))
+        p_safety_info = self._policy_with_ciasi_scope()
+        p_safety_info["scopes"][guard.CIASI_ASSIST_NOTE]["allowedInfoCodes"] = ["CATALOG", "SAFETY"]
+        bad_policies.append(("safety_info", p_safety_info))
+        p_leak_corr = self._policy_with_ciasi_scope()
+        p_leak_corr["scopes"][guard.CORRECTION]["allowedBlockCodes"].append("REPORT_CHANGED")
+        bad_policies.append(("leak_to_correction", p_leak_corr))
+        p_leak_mig = self._policy_with_ciasi_scope()
+        p_leak_mig["scopes"][guard.MIGRATION]["allowedBlockCodes"].append("REPORT_CHANGED")
+        bad_policies.append(("leak_to_migration", p_leak_mig))
+        p_no_never = self._policy_with_ciasi_scope()
+        p_no_never["neverApprovableBlockCodes"].remove("REPORT_CHANGED")
+        bad_policies.append(("drop_from_never", p_no_never))
+
+        for label, bad in bad_policies:
+            with self.subTest(label=label), self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_POLICY_INVALID"):
+                guard.parse_approval_policy(guard.encoded(bad))
+
+    def test_ciasi_assist_note_e2e_l6_and_verified_car(self):
+        with tempfile.TemporaryDirectory(prefix="ciasi-note-ok-") as tmp:
+            root = Path(tmp)
+            key_path, kb = self._make_key_and_signer(root, "maintainer-k1")
+            policy = self._policy_with_ciasi_scope(max_cars=2)
+            pb = guard.encoded(policy)
+            old = guard.snapshot(self.base_files, "1" * 40)
+            modes = {guard.CATALOG: "100644"}
+
+            # 1) Unverified ideal L6 #974: 89.01% -> 95.9%
+            mod = copy.deepcopy(self.base_catalog)
+            l6 = next(c for c in mod["cars"] if c["id"] == "li-auto-l6-2024")
+            l6_ciasi = next(r for r in l6["crashTests"] if r["agency"] == "C-IASI")
+            self.assertIn("89.01%", l6_ciasi["details"]["additionalNotes"])
+            l6_ciasi["details"]["additionalNotes"] = l6_ciasi["details"]["additionalNotes"].replace("89.01%", "95.9%")
+
+            new = guard.snapshot({guard.CATALOG: guard.encoded(mod)}, "2" * 40)
+            changes = guard.compare(old, new)
+            self.assertEqual([c["code"] for c in changes if c["block"]], ["REPORT_CHANGED"])
+
+            payload, _ = guard.build_approval_payload(
+                old, new, modes, modes, pb, approver_id="maintainer-k1",
+                scope_name=guard.CIASI_ASSIST_NOTE, reason="L6 #974 official C-IASI assist rate 95.9%",
+                evidence_refs=[{"type": "official-source", "ref": "https://www.ciasi.org.cn/products/show-974.html",
+                                "summary": "79.62/83 = 95.9%"}],
+                ttl_hours=24,
+            )
+            bundle = self._sign(key_path, guard.encoded(payload), root)
+            res = guard.verify_approval(old, new, modes, modes, changes, policy_bytes=pb, pubkeys_bytes=kb, bundle_raw=bundle)
+            self.assertTrue(res["verified"])
+            self.assertEqual(res["scope"], guard.CIASI_ASSIST_NOTE)
+
+            # 2) Also works for a community-verified car (civic #743) without changing verificationStatus.
+            mod_v = copy.deepcopy(self.base_catalog)
+            civic = next(c for c in mod_v["cars"] if c["id"] == "honda-civic-2023")
+            self.assertEqual(civic["verificationStatus"], "community-verified")
+            civic_ciasi = next(r for r in civic["crashTests"] if r["agency"] == "C-IASI")
+            civic_ciasi["details"]["additionalNotes"] = civic_ciasi["details"]["additionalNotes"].replace("86%", "95.6%")
+            new_v = guard.snapshot({guard.CATALOG: guard.encoded(mod_v)}, "3" * 40)
+            changes_v = guard.compare(old, new_v)
+            self.assertEqual([c["code"] for c in changes_v if c["block"]], ["REPORT_CHANGED"])
+            payload_v, _ = guard.build_approval_payload(
+                old, new_v, modes, modes, pb, approver_id="maintainer-k1",
+                scope_name=guard.CIASI_ASSIST_NOTE, reason="Civic #743 official C-IASI assist rate 95.6%",
+                evidence_refs=[{"type": "official-source", "ref": "https://www.ciasi.org.cn/products/show-743.html",
+                                "summary": "108.93/114 = 95.6%"}],
+                ttl_hours=24,
+            )
+            bundle_v = self._sign(key_path, guard.encoded(payload_v), root)
+            res_v = guard.verify_approval(old, new_v, modes, modes, changes_v, policy_bytes=pb, pubkeys_bytes=kb, bundle_raw=bundle_v)
+            self.assertTrue(res_v["verified"])
+
+    def test_ciasi_assist_note_rejects_out_of_scope_mutations(self):
+        policy = guard.parse_approval_policy(guard.encoded(self._policy_with_ciasi_scope(max_cars=1)))
+        old = guard.snapshot(self.base_files, "1" * 40)
+        modes = {guard.CATALOG: "100644"}
+
+        def run_check(mutator, expected_err="APPROVAL_DISALLOWED_CHANGE"):
+            mod = copy.deepcopy(self.base_catalog)
+            mutator(mod)
+            new = guard.snapshot({guard.CATALOG: guard.encoded(mod)}, "2" * 40)
+            all_changes = guard.canonical_changes(guard.compare(old, new))
+            struct_diffs = guard.structural_business_diffs(old, new, modes, modes)
+            affected = guard.collect_affected_cars(old, new, all_changes, struct_diffs)
+            with self.assertRaisesRegex(guard.ApprovalError, expected_err):
+                guard.check_scope_authorization(policy, guard.CIASI_ASSIST_NOTE, all_changes, struct_diffs, affected)
+
+        def get_l6_ciasi(mod):
+            l6 = next(c for c in mod["cars"] if c["id"] == "li-auto-l6-2024")
+            return l6, next(r for r in l6["crashTests"] if r["agency"] == "C-IASI")
+
+        # Mutate summary grade alongside note
+        def mut_grade(mod):
+            _, r = get_l6_ciasi(mod)
+            r["details"]["additionalNotes"] = r["details"]["additionalNotes"].replace("89.01%", "95.9%")
+            r["summary"]["safetyAssist"] = "A"
+        run_check(mut_grade)
+
+        # Mutate extra text outside the single percentage
+        def mut_extra_text(mod):
+            _, r = get_l6_ciasi(mod)
+            r["details"]["additionalNotes"] = r["details"]["additionalNotes"].replace("89.01%", "95.9%") + "（补充）"
+        run_check(mut_extra_text)
+
+        # Out-of-range, non-ASCII Unicode digits, leading zeros, >2 decimals, or separator changes
+        for bad_pct in ("100.01%", "105.0%", "089.01%", "00%", "95.901%", "9５.９%", "9\u0665.9%"):
+            with self.subTest(bad_pct=bad_pct):
+                def mut_bad_pct(mod, rep=bad_pct):
+                    _, r = get_l6_ciasi(mod)
+                    r["details"]["additionalNotes"] = r["details"]["additionalNotes"].replace("89.01%", rep)
+                run_check(mut_bad_pct)
+
+        def mut_separator(mod):
+            _, r = get_l6_ciasi(mod)
+            r["details"]["additionalNotes"] = r["details"]["additionalNotes"].replace("辅助安全得分率 89.01%", "辅助安全得分率：95.9%")
+        run_check(mut_separator)
+
+        # Cross-scope isolation: CORRECTION and MIGRATION must still reject L6 #974 REPORT_CHANGED.
+        mod_l6 = copy.deepcopy(self.base_catalog)
+        _, r_l6 = get_l6_ciasi(mod_l6)
+        r_l6["details"]["additionalNotes"] = r_l6["details"]["additionalNotes"].replace("89.01%", "95.9%")
+        new_l6 = guard.snapshot({guard.CATALOG: guard.encoded(mod_l6)}, "2" * 40)
+        changes_l6 = guard.canonical_changes(guard.compare(old, new_l6))
+        sdiffs_l6 = guard.structural_business_diffs(old, new_l6, modes, modes)
+        aff_l6 = guard.collect_affected_cars(old, new_l6, changes_l6, sdiffs_l6)
+        for other_scope in (guard.CORRECTION, guard.MIGRATION):
+            with self.subTest(other_scope=other_scope), self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                guard.check_scope_authorization(policy, other_scope, changes_l6, sdiffs_l6, aff_l6)
+
+        # ASCII-only regex check against trailing newline and non-ASCII report IDs.
+        self.assertFalse(bool(guard.CIASI_ASSIST_NOTE_PATH_RE.fullmatch("crashTests[C-IASI:９７４].details.additionalNotes")))
+        self.assertFalse(bool(guard.CIASI_ASSIST_NOTE_PATH_RE.fullmatch("crashTests[C-IASI:974].details.additionalNotes\n")))
+        self.assertIsNone(guard._parse_ciasi_percent("95.9\n"))
+        self.assertEqual(guard._parse_ciasi_percent("0"), 0.0)
+        self.assertEqual(guard._parse_ciasi_percent("100.00"), 100.0)
+
+        # Cosmetic no-op numeric value (89.01% -> 89.01% vs 89% -> 89.0%)
+        def mut_noop_zero(mod):
+            civic = next(c for c in mod["cars"] if c["id"] == "honda-civic-2023")
+            r = next(x for x in civic["crashTests"] if x["agency"] == "C-IASI")
+            r["details"]["additionalNotes"] = r["details"]["additionalNotes"].replace("86%", "86.0%")
+        run_check(mut_noop_zero)
+
+        # Piggyback another field on same car
+        def mut_piggyback(mod):
+            l6, r = get_l6_ciasi(mod)
+            r["details"]["additionalNotes"] = r["details"]["additionalNotes"].replace("89.01%", "95.9%")
+            l6["price"]["note"] = "tampered"
+        run_check(mut_piggyback)
+
+        # Mutate a non-C-IASI report (C-NCAP)
+        def mut_cncap(mod):
+            l6 = next(c for c in mod["cars"] if c["id"] == "li-auto-l6-2024")
+            cncap = next(r for r in l6["crashTests"] if r["agency"] == "C-NCAP")
+            cncap["details"]["additionalNotes"] = "辅助安全得分率 95.9%"
+        run_check(mut_cncap)
+
+        # Exceed maxAffectedCars (2 cars when limit is 1)
+        def mut_two_cars(mod):
+            _, r1 = get_l6_ciasi(mod)
+            r1["details"]["additionalNotes"] = r1["details"]["additionalNotes"].replace("89.01%", "95.9%")
+            civic = next(c for c in mod["cars"] if c["id"] == "honda-civic-2023")
+            r2 = next(x for x in civic["crashTests"] if x["agency"] == "C-IASI")
+            r2["details"]["additionalNotes"] = r2["details"]["additionalNotes"].replace("86%", "95.6%")
+        run_check(mut_two_cars, expected_err="APPROVAL_SCOPE_LIMIT_EXCEEDED")
