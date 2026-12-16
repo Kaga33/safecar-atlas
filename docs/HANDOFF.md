@@ -1,12 +1,142 @@
 # SafeCar Atlas 阶段交接
 
-更新于 2026-12-15。先读 [AGENTS.md](../AGENTS.md)，工程细则与数据保护见 [DEVELOPMENT.md](../DEVELOPMENT.md)，主站 UI 规范见 [DESIGN.md](../DESIGN.md)。本文件面向任意接手模型（Codex / Claude / Antigravity / Gemini / ChatGPT）与人工维护者。
+更新于 2026-12-16。先读 [AGENTS.md](../AGENTS.md)，工程细则与数据保护见 [DEVELOPMENT.md](../DEVELOPMENT.md)，主站 UI 规范见 [DESIGN.md](../DESIGN.md)。本文件面向任意接手模型（Codex / Claude / Antigravity / Gemini / ChatGPT）与人工维护者。
 
-## 2026-12-15 当前状态（PR #21 合入后阶段收口，暂告一段落）
+## 2026-12-16 当前状态（PR #22 后，中保研报告备注专项核查）
 
-**`main` 基线为 `72f6d72752412c84c3b41a5c91232207a477f11d`。** PR #6–#21 已全部合入 `main` 且云端 PR CI 均通过。当前工作流已补齐「阶段 04 未知值展示 + 阶段 05 字段证据底座 + 阶段 06 离线评测台 + 阶段 07 本机回环一键工作台（全中文）+ 阶段 08 离线 AI 提取与并排人工采纳 + 阶段 09 本地/CI 门禁加固」的完整纯代码底座。
+**本地 `main` 与本地跟踪引用 `origin/main` 均指向 `7f0f1b7ed8838abae7cc95eafd464c65f7c60765`（PR #22，仅更新 5 份文档）。** 代码与数据仍沿用 PR #21 的 `72f6d72752412c84c3b41a5c91232207a477f11d`。据上次交接，PR #6–#21 已全部合入 `main` 且云端 PR CI 均通过。本次未查询远端 CI 或部署状态。
+
+**中保研 94 条含「辅助安全得分率」的备注已逐一对照，93 条与官网不同，涉及 91 台车。** 优先人工复核下方 6 台已核验车型及零跑 C16 的购车提示。正式数据尚未修改。
 
 **03-C 正式审批仍关闭，`data-rollback` 继续冻结。** `scripts/approval_policy.json` 中 `approvers` 为 `{}`，`scripts/trusted_approvers.pub` 有效公钥为 0 条。高风险正式数据变更保持 fail-closed 阻断。
+
+### 2026-12-16 PR-A 收尾与平台核查（站长终审极简路线启动）
+
+经负责人授权，已完成以下核查与分支收尾：
+
+- **GitHub `main` Ruleset 与 EdgeOne 发布核查通过**：
+  - GitHub 仓库 Ruleset `Protect main`（ID `29397149`）已处于 `active` 生效态：强制走 PR、强制 `validate-test-build` 状态检查且要求分支最新、禁止强推与删除、`bypass_actors` 为空（零绕过）、`allow_auto_merge: false`、Actions Secrets 数量为 `0`；最近一次 `main push CI`（`7f0f1b7`）通过。
+  - EdgeOne Pages 配置 `edgeone.cmd validate` 零报错；线上 `https://www.safecar.dpdns.org/` 与 `/images/cars/li-auto-l6-2024.webp` 均返回 `200` 且响应头 `Cache-Control: public, must-revalidate, max-age=0` 生效，按负责人决定保留 `main` 自动发布。
+- **PR-A 范围与重型双签文件归档**：
+  - 本次 PR-A 仅包含中保研采集修复与测试（`scripts/sync_ciasi.py`、`scripts/tests/test_ciasi_sync.py`）及本交接文档（`docs/HANDOFF.md`），不触碰正式数据、图片、策略或公钥。
+  - 此前 A/B 阶段双签离线勘误模块（10 个 `scripts/report_correction*.py` 与测试文件，及 `scripts/backup_catalog.py` 对应改动）已完整归档并经 SHA-256 校验留存于仓外 `../.safecar-atlas-archive-v2-correction-20261216`，不合入 `main`，与 `../safecar-atlas-trusted-gate/` 一并作为未来多人共治储备。
+- **下一步（已获授权推进）**：按瘦身版勘误方案顺序推进 PR-1（`scripts/catalog_guard.py` 新增极窄专用 `ciasi-assist-note-correction` scope，`REPORT_CHANGED` 继续默认硬阻断）→ PR-2（2 文件注册站长本机离线 Ed25519 公钥）→ PR-3（理想 L6 `#974` 纯数据试点）→ 剩余 92 条分批收口，随后启动阶段 07 线上多账号工作台。
+
+### 2026-12-16 历史报告勘误 D 阶段（仓外 TECS 离线实现与独立审查完成，未接入远端）
+
+在 `codex/ciasi-assist-review`（`HEAD = 7f0f1b7`）接续 A、B 阶段成果，保留全部既有未提交修改与未跟踪文件。**本轮未改动主仓代码、工作流、策略、公钥、正式数据或图片（仅增补本节交接记录）。`REPORT_CHANGED` 仍永久硬阻断，`03-C` 仍为零公钥关闭态，`data-rollback` 继续冻结；未注册正式公钥、未接触正式私钥、未变更平台权限、未提交/推送/合并/部署。**
+
+- **方案与架构审查**：起草 D、E 阶段实施方案并经独立只读架构与安全审查复核，闭环 9 项方案问题（含普通推送同步推进 `anchor_commit`、`ci.yml` 路径隔离与 03-C 校验 100% 等价承接、在途 PR 互斥与过期/冻结 Check Run 主动翻红、通道 A 专项与通道 B 普通提交发布解耦、全安全态仓外只读 Checkpoint 防 DB 回滚及 Windows 专用私有临时目录 ACL 加固）。
+- **仓外独立运维服务实现（`../safecar-atlas-trusted-gate/`）**：纯 Python 3.10+ 标准库实现外部可信检查服务（TECS），物理隔离于 `safecar-atlas` 仓库，零污染 `backup_catalog.py::allowed()` 与 `scripts/requirements-test.txt`。包含：
+  - `tecs/config.py`：五目录物理分离硬校验（含固定 6 模块父目录与私有临时目录隔离）、防符号链接/NTFS 重解析点（含损坏 Junction）及单硬链校验；
+  - `tecs/store.py`：SQLite WAL 单写者持久化台账（`BEGIN IMMEDIATE` + 进程排他锁 + 跨重启单调时钟 + 永久防重放表 + SHA-256 哈希链审计日志 + 通道 A/B 双发布表 + Outbox + 提交后刷盘的仓外只读 Checkpoint + `intake_bundles` 静态认证加密）；
+  - `tecs/gate.py`：与 `.github/workflows/ci.yml` 等价的路径隔离与 03-C 注册校验、非注册 PR 修改 `scripts/report_correction_signers.pub` 硬阻断、双事件归一化与 `reconcile_main` 第一父链补验、违规落地持久化 `HALT` 及 Watchdog 主动翻红；
+  - `tecs/github_app.py`：常量时间 HMAC-SHA256 Webhook 验签、仓库名/数字 ID/安装 ID 强绑定（排除 `bool`）、异常容错异步队列与带外 Admin Intake 接口；
+  - `tecs/publisher.py` & `tecs/ops_checks.py` & `tecs/cli.py`：独立 EdgeOne 产物发布器（事务内以 DB 授权摘要为准防篡改、`project_name` 白名单防 Windows `.cmd` 注入、默认 `dry_run=True`）、fail-closed Windows `icacls` 解析与 SEC-03 零泄漏检查、以及运维带外 CLI。
+- **离线验证与独立代码安全审查**：
+  - 仓外 TECS 回归套件实跑 **15 项全部通过，0 跳过**（`py -3 -I -B -X utf8 -m unittest discover -t . -s tests -v`），覆盖真实临时裸库、真实 OpenSSH Ed25519 双签（gen-1 引导 → gen-2 注册 → 普通 PR 推进 `anchor_commit` 与通道 B 发布 → `#974` 预览/漏送补验/三角色发布与干跑部署）、SQLite 回滚与删 Checkpoint 阻断、时钟回拨、Fork/混路径/无预览落地 `HALT`、篡改 `dist/` 阻断与 Windows ACL fail-closed 解析。
+  - 主仓 `catalog_guard.py verify HEAD`、`compare HEAD` 与 `git diff --check` 通过，正式目录 161 台车、236 份报告、211 张图片不变。
+  - **独立代码安全审查与复审完成**：初审检出 12 项问题（5 Blocker / 3 High / 4 Medium，含 Checkpoint 提交顺序与缺失校验、落地违规 `HALT` 持久化、发布器 DB 权威摘要核验、`reopened` 过期复核、`icacls` fail-closed 等），全部修复并复跑 15 项通过后，独立复审确认 **0 Blocker / 0 High 残留**，仅提示生产/E-1 启动时须从宿主机 OS Keystore 注入随机 32 字节 `intake_key`（禁止使用测试默认回退密钥）。
+- **未执行项（均须另行授权）**：远端 GitHub App 注册、Ruleset 配置、EdgeOne 断开 `main` 自动部署、沙盒仓 `SEC-03` 6 态探针与 E-1 全链路远端演练、双离线介质物理备份恢复演练、本机专用目录 Windows ACL 实测加固、正式公钥注册及 `#974` 纯数据试点均尚未执行。
+
+### 2026-12-16 负责人确认的轻量化收口与在线工作台方向（供新对话直接接续）
+
+负责人已确认当前单维护者阶段不部署常驻外部 TECS 服务器，转入**「站长终审极简路线」**，并确定了后续顺序与架构边界：
+
+1. **仓外 TECS 留存定位**：`../safecar-atlas-trusted-gate/`（15 项离线测试通过、独立安全复审 0 Blocker / 0 High）作为未来多人协作与高安全共治储备原样保留，当前不上线运维。
+2. **执行顺序（先收尾，再建线上工作台）**：
+   - **第一步（当前优先）**：收尾 `codex/ciasi-assist-review` 分支既有成果（明确中保研采集修复与离线工具的提交/拆 PR 策略，仍须负责人明确授权后才可 commit/push），完成 GitHub `main` Ruleset 与 EdgeOne 受控发布核查，按精简的**「`REPORT_CHANGED` 默认硬阻断 + 站长单人离线确认放行」**跑通理想 L6 `#974` 试点并分批收口剩余 92 条中保研备注。
+   - **第二步（收尾后启动）**：实施阶段 07 线上多账号工作台，已确认技术口径：
+     - **0 元免绑卡架构**：复用现有 `src/workbench/` 全中文大白话前端 + **Cloudflare Workers + D1（SQLite）**，去 EXIF 压缩后的 WebP 证据图直接存入 D1（**不启用 R2，避免绑卡验证**）；
+     - **多账号与权限隔离**：**Cloudflare Access** 免费版（邮箱 6 位验证码登录，50 人以内免费），白名单严格区分编辑者（仅起草/传证据/提交审核，零正式站写权限）与站长（唯一终审）；
+     - **受控发布闭环（方式 1）**：站长在工作台点「批准」后，Worker 使用最小权限 Token 自动向 `safecar-atlas` 开启一条 **GitHub Pull Request**（无权直接推送或合并 `main`），经 GitHub Actions 自动安检并由站长最终人工 Merge 后上线；
+     - **仓库隔离**：Cloudflare Workers 后端与部署配置独立建私有运维仓，不污染 `safecar-atlas` 的 `backup_catalog.py::allowed()` 白名单与 EdgeOne 主站纯静态构建。
+3. **本轮未改正式数据与平台配置**：分支 `codex/ciasi-assist-review`、`HEAD = 7f0f1b7`，保留全部既有未提交修改与未跟踪文件；`REPORT_CHANGED` 通用硬阻断与 `03-C` 关闭态不变，未提交/推送/合并/部署。
+
+### 2026-12-16 历史报告勘误 A、B 阶段（V2 离线开发完成，未启用）
+
+本节更新下方 V1 记录中的注册、白名单和测试状态。沿用 `codex/ciasi-assist-review` 和本地 `7f0f1b7`。保留上阶段采集修复、V1 工具及测试原字节，交接仅增补本节。**当前 BASE 实测仍返回 `CORRECTION_NO_REGISTRATION`。未创建专项公钥文件，03-C 仍为零公钥，`data-rollback` 继续冻结。** 未修改普通比较器、策略、工作流、发布配置、正式数据或图片。未接触正式私钥，未提交、推送、合并或部署。
+
+#### A 阶段的注册与恢复
+
+- [专项注册校验](../scripts/report_correction_registry.py)使用独立 V2 规范 JSON 和专项 Ed25519 命名空间，核对仓库名及数字 ID。外部可信快照必须同时锁定完整 BASE、仓库 ID、注册代次和文件原始 SHA-256。只读校验注册候选，拒绝给当次变更自授权。首次仅允许从明确指定的无注册 BASE 单独引入第 1 代空表。其后要求恰好递增一代，保留零键或起草、复核各一把不同的键。退出角色的公钥原始 SSH wire 字节 SHA-256 永久加入撤销集合，不能复活或跨角色复用。冻结时只接受清空有效注册。普通策略仍须禁止 `REPORT_CHANGED` 且无普通审批人。
+- [备份工具](../scripts/backup_catalog.py)仅增加 `scripts/report_correction_signers.pub` 这一精确公钥路径，检查普通文件模式及内容。含专项注册的 `restore-check` 必须用 `--correction-context` 指定仓外且独立于备份目录的可信文件，字段为 `repository`、`repositoryId`、`anchor`。锚值为 `repositoryId`、`generation`、`registrySha256`、`commit`。不能从待恢复归档自行推导最新锚。旧无注册快照仍支持普通恢复演练，若提供专项锚则不能冒充已注册版本。恢复演练不得作为解冻依据。
+- 仅在临时裸库验证注册、轮换、清空、拒绝旧键重新启用、错误代次、混入文件、备份和隔离恢复。合成夹具使用测试验证器，实际双介质备份及恢复未执行。未来任何正式注册均须单独授权、带外核指纹和人员分工，只能单文件独立 PR，不能混入 03-C 注册。
+
+#### B 阶段的双事件与发布模拟
+
+- [V2 工具](../scripts/report_correction_v2.py)的 `prepare` 在仓外核原件摘要并生成待签字节，不签名。`simulate` 仅接收双签载荷和独立输入的上下文、预览及落地快照。签名绑定仓库 ID、PR、唯一申请号、BASE、源提交、完整合并树、注册代次、策略与实现摘要、原件摘要、双方核对声明及最长 168 小时的时效。仍限未核验理想 L6 `C-IASI:974` 原备注唯一的 89.01% → 95.9%。两次均从 Git 对象重算单文件、单报告、单处替换和全量结构及业务差异，分别验双签，检查源提交唯一父为 BASE、目标双亲依次为 BASE 与源提交且树与源相同。预览和落地提交号可不同。成功仍返回 `offlineOnly=true` 和 `catalogBlock=REPORT_CHANGED`。
+- [串行内存台账](../scripts/report_correction_ledger.py)仅模拟。以最后可信提交为起点，记录一次性 PR 与 push 回执，核对事件、运行、重试序号、时效及注册状态。重复投递不重复推进，错配、断链、失败、撤销或过期即终止。模拟构建、独立复核及人工发布须匹配落地提交、运行与完整路径/字节数/SHA-256 清单，发布前再输入注册代次、摘要及冻结状态。普通推进须由可信调用方明确核验，不能跳过待处理专项。没有部署接口。
+- CLI 入口可用 `py -3 -I -B -X utf8 scripts/report_correction_v2.py --help` 查看，提供 `check-registration`、`prepare`、`simulate`。输入样例见[注册与恢复测试](../scripts/tests/test_report_correction_registry.py)、[事件及双签测试](../scripts/tests/test_report_correction_v2.py)、[台账测试](../scripts/tests/test_report_correction_ledger.py)。V2 与备份命令行工具禁用 Git 按需取回及传输协议。库调用方须提供可信、完整且禁止按需取回的本地仓库。V1 按原样保留，会将位置异常的父提交头计入父关系，不能用于 V2 拓扑检查。
+
+#### 本地验收与后续边界
+
+- Windows 本地 Python 3.14.2 实跑 `scripts/tests` **382 项通过，0 跳过**（新增 41 项，含既有 V1 的专项合计 64 项），`workbench_server/tests` **83 项通过，0 跳过**，Vitest **110 项通过**，合计 **575 项**。`npm.cmd run typecheck` 与 `npm.cmd run build` 通过，构建输出定向至仓外临时目录。复验脚本可用 `py -3 -I -B -X utf8 -m unittest discover -s scripts/tests -v`，专项筛选 `-p "test_report_correction*.py"`。未调整 CI 的 310 / 83 下限。早期联调时受检源码在运行中更新，触发 `CORRECTION_V2_IMPLEMENTATION`，代码稳定后按原校验重跑通过。
+- 独立测试代理使用临时 Ed25519 密钥和真实 OpenSSH 验签，以合成 Git 预览与落地回执驱动台账，完整模拟构建清单、独立复核和发布。缺失预览、篡改重复投递、错误清单、撤销及发布前冻结均阻断。额外两项内存联调不计入仓内测试总数。
+- 四组数据校验、`catalog_guard.py verify HEAD`、`compare HEAD`、`git diff --check` 及未跟踪文件逐一空白检查通过。正式目录 161 台车、236 份报告、211 张图片不变，仅既有换行差异。在内存对可信目录模拟 #974 单处替换，恰有 1 项结构差异和 1 项 `REPORT_CHANGED` 阻断，未写入文件或签署真实报告。保留两项指导价提醒、Python 已有弃用提示和车型数据分块体积提醒。
+- **独立架构与安全审查已完成。** 初审指出非连续的 `parent` 头可能被误计为真实父提交，保留路径为空 Git 树可能漏检。注册与 V2 改用严格的首行树和连续父提交检查，备份另做非递归路径检查。使用临时裸库构造了 Git 自身只认一个父提交的错位头部，注册和勘误均拒绝。补测空树及显式冻结参数，修复隔离模式下备份命令导入问题，复审未发现本轮剩余阻断。审查为静态复核，测试另行执行。
+- **尚未获得启用授权。** 规范化事件、最新外部锚、冻结状态、人员标识和完整产物清单均为受信输入。离线工具不能证明 GitHub 来源、真实人员独立、原件真实性或产物来源。每次 CLI 模拟新建台账，防重放只在同一实例内有效，未实现跨进程持久化或并发控制。未接入 GitHub App、Checks、Ruleset、Secret、远端 CI 或 EdgeOne。后续须另批可信执行与权限边界、持久防回退、真实双事件及漏送补验、SEC-03、Windows ACL、双备份恢复和发布旁路阻断。EdgeOne 独立监听 main 的风险仍在。上述验证和独立纯数据试点均需另行授权。
+
+### 2026-12-16 历史报告勘误审批（方案已确认，离线实现，未启用）
+
+负责人已确认下方提案并授权开发、离线测试和独立审查。沿用 `codex/ciasi-assist-review` 和 `7f0f1b7`，保留上阶段未提交的采集修复、测试和交接。**现有比较器、普通审批范围、CI、注册表、正式目录与图片均未改变。** 专项工具没有接入任何放行路径，离线验签成功也保留 `REPORT_CHANGED`。当前 BASE 缺少专项注册，实测返回 `CORRECTION_NO_REGISTRATION`。
+
+#### 实现范围
+
+- [单报告校验](../scripts/report_correction_scope.py)只接受未核验理想 L6 `li-auto-l6-2024` 的唯一归属 `C-IASI:974`。核对原始链接、年份、规程、送测配置和完整备注，限定为将原句中的 89.01% 替换成[官网表格](https://www.ciasi.org.cn/products/show-974.html)明示的 95.9%。从 BASE 重建完整目录字节，独立核对业务差异与结构差异，仅接受一个对应的 `REPORT_CHANGED`。其他报告、顺序、图片、文件模式、额外 INFO、数值拼写、换行或批量阻断均不得夹带。工具不生成修改后的目录。
+- [离线工具](../scripts/report_correction.py)只提供 `prepare` 与 `verify`。准备阶段生成规范 JSON 待签载荷，绝不签名。验签阶段从可信输入重建载荷并逐字节比较，要求起草人与复核人的两个独立 OpenSSH Ed25519 签名。专项命名空间、角色和公钥分别校验，禁止共用密钥或复用普通审批密钥。有效期最长 168 小时。不同密钥无法证明两位操作者的真实身份，人员分离仍需人工确认。
+- 本次保守限定为源提交直接以指定 BASE 为唯一父提交，预览和落地只接受父提交依次为 BASE、源提交且树与源提交完全一致的双亲合并。拒绝 squash、变基、追加提交及其他文件变化。签名绑定仓库、BASE、源提交、完整合并树、合并方式、可信实现与策略摘要、报告前后原文与摘要、目录及图片摘要、全量差异摘要、角色、时效和证据清单。每次验签单独返回本次目标提交、事件、载荷摘要、`offlineOnly=true` 和原阻断码。事件及提交坐标须由可信调用方提供，本地 CLI 无法证明 GitHub 事件来源。
+- 证据清单锁定型号、送测版本、报告链接、表名、79.62/83、95.9%、取证时间和原件 SHA-256。校验仓外归档字节的摘要，不自动判断原件真实性或配置适用性。不得上传原件、复核身份或私钥。输入、输出与验签临时位置须避开脚本仓库、实际 Git 目录及同仓全部工作树，拒绝覆盖已有输出。
+
+#### 本地验证和下一步
+
+- 本轮 `scripts/tests` 全套 **341 项通过，0 跳过**（含上阶段 318 项与本轮 23 项）。四组数据校验、`catalog_guard.py verify HEAD`、`compare HEAD`、`git diff --check` 及新增文件逐一空白检查通过。正式目录规范化摘要与图片一致，仅保留既有换行差异、两项指导价提醒和 Python 弃用提示。未重跑前端、工作台或远端 CI。未提交、推送、合并或部署。
+- [范围用例](../scripts/tests/test_report_correction_scope.py)和 [Git、证据与双签用例](../scripts/tests/test_report_correction.py)合计 23 项通过。使用合成目录、临时裸库、临时测试密钥和真实 OpenSSH 验签，覆盖正常预览及落地、错误归属、跨机构与多报告、隐含类型变化、混入文件、失效时间、重复密钥、错误签名、证据漂移和仓内路径。用可信目录在内存验证单处替换恰有 1 项业务阻断和 1 项结构差异，211 张图片不变。未对真实报告生成签名或投递凭证。
+- 独立审查发现仓外路径未覆盖另一工作树、Git 元数据和验签临时位置，以及部分负例同时改变了多个条件。修复后复审未发现剩余阻断。审查者独立实跑 12 项范围测试，另在内存模拟 7 个路径场景；多工作树列表为模拟，未创建额外工作树。
+- 复验命令为 `py -3 -I -B -X utf8 -m unittest discover -s scripts/tests -p "test_report_correction*.py" -v`。使用 `py -3 -I -B -X utf8 scripts/report_correction.py prepare --help` 和 `verify --help` 查看参数，合成请求格式见上述 Git 与双签用例。
+- **尚无正式试点授权。** 预留的 `scripts/report_correction_signers.pub` 不存在，也未加入备份白名单。未来如获授权，先单独设计并审查专项注册、撤销、备份与可信执行入口，确保不混入 03-C 注册 PR。远端双事件身份、SEC-03 隔离、双备份恢复、Windows ACL 和发布阻断均未验收。EdgeOne 独立监听主分支，无法仅凭本地验签保证失败时停止发布。上述条件和独立纯数据试点均需另行授权，不得据此修改 93 份历史备注。
+
+### 2026-12-16 中保研采集修复与规程核查（本地未提交）
+
+在 `codex/ciasi-assist-review` 接续下方得分率核查，保留原交接。以下为该次核查后的增量结果，文中“现行解析器返回空值”和“23 份待核”描述的是修复前状态。正式目录及线上展示未改，历史备注问题仍在。
+
+- 旧版 `.pa_tab_box` 把项目和分值拆在不同单元格，新版成绩表位于 `.boxsecondR .threeListItem`，原来的正文分块均未能绑定。现在只在同表同时定位车对车自动紧急制动、车道辅助和整车前照灯时读取总得分与官网明示得分率。保留原始观测，缺失、歧义或冲突转人工复核。仅用总分检查范围和一致性，不填补缺失百分比。抽取 AEB 分项也限对应项目行，新版行人表的 VRU 不归入辅助安全。
+- 一致性容差是本地保守校验，差距达到 0.1 个百分点即不采信。94 份中有 9 份按总分四舍五入到一位小数会与原文相差 0.1 个百分点，如[零跑 C16](https://www.ciasi.org.cn/products/show-906.html)为 74.36/83、89.5%。[报告 #784](https://www.ciasi.org.cn/products/show-784.html)为 99.5/114、87.30%。保持网站原精度，不假设统一舍入规则。
+
+#### 23 份网页年份与结果公告逐批对照
+
+以仓外核查记录中的报告直链、目录送测版本与公告型号定位，逐页复核了 19 份测评年份为 2025 年、4 份为 2026 年的报告。详情页均写“规程版本：2024年”，目录均写“2023版规程”。以下按详情页关联 PDF 封面车型及发布年月与中保研结果公告交叉匹配，未把发布年当测评年。七批公告均支持目录的 **2023 版**。首批 3 份明确提到 2024 年修订，其余 20 份的公告只明确版次，不逐份补写修订年份。
+
+| 中保研结果公告（发布日期） | 报告 ID 与车型 | 公告中的规程 |
+| --- | --- | --- |
+| [2025-11-28](https://www.ciasi.org.cn/news/show-119.html) | #983 深蓝 S09、#984 丰田 bZ5、#985 本田 P7 | 2023 版（2024 年修订） |
+| [2026-01-21](https://www.ciasi.org.cn/news/show-120.html) | #993 腾势 N9、#994 奥迪 A5L Sportback、#995 大众探岳 L、#996 理想 i8 | 2023 版 |
+| [2026-03-26](https://www.ciasi.org.cn/news/show-122.html) | #1000 蔚来 ES8、#1003 智界 R7、#1004 领克 900、#1005 小鹏 P7、#1006 理想 i6 | 2023 版 |
+| [2026-05-28](https://www.ciasi.org.cn/news/show-124.html) | #1008 问界 M8、#1009 尚界 H5、#1010 方程豹钛 7 | 2023 版 |
+| [2026-08-27](https://www.ciasi.org.cn/news/show-126.html) | #1011 奔驰 E 级、#1012 小米 YU7 | 2023 版 |
+| [2026-09-29](https://www.ciasi.org.cn/news/show-128.html) | #1013 特斯拉 Model Y、#1014 享界 S9T | 2023 版 |
+| [2026-11-26](https://www.ciasi.org.cn/news/show-129.html) | #1015 大众朗逸 Pro、#1016 零跑 D19、#1017 乐道 L90、#1018 理想 L9 | 2023 版 |
+
+[规程发布通知](https://www.ciasi.org.cn/news/show-111.html)明确“2023版2024年修订”于 2024-11-14 发布、2025-03-01 实施。[配套管理办法第 2.4.6 节](https://www.ciasi.org.cn/uploads/tinymce/images/bbe58ced49c8e06c2845e8732ad1621467c13c4c5f834.pdf#page=14)仍引用 2023 版车辆辅助安全指数整体评价规程。页面年份与修订年吻合，但未见官网定义两者恒等。解析器将页面年份保留在 `protocol.rawDeclarations`，单凭该字段不生成版本，不设置全局年份映射，不把这 23 份列为版次错误。
+
+23 份 PDF 的可提取文本均未检出明确规程版次，未逐页核读图像。另有一项型号待核。[零跑 D19 #1016](https://www.ciasi.org.cn/products/show-1016.html)网页第二配置及目录均写 `FFZ6530BEVWD19A`，目检[报告第 2 页](https://www.ciasi.org.cn/uploads/push/5d75a8313c8adceb48e832c149b135fa.pdf#page=2)对应的纯电 720 智尊版六座为 `FZ6530BEVWD19A`。保留差异，暂缓该报告的任何勘误，不能自行删字母或据此判断配置适用性。
+
+#### 历史报告专项勘误审批提案（原案已确认，离线实现进度见上方）
+
+**建议仅试点一份报告的一处得分率，首选待核验的理想 L6 #974。** 当前 `REPORT_CHANGED` 仍永久禁止普通审批，两种已有 scope 均不适用。即使以后注册了 03-C，也不能据此改报告。确认本提案只表示允许继续设计或按另行授权开发，不授权注册、签名、改数或发布。
+
+1. **范围**。未来由可信 BASE 独立检查专项申请，原比较器仍完整输出 `REPORT_CHANGED`，绝不把它加入通用白名单。仅接受纯数据 PR 的 `src/data/cars.json` 单一文件、单一既有归属、单份 C-IASI 报告。按车型 ID、稳定 `report_key`、原始直链、数组位置和完整报告前后摘要绑定。只允许 `details.additionalNotes` 内唯一带“辅助安全得分率”标签的十进制百分比替换，范围 0–100%，须有实际数值变化。由 BASE 用原文重建并逐字节比对完整候选，拒绝多处匹配、重排、格式夹带、其他字段或元数据差异。
+2. **证据与责任**。起草人与独立复核人逐项核对公告型号、年款、送测配置、原始链接、报告页或表格定位、总分、满分、明示百分比及取证时间和摘要。仓外保存原件与复核记录。遇来源冲突、版本不明、重复归属或无法复现场景即暂停。首轮排除 6 台已核验车型、#1016、备注数值相同的 #1008 及无该备注的 #844。C16 暂缓，须另审 `groupAdvice.pitfalls[0]` 中关联数字与“偏一般”，避免两处不一致。禁止自动采纳或变更核验历史。
+3. **授权与拒绝条件**。如获准另行开发，专项验签仅信任 BASE 中预先生效且单独授权的规则与公钥，不接受候选自批。独立域签名绑定仓库、BASE 与候选提交、策略与比较器摘要、完整目录原始及规范化摘要、图片清单、所有结构与业务差异（含 INFO）、证据清单、原文与替换值、有效期及匿名复核标识。只在精确匹配上述唯一差异且专项签名有效时才可由未来专项门禁处理这一项。无可信注册、失效、撤销、变基、追加提交、摘要漂移、其他阻断（含 `BULK_SAFETY`）一律拒绝。禁止通过拆批规避批量门禁，93 条整体治理须另议。
+4. **顺序和验收**。先由负责人决定是否接受单报告范围、独立验签和人工分工。若授权开发，先独立纯代码与离线合成测试、再独立审查；启用前另行完成可信工作流复核、双备份恢复、SEC-03 远端隔离验证及专门注册授权。最后单独授权纯数据试点，人工验收详情及历史标签、卡片和 PK 首选报告不变。补测错车、同车多报告、跨机构、修改评级或链接、额外 INFO、历史状态变化、签名重放到其他提交、过期和空注册，任一失败停止。后续勘误仍须重新审批，禁止删除历史报告或启用 `data-rollback`。
+5. **启用前必须解决两次 CI 的身份绑定**。现行工作流取 `github.sha`，PR 合并预览与最终 `main push` 的提交号可能不同。建议签署 PR 源提交、目标 BASE、预期完整合并树和唯一允许的合并方式。预览和落地主动校验 BASE、父提交、源提交与树的对应关系，独立记录两次实际目标提交。不能证明来源的合并方式、树漂移或基线变化均拒绝，重新评审签批。必须先用合成样本验证两种事件及失败时停止发布的能力，不能依赖事后撤回或假定一次提交签名两处通用。该前置项尚未实测，未解决不试点。
+
+#### 本轮验证与剩余边界
+
+- **官网只读复验**。重新获取 95 个目录直链，在内存执行 `parse_detail_page`。94 份的得分率字符串与仓外记录的 `officialAssist.percent` 逐字一致（114 分表 49 份、83 分表 45 份），对目录仍为 93 份不同、1 份数值相同。#844 未生成辅助安全得分率。45 份新表中，网页规程年份原文保留 2023 年 22 份、2024 年 23 份，单独解析均未推定版次。49 份旧表所在页面仍有其他未归属的得分率观测（如行人表），继续提示人工核对。以上只验证详情与专项字段，未确认全部评级，未运行线上列表同步或导出正式候选。
+- **离线回归与独立审查**。`scripts/tests/test_ciasi_sync.py` 新增 8 项，合计 48 项通过，含模拟 HTTP 的 CLI 在 `audit.conflicts` 标记 L6 的 `note_score_changed`、输入及 `proposedCatalog` 原样保留。独立审查复现了表外历史标题误归属、异常项目标签、同值短文影响精度及重复表分项残留，修复后复审未发现阻断，审查者另跑 7 项只读用例。审批提案补入双事件验证前置条件。
+- **硬阻断复验**。以 `7f0f1b7` 为基线，仅在内存把 #974 备注从 89.01% 换为 95.9%，得到 1 个 `REPORT_CHANGED` 阻断。单独模拟仅修订 91 台车的 93 条备注，得到 93 个 `REPORT_CHANGED` 与 1 个 `BULK_SAFETY` 阻断，本轮未模拟改写 C16 购车提示。正式数据、图片、策略、公钥、比较器与 CI 均无差异。
+- **本地检查**。`scripts/tests` 全套 318 项通过，0 跳过（含上述 48 项），CI 下限未变。四组数据校验、`catalog_guard.py verify HEAD`、`compare HEAD` 与 `git diff --check` 通过，规范化摘要与交接一致。仍有既有换行差异、两台车型指导价提醒和 Python 弃用提示。未重跑前端、工作台、远端 CI 或生产站验收，未提交、推送、合并或部署。下一步等待负责人确认勘误方案，任何机制改动及试点另行授权。
 
 ### 阶段 00–09 路线图
 
@@ -59,14 +189,70 @@
   npm.cmd run typecheck
   npm.cmd test
   ```
-  本机启动只读/审核工作台预检：`py -3 -B scripts/start_local_workbench.py --check`。
+  本机工作台只读预检使用 `py -3 -I -B -X utf8 scripts/start_local_workbench.py --check`。
 
-### 暂告一段落后的后续待办（Next Steps / Roadmap）
+### 2026-12-15 本机工作台验收记录
+
+- **正式目录与 PR #21 一致。** 四组数据校验、`catalog_guard.py verify HEAD`、相对 PR #21 的 `compare` 和 `git diff --check` 通过。工作区 `cars.json` 仅有 LF/CRLF 格式差异，规范化摘要与图片一致。`vw-tharu-xr-2027`、`haval-h6-classic-2024` 的指导价仍待补充。
+- **首轮本地 503 项测试全部通过，0 跳过**（脚本 310、工作台后端 83、Vitest 110），前端类型检查通过。Python 仍提示 `PurePath.is_reserved()` 将在 3.15 移除，见下方 B.4。
+- **第二轮在无头 Edge 跑通合成样本。** 仓外临时测试库使用一次性令牌模式。贡献者修改合成车型价格备注、保存草稿、上传带 EXIF 的 JPEG 并送审。重启后端后，维护者用新口令登录，确认中文前后值及默认折叠的技术详情。未勾选时批准被拦截，核对 3 组差异后可批准并导出。导出包中仅目标车型的价格及证据图字段有变化，仍为待核验。图片已转为 60×80 WebP，EXIF 为空。摘要标明 `local_token_account_separation` 和 `realIdentityTwoPersonVerified=false`。临时样本已随测试结束释放，未对真实车型执行审核或导出。
+- **旧库原样保留。** 默认运行库绑定 `e6e0934`，预检按设计中止。改用独立仓外目录和备用端口后，预检与启动通过。无头 Edge 实测登录页显示贡献者和维护者两个选项、一次性令牌输入框、基线 `7f0f1b7ed883` 和 161 台车（14 台已核验）。已关闭本次服务并确认两个备用端口均已释放。
+- 在仓库根目录用 PowerShell 生成不含 `..` 的仓外绝对路径。以下仅执行预检，人工试跑时去掉 `--check`。切换提交后重新计算目录，勿覆盖旧草稿。
+
+  ```powershell
+  $base = git rev-parse --short=12 HEAD
+  if ($LASTEXITCODE -ne 0) { throw '无法确定当前提交' }
+  $runtime = Join-Path (Split-Path -Parent $PWD.Path) ".safecar-atlas-workbench-runtime-$base"
+  py -3 -I -B -X utf8 scripts/start_local_workbench.py --runtime-dir "$runtime" --port 18787 --vite-port 15173 --check
+  ```
+
+### 2026-12-16 中保研得分率全量核查（待人工复核）
+
+以上次 4 条为起点，补查其余 90 条（89 条不同，1 条数值相同），再按报告 ID 汇总。95 份中保研报告中，只有[卡罗拉 #844](https://www.ciasi.org.cn/products/show-844.html)不含该备注，未纳入本次比对。其余 94 个独立链接对应 92 台车，理想 L9 和 Model Y 各有两份不同年份的报告，均单独核对。
+
+| 官网辅助安全表 | 报告数 | 目录值与官网不同 | 目录值还与哪个项目相同 |
+| --- | ---: | ---: | --- |
+| 满分 114 分 | 49 | 49 | 行人保护 |
+| 满分 83 分 | 45 | 44 | 低速主动安全 |
+
+唯一数值相同的是[问界 M8 #1008](https://www.ciasi.org.cn/products/show-1008.html)，辅助安全和低速主动安全均为 100%，无法仅凭数值判断来源。93 条差异中 89 条目录值偏低、4 条偏高。以下 6 台的目录状态为 `community-verified`，其余 87 条差异涉及 85 台待核验车型。不得据此继承、修改或撤销核验状态。
+
+| 优先人工复核的车型及官网报告 | 目录备注 | 官网辅助安全总分 | 官网得分率 |
+| --- | ---: | ---: | ---: |
+| [本田思域 #743](https://www.ciasi.org.cn/products/show-743.html) | 86% | 108.93 / 114 | 95.6% |
+| [日产轩逸 #755](https://www.ciasi.org.cn/products/show-755.html) | 82% | 98.13 / 114 | 86.1% |
+| [大众朗逸 Pro #1015](https://www.ciasi.org.cn/products/show-1015.html) | 62.80% | 79.61 / 83 | 95.9% |
+| [大众朗逸新锐 #757](https://www.ciasi.org.cn/products/show-757.html) | 76% | 87.61 / 114 | 76.9% |
+| [现代伊兰特 #746](https://www.ciasi.org.cn/products/show-746.html) | 61% | 78.26 / 114 | 68.6% |
+| [本田型格 #730](https://www.ciasi.org.cn/products/show-730.html) | 83% | 104.50 / 114 | 91.7% |
+
+- 按目录中的中保研直链与公告型号匹配页面，在同时包含车对车自动紧急制动、车道辅助和整车前照灯的唯一表格内读取总分和明示得分率。行人保护与低速主动安全单独取值。型号匹配不能证明每个配置均参加该项目。[蔚来 ET5 #753](https://www.ciasi.org.cn/products/show-753.html)行人总分格多一个百分号，已单独核对得分率行。逐条对照结果、链接和网页摘要保存在仓外 `assist-rate-review.json`，仅供复核。
+- **规程年份另行核对。** 45 份满分 83 分的报告中，22 份官网与目录都标 2023 年。其余 23 份 2025–2026 年报告页标 2024 年，目录写「2023版规程」。须核实修订年份与版本关系，未将标签不同认定为规程错误。
+- **旧规则能复现全部目录数值。** 提交 `f9bee5d` 中的旧脚本从整页「辅助安全」跨区匹配后续得分率。在本次取得的 HTML 上，按旧正则重放 94/94 均复现目录数值。两轮官网辅助安全总分、满分与得分率一致。缺少原始采集日志，无法证明当时每条备注的生成过程。`4ca8c7a` 后改为分块核对，未回写历史备注。现行 `parse_detail_page` 对此次 94 页的 `assist_rate` 均返回空值，不能用空值推断旧备注正确。
+- **本地 Edge 复现全部备注。** 在 1440×900 和 390×844 两种视口各逐份核对了 94 条详情备注和对应送测版本，含两台多报告车型的历史标签页。C16 的“偏一般”在两种视口均可见。卡片、排序及 PK 使用主项评级，本次未复核所有评级。中保研同步测试 40 项及前端筛选、碰撞展示与安全视图测试 34 项通过。未验证生产站。
+- **现行规则阻断报告修改。** 在内存中模拟仅修订 93 条报告备注及 C16 的关联提示，触发 93 个 `REPORT_CHANGED` 阻断、1 个 `BULK_SAFETY` 阻断及 1 个 `SAFETY` 提醒。[审批策略](../scripts/approval_policy.json)明确禁止审批 `REPORT_CHANGED`。负责人须先明确受保护报告纠错流程。未改动数据、图片、策略或核验状态，未生成可入库候选。
+
+### 2026-12-15 中保研得分率首批对照（已纳入上方汇总）
+
+首批三台车的 C-IASI 报告 `details.additionalNotes` 与官网辅助安全得分率不同，均与其他项目同值。按同一文案查到零跑 C16 的购车提示，追加核对该车。下列数字取自各报告的对应项目和辅助安全总分表，百分比照录官网。四车均为 `unverified`。
+
+| 车型与中保研原文 | 目录备注现值 | 该数值对应项目 | 官网车辆辅助安全总分及得分率 |
+| --- | --- | --- | --- |
+| [理想 L6](https://www.ciasi.org.cn/products/show-974.html) · `li-auto-l6-2024` | 89.01% | 低速主动安全 | 79.62 / 83，95.9% |
+| [迈腾](https://www.ciasi.org.cn/products/show-978.html) · `vw-magotan-2024` | 74.31% | 低速主动安全 | 70.67 / 83，85.1% |
+| [海豹](https://www.ciasi.org.cn/products/show-735.html) · `byd-seal-2023` | 74% | 行人保护 | 104.13 / 114，91.3% |
+| [零跑 C16](https://www.ciasi.org.cn/products/show-906.html) · `leapmotor-c16-2024` | 30.5% | 低速主动安全 | 74.36 / 83，89.5% |
+
+- 本地 Edge 按 `?car=<id>` 打开详情，在 1440×900 和 390×844 均复现四条备注。C16 的 `groupAdvice.pitfalls[0]` 还据此给出“偏一般”的判断，建议一并撤去该判断，保留版本差异提醒。C16 与迈腾现有的高配选测标记仍需对照原报告图例与配置列复核。未验证生产站。
+
+**年款与配置仍需分别核验。** [理想 2024 年发布稿](https://ir.lixiang.com/news-releases/news-release-details/li-auto-inc-launches-li-l6-five-seat-premium-family-suv/)列出 Pro、Max 和标配 9 气囊，[中保研报告第 2 页](https://www.ciasi.org.cn/uploads/push/124e69b9e3d0462fb5d2be9099f64e9c.pdf#page=2)列出两款的气囊配置。上述资料不足以确认前后排安全带预紧形式与 DLT。首批三台的 C-NCAP 送测版本及综合得分率与目录相符，分别为[理想 L6 Max](https://www.c-ncap.org.cn/evaluation/809e56babe9edfc126ad0a6ad2f87bef)、[迈腾 380TSI 尊贵版大迈包](https://www.c-ncap.org.cn/evaluation/04717c8fd3761a7dbdca86d1d98cd4cd)和[海豹 2022 款长续航后驱版](https://www.c-ncap.org.cn/evaluation/a4d7cff55fd7ed97796ba4e911507666)。海豹须区分 2022 与 2023 款，欧规成绩不能证明国产配置。
+
+### 后续待办（Next Steps / Roadmap）
 
 #### A. 近期可立即实操项（Ready Now）
 
-1. **本机工作台真机试跑与首批待核验车型推进**：运行 `py -3 -B scripts/start_local_workbench.py --check` 与启动器，在浏览器实测 `local_contributor` 起草/证据上传 → 重启换一次性令牌登录 `local_maintainer` 复核大白话 diff 与折叠技术详情 → 导出仓外候选包；推进首批 1–3 台待核验车型（从 147 台中选取）以独立**纯数据 PR** 合入。
-2. **阶段 09 剩余远端与生产站验收**：核对最新 `main`（`72f6d72`）的远端 `main push` CI 状态、EdgeOne 生产站（<https://www.safecar.dpdns.org/>）最新部署 Commit 及桌面端 `1440×900` / 移动端 `390×844` 回归目检，并复核 GitHub `main` Ruleset 完整保护配置。
+1. **优先复核 6 台已核验车型与 C16 的购车提示。** 保留报告 ID、原始链接、年款、配置列与各项目得分证据，明确纠错流程后再另行授权独立**纯数据 PR**。真实工作台试跑仍限有原件依据的低风险基础资料，由贡献者起草、上传证据、提交审核，再由维护者复核导出。
+2. **阶段 09 仍待远端与生产站验收。** 核对远端最新 `main` 提交及其 `main push` CI 状态、EdgeOne 生产站（<https://www.safecar.dpdns.org/>）最新部署提交，完成桌面端 `1440×900` / 移动端 `390×844` 回归目检，并复核 GitHub `main` Ruleset 完整保护配置。
 3. **阶段 03 离线双备份核验（人工运维）**：在两份独立离线存储介质（如双 U 盘）上基于最新可信 `main` 执行 `scripts/backup_catalog.py backup` 与 `restore-check`，仓外留存提交号与归档 SHA-256。
 4. **阶段 06 / 08 真实原件试跑（可选）**：用真实公开配置表或手册切片在仓外跑通 `scripts/ai_extract_pipeline.py`（`prepare` → `run` → `pack`）并导入本地工作台并排面板实测人工采纳体验；如需沉淀正式盲测结论可补齐 `scripts/trial_score.py` 评分。
 
@@ -91,7 +277,7 @@
 
 ---
 
-> **以下为历史快照。** 自 W5 页首起保留原文。下文的“当前状态”、待办、授权及验收结果仅对应记录当时的版本。接手请以上方 PR #21 / `72f6d72` 基线为准。
+> **以下为历史快照。** 自 W5 页首起保留原文。下文的“当前状态”、待办、授权及验收结果仅对应记录当时的版本。接手请以页首的基线和验收记录为准。
 
 ## 2026-12-14 当前状态（W5 收尾）
 
