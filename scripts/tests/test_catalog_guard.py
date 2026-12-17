@@ -1381,7 +1381,7 @@ class TrustedApprovalPolicyAndParsing(unittest.TestCase):
         for name, scope in policy["scopes"].items():
             for code in sorted(codes):
                 with self.subTest(scope=name, code=code):
-                    if name == guard.CIASI_ASSIST_NOTE and code == "REPORT_CHANGED":
+                    if name in (guard.CIASI_ASSIST_NOTE, guard.D19_TRIM) and code == "REPORT_CHANGED":
                         self.assertEqual(scope["allowedBlockCodes"], ["REPORT_CHANGED"])
                     else:
                         self.assertNotIn(code, scope["allowedBlockCodes"])
@@ -3298,6 +3298,7 @@ class CiasiAssistNoteApprovalTests(unittest.TestCase):
         # Synthetic 2-scope policy remains backwards-compatible.
         old_policy = copy.deepcopy(self.base_policy)
         old_policy["scopes"].pop(guard.CIASI_ASSIST_NOTE, None)
+        old_policy["scopes"].pop(guard.D19_TRIM, None)
         old_policy["approvers"] = {}
         parsed_old = guard.parse_approval_policy(guard.encoded(old_policy))
         self.assertEqual(set(parsed_old["scopes"]), guard.REQUIRED_SCOPES)
@@ -3334,6 +3335,102 @@ class CiasiAssistNoteApprovalTests(unittest.TestCase):
         for label, bad in bad_policies:
             with self.subTest(label=label), self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_POLICY_INVALID"):
                 guard.parse_approval_policy(guard.encoded(bad))
+
+    def _d19_policy(self):
+        policy = copy.deepcopy(self.base_policy)
+        policy["scopes"][guard.D19_TRIM] = dict(
+            description="D19 #1016 fixture", maxAffectedCars=1, allowedBlockCodes=["REPORT_CHANGED"],
+            allowedInfoCodes=[], allowedCatalogMetadata=[], allowedCarFieldPaths=[["crashTests"]],
+            allowCarAdditions=False, allowCarRemovals=False, allowCarReorder=False, allowImageChanges=False)
+        policy["approvers"] = {"test-d19": [guard.D19_TRIM]}
+        return policy
+
+    def test_d19_policy_is_optional_and_cannot_expand(self):
+        policy = self._d19_policy()
+        guard.parse_approval_policy(guard.encoded(policy))
+        for field, value in (("maxAffectedCars", True), ("maxAffectedCars", 2), ("maxAffectedCars", None),
+                             ("allowedBlockCodes", ["REPORT_CHANGED", "VERIFIED_FIELD"]),
+                             ("allowedInfoCodes", ["CATALOG"]), ("allowedCatalogMetadata", ["updatedAt"]),
+                             ("allowedCarFieldPaths", [["crashTests", "testedTrim"]]), ("allowImageChanges", True)):
+            altered = copy.deepcopy(policy)
+            altered["scopes"][guard.D19_TRIM][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(guard.ApprovalError):
+                guard.parse_approval_policy(guard.encoded(altered))
+        del policy["scopes"][guard.D19_TRIM]
+        policy["approvers"] = {}
+        guard.parse_approval_policy(guard.encoded(policy))
+
+    def _d19_snapshots(self):
+        # Pin the original Git blob independently of later catalog revisions.
+        original = guard.git("show", "553e70148d1ddd4bab4bfa22b9d728c4adb50b6a:" + guard.CATALOG)
+        self.assertEqual(original.count(b"FFZ6530BEVWD19A"), 1)
+        fixed = original.replace(b"FFZ6530BEVWD19A", b"FZ6530BEVWD19A")
+        return (guard.snapshot({guard.CATALOG: original}, "1" * 40),
+                guard.snapshot({guard.CATALOG: fixed}, "2" * 40))
+
+    def test_d19_signed_roundtrip_and_scope_isolation(self):
+        old, new = self._d19_snapshots()
+        modes = {guard.CATALOG: "100644"}
+        policy = self._d19_policy()
+        pb = guard.encoded(policy)
+        changes = guard.compare(old, new)
+        self.assertEqual([c["path"] for c in changes], ["crashTests[C-IASI:1016].testedTrim"])
+        with tempfile.TemporaryDirectory(prefix="d19-scope-") as tmp:
+            root = Path(tmp)
+            key, kb = self._make_key_and_signer(root, "test-d19")
+            def prepare(base, candidate, scope=guard.D19_TRIM, policy_bytes=pb):
+                return guard.build_approval_payload(
+                    base, candidate, modes, modes, policy_bytes, approver_id="test-d19",
+                    scope_name=scope, reason="D19 fixture", ttl_hours=1,
+                    evidence_refs=[dict(type="official-source", ref="https://www.ciasi.org.cn/products/show-1016.html",
+                                        summary="model correction fixture")])[0]
+            payload = prepare(old, new)
+            bundle = self._sign(key, guard.encoded(payload), root)
+            def verify(candidate, raw):
+                return guard.verify_approval(old, candidate, modes, modes, changes, policy_bytes=pb,
+                                             pubkeys_bytes=kb, bundle_raw=raw)
+            self.assertTrue(verify(new, bundle)["verified"])
+            with self.assertRaises(guard.ApprovalError):
+                verify(new, None)
+            with self.assertRaises(guard.ApprovalError):
+                prepare(new, old)
+            with self.assertRaises(guard.ApprovalError):
+                verify(dict(new, rawSha256="0" * 64), bundle)
+            for other in guard.ACTIVE_SCOPES - {guard.D19_TRIM}:
+                policy["approvers"]["test-d19"] = [other]
+                other_policy = guard.encoded(policy)
+                with self.subTest(scope=other), self.assertRaises(guard.ApprovalError):
+                    prepare(old, new, other, other_policy)
+                with self.assertRaises(guard.ApprovalError):
+                    prepare(old, new, guard.D19_TRIM, other_policy)
+
+    def test_d19_rejects_mixed_and_forged_diffs(self):
+        policy = self._d19_policy()
+        old, new = self._d19_snapshots()
+        changes = guard.compare(old, new)
+        diffs = guard.structural_business_diffs(old, new, {}, {})
+        cars = [guard.D19_CAR]
+        def check(rows=changes, structural=diffs, affected=cars, hashes=guard.D19_CATALOG_HASHES):
+            guard.check_scope_authorization(policy, guard.D19_TRIM, rows, structural, affected,
+                                            catalog_hashes=hashes)
+        check()
+        for altered in (dict(rows=[]), dict(rows=changes * 2), dict(structural=[]),
+                        dict(structural=diffs * 2), dict(affected=cars + ["leapmotor-c16-2024"]),
+                        dict(hashes=None), dict(hashes=("0" * 64, new["rawSha256"]))):
+            with self.assertRaises(guard.ApprovalError):
+                check(**altered)
+        for field, value in (("path", "crashTests[C-IASI:906].testedTrim"), ("target", "leapmotor-c16-2024"),
+                             ("block", 1), ("before", guard.D19_AFTER), ("after", guard.D19_AFTER + " ")):
+            with self.subTest(field=field), self.assertRaises(guard.ApprovalError):
+                check(rows=[{**changes[0], field: value}])
+        for mutate in (lambda r: r.reverse(), lambda r: r.pop(), lambda r: r[1].update(testYear=2027),
+                       lambda r: r[0].update(testedTrim=guard.D19_AFTER.replace("620", "720")),
+                       lambda r: r[0].update(trimWarning="changed"), lambda r: r[0].update(reportUrl="changed"),
+                       lambda r: r[0]["details"].update(additionalNotes="changed")):
+            edited = copy.deepcopy(diffs)
+            mutate(edited[0]["after"])
+            with self.assertRaises(guard.ApprovalError):
+                check(structural=edited)
 
     def test_ciasi_assist_note_e2e_l6_and_verified_car(self):
         with tempfile.TemporaryDirectory(prefix="ciasi-note-ok-") as tmp:
