@@ -14,9 +14,8 @@ const SENSITIVE_PARAMS = new Set([
 
 const IP_LITERAL_RE = /^(\d{1,3}\.){3}\d{1,3}$|^\[.*\]$/;
 
-export function createBlankNewCarDraft(): CarDraftModel {
+export function createBlankNewCarDraft(key = crypto.randomUUID().replaceAll('-', '')): CarDraftModel {
   // Allocate once per new draft. Renaming or reopening must never regenerate identifiers.
-  const key = crypto.randomUUID().replaceAll('-', '');
   return {
     id: 'car-' + key,
     brand: '',

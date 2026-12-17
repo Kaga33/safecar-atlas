@@ -1,0 +1,365 @@
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import worker from '../teamWorker';
+import { digest, identity, configuration, type Env } from '../teamAuth';
+import { migration } from '../teamSchema';
+import { catalog, fieldsFor, materialize, nextStatus, original, validatePayload } from '../teamContract';
+
+vi.hoisted(() => {
+  vi.stubGlobal('__TEAM_BASE__', 'a'.repeat(64));
+  vi.stubGlobal('__TEAM_HOSTS__', ['www.miit.gov.cn']);
+});
+const base = 'a'.repeat(64);
+const origin = 'https://team.example.org';
+const hosts = ['www.miit.gov.cn'];
+const car = catalog.find((c) => c.id === 'leapmotor-c16-2024')!;
+const payload = { title: '车型资料', note: '合成依据', fields: { 'price.note': '合成变更' } };
+const uid = () => crypto.randomUUID();
+
+describe('团队建议保留原始资料边界', () => {
+  it('所有原车只读字段可无损回显，不生成空变更', () => {
+    for (const c of catalog) {
+      expect(fieldsFor('edit_car', c)).toEqual({});
+      expect(materialize('edit_car', c.id, {}, hosts)).toEqual(c);
+    }
+    expect(() => validatePayload('edit_car', car.id, { ...payload, fields: {} }, true, hosts)).toThrow();
+  });
+  it('未填写的安全配置仍为未知，新车无报告或核验', () => {
+    const blank = original('new_car', 'car-' + uid().replaceAll('-', ''));
+    const row = materialize(
+      'new_car',
+      blank.id,
+      { brand: '合成', model: '示例', bodyType: 'mpv', energyType: 'hybrid' },
+      hosts,
+    );
+    expect(row.hardware.airbags.knee).toBeNull();
+    expect(row.crashTests).toEqual([]);
+    expect(row.verificationStatus).toBe('unverified');
+    expect(() =>
+      validatePayload(
+        'new_car',
+        row.id,
+        { ...payload, fields: { brand: '合成', model: '示例' } },
+        true,
+        hosts,
+      ),
+    ).toThrow();
+  });
+  it('不接收核验状态、报告、图片、署名、字段证据、布尔代替数值或非有限数', () => {
+    for (const fields of [
+      { verificationStatus: 'community-verified' },
+      { safetyProfile: {} },
+      { crashTests: [] },
+      { contributors: [] },
+      { id: 'different' },
+      { imageUrl: null },
+      { 'price.msrpMin': false },
+      { 'price.msrpMax': Infinity },
+      { 'hardware.airbags.baseCount': true },
+      { 'hardware.airbags.baseCount': NaN },
+      { 'hardware.activeSafety.l2Standard': 0 },
+    ])
+      expect(() => validatePayload('edit_car', car.id, { ...payload, fields }, false, hosts)).toThrow();
+  });
+  it('短气帘冲突必须由编辑明确处理', () => {
+    const c = catalog.find((x) => x.safetyTags.includes('standard-curtain-airbag'))!;
+    const fields = { 'hardware.airbags.curtainType': 'short' };
+    expect(() => materialize('edit_car', c.id, fields, hosts)).toThrow();
+    const tags = c.safetyTags.filter((t) => t !== 'standard-curtain-airbag');
+    expect(materialize('edit_car', c.id, { ...fields, safetyTags: tags }, hosts).safetyTags).toEqual(tags);
+    expect(c.safetyTags).toContain('standard-curtain-airbag');
+  });
+  it('仅能新增备案公开来源，不可覆盖既有链接', () => {
+    const ref = { type: 'official-spec', label: '资料', url: 'https://www.miit.gov.cn/example' };
+    const links = (v: unknown) => materialize('edit_car', car.id, { referenceLinks: v }, hosts);
+    expect(links([...car.referenceLinks, ref]).referenceLinks.at(-1)).toEqual(ref);
+    const c = catalog.find((x) => x.referenceLinks.length)!;
+    expect(() => materialize('edit_car', c.id, { referenceLinks: [] }, hosts)).toThrow();
+    expect(() => links([...car.referenceLinks, { ...ref, url: 'https://example.org/manual' }])).toThrow();
+  });
+  it('版本有依据且不继承原车资料', () => {
+    const fields = {
+      power: 'HEV',
+      modelYear: 'unknown',
+      generation: 'unknown',
+      trim: null,
+      sourceUrl: 'https://www.miit.gov.cn/example',
+    };
+    const test = (more: object) =>
+      validatePayload('version', car.id, { ...payload, fields: { ...fields, ...more } }, true, hosts);
+    expect(test({}).fields).toEqual(fields);
+    for (const change of [
+      { power: 'unknown' },
+      { modelYear: true },
+      { generation: false },
+      { crashTests: [] },
+      { sourceUrl: '' },
+    ])
+      expect(() => test(change)).toThrow();
+  });
+  it('碰撞线索校验机构和链接，拒收成绩', () => {
+    const fields = { agency: 'C-IASI', reportUrl: 'https://www.ciasi.org.cn/products/show-906.html' };
+    const test = (more: object) =>
+      validatePayload('report', car.id, { ...payload, fields: { ...fields, ...more } }, true, hosts);
+    expect(test({}).fields).toEqual(fields);
+    expect(() => test({ score: 100 })).toThrow();
+    expect(() => test({ agency: 'C-NCAP' })).toThrow();
+  });
+  it('站长不能自审，作者不能提前核准', () => {
+    expect(() => nextStatus('reviewing', 'accept', true, true)).toThrow();
+    expect(() => nextStatus('submitted', 'accept', true, false)).toThrow();
+    expect(() => nextStatus('submitted', 'save', true, false)).toThrow();
+  });
+});
+
+// Exercise the Worker's actual SQL in memory. HTTP/OIDC and D1 runtime tests run separately.
+function dbAdapter(db: DatabaseSync) {
+  return {
+    prepare(sql: string) {
+      const statement = db.prepare(sql);
+      let params: SQLInputValue[] = [];
+      return {
+        bind(...values: SQLInputValue[]) {
+          params = values;
+          return this;
+        },
+        async run() {
+          return { meta: statement.run(...params) };
+        },
+        async all() {
+          return { results: statement.all(...params) };
+        },
+        async first() {
+          return statement.get(...params) ?? null;
+        },
+      };
+    },
+  } as unknown as Env['DB'];
+}
+describe('团队工作台 · 账号权限和修订记录', () => {
+  let env: Env, db: DatabaseSync;
+  const editor = uid(),
+    peer = uid();
+  const accounts = ['owner', editor, peer];
+  const auth = new Map<string, { key: string; csrf: string }>();
+  beforeEach(async () => {
+    db = new DatabaseSync(':memory:');
+    db.exec(migration);
+    env = {
+      DB: dbAdapter(db),
+      ASSETS: { fetch: async () => new Response('UI') },
+      TEAM_ORIGIN: origin,
+      AUTH_ISSUER: 'https://test.auth0.com/',
+      CLIENT_ID: 'local-test',
+      CLIENT_SECRET: 'fixture',
+      OWNER_SUB: 'auth0|owner',
+    };
+    for (const id of accounts) {
+      db.prepare('INSERT INTO members(id,identity,name,role) VALUES(?,?,?,?)').run(
+        id,
+        await identity(env, 'auth0|' + id),
+        id,
+        id === 'owner' ? 'admin' : 'contributor',
+      );
+      const key = uid(),
+        csrf = uid();
+      auth.set(id, { key, csrf });
+      db.prepare('INSERT INTO sessions VALUES(?,?,1,?,unixepoch()+300)').run(await digest(key), id, csrf);
+    }
+  });
+  afterEach(() => db.close());
+  function send(id: string, path: string, body?: object, headers?: Record<string, string>) {
+    const session = auth.get(id);
+    return worker.fetch(
+      new Request(origin + path, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          Origin: origin,
+          'Content-Type': 'application/json',
+          Cookie: '__Host-atlas_session=' + session?.key,
+          'X-CSRF-Token': session?.csrf ?? '',
+          ...headers,
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      env,
+    );
+  }
+  function draft() {
+    return {
+      id: uid(),
+      operation: uid(),
+      kind: 'edit_car',
+      target: car.id,
+      action: 'save',
+      rev: 0,
+      base,
+      payload,
+    };
+  }
+  const create = (body: object) => send(editor, '/api/drafts', body);
+  const action = (id: string, rev: number, action: string, extra: object = {}) => ({
+    id,
+    rev,
+    action,
+    base,
+    operation: uid(),
+    ...extra,
+  });
+  it('未配置或云端指向本地登录时拒绝运行，登录要求同源', async () => {
+    expect(() =>
+      configuration({ ...env, AUTH_ISSUER: 'http://localhost:9000/' }, new Request(origin)),
+    ).toThrow();
+    expect(() => configuration({ ...env, CLIENT_SECRET: '' }, new Request(origin))).toThrow();
+    expect((await send('guest', '/api/drafts')).status).toBe(401);
+    expect((await send('guest', '/auth/login', {}, { Origin: 'https://other.example.org' })).status).toBe(
+      403,
+    );
+    const result = await send('guest', '/auth/login', {});
+    expect(result.status).toBe(303);
+    const url = new URL(result.headers.get('Location')!);
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(result.headers.get('Set-Cookie')).toMatch(/__Host-atlas_login=.*HttpOnly; SameSite=Lax; Secure/);
+  });
+  it('只允许管理员增补，含站长最多 5 人。并发新增不能超员', async () => {
+    const add = (by: string) =>
+      send(by, '/api/members', { action: 'add', name: uid().slice(0, 8), subject: 'auth0|' + uid() });
+    expect((await add(editor)).status).toBe(403);
+    const results = await Promise.all([add('owner'), add('owner'), add('owner')]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 200, 409]);
+    const members = await (await send('owner', '/api/members')).json();
+    expect(members).toHaveLength(5);
+    expect(members[0]).not.toHaveProperty('identity');
+  });
+  it('停用后立即失效，恢复不能复用旧登录', async () => {
+    const update = (action: string, generation: number) =>
+      send('owner', '/api/members', { action, id: editor, generation });
+    expect((await update('disable', 1)).ok).toBe(true);
+    expect((await create(draft())).status).toBe(401);
+    expect((await update('enable', 1)).status).toBe(409);
+    expect((await update('enable', 2)).ok).toBe(true);
+    expect((await send(editor, '/api/session')).status).toBe(401);
+  });
+  it('所有成员可读，其他人不能改，换基线和跨站写入均拒绝', async () => {
+    const row = draft();
+    expect((await create({ ...row, base: '0'.repeat(64) })).status).toBe(409);
+    expect((await send(editor, '/api/drafts', row, { 'X-CSRF-Token': '' })).ok).toBe(false);
+    expect((await create(row)).status).toBe(200);
+    expect((await send(peer, '/api/drafts?id=' + row.id)).ok).toBe(true);
+    expect((await send(peer, '/api/drafts', action(row.id, 1, 'save', { payload }))).status).toBe(403);
+    expect((await create(action(row.id, 1, 'save', { payload, target: 'other' }))).status).toBe(400);
+  });
+  it('仅能关闭已停用成员的未送审草稿，释放占用并保留作者', async () => {
+    const row = draft();
+    expect((await create(row)).ok).toBe(true);
+    const close = () => send('owner', '/api/drafts', action(row.id, 1, 'archive', { reason: '停用并关闭' }));
+    expect((await close()).status).toBe(403);
+    await send('owner', '/api/members', { action: 'disable', id: editor, generation: 1 });
+    const result = await (await close()).json();
+    expect(result.item).toMatchObject({ name: editor, status: 'cancelled', rev: 2 });
+    expect((await send(peer, '/api/drafts', draft())).ok).toBe(true);
+  });
+  it('退出仅终止当前会话，成员身份不得出现在协作列表中', async () => {
+    await create(draft());
+    const list = await (await send(peer, '/api/drafts')).json();
+    expect(list.items).toHaveLength(1);
+    for (const key of ['identity', 'subject', 'csrf', 'hash', 'payload'])
+      expect(list.items[0]).not.toHaveProperty(key);
+    expect((await send(editor, '/api/logout', {})).ok).toBe(true);
+    expect((await send(editor, '/api/session')).status).toBe(401);
+    expect((await send(peer, '/api/session')).status).toBe(200);
+  });
+  it('跨页筛选只看最新进度，待审核和本人的旧申请不会被新草稿挤掉', async () => {
+    const row = draft();
+    expect((await create(row)).ok).toBe(true);
+    expect((await create(action(row.id, 1, 'submit'))).ok).toBe(true);
+    for (const other of catalog.filter((c) => c.id !== car.id).slice(0, 41)) {
+      expect((await send(peer, '/api/drafts', { ...draft(), target: other.id })).ok).toBe(true);
+    }
+    const list = async (id: string, filter: string, offset = 0) =>
+      (await send(id, '/api/drafts?filter=' + filter + '&offset=' + offset)).json();
+    const first = await list('owner', 'all');
+    expect(first.items).toHaveLength(40);
+    expect(first.more).toBe(true);
+    expect(await list(peer, 'mine', 40)).toMatchObject({ items: [{ author: peer }], more: false });
+    expect(await list(editor, 'mine')).toMatchObject({ items: [{ id: row.id }], more: false });
+    expect((await list('owner', 'review')).items).toMatchObject([{ id: row.id, status: 'submitted' }]);
+    await send('owner', '/api/drafts', action(row.id, 2, 'start'));
+    expect((await list('owner', 'review')).items).toMatchObject([{ id: row.id, status: 'reviewing' }]);
+    await send('owner', '/api/drafts', action(row.id, 3, 'accept', { reason: '核对', checked: ['price.note'] }));
+    expect((await list('owner', 'review')).items).toEqual([]);
+    expect((await list('owner', 'accepted')).items).toMatchObject([{ id: row.id, rev: 4 }]);
+    expect((await send(editor, '/api/drafts?filter=other')).status).toBe(400);
+  });
+  it('同车版本申请不能同时创建，碰撞线索保留独立入口', async () => {
+    const row = {
+      ...draft(),
+      kind: 'version',
+      payload: {
+        ...payload,
+        fields: {
+          power: 'HEV',
+          generation: 'unknown',
+          modelYear: 'unknown',
+          trim: null,
+          sourceUrl: 'https://www.miit.gov.cn/example',
+        },
+      },
+    };
+    expect((await create(row)).status).toBe(200);
+    expect((await send(peer, '/api/drafts', { ...row, id: uid() })).status).toBe(409);
+    expect(
+      (
+        await send(peer, '/api/drafts', {
+          ...draft(),
+          kind: 'report',
+          payload: {
+            ...payload,
+            fields: { agency: 'C-IASI', reportUrl: 'https://www.ciasi.org.cn/products/show-906.html' },
+          },
+        })
+      ).status,
+    ).toBe(200);
+  });
+  it('创建和重试只有一条，重复编号不能更换载荷', async () => {
+    const row = draft();
+    expect((await create(row)).ok).toBe(true);
+    expect((await create(row)).ok).toBe(true);
+    expect((await create({ ...row, payload: { ...payload, title: '变更' } })).status).toBe(409);
+    expect((await create(draft())).status).toBe(409);
+    expect(db.prepare('SELECT count(*) n FROM revisions').get()?.n).toBe(1);
+  });
+  it('两设备保存只接受一个修订，开审与撤回互斥', async () => {
+    const row = draft();
+    await create(row);
+    const writes = await Promise.all(
+      ['甲', '乙'].map((title) => create(action(row.id, 1, 'save', { payload: { ...payload, title } }))),
+    );
+    expect(writes.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await create(action(row.id, 2, 'submit'))).ok).toBe(true);
+    const race = await Promise.all([
+      create(action(row.id, 3, 'withdraw')),
+      send('owner', '/api/drafts', action(row.id, 3, 'start')),
+    ]);
+    expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+  it('审核退回再提交必须按新修订核对，采纳后锁定且保留作者', async () => {
+    const row = draft();
+    const by = (user: string, rev: number, op: string, more: object = {}) =>
+      send(user, '/api/drafts', action(row.id, rev, op, more));
+    expect((await create(row)).ok).toBe(true);
+    expect((await by(editor, 1, 'submit')).ok).toBe(true);
+    expect((await by('owner', 2, 'start')).ok).toBe(true);
+    expect((await by('owner', 3, 'return', { reason: '核对' })).ok).toBe(true);
+    expect((await by(editor, 4, 'save', { payload })).ok).toBe(true);
+    expect((await by(editor, 5, 'submit')).ok).toBe(true);
+    expect((await by('owner', 6, 'start')).ok).toBe(true);
+    const decision = { reason: '通过', checked: ['price.note'] };
+    expect((await by('owner', 3, 'accept', decision)).status).toBe(409);
+    expect((await by('owner', 7, 'accept', { ...decision, checked: [] })).status).toBe(400);
+    const result = await (await by('owner', 7, 'accept', decision)).json();
+    expect(result.item).toMatchObject({ name: editor, status: 'accepted', rev: 8 });
+    expect(result.history).toHaveLength(8);
+    expect((await by(editor, 8, 'save', { payload })).status).toBe(403);
+  });
+});

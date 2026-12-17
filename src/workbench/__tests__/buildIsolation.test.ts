@@ -30,6 +30,8 @@ async function buildApp(flag: string | undefined) {
       for (const id of item.moduleIds) modules.add(id.replaceAll('\\', '/').split('/src/').pop()!);
     }
   }
+  expect(Array.from(modules).some(id => /workbench\/(team|components\/TeamDesk)/.test(id))).toBe(false);
+  expect(code.join('\n')).not.toMatch(/\/api\/drafts|\/api\/members|\/auth\/callback|CLIENT_SECRET/);
   return { modules, js: code.join('\n') };
 }
 
