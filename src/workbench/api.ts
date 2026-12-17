@@ -1,3 +1,4 @@
+import type { Lead, Power, VersionMapping } from './versionContract';
 import type { CarModel } from '../types/car';
 import type {
   AiActionableDisposition,
@@ -29,7 +30,7 @@ export class WorkbenchApiError extends Error {
   }
 }
 
-function makeIdempotencyKey(prefix: string): string {
+export function makeIdempotencyKey(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID()}`;
   }
@@ -130,12 +131,111 @@ export function toggleKillSwitch(
   });
 }
 
+export type VersionAction = 'create' | 'save' | 'submit' | 'withdraw' | 'cancel' | 'start' | 'return' | 'reject' | 'approve' | 'release';
+export type Proposal = Omit<VersionMapping, 'carId' | 'market' | 'sourceIds' | 'versionId' | 'power'> & {
+  kind: 'initial' | 'year' | 'generation' | 'power' | 'trim' | 'correction' | 'recheck';
+  origin?: { baseCommit: string; carSha256: string; catalogSha256: string; mappingRevision: number;
+    mappingSha256: string; changed: boolean };
+  versionId: string | null;
+  power: Power;
+  sourceUrl: string;
+  note: string;
+};
+export interface VersionRequest {
+  id: string;
+  revision: number;
+  carId: string;
+  mine: boolean;
+  reviewing: boolean;
+  state: 'draft' | 'submitted' | 'reviewing' | 'returned' | 'approved' | 'rejected' | 'cancelled';
+  proposal: Proposal;
+  reason: string;
+  updatedAt: string;
+}
+
+export function versionRequests(signal: AbortSignal) {
+  return requestJson<{ items: VersionRequest[]; baseCommit: string }>('/api/workbench/versions', { signal });
+}
+
+export function changeVersion(csrfToken: string, body: {
+  baseCommit: string; carId: string; mappingRevision: number; expectedRevision: number; action: VersionAction;
+  id?: string; proposal?: Proposal; device?: string; reason?: string;
+}, idempotencyKey: string, signal: AbortSignal) {
+  return requestJson<VersionRequest>('/api/workbench/versions',
+    { method: 'POST', csrfToken, body, idempotencyKey, signal });
+}
+
+export interface VersionScope {
+  baseCommit: string;
+  versionId: string;
+  mappingRevision: number;
+}
+export interface VersionPreview { carId: string; proposal: Proposal; excludedChanges: string[] }
+
+function exchange<T>(action: 'preview' | 'package' | 'rebind', csrfToken: string, body: unknown, signal: AbortSignal) {
+  return requestJson<T>('/api/workbench/versions/' + action, {
+    method: 'POST', csrfToken, body, signal, idempotencyKey: makeIdempotencyKey(action),
+  });
+}
+
+export function previewMapping(csrf: string, baseCommit: string, raw: string, signal: AbortSignal) {
+  return exchange<VersionPreview>('preview', csrf, { baseCommit, raw }, signal);
+}
+
+export function versionPackage(csrf: string, body: VersionScope & { carId: string; submissionId: string | null },
+  signal: AbortSignal) {
+  return exchange<{ contents: string; sha256: string }>('package', csrf, body, signal);
+}
+
+export function rebindVersion(csrf: string, body: VersionScope & { submissionId: string; expectedVersion: number;
+  oldVersionId: string; oldRevision: number; confirmed: true }, signal: AbortSignal) {
+  return exchange<SubmissionDetail>('rebind', csrf, body, signal);
+}
+
+export interface ReportTarget {
+  origin?: 'public' | 'local' | 'correction';
+  publicRevision?: number;
+  versionId: string;
+  generation: number | 'unknown';
+  modelYear: number | 'unknown';
+  trim: string | null;
+  market: 'CN' | 'unknown';
+  power: Power;
+}
+
+export type ReportLead = Lead & { mappingRevision: number; id: string; mine: number; receivedAt: string | null; createdAt: string };
+export type PendingCount = { carId: string; count: number };
+const leadPath = '/api/workbench/report-leads';
+
+export function pendingReports(signal: AbortSignal) {
+  return requestJson<{ pending: PendingCount[] }>(leadPath, { signal });
+}
+
+export function listReportLeads(id: string, signal: AbortSignal) {
+  return requestJson<{ items: ReportLead[] }>(leadPath + '?carId=' + encodeURIComponent(id), { signal });
+}
+
+export function sendReportLead(csrfToken: string, body: Lead & { baseCommit: string; mappingRevision: number },
+  idempotencyKey: string, signal: AbortSignal) {
+  return requestJson(leadPath, { method: 'POST', csrfToken, body, idempotencyKey, signal });
+}
+
+export function receiveReportLead(csrfToken: string, id: string, signal: AbortSignal) {
+  return requestJson(leadPath + '/' + encodeURIComponent(id) + '/receive',
+    { method: 'POST', csrfToken, body: {}, idempotencyKey: 'receive-' + id, signal });
+}
+
 export function fetchBaseCatalog(signal?: AbortSignal): Promise<{
   baseCommit: string;
   baseCatalogJsonSha256: string;
   version: string;
   updatedAt: string;
   cars: CarModel[];
+  versionSourceHosts: string[];
+  publishedMappings: Record<string, Omit<VersionMapping, 'power'> & { power: Power; revision: number }>;
+  versionsByCar: Record<string, ReportTarget[]>;
+  versionMappings: Record<string, VersionMapping[]>;
+  mappingRevisions: Record<string, number>;
 }> {
   return requestJson('/api/workbench/catalog', { signal });
 }
@@ -149,7 +249,8 @@ export function listSubmissions(
     pageSize?: number;
   },
   signal?: AbortSignal,
-): Promise<{ items: SubmissionSummary[]; total: number; page: number; pageSize: number }> {
+): Promise<{ items: SubmissionSummary[]; total: number; page: number; pageSize: number;
+  newCars?: import('./carDirectory').DirectoryCar[] }> {
   const q = new URLSearchParams();
   if (params?.status) q.set('status', params.status);
   if (params?.risk) q.set('risk', params.risk);
@@ -169,6 +270,8 @@ export function createSubmission(
   payload: {
     kind: 'edit_car' | 'new_car';
     targetCarId: string;
+    versionId?: string;
+    mappingRevision?: number;
     title: string;
     summaryNote: string;
     carPayload: CarModel;
@@ -260,6 +363,13 @@ export function submitDraft(
     idempotencyKey: makeIdempotencyKey('submit'),
     signal,
     body: { expectedVersion },
+  });
+}
+
+export function reviewTransition(csrfToken: string, id: string, action: 'withdraw' | 'open-review' | 'release-review',
+  expectedVersion: number, signal: AbortSignal) {
+  return requestJson<SubmissionDetail>('/api/workbench/submissions/' + encodeURIComponent(id) + '/' + action, {
+    method: 'POST', csrfToken, idempotencyKey: makeIdempotencyKey(action), body: { expectedVersion }, signal,
   });
 }
 

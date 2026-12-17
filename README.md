@@ -8,7 +8,7 @@
 
 - **去主观打分与核验闸门**：用「群内共识徽章」（安全标杆 / 稳妥推荐 / 慎选低配 / 避坑预警 / 待核验）与客观硬核标签替代主观打分；默认仅展示**群友/人工已核验车型**，未核验底表车型标中性灰「待核验」并折叠进底部加载区（搜索命中时可一键展开）。
 - **四大机构覆盖与停售清理**：收录 150+ 台国内在售乘用车档案（已清理退市/停售及换代淘汰旧款并建立黑名单防回流，覆盖 `C-IASI` 2020/2023 版及少量群友核验的同代历史实测款、`C-NCAP` 2021/2024 版及 2023–2026 年国内在售车型的 `IIHS` / `Euro-NCAP`），支持 24 台/页渐进加载。
-- **默认推荐序权重**：群友提交核验车型默认权重最高，其次为站长核验车型，未核验底表垫底；已核验车型内部按「有碰撞实测（主成绩高→低）→ 无实测但双预紧/电机预紧安全带 → 无实测但单预紧安全带 → 无实测且无预紧」排序，再按置顶权重、共识等级与核验日期稳定排列。
+- **默认推荐序**先按核验与共创情况分层。同层依次考虑置顶权重、证据层级、避坑预警、主成绩、群内共识和最近核验日期。推荐序不代表跨机构安全排名。
 - **来源印记与未测车型支持**：区分「权威实测」「同系配置推演」「群友共创 · 暂无实测」，未测车型自动切换为硬件参数聚焦态。
 - **多机构切换与海外差异警示**：支持 `C-IASI`、`C-NCAP`、`IIHS`、`Euro-NCAP` 多机构报告 Tab 切换；`IIHS` / `Euro-NCAP` 自动叠加海外版国产差异警示。
 - **约束安全带独立模块与证据图预览**：详情抽屉与多车 PK 矩阵严格按「前排 / 后排」分开对比约束类型与 `DLT` 动态锁舌；详情抽屉支持展示群友实拍/白车身证据图（点击全屏 Lightbox 放大）与按人分项的贡献者署名。
@@ -24,29 +24,33 @@
 
 ## 本地开发与构建
 
-```bash
-npm install
-npm run dev       # 本地预览（Windows PowerShell 使用 npm.cmd）
-npm run validate  # 四组数据与核验闸门验收脚本
-npm run typecheck # TypeScript 严格类型检查
-npm test          # 运行前端与工作台 Vitest 单元测试
-npm run build     # TypeScript 严格校验并生成 dist/ 纯静态产物
+以下示例适用于 Windows PowerShell。在其他系统使用对应的 `npm` 和 Python 3 命令。
+
+```powershell
+npm.cmd install
+npm.cmd run dev       # 本地预览
+py -3 -I -B -X utf8 scripts/validate_cars.py  # 四组数据与核验检查
+npm.cmd run typecheck # TypeScript 严格类型检查
+npm.cmd test          # 前端与工作台 Vitest 单元测试
+npm.cmd run build     # 生成 dist/ 纯静态产物
 ```
 
-**本机编辑与人工审核工作台（仅限本机回环 `127.0.0.1`，零外网凭据，仓外运行库隔离）**：
+**本机编辑与人工审核工作台**仅使用回环地址 `127.0.0.1`，运行库位于仓外。默认主站构建关闭工作台。
 
-```bash
-py -3 -B scripts/start_local_workbench.py --check  # 只读预检（不拉起服务、不写文件）
-py -3 -B scripts/start_local_workbench.py          # 一键启动本地工作台后端与 Vite 前端，并生成一次性随机令牌
+```powershell
+py -3 -I -B -X utf8 scripts/start_local_workbench.py --check  # 只读预检
+py -3 -I -B -X utf8 scripts/start_local_workbench.py          # 启动回环后端和前端，生成一次性令牌
 ```
+
+接续阶段 07-B 时，先用 `git worktree list` 确认工作树，阅读该工作树的[交接记录](./docs/HANDOFF.md)。版本查询、申请和线索的本地验证范围见[开发文档第 7.7 节](./DEVELOPMENT.md)。本机预览和候选包均未发布。
 
 ## 日常维护与数据录入
 
 - 开始维护前阅读 [协作规则](AGENTS.md)、[当前交接](docs/HANDOFF.md) 和 [数据保护流程](DEVELOPMENT.md#7-阶段-0-数据保护)。
 - 三个机构采集脚本及抓图脚本默认仅预览。显式使用 `--candidate-dir` 可导出到仓库外的全新目录，所有候选需人工核对。
-- 在仓库根目录执行 `python scripts/catalog_guard.py compare HEAD` 检查未提交变化。已提交的分支使用可信基础提交代替 HEAD。高风险变更默认拒绝。
-- **问卷纠错解析与只读清理清单**：将腾讯问卷原始导出 CSV 与附件 ZIP 放入默认仓外收件目录 `../.safecar-atlas-survey-inbox/`（脚本显式拒绝仓内路径，亦可用 `--inbox-dir` 指定其他仓外目录），先运行 `python scripts/import_survey_csv.py "../.safecar-atlas-survey-inbox/<file>.csv"` 生成逐条待审核清单；人工审核入库后再执行 `python scripts/import_survey_csv.py "../.safecar-atlas-survey-inbox/<file>.csv" --mark-processed --cleanup` 标记已处理编号并仅输出只读「待人工确认清理清单」，脚本绝不自动删除原始文件。
-- **实车白底官图**：将左前 45° **纯白底（`#FFFFFF`）**图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），严禁直接入库带实景背景的实拍图（需先抠图铺纯白底并去水印），填 `null` 或加载失败时自动降级为工程蓝图；也可运行 `python scripts/fetch_car_images.py` 从有驾（备用汽车之家 / Bing）抓取并转为白底 WebP（支持 `--id` 定向重抓、`--source` 选源、`--limit N`、`--delay-min`/`--delay-max` 与 `--force`）。
+- 在仓库根目录执行 `py -3 -I -B -X utf8 scripts/catalog_guard.py compare HEAD` 检查未提交变化。已提交的分支使用可信基础提交代替 HEAD。高风险变更默认拒绝。
+- **问卷纠错解析与只读清理清单**：将腾讯问卷原始导出 CSV 与附件 ZIP 放入默认仓外收件目录 `../.safecar-atlas-survey-inbox/`（脚本显式拒绝仓内路径，亦可用 `--inbox-dir` 指定其他仓外目录），先运行 `py -3 -I -B -X utf8 scripts/import_survey_csv.py "../.safecar-atlas-survey-inbox/<file>.csv"` 生成逐条待审核清单；人工审核入库后再执行 `py -3 -I -B -X utf8 scripts/import_survey_csv.py "../.safecar-atlas-survey-inbox/<file>.csv" --mark-processed --cleanup` 标记已处理编号并仅输出只读「待人工确认清理清单」，脚本绝不自动删除原始文件。
+- **实车白底官图**：将左前 45° **纯白底（`#FFFFFF`）**图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），严禁直接入库带实景背景的实拍图（需先抠图铺纯白底并去水印），填 `null` 或加载失败时自动降级为工程蓝图；也可按[开发文档](./DEVELOPMENT.md)中的命令约定使用 `scripts/fetch_car_images.py` 从有驾（备用汽车之家 / Bing）抓取并转为白底 WebP（支持 `--id` 定向重抓、`--source` 选源、`--limit N`、`--delay-min`/`--delay-max` 与 `--force`）。
 - **提交/纠错表单外链**：统一在 [src/config/links.ts](./src/config/links.ts) 中修改 `SUBMISSION_FORM_URL`。
 
 ## 群内分享直达链接

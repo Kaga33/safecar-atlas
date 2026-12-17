@@ -11,6 +11,7 @@ import secrets
 import shutil
 import sqlite3
 import stat
+import unicodedata
 from typing import Any, Callable
 
 from .ai_candidates import (
@@ -58,6 +59,8 @@ from .db import (
     write_tx,
 )
 from .errors import WorkbenchError
+from .report_leads import validate_lead
+from . import versions, version_exchange
 from .evidence import (
     ImageDecodeLimiter,
     VALID_EVIDENCE_CATEGORIES,
@@ -101,6 +104,45 @@ def _check_regular_file(path: Path) -> None:
     st = path.lstat()
     if not stat.S_ISREG(st.st_mode):
         raise WorkbenchError(409, "STALE_CONFLICT", f"Non-regular file rejected: {path.name}")
+
+
+def _car_key(text: str) -> str:
+    return "".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+def _new_car_identity(car: dict[str, Any]) -> tuple[str, str, str]:
+    if not all(isinstance(car.get(k), str) and car[k].strip() for k in ("brand", "model", "code")):
+        raise WorkbenchError(400, "VALIDATION_ERROR", "Missing new car identity")
+    brand, model, code = (_car_key(car[k]) for k in ("brand", "model", "code"))
+    return brand, model.removeprefix(brand) or model, code
+
+
+def _check_new_car(conn: sqlite3.Connection, catalog: dict, car: dict[str, Any],
+                   current_id: str | None = None) -> None:
+    """Run inside the save transaction, after replay detection. Never merge by name."""
+    brand, model, code = _new_car_identity(car)
+
+    def compare(other: dict[str, Any]) -> None:
+        other_brand, other_model, other_code = _new_car_identity(other)
+        if (brand, model) == (other_brand, other_model):
+            raise WorkbenchError(409, "CAR_ALREADY_LISTED", "Matching car or proposal")
+        if car["id"] == other["id"] or code == other_code:
+            raise WorkbenchError(409, "CAR_IDENTIFIER_CONFLICT", "Car identifier unavailable")
+
+    for entry in catalog.values():
+        compare(entry["record"])
+    for row in conn.execute(
+        "SELECT id, payload_json, status FROM submissions WHERE kind='new_car'"
+    ):
+        if row["id"] == current_id:
+            continue
+        other = json.loads(row["payload_json"])
+        if row["status"] == "human_rejected":
+            # A fresh proposal may reuse the name, never the rejected submission's identifier.
+            if other["id"] == car["id"]:
+                raise WorkbenchError(409, "CAR_IDENTIFIER_CONFLICT", "Car identifier unavailable")
+            continue
+        compare(other)
 
 
 class WorkbenchService:
@@ -515,15 +557,26 @@ class WorkbenchService:
 
     def list_base_catalog(self, session: AuthenticatedSession) -> dict[str, Any]:
         _ = session
-        base_commit = self.get_active_base_commit()
-        cat = self.rules.read_base_catalog_object(base_commit)
-        snap, _, _ = self.rules.read_base_snapshot(base_commit)
+        with read_conn(self.config.db_path) as conn:
+            conn.execute("BEGIN")
+            base_commit = self.get_active_base_commit(conn)
+            snap, files, _ = self.rules.read_base_snapshot(base_commit)
+            index = versions.registry(conn, base_commit, snap)
+            revisions = {cid: versions.revision(conn, base_commit, cid) for cid in index}
+        cat = self.rules._guard.loads_strict(files[self.rules._guard.CATALOG])
+        public = versions.public_rows(snap)
+        policy = versions.source_policy(self)
         return {
             "baseCommit": base_commit,
             "baseCatalogJsonSha256": snap["jsonSha256"],
             "version": cat["version"],
             "updatedAt": cat["updatedAt"],
             "cars": cat["cars"],
+            "versionSourceHosts": sorted(policy[1]) if policy else [],
+            "publishedMappings": public,
+            "versionsByCar": {car["id"]: versions.targets(car, index, public) for car in cat["cars"]},
+            "versionMappings": {cid: list(rows.values()) for cid, rows in index.items()},
+            "mappingRevisions": revisions,
         }
 
     # ── Idempotency helper ─────────────────────────────────────────────────────
@@ -592,6 +645,173 @@ class WorkbenchService:
 
     # ── Submissions CRUD ───────────────────────────────────────────────────────
 
+    def list_version_requests(self, session):
+        with read_conn(self.config.db_path) as conn:
+            self.require_enabled(conn)
+            base = self.get_active_base_commit(conn)
+            return {"baseCommit": base, "items": versions.list_requests(conn, base, session)}
+
+    def change_version(self, session, body, key):
+        with acquire_file_lock(self.config.anchor_lock_path):
+            self._reconcile_pending_anchor_under_lock()
+            with write_tx(self.config.db_path) as conn:
+                self.require_enabled(conn)
+                scope = dict(user_id=session.user_id, action="version_request", target_id="versions")
+                idem, digest, replay = self._check_idempotency(
+                    conn, **scope, idempotency_key=key, request_body=body)
+                if replay is not None:
+                    return replay[1]
+                base = self.get_active_base_commit(conn)
+                if body.get("baseCommit") != base or self.rules.current_head_commit() != base:
+                    versions.conflict()
+                snapshot, _, _ = self.rules.read_base_snapshot(base)
+                old, result = versions.apply(conn, session, body, snapshot,
+                                             self.config.allowed_reference_domains, _utc_now(),
+                                             lambda cid, p: version_exchange.check_origin(
+                                                 self.rules, base, snapshot, cid, p), versions.source_policy(self))
+                metadata = {"requestId": result["id"], "carId": result["carId"], "digest": digest}
+                if body["action"] == "approve":
+                    record = version_exchange.approval_record(conn, result["id"])
+                    metadata["approvalSha256"] = version_exchange.digest(record)
+                evt, count = append_review_event_in_tx(
+                    conn, anchor_path=self.config.anchor_path, hmac_secret=self._hmac_secret,
+                    submission_id=None, actor_id=session.user_id, actor_role=session.role,
+                    action="version_" + body["action"], from_status=old, to_status=result["state"],
+                    base_commit=base, reason="", submission_version=result["revision"],
+                    metadata=metadata)
+                self._save_idempotency(conn, **scope, idempotency_key=idem, request_hash=digest,
+                                       status_code=200, response=result)
+            self._sync_anchor_under_lock(evt["seq"], count, evt["eventHash"])
+        return result
+
+    def version_exchange(self, session, action, body, key):
+        if action == "package":
+            require_admin(session)
+        with acquire_file_lock(self.config.anchor_lock_path):
+            self._reconcile_pending_anchor_under_lock()
+            with write_tx(self.config.db_path) as conn:
+                self.require_enabled(conn)
+                base = self.get_active_base_commit(conn)
+                if body.get("baseCommit") != base or self.rules.current_head_commit() != base:
+                    versions.conflict()
+                snapshot, _, _ = self.rules.read_base_snapshot(base)
+                if action == "preview":
+                    if set(body) != {"baseCommit", "raw"}:
+                        versions.invalid()
+                    return version_exchange.preview(self, conn, base, snapshot, body["raw"])
+                scope = dict(user_id=session.user_id, action="version_" + action, target_id="exchange")
+                idem, digest, replay = self._check_idempotency(
+                    conn, **scope, idempotency_key=key, request_body=body)
+                if replay is not None:
+                    # Older responses may contain inherited keywords or point at a stale mapping.
+                    if action == "package" and replay[1] != version_exchange.make_package(self, conn, base, snapshot, body):
+                        versions.conflict("VERSION_EXPORT_BLOCKED")
+                    return replay[1]
+                if action == "package":
+                    result = version_exchange.make_package(self, conn, base, snapshot, body)
+                    metadata = {"sha256": result["sha256"], "versionId": body["versionId"], "carId": body["carId"]}
+                    before = after = None
+                elif action == "rebind":
+                    before, after, metadata = version_exchange.rebind(self, conn, session, body, snapshot, _utc_now())
+                else:
+                    versions.invalid()
+                evt, count = append_review_event_in_tx(
+                    conn, anchor_path=self.config.anchor_path, hmac_secret=self._hmac_secret,
+                    submission_id=body.get("submissionId"), actor_id=session.user_id, actor_role=session.role,
+                    action="version_" + action, from_status=before, to_status=after,
+                    base_commit=base, reason="", metadata=metadata)
+                if action == "rebind":
+                    result = self._build_submission_detail(conn, body["submissionId"])
+                self._save_idempotency(conn, **scope, idempotency_key=idem, request_hash=digest,
+                                       status_code=200, response=result)
+            self._sync_anchor_under_lock(evt["seq"], count, evt["eventHash"])
+        return result
+
+    def list_report_leads(self, session: AuthenticatedSession, car_id: str) -> dict[str, Any]:
+        with read_conn(self.config.db_path) as conn:
+            self.require_enabled(conn)
+            if not car_id:
+                require_admin(session)
+                pending = conn.execute("""
+                    SELECT car_id AS carId, COUNT(*) AS count FROM report_leads
+                    WHERE received_at IS NULL AND author_id != ? GROUP BY car_id ORDER BY MIN(rowid)
+                """, (session.user_id,))
+                return {"pending": [dict(row) for row in pending]}
+            validate_car_id(car_id)
+            rows = conn.execute("""
+                SELECT id, car_id AS carId, version_id AS versionId, agency, kind, report_url AS reportUrl,
+                       note, created_at AS createdAt, received_at AS receivedAt, author_id = ? AS mine,
+                       COALESCE((SELECT mapping_revision FROM report_lead_versions WHERE lead_id=report_leads.id), 0)
+                           AS mappingRevision
+                FROM report_leads WHERE car_id = ? AND (author_id = ? OR ? = 'admin')
+                ORDER BY received_at IS NULL DESC, rowid DESC
+            """, (session.user_id, car_id, session.user_id, session.role))
+            return {"items": [dict(row) for row in rows]}
+
+    def save_report_lead(self, session: AuthenticatedSession, body: dict, key: str | None,
+                         *, receive_id: str | None = None) -> dict[str, Any]:
+        if receive_id is not None:
+            require_admin(session)
+            if body:
+                raise WorkbenchError(400, "VALIDATION_ERROR", "Receipt accepts no edits")
+        action = "report_lead_received" if receive_id is not None else "report_lead_created"
+        with acquire_file_lock(self.config.anchor_lock_path):
+            self._reconcile_pending_anchor_under_lock()
+            with write_tx(self.config.db_path) as conn:
+                self.require_enabled(conn)
+                scope = dict(user_id=session.user_id, action=action, target_id=receive_id or "inbox")
+                idem, digest, replay = self._check_idempotency(
+                    conn, **scope, idempotency_key=key, request_body=body)
+                if replay is not None:
+                    return replay[1]
+                now = _utc_now()
+                if receive_id is None:
+                    base = self.get_active_base_commit(conn)
+                    if body.get("baseCommit") != base or self.rules.current_head_commit() != base:
+                        raise WorkbenchError(409, "VERSION_CONFLICT", "Refresh catalog before sending a lead")
+                    car_id = body.get("carId")
+                    validate_car_id(car_id)
+                    snapshot, _, _ = self.rules.read_base_snapshot(base)
+                    entry = snapshot["cars"].get(car_id)
+                    if not entry:
+                        raise WorkbenchError(404, "NOT_FOUND", "Unknown car")
+                    validate_lead({k: v for k, v in body.items() if k != "mappingRevision"},
+                                  entry["record"], self.rules._guard)
+                    versions.check_scope(conn, base, entry["record"], body["versionId"],
+                                         body.get("mappingRevision", 0), snapshot)
+                    lead_id = "lead_" + secrets.token_hex(12)
+                    conn.execute("""
+                        INSERT INTO report_leads(id, author_id, base_commit, car_id, version_id, agency,
+                                                 kind, report_url, note, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (lead_id, session.user_id, base, car_id, body["versionId"], body["agency"],
+                          body["kind"], body["reportUrl"], body["note"], now))
+                    conn.execute("INSERT INTO report_lead_versions VALUES (?,?)",
+                                 (lead_id, body.get("mappingRevision", 0)))
+                else:
+                    lead_id = receive_id
+                    row = conn.execute("SELECT * FROM report_leads WHERE id = ?", (lead_id,)).fetchone()
+                    if not row:
+                        raise WorkbenchError(404, "NOT_FOUND", "Unknown lead")
+                    if row["author_id"] == session.user_id:
+                        raise WorkbenchError(403, "FORBIDDEN", "Cannot receive your own lead")
+                    if row["received_at"]:
+                        raise WorkbenchError(409, "INVALID_STATE", "Already received")
+                    base, car_id = row["base_commit"], row["car_id"]
+                    conn.execute("UPDATE report_leads SET received_at = ?, received_by = ? WHERE id = ?",
+                                 (now, session.user_id, lead_id))
+                status = "received" if receive_id else "pending"
+                result = {"id": lead_id, "status": status}
+                evt, count = append_review_event_in_tx(
+                    conn, anchor_path=self.config.anchor_path, hmac_secret=self._hmac_secret,
+                    submission_id=None, actor_id=session.user_id, actor_role=session.role, action=action,
+                    from_status="pending" if receive_id else None, to_status=status, reason="",
+                    base_commit=base, metadata={"leadId": lead_id, "carId": car_id, "digest": digest})
+                self._save_idempotency(conn, **scope, idempotency_key=idem, request_hash=digest,
+                                       status_code=200 if receive_id else 201, response=result)
+            self._sync_anchor_under_lock(evt["seq"], count, evt["eventHash"])
+        return result
+
     def create_submission(
         self,
         session: AuthenticatedSession,
@@ -603,6 +823,8 @@ class WorkbenchService:
         car_payload: dict[str, Any],
         submission_mode: str = "standard",
         collaborator_user_ids: list[str] | None = None,
+        version_id: str | None = None,
+        mapping_revision: int = 0,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         if kind not in ("edit_car", "new_car"):
@@ -623,6 +845,7 @@ class WorkbenchService:
             "carPayload": car_payload,
             "submissionMode": submission_mode,
             "collaboratorUserIds": sorted(set(collaborator_user_ids or [])),
+            "versionId": version_id, "mappingRevision": mapping_revision,
         }
 
         with acquire_file_lock(self.config.anchor_lock_path):
@@ -659,6 +882,14 @@ class WorkbenchService:
                     allowed_reference_domains=self.config.allowed_reference_domains,
                 )
 
+                if kind == "edit_car":
+                    if version_id is None and mapping_revision == 0:
+                        version_id = target_car_id
+                    versions.check_scope(conn, base_commit, base_car, version_id, mapping_revision, base_snap)
+                elif version_id is not None or mapping_revision != 0:
+                    versions.invalid()
+                else:
+                    _check_new_car(conn, base_snap["cars"], car_payload)
                 participants = {session.user_id}
                 if collaborator_user_ids:
                     for uid in collaborator_user_ids:
@@ -698,6 +929,9 @@ class WorkbenchService:
                         now,
                     ),
                 )
+                versions.claim_draft(conn, sub_id, session)
+                if kind == "edit_car":
+                    conn.execute("INSERT INTO submission_versions VALUES (?, ?, ?)", (sub_id, version_id, mapping_revision))
                 evt, total_events = append_review_event_in_tx(
                     conn,
                     anchor_path=self.config.anchor_path,
@@ -711,7 +945,8 @@ class WorkbenchService:
                     reason=title_clean,
                     base_commit=base_commit,
                     submission_version=1,
-                    metadata={"kind": kind, "targetCarId": target_car_id, "submissionMode": submission_mode},
+                    metadata={"kind": kind, "targetCarId": target_car_id, "submissionMode": submission_mode,
+                              "versionId": version_id, "mappingRevision": mapping_revision},
                 )
                 detail = self._build_submission_detail(conn, sub_id)
                 self._save_idempotency(
@@ -793,6 +1028,8 @@ class WorkbenchService:
                 base_car_entry = base_snap["cars"].get(target_car_id)
                 base_car = base_car_entry["record"] if base_car_entry else None
 
+                versions.check_draft(conn, row, base_commit, base_snap)
+                versions.claim_draft(conn, submission_id, session)
                 new_payload = car_payload if car_payload is not None else json.loads(str(row["payload_json"]))
                 staged_urls = {
                     str(r["canonical_url"])
@@ -810,6 +1047,11 @@ class WorkbenchService:
                     submission_mode=str(row["submission_mode"]),
                     allowed_reference_domains=self.config.allowed_reference_domains,
                 )
+
+                if row["kind"] == "new_car":
+                    if new_payload.get("code") != json.loads(row["payload_json"]).get("code"):
+                        raise WorkbenchError(400, "LOCKED_FIELD", "Draft code is fixed")
+                    _check_new_car(conn, base_snap["cars"], new_payload, submission_id)
 
                 new_title = title.strip() if title is not None else str(row["title"])
                 if not new_title or len(new_title) > 200:
@@ -1428,6 +1670,10 @@ class WorkbenchService:
                     submission_mode=str(row["submission_mode"]),
                     allowed_reference_domains=self.config.allowed_reference_domains,
                 )
+                versions.check_draft(conn, row, base_commit, base_snap)
+                versions.claim_draft(conn, submission_id, session)
+                versions.check_available(conn, base_commit, target_car_id, ordinary_id=submission_id)
+                conn.execute("DELETE FROM draft_devices WHERE submission_id=?", (submission_id,))
                 staged_images, bindings = self._collect_staged_images_for_submission(conn, submission_id, car_payload)
                 bindings_sha = _sha256_bytes(canonical_json_bytes(bindings))
 
@@ -1596,6 +1842,18 @@ class WorkbenchService:
         if current_rules != frozen_rules:
             return False, "Trusted rule scripts drifted since snapshot freeze", None, {}
 
+        # Legacy runtimes could approve an original-car edit without seeing its public versions.
+        # Invalidate that approval before reserving an export. A zero local count is not evidence
+        # of an unversioned car. The author can rebind the stale draft and submit it again.
+        if row["kind"] == "edit_car":
+            pinned, _, _ = self.rules.read_base_snapshot(active_base)
+            try:
+                versions.check_draft(conn, row, active_base, pinned)
+            except WorkbenchError as exc:
+                if exc.code not in ("VALIDATION_ERROR", "VERSION_CONFLICT"):
+                    raise
+                return False, "Version target changed; rebind and submit for review", None, {}
+
         # Check stored candidate raw & canonical JSON.
         raw_bytes = str(row["frozen_candidate_raw_json"]).encode("utf-8")
         if _sha256_bytes(raw_bytes) != str(row["frozen_candidate_raw_sha256"]):
@@ -1739,6 +1997,65 @@ class WorkbenchService:
 
     # ── Human Review (approve / reject / request_changes) ──────────────────────
 
+    def transition_review(self, session, submission_id, action, body, key):
+        """Opening review and withdrawing compete for the same submitted revision."""
+        if (action not in ("open-review", "withdraw", "release-review") or set(body) != {"expectedVersion"}
+                or type(body["expectedVersion"]) is not int):
+            versions.invalid("Invalid review transition")
+        with acquire_file_lock(self.config.anchor_lock_path):
+            self._reconcile_pending_anchor_under_lock()
+            with write_tx(self.config.db_path) as conn:
+                self.require_enabled(conn)
+                scope = dict(user_id=session.user_id, action=action, target_id=submission_id)
+                idem, digest, replay = self._check_idempotency(
+                    conn, **scope, idempotency_key=key, request_body=body)
+                if replay is not None:
+                    return replay[1]
+                row = conn.execute("SELECT * FROM submissions WHERE id=?", (submission_id,)).fetchone()
+                if not row:
+                    raise WorkbenchError(404, "NOT_FOUND", "Submission not found")
+                if action == "withdraw":
+                    if session.user_id != row["author_id"]:
+                        raise WorkbenchError(403, "FORBIDDEN", "Only the author may withdraw")
+                else:
+                    enforce_no_self_review(session, row["author_id"], json.loads(row["participant_user_ids_json"]))
+                if row["status"] != "submitted" or row["version"] != body["expectedVersion"]:
+                    versions.conflict()
+                lock = conn.execute("SELECT reviewer_id FROM submission_reviewers WHERE submission_id=?",
+                                    (submission_id,)).fetchone()
+                if action == "release-review":
+                    if not lock or lock[0] != session.user_id:
+                        raise WorkbenchError(403, "FORBIDDEN", "Only the assigned reviewer may release")
+                    conn.execute("DELETE FROM submission_reviewers WHERE submission_id=?", (submission_id,))
+                elif lock:
+                    versions.conflict("REVIEW_BUSY")
+                elif action == "open-review":
+                    conn.execute("INSERT INTO submission_reviewers VALUES (?,?)", (submission_id, session.user_id))
+                else:
+                    assert_transition_allowed("submitted", "draft")
+                    conn.execute("""UPDATE submissions SET status='draft',
+                        frozen_rules_digests_json=NULL, frozen_base_raw_sha256=NULL, frozen_target_car_sha256=NULL,
+                        frozen_updated_at=NULL, frozen_candidate_raw_json=NULL, frozen_candidate_raw_sha256=NULL,
+                        frozen_candidate_json_sha256=NULL, frozen_images_manifest_json=NULL,
+                        frozen_images_manifest_sha256=NULL, frozen_evidence_bindings_json=NULL,
+                        frozen_evidence_bindings_sha256=NULL, frozen_diff_json=NULL, frozen_diff_sha256=NULL,
+                        frozen_structural_diffs_sha256=NULL, risk_class=NULL, risk_reasons_json=NULL,
+                        eligible_03c_scopes_json=NULL, validation_errors_json=NULL, validation_warnings_json=NULL
+                        WHERE id=?""", (submission_id,))
+                conn.execute("UPDATE submissions SET version=version+1, updated_at=? WHERE id=?",
+                             (_utc_now(), submission_id))
+                evt, count = append_review_event_in_tx(
+                    conn, anchor_path=self.config.anchor_path, hmac_secret=self._hmac_secret,
+                    submission_id=submission_id, actor_id=session.user_id, actor_role=session.role,
+                    action=action, from_status="submitted", to_status="draft" if action=="withdraw" else "submitted",
+                    base_commit=row["base_commit"], reason="", submission_version=row["version"]+1,
+                    candidate_json_sha256=row["frozen_candidate_json_sha256"])
+                result = self._build_submission_detail(conn, submission_id)
+                self._save_idempotency(conn, **scope, idempotency_key=idem, request_hash=digest,
+                                       status_code=200, response=result)
+            self._sync_anchor_under_lock(evt["seq"], count, evt["eventHash"])
+        return result
+
     def review_submission(
         self,
         session: AuthenticatedSession,
@@ -1805,6 +2122,12 @@ class WorkbenchService:
                     if cur_status != "submitted":
                         raise WorkbenchError(409, "INVALID_STATE", f"Review requires status 'submitted', got '{cur_status}'")
 
+                assigned = conn.execute("SELECT reviewer_id FROM submission_reviewers WHERE submission_id=?",
+                                        (submission_id,)).fetchone()
+                if assigned:
+                    if assigned[0] != session.user_id:
+                        versions.conflict("REVIEW_BUSY")
+                    conn.execute("DELETE FROM submission_reviewers WHERE submission_id=?", (submission_id,))
                 if expected_candidate_sha256 is not None and expected_candidate_sha256 != str(row["frozen_candidate_json_sha256"]):
                     raise WorkbenchError(
                         409,
@@ -1832,6 +2155,8 @@ class WorkbenchService:
                             "validation_failed": "validation_failed",
                         }
                         next_status = risk_to_status[eval_res.risk_class]
+                        if next_status == "human_approved_low_risk_ready" and versions.version_bound(conn, row):
+                            next_status = "human_approved_blocked_v1_paused"
                         assert_transition_allowed(cur_status, next_status)
                         now = _utc_now()
                         new_version = expected_version + 1
@@ -2268,6 +2593,8 @@ class WorkbenchService:
                             )
                         cur_status = str(row["status"])
 
+                        if versions.version_bound(conn, row):
+                            raise WorkbenchError(409, "VERSION_EXPORT_BLOCKED", "Cannot export a version as an entire car")
                         if cur_status in BLOCKED_APPROVED_STATUSES:
                             evt, total_events = append_review_event_in_tx(
                                 conn,
@@ -2476,6 +2803,9 @@ class WorkbenchService:
         if session.role != "admin":
             clauses.append("author_id = ?")
             params.append(session.user_id)
+        # Include draft-only cars in the picker before pagination, under the same role scope.
+        new_where = " AND ".join([*clauses, "kind = 'new_car'"])
+        new_params = params.copy()
         if status:
             clauses.append("status = ?")
             params.append(status)
@@ -2494,7 +2824,19 @@ class WorkbenchService:
                 [*params, page_size, (page - 1) * page_size],
             ).fetchall()
             items = [self._submission_summary_dict(r) for r in rows]
-        return {"items": items, "total": total, "page": page, "pageSize": page_size}
+            new_cars = {}
+            for entry in conn.execute(
+                f"SELECT target_car_id, payload_json FROM submissions WHERE {new_where} ORDER BY updated_at DESC, id DESC",
+                new_params,
+            ):
+                draft = json.loads(entry["payload_json"])
+                keys = ("brand", "model", "bodyType", "energyType", "code")
+                if all(isinstance(draft.get(k), str) for k in keys):
+                    cid = entry["target_car_id"]
+                    new_cars.setdefault(cid, {**{k: draft[k] for k in keys}, "id": cid,
+                                               "verificationStatus": "unverified", "keywords": []})
+        return {"items": items, "total": total, "page": page, "pageSize": page_size,
+                "newCars": list(new_cars.values())}
 
     def get_submission(self, session: AuthenticatedSession, submission_id: str) -> dict[str, Any]:
         with read_conn(self.config.db_path) as conn:
@@ -2906,6 +3248,12 @@ class WorkbenchService:
         row = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
         assert row is not None
         summary = self._submission_summary_dict(row)
+        assigned = conn.execute("SELECT reviewer_id FROM submission_reviewers WHERE submission_id=?",
+                                (submission_id,)).fetchone()
+        summary["assignedReviewerId"] = assigned[0] if assigned else None
+        binding = conn.execute("SELECT * FROM submission_versions WHERE submission_id=?", (submission_id,)).fetchone()
+        if binding:
+            summary.update(versionId=binding["version_id"], mappingRevision=binding["mapping_revision"])
         evidence_rows = conn.execute(
             "SELECT * FROM evidence_assets WHERE submission_id = ? AND deleted = 0 ORDER BY created_at ASC",
             (submission_id,),

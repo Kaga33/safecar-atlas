@@ -15,12 +15,13 @@ const SENSITIVE_PARAMS = new Set([
 const IP_LITERAL_RE = /^(\d{1,3}\.){3}\d{1,3}$|^\[.*\]$/;
 
 export function createBlankNewCarDraft(): CarDraftModel {
-  // P1-7: NEVER pre-fill hardcoded ID, groundless airbag count (like 6), or groundless false booleans.
+  // Allocate once per new draft. Renaming or reopening must never regenerate identifiers.
+  const key = crypto.randomUUID().replaceAll('-', '');
   return {
-    id: '',
+    id: 'car-' + key,
     brand: '',
     model: '',
-    code: '',
+    code: 'SC-' + key.slice(0, 12).toUpperCase(),
     imageUrl: null,
     energyType: 'ev',
     bodyType: 'sedan',
@@ -87,11 +88,11 @@ export function materializeDraftToCarModel(draft: CarDraftModel): {
 } {
   const missing: string[] = [];
   if (!/^[a-z0-9][a-z0-9-]{1,80}$/.test(draft.id.trim())) {
-    missing.push('请填写唯一的车型编号（仅支持英文小写字母、数字和短横线，如 byd-seal-2025）');
+    missing.push('车型标识异常，请保留填写内容并联系管理员');
   }
   if (!draft.brand.trim()) missing.push('请填写品牌名称（不可留空）');
   if (!draft.model.trim()) missing.push('请填写车型名称（不可留空）');
-  if (!draft.code.trim()) missing.push('请填写车型代号（不可留空）');
+  if (!draft.code.trim()) missing.push('车型代号缺失，请联系管理员');
 
   const ab = draft.hardware.airbags;
   if (ab.baseCount === null) missing.push('请根据实证填写最低配气囊数量（不可留空）');
@@ -209,11 +210,11 @@ export function validateReferenceUrlHint(rawUrl: string): string | null {
 
 export function validateCarDraftHints(car: CarDraftModel, kind: 'edit_car' | 'new_car'): string[] {
   const hints: string[] = [];
-  if (!/^[a-z0-9][a-z0-9-]{1,80}$/.test(car.id.trim())) {
-    hints.push('车型编号须为唯一的英文小写短横线格式（如 byd-seal-2025，2~81 位）');
+  if (!/^[a-z0-9][a-z0-9-]{1,80}$/.test(car.id.trim()) || !car.code.trim()) {
+    hints.push('车型标识异常，请保留填写内容并联系管理员');
   }
-  if (!car.brand.trim() || !car.model.trim() || !car.code.trim()) {
-    hints.push('品牌、车型名称与车型代号均不能为空');
+  if (!car.brand.trim() || !car.model.trim()) {
+    hints.push('请填写品牌和车型名称');
   }
   if (car.price.msrpMin < 0 || car.price.msrpMax < 0) {
     hints.push('指导价不能为负数');

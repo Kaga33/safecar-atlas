@@ -13,7 +13,7 @@ const paths: Record<TestAgency, [string, RegExp]> = {
   'C-NCAP': ['www.c-ncap.org.cn', /^\/evaluation\/([A-Za-z0-9]+)\/?$/],
 };
 
-export function officialReport({ agency, reportUrl }: CrashTestRecord) {
+export function officialReport({ agency, reportUrl }: Pick<CrashTestRecord, 'agency' | 'reportUrl'>) {
   if (!Object.hasOwn(paths, agency) || typeof reportUrl !== 'string' || !reportUrl || /[\x00-\x20\x7f?#\\]/.test(reportUrl)) return null;
   const parts = /^https:\/\/([^/]+)(\/.*)$/i.exec(reportUrl);
   const [host, pattern] = paths[agency];

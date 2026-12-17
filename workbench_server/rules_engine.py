@@ -29,6 +29,8 @@ from .evidence import (
     validate_external_reference_url,
 )
 
+VERSION_RULE = "scripts/version_catalog.py"
+VERSIONS = "src/data/versions.json"
 TRUSTED_RULE_FILES = (
     "scripts/catalog_guard.py",
     "scripts/validate_cars.py",
@@ -320,6 +322,15 @@ def validate_candidate_data_contract(car: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _lock_reports(car: dict, base: dict | None) -> None:
+    expected = base["crashTests"] if base is not None else []
+    actual = car.get("crashTests")
+    _reject_nonfinite_numbers(actual)
+    normalized = _preserve_base_numeric_repr(actual, expected)
+    if json.dumps(normalized, sort_keys=True, allow_nan=False) != json.dumps(expected, sort_keys=True, allow_nan=False):
+        raise WorkbenchError(400, "LOCKED_FIELD", "crashTests is read-only", {"field": "crashTests"})
+
+
 def _lock_profile(car: dict, base: dict | None) -> None:
     # Only the pinned guard may establish the base structure. Comparing JSON
     # bytes also distinguishes absent/null, integers/floats and true/1.
@@ -380,6 +391,7 @@ def validate_car_payload_strict(
 
     _check_allowed_keys(car.get("groupAdvice"), ALLOWED_GROUP_ADVICE_KEYS, "car.groupAdvice")
 
+    _lock_reports(car, base_car if kind == "edit_car" else None)
     crash_tests = car.get("crashTests")
     if not isinstance(crash_tests, list):
         raise WorkbenchError(400, "VALIDATION_ERROR", "car.crashTests must be an array")
@@ -533,6 +545,7 @@ class TrustedRulesEngine:
         check_no_links_in_path(trusted_rules_cache_dir, allow_missing_leaf=True)
         self.repo_root = repo_root.resolve()
         self.base_commit = base_commit
+        self._legacy_version_absence: set[str] = set()
         self.trusted_rules_cache_dir = trusted_rules_cache_dir.resolve()
 
         # 1) Read exact rule bytes from trusted Git baseCommit tree (NEVER mutable working tree).
@@ -549,13 +562,17 @@ class TrustedRulesEngine:
 
     def _read_rules_from_git_commit(self, rev: str) -> dict[str, bytes]:
         result: dict[str, bytes] = {}
-        for rel in TRUSTED_RULE_FILES:
+        for rel in (*TRUSTED_RULE_FILES, VERSION_RULE):
             raw_tree = _git_in_repo(self.repo_root, "ls-tree", "-z", rev, "--", rel)
             rows = [r for r in raw_tree.split(b"\0") if r]
+            if rel == VERSION_RULE and not rows and b'VERSIONS = "src/data/versions.json"' not in result["scripts/catalog_guard.py"]:
+                continue  # Older trusted guards predate version files.
             if len(rows) != 1:
                 raise WorkbenchError(500, "UNTRUSTED_RULE_FILE", f"Missing trusted rule in {rev[:12]}: {rel}")
             info, name = rows[0].split(b"\t", 1)
             mode, kind, oid = info.split()
+            if rel == VERSION_RULE and mode != b"100644":
+                raise WorkbenchError(500, "UNTRUSTED_RULE_FILE", "Invalid version rule mode")
             if mode not in (b"100644", b"100755") or kind != b"blob" or name.decode("utf-8") != rel:
                 raise WorkbenchError(500, "UNTRUSTED_RULE_FILE", f"Invalid Git rule blob in {rev[:12]}: {rel}")
             result[rel] = _git_in_repo(self.repo_root, "cat-file", "blob", oid.decode("ascii"))
@@ -622,21 +639,27 @@ class TrustedRulesEngine:
         guard_path = self._materialized_paths["scripts/catalog_guard.py"]
         _check_regular_file(guard_path)
         mod_name = f"_safecar_verified_catalog_guard_{self.pinned_rules_digests['scripts/catalog_guard.py'][:16]}"
+        if VERSION_RULE in self.pinned_rules_digests:
+            mod_name += "_" + self.pinned_rules_digests[VERSION_RULE][:16]
         if mod_name in sys.modules:
             return sys.modules[mod_name]
         spec = importlib.util.spec_from_file_location(mod_name, str(guard_path))
         if spec is None or spec.loader is None:
             raise WorkbenchError(500, "RULE_ENGINE_LOAD_FAILED", "Unable to load verified catalog_guard.py")
         module = importlib.util.module_from_spec(spec)
-        sys.modules[mod_name] = module
         spec.loader.exec_module(module)
+        if hasattr(module, "version_rules"):
+            if VERSION_RULE not in self._materialized_paths:
+                raise WorkbenchError(500, "UNTRUSTED_RULE_FILE", "Missing version rules")
+            module.version_rules()  # Cache alongside this guard before a temporary materialization expires.
+        sys.modules[mod_name] = module
         return module
 
     def current_head_commit(self) -> str:
         return _git_in_repo(self.repo_root, "rev-parse", "--verify", "HEAD^{commit}").decode("ascii").strip()
 
     def read_git_files_and_modes(self, rev: str) -> tuple[dict[str, bytes], dict[str, str]]:
-        paths = (self._guard.CATALOG, self._guard.IMAGES)
+        paths = (self._guard.CATALOG, self._guard.IMAGES, VERSIONS)
         entries: dict[str, tuple[str, bytes]] = {}
         raw_tree = _git_in_repo(self.repo_root, "ls-tree", "-rz", rev, "--", *paths)
         for row in raw_tree.split(b"\0"):
@@ -648,7 +671,19 @@ class TrustedRulesEngine:
                 raise WorkbenchError(500, "BASE_TREE_INVALID", f"Non-regular Git entry in base tree: {name!r}")
             decoded = name.decode("utf-8")
             self._guard.check_path(decoded)
+            if decoded.startswith(VERSIONS + "/") or (decoded == VERSIONS and
+                    (mode != b"100644" or getattr(self._guard, "VERSIONS", None) != VERSIONS)):
+                raise WorkbenchError(500, "BASE_TREE_INVALID", "Unsupported version catalog or mode")
             entries[decoded] = (mode.decode("ascii"), oid)
+
+        # The repository may differ from the server's current working directory.
+        if VERSIONS not in entries and rev not in self._legacy_version_absence:
+            if (_git_in_repo(self.repo_root, "rev-parse", "--is-shallow-repository").strip() != b"false"
+                    or _git_in_repo(self.repo_root, "log", "-1", "--full-history", "--format=%H",
+                                    rev, "--", VERSIONS).strip()):
+                raise WorkbenchError(409, "BASE_RECHECK_FAILED", "Cannot establish legacy version absence")
+            if re.fullmatch(r"[a-f0-9]{40}", rev):
+                self._legacy_version_absence.add(rev)
 
         batch_in = b"".join(oid + b"\n" for _, oid in entries.values())
         stream = BytesIO(_git_in_repo(self.repo_root, "cat-file", "--batch", stdin=batch_in))
@@ -753,6 +788,7 @@ class TrustedRulesEngine:
         cars_list: list[dict[str, Any]] = catalog_obj["cars"]
         base_car_entry = base_snap["cars"].get(target_car_id)
         _lock_profile(car_payload, base_car_entry["record"] if base_car_entry else None)
+        _lock_reports(car_payload, base_car_entry["record"] if base_car_entry else None)
         base_car_sha256 = base_car_entry["sha256"] if base_car_entry else None
 
         if kind == "edit_car":

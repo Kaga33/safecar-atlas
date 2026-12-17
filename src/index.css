@@ -119,6 +119,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 工作台的触控尺寸也适用于已有的草稿编辑和审核队列。 */
+.workbench :is(button, select, input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, summary) {
+  min-height: 44px;
+}
+
+@media (width < 48rem) {
+  .workbench :is(input, select, textarea) {
+    font-size: 16px;
+    max-width: 100%;
+  }
+}
+
 /* 冷灰精密工程方格底纹（用于无图降级车身轮廓框与白底实车图正片叠底融合底色） */
 .engineering-grid-bg {
   background-color: #EDF0F4;

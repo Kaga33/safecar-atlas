@@ -191,6 +191,9 @@ export interface SubmissionSummary {
 }
 
 export interface SubmissionDetail extends SubmissionSummary {
+  versionId?: string;
+  mappingRevision?: number;
+  assignedReviewerId?: string | null;
   carPayload: CarModel;
   baseCatalogJsonSha256: string;
   baseCarSha256: string | null;

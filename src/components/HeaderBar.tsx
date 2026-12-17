@@ -67,7 +67,8 @@ export function HeaderBar({
           </span>
         </a>
 
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 relative" ref={popoverRef}>
+        <div className={'flex items-center gap-1.5 sm:gap-2.5 shrink-0 relative ' +
+          (onOpenWorkbench ? 'max-[390px]:[&>button>svg]:hidden max-[390px]:[&>a>svg]:hidden max-[390px]:[&>button]:px-1.5 max-[390px]:[&>button]:min-w-11 max-[390px]:[&>button]:justify-center max-[390px]:[&>a]:px-1.5' : '')} ref={popoverRef}>
           <span className="hidden lg:inline font-mono-num text-xs text-[var(--text-muted)] mr-1">
             已核验 <strong className="text-[var(--text-primary)]">{verifiedCount}</strong> 台 · 底表共{' '}
             {totalCount} 台 · 更新 {updatedAt}

@@ -1,0 +1,53 @@
+import { build } from 'vite';
+import { describe, expect, it } from 'vitest';
+
+// Inspect the emitted lazy chunks as well as the main entry. A hidden button
+// alone cannot tell us whether the local editor shipped in a public build.
+async function buildApp(flag: string | undefined) {
+  const result = await build({
+    configFile: false,
+    envFile: false,
+    publicDir: false,
+    logLevel: 'silent',
+    esbuild: { jsx: 'automatic' },
+    define: {
+      'import.meta.env.VITE_WORKBENCH_ENABLED': JSON.stringify(flag) ?? 'undefined',
+      'import.meta.env.VITE_WORKBENCH_API_BASE': JSON.stringify('http://127.0.0.1:18471'),
+    },
+    build: {
+      write: false,
+      minify: false,
+      rollupOptions: { input: 'src/App.tsx', preserveEntrySignatures: 'strict' },
+    },
+  });
+  const modules = new Set<string>();
+  const code: string[] = [];
+  for (const bundle of Array.isArray(result) ? result : [result]) {
+    if (!('output' in bundle)) throw new Error('Expected a one-shot build');
+    for (const item of bundle.output) {
+      if (item.type !== 'chunk') continue;
+      code.push(item.code);
+      for (const id of item.moduleIds) modules.add(id.replaceAll('\\', '/').split('/src/').pop()!);
+    }
+  }
+  return { modules, js: code.join('\n') };
+}
+
+describe('公开目录与本机工作台的构建隔离', () => {
+  it.each([undefined, 'false', '1'])('开关为 %s 时只包含公开查询功能', async flag => {
+    const { modules, js } = await buildApp(flag);
+    expect(modules.has('components/VersionBrowser.tsx')).toBe(true);
+    expect(modules.has('workbench/WorkbenchApp.tsx')).toBe(false);
+    expect(modules.has('workbench/api.ts')).toBe(false);
+    expect(js).not.toMatch(/\/api\/workbench\/|127\.0\.0\.1:18471|wb-local-token-input/);
+  }, 15000);
+
+  it('明确启用时保留工作台、接口和版本查询', async () => {
+    const { modules, js } = await buildApp('true');
+    expect(modules.has('components/VersionBrowser.tsx')).toBe(true);
+    expect(modules.has('workbench/WorkbenchApp.tsx')).toBe(true);
+    expect(modules.has('workbench/api.ts')).toBe(true);
+    expect(js).toContain('127.0.0.1:18471');
+    expect(js).toContain('wb-local-token-input');
+  }, 15000);
+});

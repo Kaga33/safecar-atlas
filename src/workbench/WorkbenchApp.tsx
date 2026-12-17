@@ -1,5 +1,9 @@
+import { DownloadVersion } from './components/VersionExchange';
+import { VersionPanel } from './components/VersionPanel';
+import { ReportPanel, versionLabel } from './components/ReportPanel';
+import { CarPicker } from './components/CarPicker';
+import { carTitle, type DirectoryCar } from './carDirectory';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CarModel } from '../types/car';
 import {
   createSubmission,
   deleteEvidence,
@@ -16,7 +20,9 @@ import {
   loginLocal,
   loginWithLocalToken,
   logoutSession,
+  rebindVersion,
   reviewSubmission,
+  reviewTransition,
   submitDraft,
   toggleKillSwitch,
   updateDraft,
@@ -79,11 +85,19 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const [health, setHealth] = useState<WorkbenchHealth | null>(null);
   const [healthError, setHealthError] = useState(false);
   const [session, setSession] = useState<WorkbenchSessionState | null>(null);
-  const [catalogCars, setCatalogCars] = useState<CarModel[]>([]);
+  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof fetchBaseCatalog>> | null>(null);
+  const catalogCars = catalog?.cars ?? [];
+  const [scope, setScope] = useState({ versionId: '', mappingRevision: 0 });
 
   // P2-5: Queue filters & pagination state
   const [queue, setQueue] = useState<SubmissionSummary[]>([]);
   const [queueTotal, setQueueTotal] = useState(0);
+  const [proposedCars, setProposedCars] = useState<DirectoryCar[]>([]);
+  function applyQueue(q: Awaited<ReturnType<typeof listSubmissions>>) {
+    setQueue(q.items);
+    setQueueTotal(q.total);
+    setProposedCars(q.newCars ?? []);
+  }
   const [queuePage, setQueuePage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('');
   const [riskFilter, setRiskFilter] = useState('');
@@ -95,6 +109,12 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   // Editor working state + P2-4 dirty tracking
   const [editorMode, setEditorMode] = useState<'existing_sub' | 'new_edit' | 'new_car'>('existing_sub');
   const [draftCar, setDraftCar] = useState<CarDraftModel | null>(null);
+  const versionOptions = draftCar && catalog?.versionsByCar?.[draftCar.id];
+  const hasVersions = !!versionOptions?.some(v => v.market === 'CN');
+  const boundVersion = selectedSubmission?.versionId && selectedSubmission.versionId !== selectedSubmission.targetCarId;
+  const activeVersion = selectedSubmission && catalog && selectedSubmission.baseCommit === catalog.baseCommit &&
+    selectedSubmission.mappingRevision === catalog.mappingRevisions?.[selectedSubmission.targetCarId]
+    ? versionOptions?.find(v => v.versionId === selectedSubmission.versionId && v.market === 'CN') : undefined;
   const [draftTitle, setDraftTitle] = useState('');
   const [draftNote, setDraftNote] = useState('');
   const [isDirty, setIsDirty] = useState(false);
@@ -220,7 +240,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
 
   const applySessionCleanup = useCallback(() => {
     setSession(null);
-    setCatalogCars([]);
+    setCatalog(null);
     setStatusFilter('');
     setRiskFilter('');
     setCarIdFilter('');
@@ -241,6 +261,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     const clean = resetStateOnSessionChange();
     setActiveTab(clean.activeTab);
     setQueue(clean.queue);
+    setProposedCars([]);
     setQueueTotal(clean.queueTotal);
     setQueuePage(1);
     setSelectedSubmission(clean.selectedSubmission);
@@ -344,9 +365,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         ) {
           return;
         }
-        setCatalogCars(cat.cars);
-        setQueue(q.items);
-        setQueueTotal(q.total);
+        setCatalog(cat);
+        applyQueue(q);
       } else {
         if (currentUserIdRef.current !== null) applySessionCleanup();
         const tokenAccs = s.localTokenAccounts ?? [];
@@ -576,12 +596,16 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const handleStartEditCar = (carId: string) => {
     const found = catalogCars.find((c) => c.id === carId);
     if (!found) return;
-    runWithUnsavedGuard(`新建既有车型草稿（${found.brand} ${found.model}）`, () => {
+    runWithUnsavedGuard(`新建既有车型草稿（${carTitle(found)}）`, () => {
       selectedSubmissionIdRef.current = null;
       setSelectedSubmission(null);
+      setActiveTab('workspace');
       setEditorMode('new_edit');
+      const options = catalog?.versionsByCar?.[carId] ?? [];
+      setScope({ versionId: options.length === 1 ? options[0].versionId : '',
+        mappingRevision: catalog?.mappingRevisions?.[carId] ?? 0 });
       replaceDraftCar(structuredClone(found));
-      setDraftTitle(`修订 ${found.brand} ${found.model} 资料`);
+      setDraftTitle(`修订 ${carTitle(found)} 资料`);
       setDraftNote('');
       setIsDirty(true);
       setPendingSwitchAction(null);
@@ -600,6 +624,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     runWithUnsavedGuard('新增待核验车型提案', () => {
       selectedSubmissionIdRef.current = null;
       setSelectedSubmission(null);
+      setActiveTab('workspace');
       setEditorMode('new_car');
       replaceDraftCar(createBlankNewCarDraft());
       setDraftTitle('新增待核验车型提案');
@@ -625,6 +650,10 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       return;
     }
     const isExisting = editorMode === 'existing_sub' && selectedSubmission !== null;
+    if (!isExisting && editorMode === 'new_edit' && hasVersions && !scope.versionId) {
+      setBannerError({ message: '请先选择本次修订适用的版本。' });
+      return;
+    }
     const targetSubId = isExisting ? selectedSubmission.id : null;
     const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
     setBannerError(null);
@@ -651,13 +680,14 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
           {
             kind: editorMode === 'new_car' ? 'new_car' : 'edit_car',
             targetCarId: materialized.id,
+            ...(editorMode === 'new_edit' && scope.versionId ? scope : {}),
             title: draftTitle,
             summaryNote: draftNote,
             carPayload: materialized,
           },
           ctx.signal,
         );
-        infoMsg = `草稿已创建（${savedDetail.id}）`;
+        infoMsg = `已创建草稿 · ${carTitle(savedDetail.carPayload)}`;
       }
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: isExisting })) {
         return;
@@ -673,8 +703,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
 
       const q = await fetchQueueWithFilters(queuePage, ctx.signal);
       if (!isTrackedRequestValid(ctx)) return;
-      setQueue(q.items);
-      setQueueTotal(q.total);
+      applyQueue(q);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: isExisting })) return;
@@ -684,7 +713,29 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     }
   };
 
-  const handleSubmitDraft = async () => {
+  const handleRebind = async (versionId: string) => {
+    if (!selectedSubmission || !session?.csrfToken || !catalog || !versionId || isDirty || busy) return;
+    const { id, version, targetCarId } = selectedSubmission;
+    if (!window.confirm('已核对草稿内容和来源确实适用于所选版本？重新绑定会清除旧审核快照，需要重新送审。')) return;
+    const ctx = beginTrackedRequest({ trackBusy: true, submissionId: id });
+    try {
+      const updated = await rebindVersion(session.csrfToken, {
+        submissionId: id, expectedVersion: version, baseCommit: catalog.baseCommit,
+        oldVersionId: selectedSubmission.versionId ?? targetCarId, oldRevision: selectedSubmission.mappingRevision ?? 0,
+        versionId, mappingRevision: catalog.mappingRevisions[targetCarId], confirmed: true,
+      }, ctx.signal);
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
+      setSelectedSubmission(updated);
+      setQueue(prev => prev.map(item => item.id === id ? updated : item));
+      setCheckedDiffGroups({});
+      setBannerError(null);
+      setBannerInfo('已重新绑定版本，草稿内容保留。请核对后重新送审。');
+    } catch (error) {
+      if (isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) setBannerError(formatApiErrorZh(error));
+    } finally { endTrackedRequest(ctx); }
+  };
+
+  const handleSubmitDraft = async (transition?: 'withdraw' | 'open-review' | 'release-review') => {
     if (!session?.csrfToken || !selectedSubmission) return;
     if (isDirty) {
       setBannerError({ message: '存在未保存草稿改动，请先保存草稿后再提交人工审核' });
@@ -695,7 +746,9 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     setBannerError(null);
     setBannerInfo(null);
     try {
-      const submitted = await submitDraft(
+      const submitted = transition
+        ? await reviewTransition(session.csrfToken, targetSubId, transition, selectedSubmission.version, ctx.signal)
+        : await submitDraft(
         session.csrfToken,
         targetSubId,
         selectedSubmission.version,
@@ -709,14 +762,16 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       setCheckedDiffGroups({});
       setEditorInstanceKey((k) => k + 1);
       setBannerInfo(
+        transition === 'withdraw' ? '已撤回，修改后请重新送审' :
+        transition === 'open-review' ? '已开始审核，作者暂时不能撤回' :
+        transition === 'release-review' ? '已释放审核，作者可撤回' :
         submitted.status === 'submitted'
           ? '已提交人工审核，并由系统完成规则校验与修改对照'
           : '提交未通过资料校验，请根据下方提示修正后重新提交',
       );
       const q = await fetchQueueWithFilters(queuePage, ctx.signal);
       if (!isTrackedRequestValid(ctx)) return;
-      setQueue(q.items);
-      setQueueTotal(q.total);
+      applyQueue(q);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
@@ -820,8 +875,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       setEditorInstanceKey((k) => k + 1);
       const q = await fetchQueueWithFilters(queuePage, ctx.signal);
       if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
-      setQueue(q.items);
-      setQueueTotal(q.total);
+      applyQueue(q);
       setBannerInfo(`审核操作已完成，当前状态：${PLAIN_STATUS_LABELS[updated.status]}`);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -852,8 +906,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       setSelectedSubmission(res.submission);
       const q = await fetchQueueWithFilters(queuePage, ctx.signal);
       if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
-      setQueue(q.items);
-      setQueueTotal(q.total);
+      applyQueue(q);
       setBannerInfo(`已导出候选包：${res.exportBundleName}`);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -1079,7 +1132,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         selectedSubmission.participantUserIds.includes(currentUser.userId)));
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="workbench min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <SessionBar
         health={health}
         session={session}
@@ -1254,7 +1307,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
           )
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-3">
+            <div className="space-y-3 rounded-[4px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -1282,32 +1335,22 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="选择既有车型发起编辑"
-                  defaultValue=""
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      handleStartEditCar(e.target.value);
-                      e.target.value = '';
-                    }
-                  }}
-                  className="min-h-[36px] px-2.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs"
-                >
-                  <option value="">+ 选择既有车型新建草稿…</option>
-                  {catalogCars.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      [{c.verificationStatus === 'community-verified' ? '已核验·高风险' : '待核验'}] {c.brand}{' '}
-                      {c.model} ({c.id})
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-2 items-start gap-2 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-4 [&>details]:col-span-full [&>details]:border-t [&>details]:border-[var(--border-subtle)] lg:[&>details]:col-span-1 lg:[&>details[open]]:col-span-full">
+                <CarPicker cars={catalogCars} onPick={handleStartEditCar} />
+                {catalog?.versionMappings && session?.csrfToken && (
+                  <VersionPanel key={sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
+                    catalog={catalog} admin={currentUser.role === 'admin'} csrf={session.csrfToken} update={setCatalog} />
+                )}
+                {catalog?.versionsByCar && session?.csrfToken && (
+                  <ReportPanel key={sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
+                    catalog={catalog} admin={currentUser.role === 'admin'} csrf={session.csrfToken} />
+                )}
                 <button
                   type="button"
                   onClick={handleStartNewCar}
-                  className="min-h-[36px] px-3 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-xs font-medium cursor-pointer"
+                  className="order-first h-full min-h-11 px-1 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[13px] font-semibold cursor-pointer"
                 >
-                  + 新增待核验车型提案
+                  <span className="text-balance">+ 新增待核验车型提案</span>
                 </button>
               </div>
             </div>
@@ -1322,6 +1365,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                 <div className="lg:col-span-4">
                   <ReviewQueue
+                    cars={[...catalogCars, ...proposedCars]}
                     items={queue}
                     total={queueTotal}
                     page={queuePage}
@@ -1360,7 +1404,60 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                         }
                       >
                         <div className={aiPanelExpanded ? 'xl:col-span-7' : ''}>
+                          {((editorMode === 'new_edit' && hasVersions) ||
+                            (editorMode === 'existing_sub' && boundVersion)) &&
+                            <p className="bg-white p-3 text-sm">原车资料仅供对照。单版本候选只取新增关键词和改动的价格数值，不沿用原车数据。</p>}
+                          {editorMode === 'new_edit' && hasVersions && (
+                            <label className="block p-3 text-sm bg-white">本次修订适用版本（仅供审核，暂停整车导出）
+                              <select className="mt-1 min-h-11 w-full border text-base" value={scope.versionId}
+                                disabled={busy} onChange={e => setScope({ ...scope, versionId: e.target.value })}>
+                                <option value="">请选择一个版本</option>
+                                {catalog?.versionsByCar[draftCar.id]?.map(v =>
+                                  <option key={v.versionId} value={v.versionId}>{versionLabel(v)}</option>)}
+                              </select>
+                            </label>
+                          )}
+                          {editorMode === 'existing_sub' && boundVersion && (
+                            <p className="break-all bg-white p-3 text-sm">适用版本 · {activeVersion ? versionLabel(activeVersion)
+                              : '映射已更新，请核对原申请'} · 暂停整车导出</p>
+                          )}
+                          {editorMode === 'existing_sub' && selectedSubmission && catalog && hasVersions &&
+                            selectedSubmission.baseCommit === catalog.baseCommit &&
+                            selectedSubmission.authorId === currentUser.userId &&
+                            (['draft', 'validation_failed', 'stale_conflict'].includes(selectedSubmission.status) ||
+                              (selectedSubmission.status === 'changes_requested' && !boundVersion && !selectedSubmission.mappingRevision)) &&
+                            (!activeVersion ||
+                              catalog.versionsByCar[draftCar.id].length > 1) && (
+                            <form key={selectedSubmission.id + selectedSubmission.version} className="min-w-0 bg-white p-3 text-sm"
+                              onSubmit={event => {
+                                event.preventDefault();
+                                void handleRebind(String(new FormData(event.currentTarget).get('target') ?? ''));
+                              }}>
+                              {!activeVersion && <p className="mb-2">原目标已变化，请先核对草稿和来源，选择适用版本后重新送审。</p>}
+                              <label>重新绑定草稿 · {carTitle(draftCar)}
+                                <select name="target" required defaultValue="" disabled={busy || isDirty}
+                                  className="block min-h-11 w-full min-w-0 border text-base">
+                                  <option value="">选择目标版本</option>
+                                  {catalog.versionsByCar[draftCar.id].map(v => <option key={v.versionId} value={v.versionId}
+                                    disabled={selectedSubmission.mappingRevision === catalog.mappingRevisions[draftCar.id] &&
+                                      selectedSubmission.versionId === v.versionId}>{versionLabel(v)}</option>)}
+                                </select>
+                              </label>
+                              <button type="submit" className="min-h-11 px-2 font-semibold text-[var(--accent)]"
+                                disabled={busy || isDirty}>确认重新绑定</button>
+                              {isDirty && <span>仅可重绑已保存的内容，请先保留未保存的输入。</span>}
+                            </form>
+                          )}
+                          {catalog && session?.csrfToken && currentUser.role === 'admin' && selectedSubmission?.versionId &&
+                            activeVersion && activeVersion.origin !== 'public' && !!selectedSubmission.mappingRevision &&
+                            selectedSubmission.status === 'human_approved_blocked_v1_paused' &&
+                            selectedSubmission.riskClass === 'low_risk_ready' ? (
+                            <DownloadVersion key={selectedSubmission.id} catalog={catalog} csrf={session.csrfToken} scope={{ carId: selectedSubmission.targetCarId,
+                              submissionId: selectedSubmission.id, versionId: selectedSubmission.versionId,
+                              mappingRevision: selectedSubmission.mappingRevision, baseCommit: selectedSubmission.baseCommit }} />
+                          ) : null}
                           <CarDraftEditor
+                            admin={currentUser.role === 'admin'}
                             key={editorInstanceKey}
                             kind={
                               editorMode === 'new_car'
@@ -1437,6 +1534,22 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
 
                       {selectedSubmission && (
                         <>
+                          {selectedSubmission.status === 'submitted' && (
+                            <div className="flex flex-wrap items-center gap-2 text-sm">
+                              {selectedSubmission.assignedReviewerId && <span>审核中，暂不可撤回</span>}
+                              {!selectedSubmission.assignedReviewerId && selectedSubmission.authorId === currentUser.userId &&
+                                <button disabled={busy} className="min-h-11 px-3 text-[var(--accent)]"
+                                  onClick={() => void handleSubmitDraft('withdraw')}>撤回修改</button>}
+                              {!selectedSubmission.assignedReviewerId && currentUser.role === 'admin' &&
+                                !selectedSubmission.participantUserIds.includes(currentUser.userId) &&
+                                selectedSubmission.authorId !== currentUser.userId &&
+                                <button disabled={busy} className="min-h-11 px-3 text-[var(--accent)]"
+                                  onClick={() => void handleSubmitDraft('open-review')}>开始审核</button>}
+                              {selectedSubmission.assignedReviewerId === currentUser.userId &&
+                                <button disabled={busy} className="min-h-11 px-3 text-[var(--accent)]"
+                                  onClick={() => void handleSubmitDraft('release-review')}>释放审核</button>}
+                            </div>
+                          )}
                           <StructuredDiffView
                             submission={selectedSubmission}
                             checkedGroups={checkedDiffGroups}

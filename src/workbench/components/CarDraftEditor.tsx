@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { carTitle } from '../carDirectory';
 import {
   BODY_LABELS,
   ENERGY_LABELS,
@@ -51,6 +52,7 @@ function formatTriStateBool(val: boolean | null | undefined): string {
 }
 
 interface CarDraftEditorProps {
+  admin?: boolean;
   kind: 'edit_car' | 'new_car';
   car: CarDraftModel;
   title: string;
@@ -69,6 +71,7 @@ interface CarDraftEditorProps {
 }
 
 export function CarDraftEditor({
+  admin = false,
   kind,
   car,
   title,
@@ -132,11 +135,11 @@ export function CarDraftEditor({
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
         <div>
-          <h2 className="text-sm font-bold text-[var(--text-primary)]">
-            {kind === 'new_car' ? '新增待核验车型提案' : `车型资料编辑：${car.brand} ${car.model}`}
+          <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
+            {kind === 'new_car' ? (car.model.trim() ? '新增车型 · ' + carTitle(car) : '新增待核验车型提案') : '车型资料编辑 · ' + carTitle(car)}
           </h2>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            车型编号：{car.id || '（待填写）'} · 当前核验状态：{formatVerificationStatus(car.verificationStatus)}（核验状态与署名由系统锁定）
+            {formatVerificationStatus(car.verificationStatus)} · 核验状态与署名由系统锁定
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -171,7 +174,7 @@ export function CarDraftEditor({
           data-testid="wb-dirty-draft-banner"
           className="p-2.5 rounded-[2px] bg-[#FFFBEB] border border-[#FCD34D] text-xs text-[#78350F] font-medium"
         >
-          当前表单存在未保存修改：请先点击右上角「{isNewDraft ? '创建并保存草稿' : '保存草稿更新'}」，保存后即可上传/移除证据图{isNewDraft ? '、导入 AI 候选包' : ''}或提交审核，避免未保存内容丢失或送审旧稿。
+          当前修改尚未保存。请先点击「{isNewDraft ? '创建并保存草稿' : '保存草稿更新'}」，再上传或移除证据图{isNewDraft ? '、导入 AI 候选包' : ''}或提交审核。
         </div>
       )}
       {!readOnly && isNewDraft && !isDirty && (
@@ -179,7 +182,7 @@ export function CarDraftEditor({
           data-testid="wb-save-first-hint"
           className="p-2.5 rounded-[2px] bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E3A8A] font-medium"
         >
-          操作提示：如需上传证据图片或导入 AI 候选包，请先点击右上角「创建并保存草稿」生成草稿单，保存后下方证据图上传区与 AI 候选面板将自动解锁。
+          点击「创建并保存草稿」后，可上传证据图片或导入 AI 候选包。
         </div>
       )}
 
@@ -193,7 +196,7 @@ export function CarDraftEditor({
       >
         {kind === 'new_car' ? (
           <strong>
-            首版管控提示：新增车型请填写唯一编号并依据官方或实拍资料如实录入安全配置（切勿盲目预填）；可在工作台提交并人工复核，首版暂缓自动导出发布。
+            请按官方或实拍资料填写安全配置，资料不清楚时请勿猜测。新增车型须人工复核，暂缓导出发布。
           </strong>
         ) : isVerifiedCar ? (
           <strong>
@@ -201,7 +204,7 @@ export function CarDraftEditor({
           </strong>
         ) : (
           <strong>
-            常规可导出范围：修改本待核验车型的价格区间与说明、搜索关键词、资料来源说明，或新增合规外链与证据图，经双人复核后可导出候选包；修改核心安全硬件、群内共识或碰撞报告将进入首版暂缓发布状态。
+            未绑定细分版本的待核验车型可修订价格、关键词、资料说明、合规外链和证据图，双人复核后可导出候选包。细分版本、核心安全硬件和群内共识暂缓导出。碰撞报告只读，请单独提交线索。
           </strong>
         )}
       </div>
@@ -232,35 +235,26 @@ export function CarDraftEditor({
         </label>
       </div>
 
-      {/* Identity section (P1-7: editable non-hardcoded ID for new_car; locked for edit_car) */}
       <div className="pt-3 border-t border-[var(--border-subtle)]">
-        <h3 className="text-xs font-bold text-[var(--text-primary)] mb-2">
-          1. 基础身份（既有车型不可改编号；新增车型请填英文小写短横线编号，如 byd-seal-2025）
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {kind === 'new_car' && (
-            <label className="block text-xs sm:col-span-3">
-              <span className="font-semibold text-[var(--text-primary)]">车型编号（英文小写短横线，必填）*</span>
-              <input
-                type="text"
-                data-testid="wb-new-car-id-input"
-                disabled={readOnly}
-                value={car.id}
-                onChange={(e) => onChangeCar({ ...car, id: e.target.value })}
-                placeholder="例如：byd-seal-2025（仅小写字母、数字和短横线）"
-                className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] font-mono-num text-sm disabled:bg-[var(--bg-subtle)]"
-              />
-            </label>
-          )}
+        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">1. 车型资料</h3>
+        {kind === 'new_car' && <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+          已有车系补充年款、动力或配置，请从「新增版本或纠错」进入。新车型由系统自动编号。
+        </p>}
+        {admin && <details className="break-all text-xs text-[var(--text-secondary)]">
+          <summary className="min-h-11 cursor-pointer py-3">技术详情</summary>
+          <p>车型编号　{car.id}</p><p>车型代号　{car.code}</p>
+        </details>}
+        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="block text-xs">
             <span className="text-[var(--text-secondary)]">品牌</span>
             <input
               type="text"
               data-testid="wb-car-brand-input"
+              placeholder="如 丰田"
               disabled={readOnly || kind === 'edit_car'}
               value={car.brand}
               onChange={(e) => onChangeCar({ ...car, brand: e.target.value })}
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]"
+              className="mt-1 w-full min-h-11 px-2.5 rounded-[2px] border border-[var(--border-default)] text-base disabled:bg-[var(--bg-subtle)]"
             />
           </label>
           <label className="block text-xs">
@@ -268,21 +262,11 @@ export function CarDraftEditor({
             <input
               type="text"
               data-testid="wb-car-model-input"
+              placeholder="如 凯美瑞（第九代）"
               disabled={readOnly || kind === 'edit_car'}
               value={car.model}
               onChange={(e) => onChangeCar({ ...car, model: e.target.value })}
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]"
-            />
-          </label>
-          <label className="block text-xs">
-            <span className="text-[var(--text-secondary)]">代号</span>
-            <input
-              type="text"
-              data-testid="wb-car-code-input"
-              disabled={readOnly || kind === 'edit_car'}
-              value={car.code}
-              onChange={(e) => onChangeCar({ ...car, code: e.target.value })}
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] font-mono-num text-sm disabled:bg-[var(--bg-subtle)]"
+              className="mt-1 w-full min-h-11 px-2.5 rounded-[2px] border border-[var(--border-default)] text-base disabled:bg-[var(--bg-subtle)]"
             />
           </label>
           <label className="block text-xs">
@@ -329,9 +313,8 @@ export function CarDraftEditor({
 
       {/* Price & non-safety fields */}
       <div className="pt-3 border-t border-[var(--border-subtle)]">
-        <h3 className="text-xs font-bold text-[var(--text-primary)] mb-2">
-          2. 价格、搜索关键词与资料说明（待核验车常规可改字段）
-        </h3>
+        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">2. 价格、搜索关键词与资料说明</h3>
+        <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">待核验车常规可改字段</p>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <label className="block text-xs">
             <span className="text-[var(--text-secondary)]">指导价下限（万元）</span>
@@ -413,9 +396,8 @@ export function CarDraftEditor({
 
       {/* P1-7: Safety hardware section with explicit nullable/unfilled inputs for new cars */}
       <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
-        <h3 className="text-xs font-bold text-[var(--text-primary)]">
-          3. 主被动安全硬件（修改此区字段后，首版仅可人工复核并暂缓自动发布；未知项请保持留空）
-        </h3>
+        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">3. 主被动安全硬件</h3>
+        <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">修改此区字段后，首版仅可人工复核并暂缓自动发布；未知项请保持留空</p>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <label className="block text-xs">
             <span className="text-[var(--text-secondary)]">最低配气囊数</span>
@@ -657,9 +639,8 @@ export function CarDraftEditor({
 
       {/* P1-R2-02: Required groupAdvice controls (no fabricated defaults) */}
       <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
-        <h3 className="text-xs font-bold text-[var(--text-primary)]">
-          4. 群内共识与起买建议（必填项；请据实填写，修改既有车该区将暂缓自动发布）
-        </h3>
+        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">4. 群内共识与起买建议</h3>
+        <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">必填项；请据实填写，修改既有车该区将暂缓自动发布</p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="block text-xs">
             <span className="font-semibold text-[var(--text-primary)]">
@@ -704,9 +685,8 @@ export function CarDraftEditor({
 
       {/* Reference links */}
       <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
-        <h3 className="text-xs font-bold text-[var(--text-primary)]">
-          5. 外链溯源资料（仅支持已备案的官方与权威测评网站链接，禁止删除既有来源）
-        </h3>
+        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">5. 外链溯源资料</h3>
+        <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">仅支持已备案的官方与权威测评网站链接，禁止删除既有来源</p>
         {car.referenceLinks.length > 0 ? (
           <ul className="space-y-1.5">
             {car.referenceLinks.map((lk, idx) => (

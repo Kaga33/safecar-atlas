@@ -1,4 +1,6 @@
 import { computeQueuePagination } from '../stateHelpers';
+import { carTitle, type DirectoryCar } from '../carDirectory';
+import { CarPicker } from './CarPicker';
 import {
   BLOCKED_STATUS_SET,
   type SubmissionSummary,
@@ -8,6 +10,7 @@ import {
 import { PLAIN_STATUS_LABELS, RISK_CLASS_SHORT_LABELS, formatActorLabel } from '../zhLabels';
 
 interface ReviewQueueProps {
+  cars?: readonly DirectoryCar[];
   items: SubmissionSummary[];
   total: number;
   page: number;
@@ -63,6 +66,7 @@ function statusTone(status: WorkbenchStatus): string {
 }
 
 export function ReviewQueue({
+  cars = [],
   items,
   total,
   page,
@@ -80,6 +84,7 @@ export function ReviewQueue({
   onRefresh,
 }: ReviewQueueProps) {
   const { totalPages, currentPage, hasPrev, hasNext } = computeQueuePagination(total, page, pageSize);
+  const names = new Map(cars.map(car => [car.id, carTitle(car)]));
 
   return (
     <aside
@@ -129,15 +134,12 @@ export function ReviewQueue({
           ))}
         </select>
 
-        <input
-          type="text"
-          aria-label="按车型 ID 筛选提交"
-          data-testid="wb-queue-carid-filter"
-          value={carIdFilter}
-          onChange={(e) => onCarIdFilterChange(e.target.value)}
-          placeholder="按车型编号筛选（如 byd-seal-2025）"
-          className="w-full min-h-[36px] px-2.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] font-mono-num text-xs text-[var(--text-primary)]"
-        />
+        <div data-testid="wb-queue-carid-filter" className="grid grid-cols-[1fr_auto] gap-1">
+          <CarPicker cars={cars} label={carIdFilter ? names.get(carIdFilter) ?? '切换车型' : '按车型筛选'}
+            onPick={onCarIdFilterChange} />
+          {carIdFilter && <button type="button" className="min-h-11 cursor-pointer px-2 text-sm text-[var(--accent)]"
+            onClick={() => onCarIdFilterChange('')}>清除筛选</button>}
+        </div>
       </div>
 
       {items.length === 0 ? (
@@ -167,7 +169,7 @@ export function ReviewQueue({
                     </span>
                   </div>
                   <div className="text-[12px] text-[var(--text-secondary)] mt-1 truncate">
-                    {item.targetCarId} · 提交人 {formatActorLabel(item.authorId)}
+                    {names.get(item.targetCarId) ?? '车型待核对'} · 提交人 {formatActorLabel(item.authorId)}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                     <span className={`px-1.5 py-0.5 rounded-[2px] text-[12px] font-semibold ${statusTone(item.status)}`}>
