@@ -1,13 +1,15 @@
-import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import rawCatalog from './data/cars.json';
 import type { CarCatalogData, CarModel, CrashTestRecord, FilterState } from './types/car';
 import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps, isVerifiedCar } from './utils/carFilters';
 import {
+  buildRelativeUrl,
   loadSavedCompareIds,
   parseUrlState,
   saveCompareIds,
   writeUrlState,
 } from './utils/urlState';
+import { useVersionNavigation } from './utils/versionNavigation';
 import { HeaderBar } from './components/HeaderBar';
 import { FilterBar } from './components/FilterBar';
 import { CarCard } from './components/CarCard';
@@ -15,9 +17,11 @@ import { CarDetailDrawer } from './components/CarDetailDrawer';
 import { CompareDock } from './components/CompareDock';
 import { CompareModal } from './components/CompareModal';
 import { ResetIcon } from './components/Icons';
-import { isWorkbenchFeatureEnabled, isWorkbenchRoute } from './workbench/workbenchSwitch';
+import { WORKBENCH_ENABLED, isWorkbenchRoute } from './workbench/workbenchSwitch';
 
-const LazyWorkbenchApp = lazy(() => import('./workbench/WorkbenchApp'));
+const VersionBrowser = lazy(() => import('./components/VersionBrowser')
+  .then(module => ({ default: module.PublicVersionBrowser })));
+const LazyWorkbenchApp = WORKBENCH_ENABLED ? lazy(() => import('./workbench/WorkbenchApp')) : null;
 
 const catalog = rawCatalog as CarCatalogData;
 const validCarIds = new Set(catalog.cars.map((c) => c.id));
@@ -26,9 +30,8 @@ const totalVerifiedCount = catalog.cars.filter(isVerifiedCar).length;
 const PAGE_SIZE = 24;
 
 export function App() {
-  const workbenchEnabled = isWorkbenchFeatureEnabled();
   const [workbenchOpen, setWorkbenchOpen] = useState(
-    () => workbenchEnabled && isWorkbenchRoute(),
+    () => WORKBENCH_ENABLED && isWorkbenchRoute(),
   );
   const [initialUrl] = useState(() => parseUrlState(validCarIds));
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
@@ -58,25 +61,20 @@ export function App() {
   }, [compareIds]);
 
   // 监听浏览器 / 微信内置浏览器返回键，优先关闭浮层而不直接退出页面
-  useEffect(() => {
-    const onPopState = () => {
-      if (workbenchEnabled) {
-        setWorkbenchOpen(isWorkbenchRoute());
-      }
-      const next = parseUrlState(validCarIds);
-      hasPushedOverlayRef.current = false;
-      setInitialReport(undefined);
-      setDetailCar(next.carId ? carMap.get(next.carId) ?? null : null);
-      if (next.compareIds.length >= 2 && next.compareOpen) {
-        setCompareIds(next.compareIds);
-        setCompareModalOpen(true);
-      } else {
-        setCompareModalOpen(false);
-      }
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [workbenchEnabled]);
+  const onTraverse = useCallback(() => {
+    if (WORKBENCH_ENABLED) setWorkbenchOpen(isWorkbenchRoute());
+    const next = parseUrlState(validCarIds);
+    hasPushedOverlayRef.current = false;
+    setInitialReport(undefined);
+    setDetailCar(next.carId ? carMap.get(next.carId) ?? null : null);
+    if (next.compareIds.length >= 2 && next.compareOpen) {
+      setCompareIds(next.compareIds);
+      setCompareModalOpen(true);
+    } else {
+      setCompareModalOpen(false);
+    }
+  }, []);
+  const versions = useVersionNavigation({ onTraverse });
 
   const gaps = useMemo(() => getFilterGaps(catalog.cars, filters), [filters]);
   const filteredCars = useMemo(
@@ -122,13 +120,22 @@ export function App() {
   );
 
   const handleOpenDetail = (car: CarModel, report?: CrashTestRecord) => {
+    const url = { carId: car.id, compareIds, compareOpen: false };
+    if (versions.page === 'list') {
+      if (!versions.enter('detail', buildRelativeUrl(url))) return;
+    } else {
+      writeUrlState(url, 'push');
+      hasPushedOverlayRef.current = true;
+    }
     setInitialReport(report);
     setDetailCar(car);
-    writeUrlState({ carId: car.id, compareIds, compareOpen: false }, 'push');
-    hasPushedOverlayRef.current = true;
   };
 
   const handleCloseDetail = () => {
+    if (versions.page === 'detail') {
+      versions.back(() => setDetailCar(null));
+      return;
+    }
     if (hasPushedOverlayRef.current) {
       hasPushedOverlayRef.current = false;
       window.history.back();
@@ -177,7 +184,7 @@ export function App() {
   const handleResetFilters = () => setFilters(DEFAULT_FILTERS);
 
   const handleOpenWorkbench = () => {
-    if (!workbenchEnabled) return;
+    if (!WORKBENCH_ENABLED) return;
     window.history.pushState(null, '', '/workbench');
     setWorkbenchOpen(true);
   };
@@ -187,7 +194,7 @@ export function App() {
     setWorkbenchOpen(false);
   };
 
-  if (workbenchEnabled && workbenchOpen) {
+  if (LazyWorkbenchApp && workbenchOpen) {
     return (
       <Suspense
         fallback={
@@ -207,7 +214,7 @@ export function App() {
         verifiedCount={totalVerifiedCount}
         totalCount={catalog.cars.length}
         updatedAt={catalog.updatedAt}
-        onOpenWorkbench={workbenchEnabled ? handleOpenWorkbench : undefined}
+        onOpenWorkbench={WORKBENCH_ENABLED ? handleOpenWorkbench : undefined}
       />
 
       <FilterBar
@@ -219,7 +226,11 @@ export function App() {
         totalCount={catalog.cars.length}
         onChange={setFilters}
         onReset={handleResetFilters}
+        onBrowseVersions={versions.open}
       />
+      {versions.session !== 0 && <Suspense fallback={versions.page !== 'closed' && <p role="status">正在加载版本目录…</p>}>
+        <VersionBrowser key={versions.session} cars={catalog.cars} navigation={versions} onDetail={handleOpenDetail} />
+      </Suspense>}
 
       <main
         className={`flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 pt-4 sm:pt-5 ${

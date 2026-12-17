@@ -39,7 +39,8 @@ export function ReviewActionPanel({
   const isParticipant =
     submission.authorId === currentUser.userId ||
     submission.participantUserIds.includes(currentUser.userId);
-  const canReviewState = submission.status === 'submitted';
+  const canReviewState = submission.status === 'submitted' &&
+    (submission.assignedReviewerId === undefined || submission.assignedReviewerId === currentUser.userId);
   const isBlockedApproved = BLOCKED_STATUS_SET.has(submission.status);
   const canExport = isAdmin && submission.status === 'human_approved_low_risk_ready';
 

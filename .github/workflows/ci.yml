@@ -32,7 +32,7 @@ jobs:
           CATALOG_APPROVAL_BUNDLE: ${{ secrets.CATALOG_APPROVAL_BUNDLE }}
         run: |
           python -I -B -X utf8 - <<'PY'
-          import base64, json, os, re, subprocess, sys, tempfile
+          import base64, hashlib, json, os, re, subprocess, sys, tempfile
           from pathlib import Path
 
           def git(*args):
@@ -139,8 +139,14 @@ jobs:
                   normalized = path.replace("\\", "/").casefold()
                   return any(normalized == name or normalized.startswith(name + "/") for name in registry)
 
+              version_path = "src/data/versions.json"
+              version_rule = "scripts/version_catalog.py"
               registration = any(map(registration_path, paths))
-              if any(map(touches_catalog, paths)):
+              if version_path in paths:
+                  if paths != {version_path}:
+                      raise SystemExit("Separate policy and catalog changes; version snapshot must be the only file")
+                  require_files(head, {version_path})
+              elif any(map(touches_catalog, paths)):
                   if not all(map(data_file, paths)):
                       raise SystemExit("Separate policy and catalog changes; use only approved data paths")
               elif registration:
@@ -151,6 +157,16 @@ jobs:
                   print("::warning::Non-catalog changes. Independently review any impact on protection or release.")
               require_files(base, registry | {guard})
               source = git("show", base + ":" + guard)
+              has_versions = bool(git("ls-tree", "-z", base, "--", version_path))
+              helper = None
+              if has_versions or version_path in paths:
+                  if has_versions:
+                      require_files(base, {version_path})
+                  require_files(base, {version_rule})
+                  require_files(head, {guard, version_rule})
+                  helper = git("show", base + ":" + version_rule)
+                  if not helper.strip() or b'VERSIONS = "src/data/versions.json"' not in source:
+                      raise SystemExit("Trusted version protection unavailable")
               policy_bytes = git("show", base + ":" + policy_path)
               pubkeys_bytes = git("show", base + ":" + pubkeys_path)
               if not source.strip() or not policy_bytes.strip() or not pubkeys_bytes.strip():
@@ -165,6 +181,7 @@ jobs:
                   private_write(kfile, pubkeys_bytes)
                   cmd = [sys.executable, "-I", "-B", "-X", "utf8", "-", "compare", base, head,
                          "--approval-policy", str(pfile), "--approval-pubkeys", str(kfile)]
+                  raw = None
                   if registration:
                       cmd.append("--check-registration")
                   elif transport:
@@ -176,7 +193,39 @@ jobs:
                           bfile = tmp_dir / "approval_bundle.json"
                           private_write(bfile, raw)
                           cmd.extend(["--approval-bundle-file", str(bfile)])
-                  subprocess.run(cmd, input=source, env=child_env(), check=True, timeout=300)
+                  if helper is not None:
+                      # Only trusted base blobs enter this isolated directory.
+                      script = tmp_dir / "catalog_guard.py"
+                      private_write(script, source)
+                      private_write(tmp_dir / "version_catalog.py", helper)
+                      if version_path in paths and not has_versions:
+                          event = os.environ.get("GITHUB_EVENT_NAME")
+                          on_main = ((event == "pull_request" and os.environ.get("GITHUB_BASE_REF") == "main")
+                                     or (event == "push" and os.environ.get("GITHUB_REF") == "refs/heads/main"))
+                          repo = os.environ.get("GITHUB_REPOSITORY")
+                          if not on_main or not repo or raw is None:
+                              raise SystemExit("VERSION_RELEASE_PENDING")
+                          # Only a dedicated verifier from BASE may acknowledge this exact Git comparison.
+                          verify = [sys.executable, "-I", "-B", "-X", "utf8", str(script),
+                                    "verify-version", base, head, "--repository", repo,
+                                    "--approval-bundle-file", str(bfile)]
+                          result = subprocess.run(verify, stdin=subprocess.DEVNULL, env=child_env(),
+                                                  capture_output=True, timeout=300)
+                          expected = {"status": "PASS_VERSION_AUTHORIZED", "baseCommit": base,
+                                      "targetCommit": head, "repository": repo, "path": version_path,
+                                      "mode": "100644", "bundleSha256": hashlib.sha256(raw).hexdigest(),
+                                      "proposedSha256": hashlib.sha256(git("show", head + ":" + version_path)).hexdigest()}
+                          receipt = json.dumps(expected, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+                          if result.returncode or result.stdout != receipt:
+                              raise SystemExit("VERSION_RELEASE_PENDING")
+                          print("PASS_VERSION_AUTHORIZED")
+                          return
+                      cmd[5] = str(script)
+                      subprocess.run(cmd, stdin=subprocess.DEVNULL, env=child_env(), check=True, timeout=300)
+                  else:
+                      subprocess.run(cmd, input=source, env=child_env(), check=True, timeout=300)
+                  if version_path in paths:
+                      raise SystemExit("Version publication requires separate trusted authorization")
 
           try:
               gate(os.environ["BASE_SHA"], os.environ["TARGET_SHA"])
@@ -291,3 +340,6 @@ jobs:
         run: |
           git rev-parse HEAD
           sha256sum src/data/cars.json dist/index.html dist/assets/*
+          if git ls-files --error-unmatch src/data/versions.json >/dev/null 2>&1; then
+            sha256sum src/data/versions.json
+          fi

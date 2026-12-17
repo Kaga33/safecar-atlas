@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import VersionBrowser from '../../components/VersionBrowser';
+import raw from '../../data/cars.json';
+import type { CarCatalogData } from '../../types/car';
+import type { VersionMapping } from '../../workbench/versionContract';
+import { matchVersions, readCandidate, versionDirectory } from '../versionRelease';
+
+const navigation = { page: 'list' as const, enter: () => true, back: () => true };
+const base = (raw as CarCatalogData).cars[0];
+const car = { ...base, id: 'legacy-2022', brand: '合成', model: '甲', energyType: 'hybrid' as const,
+  keywords: ['增程', '2022款', 'HEV'] };
+const mapping: VersionMapping = { carId: car.id, seriesId: car.id, seriesName: '甲', versionId: 'v_a',
+  market: 'CN', modelYear: 2025, generation: 1, trim: '基础', power: 'PHEV', sourceIds: ['https://example.com/a'] };
+const next = { ...mapping, versionId: 'v_b', power: 'EREV' as const, modelYear: 2026 };
+const catalog = { cars: [car], baseCommit: 'a'.repeat(40), baseCatalogJsonSha256: 'b'.repeat(64),
+  mappingRevisions: { [car.id]: 2 }, versionMappings: { [car.id]: [mapping, next] } };
+const data = { schema: 'SafeCarVersionV1', baseCommit: catalog.baseCommit, catalogSha256: catalog.baseCatalogJsonSha256,
+  carSha256: 'c'.repeat(64), mappingRevision: 2, mapping, changes: { keywords: ['合成关键词'], price: { msrpMin: 19 } } };
+
+async function pack(values: unknown) {
+  const raw = JSON.stringify(values).replace('"msrpMin":19}', '"msrpMin":19.0}');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw)));
+  const sha256 = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+  return { contents: raw.slice(0, -1) + ',"sha256":"' + sha256 + '"}', sha256 };
+}
+
+describe('主站版本查询和工作台候选隔离', () => {
+  it('原记录显示原车识别层，混动细类与独立版本保持未知', () => {
+    const html = renderToStaticMarkup(createElement(VersionBrowser, { cars: [car], navigation }));
+    expect(html).toContain('engineering-grid-bg');
+    expect(html).toContain('混动 · 细类待核实');
+    expect(html).toContain('尚未登记独立版本');
+    expect(html).toContain('原车档案');
+    expect(html).toContain('报告来源');
+    expect(html).toContain('侧气帘');
+    expect(html).not.toContain('切换版本');
+    expect(html).not.toContain('本机预览');
+    expect(html).not.toContain(car.id);
+  });
+  it('同车系多版本共用标题，仅目标版本带候选资料，不使用原车图和核验状态', () => {
+    const html = renderToStaticMarkup(createElement(VersionBrowser, {
+      cars: [car], mappings: [mapping, next], navigation,
+      candidate: { carId: car.id, versionId: mapping.versionId, ...data.changes },
+    }));
+    expect(html.match(/<article/g)).toHaveLength(1);
+    expect(html).toContain('原车型轮廓示意');
+    expect(html).not.toMatch(/<img|原车已核验|原车待核验/);
+    expect(html).toContain('本机预览 · 未发布');
+    expect(html.match(/合成关键词/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-label="第1代 2025款 插混 PHEV 基础" aria-pressed="true"/);
+    expect(html).toMatch(/aria-label="第1代 2026款 增程 REEV 基础" aria-pressed="false"/);
+    expect(html).toMatch(/单版本候选资料.*指导价下限.*19 万/);
+    expect(html).not.toMatch(/报告来源|侧气帘|车型待核验/);
+  });
+  it('原车档案与版本切换共用一张卡，原车默认展示完整资料', () => {
+    const html = renderToStaticMarkup(createElement(VersionBrowser, {
+      cars: [car], mappings: [mapping, next], navigation, onDetail() {},
+    }));
+    expect(html.match(/<article/g)).toHaveLength(1);
+    expect(html).toContain('data-scope="archive"');
+    expect(html).toContain('切换版本');
+    expect(html).toContain('侧气帘');
+    expect(html).not.toMatch(/版本依据|单版本候选资料/);
+  });
+  it('候选不是第一项时直接定位目标，多个版本使用选择框且只展示目标依据', () => {
+    const last = { ...next, versionId: 'v_c', trim: '另一款', sourceIds: ['https://example.com/c'] };
+    const html = renderToStaticMarkup(createElement(VersionBrowser, {
+      cars: [car], mappings: [mapping, next, last], navigation,
+      candidate: { carId: car.id, versionId: last.versionId, ...data.changes },
+    }));
+    expect(html).toContain('选择版本（3）');
+    expect(html).toMatch(/<option value="v_c" selected/);
+    expect(html).toContain('https://example.com/c');
+    expect(html).not.toContain('https://example.com/a');
+    expect(html).toContain('合成关键词');
+    expect(html).not.toMatch(/侧气帘|报告来源|<img/);
+  });
+  it('同车系跨原车型归组时不使用任意一台的轮廓', () => {
+    const other = { ...car, id: 'legacy-b' };
+    const html = renderToStaticMarkup(createElement(VersionBrowser, {
+      cars: [car, other], mappings: [mapping, { ...next, carId: other.id }], navigation,
+    }));
+    expect(html).not.toMatch(/<img|原车型轮廓示意/);
+    expect(html.match(/<article/g)).toHaveLength(1);
+  });
+  it('不凭旧目录关键词、车型编号或测试年猜测动力和年款', () => {
+    const directory = versionDirectory([car], []);
+    expect(matchVersions(directory, ['unknown'], '')).toHaveLength(1);
+    for (const token of ['2022', '2022款', 'HEV', '增程', 'PHEV']) {
+      expect(matchVersions(directory, [], token)).toHaveLength(0);
+    }
+  });
+  it('可用品牌拼音和别名缩小范围，同时保留单版本年款和动力条件', () => {
+    const directory = versionDirectory([{ ...car, brand: '丰田' }], [mapping, next]);
+    for (const brand of ['ft', 'fengtian', 'toyota']) {
+      expect(matchVersions(directory, ['PHEV'], brand + ' 甲 2025')).toHaveLength(1);
+      expect(matchVersions(directory, ['REEV'], brand + ' 甲 2025')).toHaveLength(0);
+    }
+  });
+  it('按单一版本同时匹配查询，车系去重且精确区分 HEV 与 PHEV', () => {
+    const directory = versionDirectory([car], [mapping, next]);
+    expect(matchVersions(directory, ['PHEV', 'REEV'], '')).toHaveLength(1);
+    expect(matchVersions(directory, [], 'HEV')).toHaveLength(0);
+    expect(matchVersions(directory, ['PHEV'], '2026')).toHaveLength(0);
+    expect(matchVersions(directory, [], 'EREV 2026款')[0].rows[0].v.versionId).toBe('v_b');
+  });
+  it('保留候选包数字原文校验，候选关键词只匹配目标版本', async () => {
+    const before = structuredClone(catalog);
+    const candidate = await readCandidate(catalog, mapping, await pack(data));
+    const directory = versionDirectory([car], [mapping, next]);
+    expect(matchVersions(directory, [], '合成关键词', candidate)[0].rows.map(r => r.v.versionId)).toEqual(['v_a']);
+    expect(matchVersions(directory, [], '合成关键词')).toHaveLength(0);
+    expect(candidate.price?.msrpMin).toBe(19);
+    expect(catalog).toEqual(before);
+  });
+  it('拒绝篡改、过时、错车及额外字段，即便重新计算摘要也不会注入安全内容', async () => {
+    const original = await pack(data);
+    await expect(readCandidate(catalog, mapping, { ...original, contents: original.contents.replace('19.0', '18.0') })).rejects.toThrow();
+    for (const change of [{ mappingRevision: 1 }, { baseCommit: 'wrong' }, { catalogSha256: 'wrong' },
+      { mapping: next }, { mapping: { ...mapping, verificationStatus: 'verified' } }, { actor: 'someone' },
+      { changes: { crashTests: [] } }, { changes: { price: { msrpMin: true } } }]) {
+      await expect(readCandidate(catalog, mapping, await pack({ ...data, ...change }))).rejects.toThrow();
+    }
+  });
+});

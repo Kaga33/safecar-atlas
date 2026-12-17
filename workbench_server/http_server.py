@@ -143,7 +143,7 @@ def create_workbench_server(
             self.end_headers()
             self.wfile.write(data)
 
-        def _read_json_body(self) -> dict[str, Any]:
+        def _read_json_body(self, *, strict: bool = False) -> dict[str, Any]:
             raw_len = self.headers.get("Content-Length")
             if raw_len is None:
                 return {}
@@ -171,7 +171,9 @@ def create_workbench_server(
                 raise WorkbenchError(408, "REQUEST_TIMEOUT", "Request body read timed out") from None
             raw = b"".join(chunks)
             try:
-                parsed = json.loads(raw.decode("utf-8"))
+                parsed = service.rules._guard.loads_strict(raw) if strict else json.loads(raw.decode("utf-8"))
+                if strict:
+                    json.dumps(parsed, ensure_ascii=False, allow_nan=False).encode("utf-8")
             except Exception:
                 raise WorkbenchError(400, "INVALID_JSON", "Malformed UTF-8 JSON body") from None
             if not isinstance(parsed, dict):
@@ -314,6 +316,42 @@ def create_workbench_server(
                 self._send_json(200, service.list_base_catalog(sess))
                 return
 
+            exchange = re.fullmatch(r"/api/workbench/versions/(preview|package|rebind)", path)
+            if method == "POST" and exchange:
+                sess = self._require_mutation_guards()
+                self._send_json(200, service.version_exchange(
+                    sess, exchange[1], self._read_json_body(strict=True), self.headers.get("Idempotency-Key")))
+                return
+
+            if path == "/api/workbench/versions":
+                if method == "GET":
+                    sess = service.auth.require_session(self._extract_session_id())
+                    self._send_json(200, service.list_version_requests(sess))
+                    return
+                if method == "POST":
+                    sess = self._require_mutation_guards()
+                    self._send_json(200, service.change_version(
+                        sess, self._read_json_body(strict=True), self.headers.get("Idempotency-Key")))
+                    return
+
+            if path == "/api/workbench/report-leads":
+                if method == "GET":
+                    sess = service.auth.require_session(self._extract_session_id())
+                    self._send_json(200, service.list_report_leads(sess, query.get("carId", [""])[0]))
+                    return
+                if method == "POST":
+                    sess = self._require_mutation_guards()
+                    self._send_json(201, service.save_report_lead(
+                        sess, self._read_json_body(strict=True), self.headers.get("Idempotency-Key")))
+                    return
+
+            receipt = re.fullmatch(r"/api/workbench/report-leads/(lead_[0-9a-f]{24})/receive", path)
+            if method == "POST" and receipt:
+                sess = self._require_mutation_guards()
+                self._send_json(200, service.save_report_lead(
+                    sess, self._read_json_body(strict=True), self.headers.get("Idempotency-Key"), receive_id=receipt[1]))
+                return
+
             if method == "GET" and path == "/api/workbench/submissions":
                 sess = service.auth.require_session(self._extract_session_id())
                 status = query.get("status", [None])[0]
@@ -339,6 +377,8 @@ def create_workbench_server(
                     car_payload=body.get("carPayload"),
                     submission_mode=str(body.get("submissionMode") or "standard"),
                     collaborator_user_ids=body.get("collaboratorUserIds"),
+                    version_id=body.get("versionId"),
+                    mapping_revision=body.get("mappingRevision", 0),
                     idempotency_key=self.headers.get("Idempotency-Key"),
                 )
                 self._send_json(201, res)
@@ -432,6 +472,12 @@ def create_workbench_server(
                         idempotency_key=self.headers.get("Idempotency-Key"),
                     )
                     self._send_json(200, res)
+                    return
+
+                if len(parts) == 2 and parts[1] in ("open-review", "withdraw", "release-review") and method == "POST":
+                    sess = self._require_mutation_guards()
+                    self._send_json(200, service.transition_review(
+                        sess, sub_id, parts[1], self._read_json_body(strict=True), self.headers.get("Idempotency-Key")))
                     return
 
                 if len(parts) == 2 and parts[1] == "submit" and method == "POST":

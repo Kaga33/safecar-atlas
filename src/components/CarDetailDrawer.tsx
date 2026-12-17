@@ -55,7 +55,7 @@ interface CarDetailDrawerProps {
   onToggleCompare: (id: string) => void;
 }
 
-function renderActiveTestOverview(test: CrashTestRecord) {
+export function renderActiveTestOverview(test: CrashTestRecord) {
   if (test.agency === 'C-IASI' && test.summary) {
     const items = [
       { label: '耐撞与维修', grade: test.summary.crashworthinessAndRepair },

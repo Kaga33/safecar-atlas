@@ -721,13 +721,12 @@ class WorkbenchE2ETests(unittest.TestCase):
             },
             "reportUrl": "https://www.ciasi.org.cn/products/show-990099.html",
         })
-        self._create_submit_approve_and_verify_blocked(
-            kind="edit_car",
-            target_car_id="synth-unverified-sedan-2026",
-            car_payload=u_car_report,
-            expected_status="human_approved_blocked_v1_paused",
-            tag="new-report-v1-paused",
-        )
+        st, error, _ = contrib.json("POST", "/api/workbench/submissions",
+            json_body={"kind": "edit_car", "targetCarId": u_car_report["id"], "title": "report",
+                       "carPayload": u_car_report, "submissionMode": "high_risk_proposal"},
+            idempotency_key="new-report-locked")
+        self.assertEqual(st, 400, error)
+        self.assertEqual(error["error"]["code"], "LOCKED_FIELD")
 
     # ── 3. Snapshot drift -> stale_conflict ────────────────────────────────────
 
@@ -2747,6 +2746,43 @@ class WorkbenchE2ETests(unittest.TestCase):
             st, body, _ = reviewer.json("GET", p)
             self.assertEqual(st, 200, f"Expected 200 for boundary {p}, got {st} {body}")
 
+    def test_new_car_identity_and_queue_scope(self) -> None:
+        author = self._client("contrib_a")
+        path = "/api/workbench/submissions"
+
+        def create(car, key):
+            return author.json("POST", path, json_body={
+                "kind": "new_car", "targetCarId": car["id"], "title": "新增车型", "carPayload": car,
+            }, idempotency_key=key)
+
+        car = build_new_unverified_car_payload("car-" + "a" * 32)
+        car.update(code="SC-AAAAAAAAAAAA", model="合成新品牌 N1")
+        status, saved, _ = create(car, "identity-first")
+        self.assertEqual(status, 201, saved)
+        self.assertEqual(create(car, "identity-first")[1]["id"], saved["id"])
+        self.assertEqual(create(dict(car, id="other-car", code="XX", model="ｎ １"),
+                                "identity-name")[1]["error"]["code"], "CAR_ALREADY_LISTED")
+        self.assertEqual(create(dict(car, id="other-car", model="N2"),
+                                "identity-code")[1]["error"]["code"], "CAR_IDENTIFIER_CONFLICT")
+        base = self._get_base_car(author, "synth-unverified-suv-2026")
+        self.assertEqual(create(dict(car, brand=base["brand"], model=base["model"], id="existing-car", code="XX"),
+                                "identity-base")[1]["error"]["code"], "CAR_ALREADY_LISTED")
+        for user in (author, self._client("reviewer_a")):
+            result = user.json("GET", path + "?page=2&pageSize=1")[1]
+            self.assertEqual(result["items"], [])
+            self.assertEqual(result["newCars"][0]["model"], car["model"])
+            self.assertNotIn("hardware", result["newCars"][0])
+        self.assertEqual(self._client("contrib_b").json("GET", path)[1]["newCars"], [])
+        status, updated, _ = author.json("PUT", path + "/" + saved["id"], json_body={
+            "expectedVersion": saved["version"], "carPayload": dict(car, model="N2"),
+        }, idempotency_key="identity-rename")
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(updated["carPayload"]["code"], car["code"])
+        status, error, _ = author.json("PUT", path + "/" + saved["id"], json_body={
+            "expectedVersion": updated["version"], "carPayload": dict(car, code="different"),
+        }, idempotency_key="identity-recode")
+        self.assertEqual((status, error["error"]["code"]), (400, "LOCKED_FIELD"))
+
     def test_27_p1_r2_02_frontend_new_car_payload_real_backend_and_validate_cars(self) -> None:
         """P1-R2-02: Valid new-car payloads matching real frontend CarDraftEditor controls (curtainStandard/curtainType
         combinations + groupAdvice.oneLiner & recommendedTrim) pass real validate_cars.py -> submitted ->
@@ -2763,6 +2799,7 @@ class WorkbenchE2ETests(unittest.TestCase):
         ]
         for car_id, curtain_std, curtain_type in valid_combos:
             payload = build_new_unverified_car_payload(car_id)
+            payload.update(model=car_id, code=car_id.upper())
             payload["hardware"]["airbags"]["curtainStandard"] = curtain_std
             payload["hardware"]["airbags"]["curtainType"] = curtain_type
             payload["groupAdvice"]["oneLiner"] = "由前端表单填写的待核验车型一句话摘要"
@@ -2785,6 +2822,7 @@ class WorkbenchE2ETests(unittest.TestCase):
         ]
         for idx, (car_id, curtain_std, curtain_type, tags) in enumerate(bad_combos):
             bad_payload = build_new_unverified_car_payload(car_id)
+            bad_payload.update(model=car_id, code=car_id.upper())
             bad_payload["hardware"]["airbags"]["curtainStandard"] = curtain_std
             bad_payload["hardware"]["airbags"]["curtainType"] = curtain_type
             bad_payload["safetyTags"] = tags
@@ -3157,6 +3195,13 @@ class ProfileWorkbenchTests(unittest.TestCase):
             else:
                 key = {"referenceLinks": "label", "evidenceImages": "caption", "crashTests": "testedTrim"}[group]
                 car[group][-1][key] = "不同说明"
+            if group == "crashTests":
+                st, error, _ = self._client("contrib_a").json("POST", "/api/workbench/submissions",
+                    json_body={"kind": "edit_car", "targetCarId": self.cid, "title": "report", "carPayload": car},
+                    idempotency_key="profile-report-locked")
+                self.assertEqual(st, 400, error)
+                self.assertEqual(error["error"]["code"], "LOCKED_FIELD")
+                continue
             approved = self._create_submit_approve_and_verify_blocked(
                 kind="edit_car", target_car_id=self.cid, car_payload=car,
                 expected_status="human_approved_blocked_policy_redline", tag=f"profile-{i}")

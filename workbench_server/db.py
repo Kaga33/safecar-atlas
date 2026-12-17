@@ -47,6 +47,7 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "changes_requested": frozenset({"changes_requested", "submitted", "validation_failed"}),
     "stale_conflict": frozenset({"draft", "human_rejected"}),
     "submitted": frozenset({
+        "draft",
         "changes_requested",
         "human_rejected",
         "human_approved_low_risk_ready",
@@ -241,6 +242,69 @@ def init_database(
                 created_at TEXT NOT NULL,
                 deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))
             );
+
+            CREATE TABLE IF NOT EXISTS version_requests (
+                id TEXT PRIMARY KEY,
+                base_commit TEXT NOT NULL,
+                car_id TEXT NOT NULL,
+                author_id TEXT NOT NULL REFERENCES users(user_id),
+                revision INTEGER NOT NULL,
+                state TEXT NOT NULL CHECK(state IN
+                    ('draft','submitted','reviewing','returned','approved','rejected','cancelled')),
+                proposal TEXT NOT NULL,
+                reviewer_id TEXT REFERENCES users(user_id),
+                reason TEXT NOT NULL DEFAULT '',
+                device_digest TEXT,
+                lease_until INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS one_open_version_request
+                ON version_requests(base_commit, car_id)
+                WHERE state IN ('draft','submitted','reviewing','returned');
+            CREATE TABLE IF NOT EXISTS approved_versions (
+                request_id TEXT PRIMARY KEY REFERENCES version_requests(id),
+                base_commit TEXT NOT NULL,
+                car_id TEXT NOT NULL,
+                mapping_revision INTEGER NOT NULL,
+                mapping TEXT NOT NULL,
+                UNIQUE(base_commit, car_id, mapping_revision)
+            );
+            CREATE TABLE IF NOT EXISTS draft_devices (
+                submission_id TEXT NOT NULL REFERENCES submissions(id),
+                user_id TEXT NOT NULL REFERENCES users(user_id),
+                digest TEXT NOT NULL,
+                expires INTEGER NOT NULL,
+                PRIMARY KEY(submission_id, user_id)
+            );
+            CREATE TABLE IF NOT EXISTS submission_reviewers (
+                submission_id TEXT PRIMARY KEY REFERENCES submissions(id),
+                reviewer_id TEXT NOT NULL REFERENCES users(user_id)
+            );
+            CREATE TABLE IF NOT EXISTS submission_versions (
+                submission_id TEXT PRIMARY KEY REFERENCES submissions(id),
+                version_id TEXT NOT NULL,
+                mapping_revision INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS report_leads (
+                id TEXT PRIMARY KEY,
+                author_id TEXT NOT NULL REFERENCES users(user_id),
+                base_commit TEXT NOT NULL,
+                car_id TEXT NOT NULL,
+                version_id TEXT NOT NULL,
+                agency TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                report_url TEXT NOT NULL,
+                note TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                received_at TEXT,
+                received_by TEXT REFERENCES users(user_id)
+            );
+            CREATE TABLE IF NOT EXISTS report_lead_versions (
+                lead_id TEXT PRIMARY KEY REFERENCES report_leads(id),
+                mapping_revision INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS report_leads_car ON report_leads(car_id, created_at);
 
             CREATE TABLE IF NOT EXISTS idempotency_keys (
                 user_id TEXT NOT NULL,

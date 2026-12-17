@@ -1,6 +1,6 @@
 import { act, createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HeaderBar } from '../../components/HeaderBar';
 import { SUBMISSION_FORM_URL } from '../../config/links';
 import type { CarModel } from '../../types/car';
@@ -193,9 +193,21 @@ function makeSampleSubmission(overrides: Partial<SubmissionDetail> = {}): Submis
 }
 
 describe('workbench default-off switch and route guard', () => {
-  it('defaults to disabled (fail-closed) unless explicitly enabled', () => {
-    expect(isWorkbenchFeatureEnabled()).toBe(false);
-    expect(isWorkbenchFeatureEnabled(undefined)).toBe(false);
+  it('defaults to disabled when the build flag is absent', async () => {
+    vi.stubEnv('VITE_WORKBENCH_ENABLED', undefined);
+    try {
+      vi.resetModules();
+      const switches = await import('../workbenchSwitch');
+      expect(switches.WORKBENCH_ENABLED).toBe(false);
+      expect(switches.isWorkbenchFeatureEnabled()).toBe(false);
+      expect(switches.isWorkbenchFeatureEnabled(undefined)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it('accepts only explicit true overrides', () => {
     expect(isWorkbenchFeatureEnabled('')).toBe(false);
     expect(isWorkbenchFeatureEnabled('false')).toBe(false);
     expect(isWorkbenchFeatureEnabled('1')).toBe(false);
@@ -470,9 +482,11 @@ describe('P1-3: role switch cleanup and delayed async response discard', () => {
 });
 
 describe('P1-7: new car form has no hardcoded ID and no groundless safety defaults', () => {
-  it('initializes new car draft with empty ID, null airbag counts, and null safety booleans', () => {
+  it('allocates fresh identifiers without asking editors or inventing safety values', () => {
     const blank = createBlankNewCarDraft();
-    expect(blank.id).toBe('');
+    expect(blank.id).toMatch(/^car-[a-f0-9]{32}$/);
+    expect(blank.code).toMatch(/^SC-[A-F0-9]{12}$/);
+    expect(createBlankNewCarDraft().id).not.toBe(blank.id);
     expect(blank.hardware.airbags.baseCount).toBeNull();
     expect(blank.hardware.airbags.testedCount).toBeNull();
     expect(blank.hardware.airbags.curtainStandard).toBeNull();
@@ -504,7 +518,10 @@ describe('P1-7: new car form has no hardcoded ID and no groundless safety defaul
         isNewDraft: true,
       }),
     );
-    expect(html).toContain('wb-new-car-id-input');
+    expect(html).not.toContain('wb-new-car-id-input');
+    expect(html).not.toContain('wb-car-code-input');
+    expect(html).not.toContain(blank.id);
+    expect(html).not.toContain(blank.code);
     expect(html).not.toContain('new-unverified-car-2027');
     expect(html).toContain('data-testid="wb-airbags-base-count"');
     expect(html).not.toContain('data-testid="wb-airbags-base-count" disabled="" value="6"');
@@ -662,6 +679,7 @@ describe('P2-5: review queue pagination and combined risk/carId filters', () => 
     const htmlPage2 = renderToStaticMarkup(
       createElement(ReviewQueue, {
         items: allItems.slice(20, 21),
+        cars: [makeSampleCar({ id: 'target-car-21-2026', brand: '合成品牌', model: '示例车型' })],
         total: 21,
         page: 2,
         pageSize: 20,
@@ -680,7 +698,8 @@ describe('P2-5: review queue pagination and combined risk/carId filters', () => 
     );
     expect(htmlPage2).toContain('第 2 / 2 页 · 共 21 条');
     expect(htmlPage2).toContain('提交单 #21');
-    expect(htmlPage2).toContain('target-car-21-2026');
+    expect(htmlPage2).toContain('合成品牌 示例车型');
+    expect(htmlPage2).not.toContain('target-car-21-2026');
   });
 });
 
@@ -739,7 +758,8 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
         root.render(createElement(NewCarHarness));
       });
 
-      // Blank form MUST report missing oneLiner, recommendedTrim, id, and safety fields without fabricated defaults.
+      // The generated identity stays stable while the editor fills in evidence.
+      const { id, code } = latestDraft;
       const initMat = materializeDraftToCarModel(latestDraft);
       expect(initMat.car).toBeNull();
       expect(initMat.missingFields.some((m) => m.includes('一句话总结'))).toBe(true);
@@ -757,10 +777,8 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
         });
       };
 
-      await setInp('[data-testid="wb-new-car-id-input"]', 'synth-fe-interactive-2027');
       await setInp('[data-testid="wb-car-brand-input"]', '合成新品牌');
       await setInp('[data-testid="wb-car-model-input"]', '实测交互车型M1');
-      await setInp('[data-testid="wb-car-code-input"]', 'SYN-FE01');
       await setInp('[data-testid="wb-airbags-base-count"]', '6');
       await setInp('[data-testid="wb-airbags-tested-count"]', '6');
       await setSel('[data-testid="wb-bool-curtainStandard"]', 'true');
@@ -824,6 +842,7 @@ describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candida
       const fullMat = materializeDraftToCarModel(latestDraft);
       expect(fullMat.missingFields).toEqual([]);
       expect(fullMat.car).not.toBeNull();
+      expect(fullMat.car).toMatchObject({ id, code });
       expect(fullMat.car?.hardware.airbags.curtainStandard).toBe(true);
       expect(fullMat.car?.hardware.airbags.curtainType).toBe('full');
       expect(fullMat.car?.groupAdvice.oneLiner).toBe('通过前端控件填写的待核验车型一句话摘要');

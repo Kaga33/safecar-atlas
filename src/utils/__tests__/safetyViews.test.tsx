@@ -3,7 +3,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import raw from '../../data/cars.json';
 import type { CarCatalogData, CarModel, CrashTestRecord } from '../../types/car';
-import { CarCard } from '../../components/CarCard';
+import { CarCard, CarSummary } from '../../components/CarCard';
 import { CarDetailDrawer } from '../../components/CarDetailDrawer';
 import { CompareModal } from '../../components/CompareModal';
 import { FilterBar } from '../../components/FilterBar';
@@ -27,6 +27,9 @@ const text = (html: string) => html.replace(/<[^>]*>/g, '');
 // 无 DOM 依赖，调用卡片实际生成的两个入口，验证向 App 传递的参数。
 function buttons(tree: ReactNode): { children: ReactNode; onClick: () => void }[] {
   return Children.toArray(tree).flatMap(node => {
+    if (isValidElement<Parameters<typeof CarSummary>[0]>(node) && node.type === CarSummary) {
+      return buttons(CarSummary(node.props));
+    }
     if (!isValidElement<{ children: ReactNode; onClick: () => void }>(node)) return [];
     return node.type === 'button' ? [node.props] : buttons(node.props.children);
   });

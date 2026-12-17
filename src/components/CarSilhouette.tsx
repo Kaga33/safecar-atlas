@@ -39,7 +39,7 @@ function BlueprintSvg({
   energyType,
 }: {
   variant: SilhouetteVariant;
-  energyType: EnergyType;
+  energyType?: EnergyType;
 }) {
   const sillColor = energyType === 'ev' ? '#15803D' : '#111418';
 
@@ -238,6 +238,11 @@ function BlueprintSvg({
       <circle cx="242" cy="68" r="2" fill="currentColor" />
     </svg>
   );
+}
+
+// New versions have no approved image. The outline only identifies the original record.
+export function RecordOutline({ bodyType, silhouette }: Pick<CarSilhouetteProps, 'bodyType' | 'silhouette'>) {
+  return <BlueprintSvg variant={silhouette ?? bodyType} />;
 }
 
 export function CarSilhouette({

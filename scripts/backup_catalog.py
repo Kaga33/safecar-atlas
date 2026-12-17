@@ -12,7 +12,10 @@ import tempfile
 import zipfile
 from urllib.parse import urlsplit
 
-from catalog_guard import (CATALOG, check_path, commit, digest, encoded, git, git_files, local_files,
+if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parent))
+
+from catalog_guard import (CATALOG, VERSIONS, VERSION_RULE, check_version_history, check_path, commit, digest, encoded, git, git_file_modes, git_files, local_files,
                            regular, snapshot, summary)
 
 PUBLIC_FILES = {
@@ -21,7 +24,7 @@ PUBLIC_FILES = {
     "package-lock.json", "public/_headers", "tsconfig.json", "tsconfig.node.json",
     "vercel.json", "vite.config.ts", "scripts/approval_policy.json",
     "scripts/discontinued_blacklist.json", "scripts/requirements-test.txt",
-    "scripts/trusted_approvers.pub", "src/data/cars.json",
+    "scripts/trusted_approvers.pub", CATALOG, VERSIONS,
 }
 RESTORE_REQUIRED = {CATALOG, "scripts/validate_cars.py", "scripts/discontinued_blacklist.json"}
 
@@ -39,11 +42,17 @@ def allowed(name):
 def source(rev):
     # Check every name before requesting *any* file content. Unknown paths require review.
     names = git("ls-tree", "-rz", "--name-only", rev).decode().strip("\0").split("\0")
-    missing = RESTORE_REQUIRED.difference(names)
+    check_version_history(rev, VERSIONS in names)
+    required = RESTORE_REQUIRED | ({VERSION_RULE, "scripts/catalog_guard.py"} if VERSIONS in names else set())
+    missing = required.difference(names)
     if missing:
         raise ValueError(f"missing restore dependencies: {sorted(missing)}")
     if len(set(n.casefold() for n in names)) != len(names) or not all(map(allowed, names)):
         raise ValueError("unexpected or colliding path; review the public file allowlist")
+    if VERSIONS in names:
+        dependencies = {VERSIONS, VERSION_RULE, "scripts/catalog_guard.py"}
+        if git_file_modes(rev, *dependencies) != {name: "100644" for name in dependencies}:
+            raise ValueError("version restore files must be regular 100644 blobs")
     return git_files(rev)
 
 

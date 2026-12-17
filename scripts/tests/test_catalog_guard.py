@@ -24,8 +24,29 @@ import backup_catalog as backup
 import catalog_guard as guard
 
 
+def ordinary_fixture_policy():
+    """Keep V1 fixtures self-contained even when the checkout has a separate V2 owner."""
+    policy = guard.parse_approval_policy(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
+    policy.pop("versionRelease", None)
+    policy["policyVersion"] = 1
+    return policy
+
+
+def ordinary_approval_snapshots():
+    files = guard.git_files(guard.INITIAL, guard.CATALOG, guard.IMAGES)
+    old = guard.snapshot(files, guard.INITIAL)
+    data = json.loads(files[guard.CATALOG])
+    data["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
+    new_files = dict(files)
+    new_files[guard.CATALOG] = guard.encoded(data)
+    new = guard.snapshot(new_files, "a" * 40)
+    modes = {p: "100644" for p in files}
+    changes = guard.compare(old, new)
+    return old, new, modes, changes
+
+
 def empty_registry():
-    policy = json.loads(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
+    policy = ordinary_fixture_policy()
     policy["approvers"] = {}
     return guard.encoded(policy), b"# empty fixture registry\n"
 
@@ -87,6 +108,8 @@ class WorkflowGate(unittest.TestCase):
             self.assertEqual(args[-2:], (self.base, self.head))
             return "\0".join(self.paths).encode()
         if args[0] == "ls-tree":
+            if args[2:] == (self.base, "--", guard.VERSIONS):
+                return b""  # Legacy fixture without a version snapshot.
             return b"".join(f"100644 blob {'a' * 40}\t{name}\0".encode() for name in args[4:])
         if args[0] == "show":
             if args[1] == self.head + ":" + guard.APPROVAL_POLICY_PATH:
@@ -1355,9 +1378,21 @@ class TrustedApprovalPolicyAndParsing(unittest.TestCase):
         pubkeys_bytes = Path(guard.APPROVAL_PUBKEYS_PATH).read_bytes()
         policy = guard.parse_approval_policy(policy_bytes)
         signers = guard.parse_allowed_signers(pubkeys_bytes, policy)
-        self.assertEqual(policy["policyVersion"], 1)
+        expected = set(policy["approvers"])
+        if "versionRelease" in policy:
+            self.assertEqual(policy["policyVersion"], 2)
+            slot = policy["versionRelease"]
+            self.assertEqual(slot["scope"], "version-initial-add")
+            self.assertEqual(slot["signatureNamespace"], "safecar-atlas-version-release")
+            self.assertNotIn(slot["ownerId"], expected)
+            self.assertIn(' namespaces="safecar-atlas-version-release" ', signers[slot["ownerId"]])
+            expected.add(slot["ownerId"])
+        else:
+            self.assertEqual(policy["policyVersion"], 1)
         self.assertEqual(policy["signatureNamespace"], "safecar-atlas-catalog-approval")
-        self.assertEqual(set(policy["approvers"]), set(signers))
+        self.assertEqual(expected, set(signers))
+        for principal in policy["approvers"]:
+            self.assertIn(' namespaces="safecar-atlas-catalog-approval" ', signers[principal])
         guard.validate_registry(policy_bytes, pubkeys_bytes)
         empty_policy, empty_signers = guard.validate_registry(*empty_registry())
         self.assertEqual(empty_policy["approvers"], {})
@@ -1414,7 +1449,7 @@ class TrustedApprovalPolicyAndParsing(unittest.TestCase):
                 guard._check_field_values(guard.CORRECTION, {"path": path, "after": value})
 
     def test_policy_validation_rejects_tampering(self):
-        base_policy = json.loads(Path(guard.APPROVAL_POLICY_PATH).read_text(encoding="utf8"))
+        base_policy = ordinary_fixture_policy()
 
         def assert_bad(mutator_or_raw):
             if isinstance(mutator_or_raw, bytes):
@@ -1449,7 +1484,7 @@ class TrustedApprovalPolicyAndParsing(unittest.TestCase):
         assert_bad(lambda o: o["approvers"].update({"approver-1": ["nonexistent-scope"]}))
 
     def test_pubkeys_validation_distinguishes_invalid_empty_untrusted(self):
-        policy = guard.parse_approval_policy(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
+        policy = ordinary_fixture_policy()
         valid_wire = guard.ED25519_WIRE_PREFIX + b"\x11" * 32
         valid_b64 = base64.b64encode(valid_wire).decode("ascii")
         ns_opt = f'namespaces="{policy["signatureNamespace"]}"'
@@ -1476,7 +1511,7 @@ class TrustedApprovalPolicyAndParsing(unittest.TestCase):
             self.assertEqual(cm.exception.code, "APPROVAL_PUBKEYS_INVALID")
 
     def test_bundle_and_payload_input_hardening(self):
-        policy_obj = json.loads(Path(guard.APPROVAL_POLICY_PATH).read_text(encoding="utf8"))
+        policy_obj = ordinary_fixture_policy()
         policy_obj["approvers"] = {"approver-k1": ["verified-safety-correction"]}
         policy_bytes = guard.encoded(policy_obj)
         valid_wire = guard.ED25519_WIRE_PREFIX + b"\x22" * 32
@@ -1484,15 +1519,7 @@ class TrustedApprovalPolicyAndParsing(unittest.TestCase):
             f'approver-k1 namespaces="{policy_obj["signatureNamespace"]}" '
             f'ssh-ed25519 {base64.b64encode(valid_wire).decode("ascii")}\n'
         ).encode("utf8")
-        files = guard.git_files(guard.INITIAL, guard.CATALOG, guard.IMAGES)
-        old = guard.snapshot(files, guard.INITIAL)
-        data = json.loads(files[guard.CATALOG])
-        data["cars"][0]["hardware"]["airbags"]["baseCount"] += 1
-        new_files = dict(files)
-        new_files[guard.CATALOG] = guard.encoded(data)
-        new = guard.snapshot(new_files, "a" * 40)
-        modes = {p: "100644" for p in files}
-        changes = guard.compare(old, new)
+        old, new, modes, changes = ordinary_approval_snapshots()
         now = datetime(2026, 12, 13, 12, 0, 0, tzinfo=timezone.utc)
         payload, _ = guard.build_approval_payload(
             old, new, modes, modes, policy_bytes,
@@ -1749,7 +1776,7 @@ class TrustedApprovalEndToEnd(unittest.TestCase):
     def _make_policy_and_keys(self, tmp_dir: Path, approver_id="approver-test-k1",
                               scopes=("verified-safety-correction", "stage03-unknown-migration")):
         key_path, pub_b64 = self._gen_temp_key(tmp_dir, approver_id)
-        policy = json.loads(Path(guard.APPROVAL_POLICY_PATH).read_text(encoding="utf8"))
+        policy = ordinary_fixture_policy()
         policy["approvers"] = {approver_id: list(scopes)}
         policy_bytes = guard.encoded(policy)
         ns = policy["signatureNamespace"]
@@ -3241,7 +3268,7 @@ class CiasiAssistNoteApprovalTests(unittest.TestCase):
         )
         cls.base_catalog = catalog
         cls.base_files = {guard.CATALOG: guard.encoded(catalog)}
-        cls.base_policy = json.loads((repo_root / guard.APPROVAL_POLICY_PATH).read_text(encoding="utf-8"))
+        cls.base_policy = ordinary_fixture_policy()
 
     def _policy_with_ciasi_scope(self, *, max_cars=1, approver="maintainer-k1"):
         policy = copy.deepcopy(self.base_policy)
@@ -3292,7 +3319,7 @@ class CiasiAssistNoteApprovalTests(unittest.TestCase):
 
     def test_policy_validation_and_backwards_compatibility(self):
         # Disk policy must be valid both before and after PR-2 registration.
-        parsed_disk = guard.parse_approval_policy(guard.encoded(self.base_policy))
+        parsed_disk = guard.parse_approval_policy(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
         self.assertTrue(guard.REQUIRED_SCOPES <= set(parsed_disk["scopes"]) <= guard.ACTIVE_SCOPES)
 
         # Synthetic 2-scope policy remains backwards-compatible.

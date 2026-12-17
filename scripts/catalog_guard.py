@@ -4,12 +4,14 @@ from __future__ import annotations
 import argparse
 import base64
 from datetime import datetime, timedelta, timezone
+from functools import cache
 import hashlib
 import json
 import math
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import runpy
 import shutil
 import stat
 import subprocess
@@ -20,11 +22,16 @@ from urllib.parse import quote, urlsplit
 
 CATALOG = "src/data/cars.json"
 IMAGES = "public/images/"
+VERSIONS = "src/data/versions.json"
+VERSION_RULE = "scripts/version_catalog.py"
+DATA_PATHS = (CATALOG, IMAGES, VERSIONS)
 SITE = "https://www.safecar.dpdns.org/"
 INITIAL = "9827e9cd0e247e1fcfec129e329d495dcb02342e"
 PR1_BOOTSTRAP_BASE = "3b6b572755dfcaaf26cd096172ad9f2393077a29"
 APPROVAL_POLICY_PATH = "scripts/approval_policy.json"
 APPROVAL_PUBKEYS_PATH = "scripts/trusted_approvers.pub"
+VERSION_NAMESPACE = "safecar-atlas-version-release"
+VERSION_SCOPE = "version-initial-add"
 MAX_BUNDLE_BYTES = 32768
 MAX_TRANSPORT_BYTES = 4 * ((MAX_BUNDLE_BYTES + 2) // 3)
 SSH_VERIFY_TIMEOUT_SECONDS = 30
@@ -150,6 +157,33 @@ def commit(ref: str) -> str:
     return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
 
 
+def check_version_entry(name, mode):
+    if name == VERSIONS and mode != b"100644":
+        raise ValueError("version catalog must be a regular 100644 blob")
+    if name.startswith(VERSIONS + "/"):
+        raise ValueError("version catalog cannot be a directory")
+
+
+def check_version_history(rev, present):
+    if not present:
+        if git("rev-parse", "--is-shallow-repository").strip() != b"false":
+            raise ValueError("full history required to establish version absence")
+        if git("log", "-1", "--full-history", "--format=%H", rev, "--", VERSIONS).strip():
+            raise ValueError("previously tracked version catalog missing")
+
+
+@cache
+def version_rules():
+    # In CI this is a private directory containing only verified base scripts.
+    if __file__ == "<stdin>":
+        raise ValueError("trusted version rules not materialized")
+    path = Path(__file__).with_name("version_catalog.py")
+    regular(path)
+    if not path.is_file():
+        raise ValueError("version rules must be a file")
+    return runpy.run_path(str(path))
+
+
 def git_file_modes(rev: str, *paths: str) -> dict[str, str]:
     """Read Git tree blob modes without checkout or filters."""
     modes = {}
@@ -162,6 +196,7 @@ def git_file_modes(rev: str, *paths: str) -> dict[str, str]:
             raise ValueError(f"non-regular Git entry: {name!r}")
         decoded = name.decode("utf-8")
         check_path(decoded)
+        check_version_entry(decoded, mode)
         modes[decoded] = mode.decode("ascii")
     return modes
 
@@ -176,7 +211,9 @@ def git_files(rev: str, *paths: str) -> dict[str, bytes]:
         mode, kind, oid = info.split()
         if mode not in (b"100644", b"100755") or kind != b"blob":
             raise ValueError(f"non-regular Git entry: {name!r}")
-        entries[name.decode("utf-8")] = oid
+        decoded = name.decode("utf-8")
+        check_version_entry(decoded, mode)
+        entries[decoded] = oid
     from io import BytesIO
     stream = BytesIO(git("cat-file", "--batch", stdin=b"".join(v + b"\n" for v in entries.values())))
     files = {}
@@ -210,6 +247,12 @@ def local_files(root: Path) -> dict[str, bytes]:
     for name in ("src", "src/data", CATALOG, "public", "public/images"):
         regular(root / name)
     files = {CATALOG: (root / CATALOG).read_bytes()}
+    for path in (root / "src/data").iterdir():
+        if path.name.casefold() == "versions.json":
+            regular(path)
+            if path.name != "versions.json" or not path.is_file():
+                raise ValueError("noncanonical version path")
+            files[VERSIONS] = path.read_bytes()
     def fail(error):
         raise error
     for parent, dirs, names in os.walk(root / IMAGES, onerror=fail):
@@ -607,7 +650,13 @@ def snapshot(files: dict[str, bytes], rev: str | None) -> dict:
                 path = "public" + urlsplit(url).path
                 if path in images:
                     images[path]["references"].append([cid, url])
-    return {"format": 1, "commit": rev, "rawSha256": digest(raw), "jsonSha256": digest(encoded(data)),
+    version_info = {}
+    if VERSIONS in files:
+        rules = version_rules()
+        catalog = rules["read_catalog"](files[VERSIONS], cars, rules["SOURCE_HOSTS"])
+        version_info = {"versions": {"rawSha256": digest(files[VERSIONS]),
+                                     "jsonSha256": digest(encoded(catalog)), "catalog": catalog}}
+    return {**version_info, "format": 1, "commit": rev, "rawSha256": digest(raw), "jsonSha256": digest(encoded(data)),
             "metadata": {k: v for k, v in data.items() if k != "cars"},
             "order": list(cars), "cars": cars, "verified": verified, "links": links,
             "reports": reports, "agencyCounts": dict(counts), "images": images}
@@ -617,11 +666,17 @@ def read_snapshot(ref: str):
     if ref == "WORKTREE":
         return snapshot(local_files(Path.cwd()), None)
     rev = commit(ref)
-    return snapshot(git_files(rev, CATALOG, IMAGES), rev)
+    files = git_files(rev, *DATA_PATHS)
+    check_version_history(rev, VERSIONS in files)
+    return snapshot(files, rev)
 
 
 def summary(s):
-    return {"commit": s["commit"], "version": s["metadata"]["version"],
+    versions = s.get("versions")
+    extra = {} if not versions else {"versions": {"rawSha256": versions["rawSha256"],
+            "jsonSha256": versions["jsonSha256"], "revision": versions["catalog"]["revision"],
+            "count": len(versions["catalog"]["mappings"])}}
+    return {**extra, "commit": s["commit"], "version": s["metadata"]["version"],
             "cars": len(s["cars"]), "verified": len(s["verified"]),
             "reports": sum(s["agencyCounts"].values()), "agencyCounts": s["agencyCounts"],
             "links": sum(map(len, s["links"].values())), "images": len(s["images"]),
@@ -811,6 +866,22 @@ def compare(old, new):
         changes.append(item)
 
     a, b = old["cars"], new["cars"]
+    previous, proposed = old.get("versions"), new.get("versions")
+    if previous != proposed:
+        code = "VERSION_REMOVAL"
+        if proposed:
+            try:
+                version_rules()["check_transition"](
+                    previous["catalog"] if previous else {"revision": 0, "mappings": []},
+                    proposed["catalog"])
+                code = "VERSION_RELEASE_PENDING"
+            except ValueError:
+                code = "VERSION_INVALID_CHANGE"
+        note(code, VERSIONS, before=summary(old).get("versions"), after=summary(new).get("versions"), block=True)
+    if previous:
+        for cid in sorted({r["carId"] for r in previous["catalog"]["mappings"]}):
+            if cid not in b or any(a[cid]["record"].get(k) != b[cid]["record"].get(k) for k in IDENTITY):
+                note("VERSION_BINDING_CHANGED", cid, block=True)
     removed, added = a.keys() - b.keys(), b.keys() - a.keys()
     for cid in sorted(removed):
         note("CAR_REMOVED_OR_RENAMED", cid, before=a[cid]["record"], block=True)
@@ -929,7 +1000,8 @@ def compare(old, new):
 
 def display(old, new, changes, full, approval_result=None):
     blocked = any(row["block"] for row in changes)
-    approved = blocked and approval_result is not None and approval_result.get("verified") is True
+    approved = (blocked and approval_result is not None and approval_result.get("verified") is True
+                and not any(row["code"].startswith("VERSION_") for row in changes))
     result = "PASS_APPROVED" if approved else ("BLOCKED" if blocked else "PASS")
     exit_code = 0 if (not blocked or approved) else 1
     if full:
@@ -1010,9 +1082,11 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
         "maxClockSkewSeconds", "maxBundleBytes", "inlineItemsLimit", "requiredFileMode",
         "neverApprovableBlockCodes", "scopes", "approvers",
     }
+    if policy.get("policyVersion") == 2:
+        expected_keys.add("versionRelease")
     if set(policy.keys()) != expected_keys:
         raise ApprovalError("APPROVAL_POLICY_INVALID", "policy keys do not match exact schema")
-    if policy["policyVersion"] != 1 or not _is_strict_int(policy["policyVersion"]):
+    if policy["policyVersion"] not in (1, 2) or not _is_strict_int(policy["policyVersion"]):
         raise ApprovalError("APPROVAL_POLICY_INVALID", "unsupported policyVersion")
     ns = policy["signatureNamespace"]
     if ns != "safecar-atlas-catalog-approval":
@@ -1112,6 +1186,18 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
                 or not all(isinstance(s, str) and s in scopes for s in allowed_scopes)
                 or len(set(allowed_scopes)) != len(allowed_scopes)):
             raise ApprovalError("APPROVAL_POLICY_INVALID", f"invalid scopes for approver {principal!r}")
+    if "versionRelease" in policy:
+        release = policy["versionRelease"]
+        if (not isinstance(release, dict)
+                or set(release) != {"ownerId", "scope", "signatureNamespace", "repository"}
+                or release["scope"] != VERSION_SCOPE or release["signatureNamespace"] != VERSION_NAMESPACE
+                or not isinstance(release["ownerId"], str) or not PRINCIPAL_RE.fullmatch(release["ownerId"])
+                or release["ownerId"] in approvers
+                or not isinstance(release["repository"], str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}",
+                                    release["repository"])
+                or "VERSION_RELEASE_PENDING" in never_set):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", "invalid version release registration")
     return policy
 
 
@@ -1122,7 +1208,7 @@ def parse_allowed_signers(raw_bytes: bytes, policy: dict) -> dict[str, str]:
         text = bytes(raw_bytes).decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ApprovalError("APPROVAL_PUBKEYS_INVALID", "pubkeys file is not valid UTF-8") from exc
-    expected_opt = f'namespaces="{policy["signatureNamespace"]}"'
+    owner = policy.get("versionRelease", {}).get("ownerId")
     allowed_types = set(policy["allowedKeyTypes"])
     signers: dict[str, str] = {}
     seen_keys: set[bytes] = set()
@@ -1141,7 +1227,8 @@ def parse_allowed_signers(raw_bytes: bytes, policy: dict) -> dict[str, str]:
         principal, options, key_type, key_b64 = parts
         if not PRINCIPAL_RE.fullmatch(principal):
             raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"invalid principal on line {lineno}")
-        if options != expected_opt:
+        namespace = VERSION_NAMESPACE if principal == owner else policy["signatureNamespace"]
+        if options != f'namespaces="{namespace}"':
             raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"invalid options on line {lineno}")
         if key_type not in allowed_types:
             raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"disallowed key type on line {lineno}")
@@ -1165,17 +1252,58 @@ def parse_allowed_signers(raw_bytes: bytes, policy: dict) -> dict[str, str]:
 def validate_registry(policy_bytes: bytes, pubkeys_bytes: bytes):
     policy = parse_approval_policy(policy_bytes)
     signers = parse_allowed_signers(pubkeys_bytes, policy)
-    if not pubkeys_bytes.strip() or signers.keys() != policy["approvers"].keys():
+    expected = set(policy["approvers"])
+    if "versionRelease" in policy:
+        expected.add(policy["versionRelease"]["ownerId"])
+    if not pubkeys_bytes.strip() or signers.keys() != expected:
         raise ApprovalError("APPROVAL_REGISTRY_INVALID", "expected matching signer and policy principals")
     return policy, signers
 
 
-def validate_registration_commit(rev: str):
+def _registration(rev: str):
     paths = (APPROVAL_POLICY_PATH, APPROVAL_PUBKEYS_PATH)
     if git_file_modes(rev, *paths) != {p: "100644" for p in paths}:
         raise ApprovalError("APPROVAL_INVALID_FILE_MODE", "registration requires two regular files")
     files = git_files(rev, *paths)
-    validate_registry(*(files[p] for p in paths))
+    return validate_registry(*(files[p] for p in paths))
+
+
+def _check_version_key_history(base: str, owner_line: str):
+    """A removed ordinary key cannot become a version key in a later registration."""
+    if git("rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise ApprovalError("APPROVAL_REGISTRY_INVALID", "complete registration history required")
+    key = owner_line.split()[-1].encode("ascii")
+    namespace = f'namespaces="{VERSION_NAMESPACE}"'.encode("ascii")
+    history = git("log", "--full-history", "--format=%H", base, "--", APPROVAL_PUBKEYS_PATH)
+    for rev in history.decode("ascii").splitlines():
+        raw = git_files(rev, APPROVAL_PUBKEYS_PATH).get(APPROVAL_PUBKEYS_PATH, b"")
+        for line in raw.splitlines():
+            if line.lstrip().startswith(b"#"):
+                continue
+            fields = line.split()
+            if key in fields and (len(fields) != 4 or fields[1] != namespace):
+                raise ApprovalError("APPROVAL_REGISTRY_INVALID", "previously registered ordinary key")
+
+
+def validate_registration_commit(base: str, rev: str):
+    old, before = _registration(base)
+    new, after = _registration(rev)
+    previous, current = old.get("versionRelease"), new.get("versionRelease")
+    if not (previous or current):
+        return
+    # Add, rotate or revoke the dedicated slot separately from ordinary grants.
+    def split(policy, signers, release):
+        common = {k: v for k, v in policy.items() if k not in ("policyVersion", "versionRelease")}
+        ordinary = dict(signers)
+        owner_line = ordinary.pop(release["ownerId"]) if release else None
+        return (common, ordinary), (release, owner_line)
+
+    old_common, old_slot = split(old, before, previous)
+    new_common, new_slot = split(new, after, current)
+    if old_slot != new_slot and old_common != new_common:
+        raise ApprovalError("APPROVAL_REGISTRY_INVALID", "version registration must preserve ordinary grants")
+    if current and old_slot != new_slot:
+        _check_version_key_history(base, after[current["ownerId"]])
 
 
 def _expand_dict_leaves(obj: dict, path: tuple[str, ...], side: str):
@@ -1568,6 +1696,8 @@ def build_approval_payload(old: dict, new: dict, old_modes: dict[str, str], new_
     img_manifest = images_manifest(new, new_modes, req_mode)
 
     all_changes = canonical_changes(compare(old, new))
+    if any(row["code"].startswith("VERSION_") for row in all_changes):
+        raise ApprovalError("APPROVAL_SCOPE_DENIED", "version changes require separate authorization")
     blocking_changes = [row for row in all_changes if row["block"]]
     if not blocking_changes:
         raise ApprovalError("APPROVAL_NOT_REQUIRED", "no blocking changes detected; approval is not required")
@@ -1625,7 +1755,7 @@ def build_approval_payload(old: dict, new: dict, old_modes: dict[str, str], new_
     return payload, manifest
 
 
-def _canonical_payload(payload_bytes: bytes) -> dict:
+def _canonical_object(payload_bytes: bytes) -> dict:
     try:
         parsed = loads_strict(payload_bytes)
         canonical = encoded(parsed)
@@ -1633,6 +1763,11 @@ def _canonical_payload(payload_bytes: bytes) -> dict:
         raise ApprovalError("APPROVAL_FORMAT_ERROR", "invalid payload JSON or encoding") from None
     if not isinstance(parsed, dict) or payload_bytes != canonical:
         raise ApprovalError("APPROVAL_FORMAT_ERROR", "expected canonical approval object")
+    return parsed
+
+
+def _canonical_payload(payload_bytes: bytes) -> dict:
+    parsed = _canonical_object(payload_bytes)
     if not isinstance(parsed.get("scope"), str) or parsed["scope"] not in ACTIVE_SCOPES:
         raise ApprovalError("APPROVAL_SCOPE_DENIED", "unsupported approval scope")
     return parsed
@@ -1762,22 +1897,7 @@ def _validate_payload_schema(payload: object, policy: dict, now: datetime) -> di
     return payload
 
 
-def verify_approval(old: dict, new: dict, old_modes: dict[str, str], new_modes: dict[str, str],
-                    all_changes: list[dict], *, policy_bytes: bytes, pubkeys_bytes: bytes,
-                    bundle_raw: bytes | None, now: datetime | None = None) -> dict:
-    policy, signers = validate_registry(policy_bytes, pubkeys_bytes)
-
-    if not old.get("commit") or not new.get("commit"):
-        raise ApprovalError("APPROVAL_GIT_COMMIT_REQUIRED", "approval verification requires Git commits")
-    req_mode = policy["requiredFileMode"]
-    cat_mode = new_modes.get(CATALOG)
-    if cat_mode != req_mode:
-        raise ApprovalError("APPROVAL_INVALID_FILE_MODE", f"invalid Git mode for {CATALOG}: {cat_mode!r}")
-    img_manifest = images_manifest(new, new_modes, req_mode)
-
-    if not signers or not policy["approvers"]:
-        raise ApprovalError("APPROVAL_NO_TRUSTED_APPROVERS",
-                            "no formal approver public keys are registered in trusted baseline")
+def _decode_approval_bundle(bundle_raw: bytes | None, policy: dict) -> tuple[bytes, bytes]:
     if not bundle_raw or bundle_raw.isspace():
         raise ApprovalError("APPROVAL_MISSING", "high-risk catalog changes require a signed approval bundle")
     if len(bundle_raw) > policy["maxBundleBytes"]:
@@ -1798,7 +1918,99 @@ def verify_approval(old: dict, new: dict, old_modes: dict[str, str], new_modes: 
     payload_bytes = _strict_b64decode(bundle["payloadBase64"], "payloadBase64", policy["maxBundleBytes"])
     sig_bytes = _strict_b64decode(bundle["signatureBase64"], "signatureBase64", 4096)
     _validate_ssh_signature_pem(sig_bytes)
+    return payload_bytes, sig_bytes
 
+
+def _version_claims(payload: dict, policy: dict, now: datetime) -> dict:
+    # Private decisions cannot be looked up by CI. Accept only a signed digest
+    # and explicit owner attestations, never accounts or evidence contents.
+    run, evidence = payload.get("runId"), payload.get("reviewEvidenceSha256")
+    if (not isinstance(run, str) or not re.fullmatch(r"[a-f0-9]{12}4[a-f0-9]{3}[89ab][a-f0-9]{15}", run)
+            or not isinstance(evidence, str) or not SHA256_RE.fullmatch(evidence) or evidence == "0" * 64):
+        raise ApprovalError("VERSION_REVIEW_INVALID", "review identifiers required")
+    times = {key: payload.get(key) for key in ("reviewedAt", "issuedAt", "expiresAt")}
+    reviewed, issued, expires = (_parse_utc_timestamp(value, key) for key, value in times.items())
+    if not reviewed <= issued < expires or expires - reviewed > timedelta(hours=policy["maxTtlHours"]):
+        raise ApprovalError("VERSION_REVIEW_INVALID", "invalid review or release window")
+    if issued > now + timedelta(seconds=policy["maxClockSkewSeconds"]) or now >= expires:
+        raise ApprovalError("VERSION_WINDOW_INVALID", "release outside validity window")
+    return dict(times, runId=run)
+
+
+def verify_version_release(base: str, head: str, repository: str, bundle_raw: bytes,
+                           *, now: datetime | None = None) -> dict:
+    """One initial registration only. No overrides for policy, keys, hosts or snapshots."""
+    if any(not COMMIT_RE.fullmatch(ref) or commit(ref) != ref for ref in (base, head)):
+        raise ApprovalError("APPROVAL_GIT_COMMIT_REQUIRED", "expected exact commits")
+    git("merge-base", "--is-ancestor", base, head)
+    paths = git("diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", base, head)
+    if paths != VERSIONS.encode() + b"\0" or git_file_modes(head, VERSIONS) != {VERSIONS: "100644"}:
+        raise ApprovalError("VERSION_SCOPE_DENIED", "expected only a regular version file")
+    required = (APPROVAL_POLICY_PATH, APPROVAL_PUBKEYS_PATH, "scripts/catalog_guard.py", VERSION_RULE)
+    if git_file_modes(base, *required) != dict.fromkeys(required, "100644"):
+        raise ApprovalError("VERSION_RELEASE_PENDING", "missing trusted files")
+    trusted = git_files(base, *required)
+    policy_bytes, keys = trusted[APPROVAL_POLICY_PATH], trusted[APPROVAL_PUBKEYS_PATH]
+    policy, signers = validate_registry(policy_bytes, keys)
+    release = policy.get("versionRelease")
+    if not release or repository != release["repository"]:
+        raise ApprovalError("VERSION_RELEASE_PENDING", "no trusted version owner for repository")
+    old, new = read_snapshot(base), read_snapshot(head)
+    changes = compare(old, new)
+    if (old.get("versions") or len(changes) != 1 or changes[0]["code"] != "VERSION_RELEASE_PENDING"
+            or changes[0]["block"] is not True or changes[0]["target"] != VERSIONS):
+        raise ApprovalError("VERSION_SCOPE_DENIED", "only the first identity addition is eligible")
+
+    raw, sig = _decode_approval_bundle(bundle_raw, policy)
+    payload = _canonical_object(raw)
+    claims = _version_claims(payload, policy, now or datetime.now(timezone.utc))
+    review = payload.get("review")
+    if not isinstance(review, dict):
+        raise ApprovalError("VERSION_REVIEW_INVALID", "missing frozen binding")
+    proposed = git_files(head, VERSIONS)[VERSIONS]
+    binding = version_rules()["initial_review_binding"](old, proposed, review.get("mappingRevision"))
+    owner = release["ownerId"]
+    audit = payload.get("reviewAuditSha256")
+    evidence = version_rules()["release_evidence_sha256"](
+        binding, claims["runId"], owner, claims["reviewedAt"], audit)
+    expected = {
+        "schema": "SafeCarVersionReleaseV1", "scope": VERSION_SCOPE, "signatureNamespace": VERSION_NAMESPACE,
+        "repository": repository, "branch": "main", "baseCommit": base,
+        "policyVersion": policy["policyVersion"], "policySha256": digest(policy_bytes),
+        "pubkeysSha256": digest(keys), "path": VERSIONS, "mode": policy["requiredFileMode"],
+        "diffSha256": digest(encoded(changes)), "catalogJsonSha256": new["versions"]["jsonSha256"],
+        "review": binding, "reviewSha256": digest(encoded(binding)), "reviewerId": owner,
+        "reviewAuditSha256": audit, "reviewEvidenceSha256": evidence,
+        "approverId": owner, "decision": "approved", "ownerParticipatedInEditing": False, **claims,
+    }
+    if encoded(expected) != raw:
+        raise ApprovalError("VERSION_REVIEW_MISMATCH", "signed release does not match trusted inputs")
+    _check_version_key_history(base, signers[owner])
+    _verify_ssh_signature(raw, sig, signers[owner], owner, VERSION_NAMESPACE)
+    return {"status": "PASS_VERSION_AUTHORIZED", "baseCommit": base, "targetCommit": head,
+            "repository": repository, "path": VERSIONS, "mode": "100644",
+            "proposedSha256": digest(proposed), "bundleSha256": digest(bundle_raw)}
+
+
+def verify_approval(old: dict, new: dict, old_modes: dict[str, str], new_modes: dict[str, str],
+                    all_changes: list[dict], *, policy_bytes: bytes, pubkeys_bytes: bytes,
+                    bundle_raw: bytes | None, now: datetime | None = None) -> dict:
+    policy, signers = validate_registry(policy_bytes, pubkeys_bytes)
+    if any(row["code"].startswith("VERSION_") for row in all_changes):
+        raise ApprovalError("APPROVAL_SCOPE_DENIED", "version changes require separate authorization")
+
+    if not old.get("commit") or not new.get("commit"):
+        raise ApprovalError("APPROVAL_GIT_COMMIT_REQUIRED", "approval verification requires Git commits")
+    req_mode = policy["requiredFileMode"]
+    cat_mode = new_modes.get(CATALOG)
+    if cat_mode != req_mode:
+        raise ApprovalError("APPROVAL_INVALID_FILE_MODE", f"invalid Git mode for {CATALOG}: {cat_mode!r}")
+    img_manifest = images_manifest(new, new_modes, req_mode)
+
+    if not signers or not policy["approvers"]:
+        raise ApprovalError("APPROVAL_NO_TRUSTED_APPROVERS",
+                            "no formal approver public keys are registered in trusted baseline")
+    payload_bytes, sig_bytes = _decode_approval_bundle(bundle_raw, policy)
     parsed_payload = _canonical_payload(payload_bytes)
     check_now = now or datetime.now(timezone.utc)
     payload = _validate_payload_schema(parsed_payload, policy, check_now)
@@ -1905,6 +2117,12 @@ def main():
 
     diff.add_argument("--check-registration", action="store_true", help="validate candidate registry with trusted code")
 
+    version = sub.add_parser("verify-version")
+    version.add_argument("ref")
+    version.add_argument("candidate")
+    version.add_argument("--repository", required=True)
+    version.add_argument("--approval-bundle-file", type=Path, required=True)
+
     prep = sub.add_parser("prepare-approval")
     prep.add_argument("ref", help="trusted base Git commit")
     prep.add_argument("candidate", help="candidate Git commit (WORKTREE rejected)")
@@ -1927,6 +2145,12 @@ def main():
 
     args = parser.parse_args()
     os.environ.pop("CATALOG_APPROVAL_BUNDLE", None)
+    if args.command == "verify-version":
+        with args.approval_bundle_file.open("rb") as stream:
+            bundle = stream.read(MAX_BUNDLE_BYTES + 1)
+        result = verify_version_release(args.ref, args.candidate, args.repository, bundle)
+        sys.stdout.buffer.write(encoded(result) + b"\n")
+        return 0
     if args.command == "prepare-approval":
         if args.ref == "WORKTREE" or args.candidate == "WORKTREE":
             parser.error("prepare-approval requires committed Git revisions, never WORKTREE")
@@ -2010,7 +2234,7 @@ def main():
         if args.check_registration:
             if not approval_flags or not current["commit"]:
                 parser.error("registration requires a trusted policy and candidate commit")
-            validate_registration_commit(current["commit"])
+            validate_registration_commit(s["commit"], current["commit"])
         changes = compare(s, current)
         approval_result = None
         if approval_flags:
@@ -2043,7 +2267,8 @@ def main():
         return 0
     current = read_snapshot("WORKTREE")
     print(encoded(summary(current)).decode())
-    return int(s["jsonSha256"] != current["jsonSha256"] or s["images"] != current["images"])
+    return int(s["jsonSha256"] != current["jsonSha256"] or s["images"] != current["images"]
+               or s.get("versions") != current.get("versions"))
 
 
 if __name__ == "__main__":

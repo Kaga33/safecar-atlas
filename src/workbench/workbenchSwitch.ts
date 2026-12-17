@@ -1,23 +1,18 @@
+/// <reference types="vite/client" />
+
 /**
  * Fail-closed workbench activation switches and route detection.
  * Defaults to OFF so the public static catalog experience and main bundle stay unaffected.
  */
 
-interface ViteImportMetaEnv {
-  VITE_WORKBENCH_ENABLED?: string | boolean;
-  VITE_WORKBENCH_API_BASE?: string;
-}
-
-function readMetaEnv(): ViteImportMetaEnv {
-  return (import.meta as unknown as { env?: ViteImportMetaEnv }).env ?? {};
-}
+// A literal import.meta.env access lets Vite remove the disabled dynamic import.
+export const WORKBENCH_ENABLED = import.meta.env.VITE_WORKBENCH_ENABLED === 'true';
 
 export function isWorkbenchFeatureEnabled(flagValue?: string | boolean | null): boolean {
   if (flagValue !== undefined) {
     return flagValue === true || flagValue === 'true';
   }
-  const envFlag = readMetaEnv().VITE_WORKBENCH_ENABLED;
-  return envFlag === 'true' || envFlag === true;
+  return WORKBENCH_ENABLED;
 }
 
 export function isWorkbenchRoute(pathname?: string): boolean {
@@ -31,7 +26,7 @@ export function isWorkbenchRoute(pathname?: string): boolean {
 }
 
 export function getWorkbenchApiBase(override?: string): string {
-  const raw = override !== undefined ? override : readMetaEnv().VITE_WORKBENCH_API_BASE;
+  const raw = override !== undefined ? override : import.meta.env.VITE_WORKBENCH_API_BASE;
   if (!raw || typeof raw !== 'string') return '';
   return raw.replace(/\/+$/, '');
 }

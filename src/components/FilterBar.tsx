@@ -13,6 +13,7 @@ import {
 } from '../types/car';
 import { countActiveFilters, PRICE_RANGES, type FilterGap } from '../utils/carFilters';
 import {
+  ArrowRightIcon,
   CheckIcon,
   ChevronDownIcon,
   CloseIcon,
@@ -30,6 +31,7 @@ interface FilterBarProps {
   totalCount: number;
   onChange: (next: FilterState) => void;
   onReset: () => void;
+  onBrowseVersions?: () => void;
 }
 
 const ENERGY_OPTIONS: EnergyType[] = ['ice', 'hybrid', 'ev'];
@@ -65,6 +67,7 @@ export function FilterBar({
   totalCount,
   onChange,
   onReset,
+  onBrowseVersions,
 }: FilterBarProps) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
@@ -130,7 +133,7 @@ export function FilterBar({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="relative flex-1 sm:flex-initial" ref={sortMenuRef}>
+            <div className="relative min-w-0 flex-1 sm:flex-initial" ref={sortMenuRef}>
               <button
                 type="button"
                 data-testid="sort-menu-button"
@@ -139,7 +142,7 @@ export function FilterBar({
                 onClick={() => setSortOpen((v) => !v)}
                 className="w-full sm:w-auto h-11 px-3 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] inline-flex items-center justify-between gap-2.5 cursor-pointer transition-colors"
               >
-                <span className="truncate">排序：{currentSortLabel}</span>
+                <span className="truncate"><span className="max-[440px]:hidden">排序：</span>{currentSortLabel}</span>
                 <ChevronDownIcon
                   className={`w-4 h-4 text-[var(--text-muted)] shrink-0 transition-transform duration-150 ${
                     sortOpen ? 'rotate-180' : ''
@@ -151,7 +154,7 @@ export function FilterBar({
                 <ul
                   role="listbox"
                   aria-label="选择排序方式"
-                  className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+4px)] w-full sm:w-48 z-30 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] shadow-[0_10px_28px_rgba(17,20,24,0.14)] py-1"
+                  className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+4px)] w-48 z-30 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] shadow-[0_10px_28px_rgba(17,20,24,0.14)] py-1"
                 >
                   {SORT_OPTIONS.map((opt) => {
                     const selected = filters.sortBy === opt.value;
@@ -179,6 +182,14 @@ export function FilterBar({
               )}
             </div>
 
+            {onBrowseVersions && (
+              <button type="button" aria-haspopup="dialog" aria-label="按版本查找"
+                className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[2px] border border-[var(--border-default)] px-2 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] sm:px-3"
+                onClick={() => { setMobileExpanded(false); onBrowseVersions(); }}>
+                <span className="max-[360px]:hidden">按版本查找</span><span className="min-[360px]:hidden">版本</span>
+                <ArrowRightIcon className="h-4 w-4 max-[400px]:hidden" />
+              </button>
+            )}
             <button
               type="button"
               data-testid="toggle-mobile-filters"

@@ -419,6 +419,7 @@ def create_synthetic_repo(
     *,
     repo_name: str = "synthetic_repo",
     include_synthetic_marker: bool = True,
+    version_rows: tuple[dict, ...] = (),
 ) -> tuple[Path, str]:
     """Create a completely isolated synthetic Git repository with real trusted scripts copied from the workspace."""
     repo = root / repo_name
@@ -429,6 +430,7 @@ def create_synthetic_repo(
     scripts_dir.mkdir(parents=True, exist_ok=True)
     for rel in (
         "scripts/catalog_guard.py",
+        "scripts/version_catalog.py",
         "scripts/validate_cars.py",
         "scripts/approval_policy.json",
         "scripts/trusted_approvers.pub",
@@ -440,6 +442,11 @@ def create_synthetic_repo(
     cars_path = repo / "src" / "data" / "cars.json"
     cars_path.parent.mkdir(parents=True, exist_ok=True)
     cars_path.write_bytes((json.dumps(catalog, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+    if version_rows:
+        versions = dict(schema="SafeCarVersionCatalogV1", revision=sum(row["revision"] for row in version_rows),
+                        mappings=version_rows)
+        cars_path.with_name("versions.json").write_text(json.dumps(versions, ensure_ascii=False), encoding="utf-8")
 
     cars_img_dir = repo / "public" / "images" / "cars"
     cars_img_dir.mkdir(parents=True, exist_ok=True)
