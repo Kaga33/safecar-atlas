@@ -154,11 +154,30 @@
       "allowCarRemovals": false,
       "allowCarReorder": false,
       "allowImageChanges": false
+    },
+    "ciasi-d19-1016-model-correction": {
+      "description": "Only C-IASI #1016 testedTrim on leapmotor-d19-2026: remove the duplicate F in the 720 model number. No other changes.",
+      "maxAffectedCars": 1,
+      "allowedBlockCodes": [
+        "REPORT_CHANGED"
+      ],
+      "allowedInfoCodes": [],
+      "allowedCatalogMetadata": [],
+      "allowedCarFieldPaths": [
+        [
+          "crashTests"
+        ]
+      ],
+      "allowCarAdditions": false,
+      "allowCarRemovals": false,
+      "allowCarReorder": false,
+      "allowImageChanges": false
     }
   },
   "approvers": {
     "maintainer-k1": [
-      "ciasi-assist-note-correction"
+      "ciasi-assist-note-correction",
+      "ciasi-d19-1016-model-correction"
     ]
   }
 }
