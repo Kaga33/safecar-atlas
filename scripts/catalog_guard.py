@@ -34,8 +34,17 @@ PRINCIPAL_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,63}$")
 CORRECTION = "verified-safety-correction"
 MIGRATION = "stage03-unknown-migration"
 CIASI_ASSIST_NOTE = "ciasi-assist-note-correction"
+D19_TRIM = "ciasi-d19-1016-model-correction"
+D19_CAR = "leapmotor-d19-2026"
+D19_BEFORE = "FZ6530BEVWD19E（2026款 纯电 620 智尊版 六座） / FFZ6530BEVWD19A（2026款 纯电 720 智尊版 六座）"
+D19_AFTER = D19_BEFORE.replace("FFZ6530BEVWD19A", "FZ6530BEVWD19A")
+# Git blob bytes at 553e701 and the same file with only the duplicated F removed.
+D19_CATALOG_HASHES = (
+    "8dec02f209b01ff4330131903e290dbc09095fad617138a8a15e8cddb1adc2f3",
+    "81c1693c97e3f53f310861f2ae3180c5398e92c6d75c9e0fdccc6d40d9ec8ff4",
+)
 REQUIRED_SCOPES = frozenset({CORRECTION, MIGRATION})
-ACTIVE_SCOPES = frozenset({CORRECTION, MIGRATION, CIASI_ASSIST_NOTE})
+ACTIVE_SCOPES = frozenset({CORRECTION, MIGRATION, CIASI_ASSIST_NOTE, D19_TRIM})
 CIASI_ASSIST_NOTE_PATH_RE = re.compile(r"\AcrashTests\[C-IASI:[0-9]+\]\.details\.additionalNotes\Z")
 CIASI_ASSIST_RATE_RE = re.compile(r"(辅助安全得分率\s*[：:]?\s*)([0-9]+(?:\.[0-9]+)?)%")
 CIASI_PERCENT_NUM_RE = re.compile(r"\A(?:0|[1-9][0-9]*)(?:\.[0-9]{1,2})?\Z")
@@ -86,6 +95,7 @@ SCOPE_FIELDS = {
     CIASI_ASSIST_NOTE: {
         ("crashTests",): (list,),
     },
+    D19_TRIM: {("crashTests",): (list,)},
 }
 ALLOWED_METADATA_KEYS = frozenset({"version", "updatedAt"})
 
@@ -1051,6 +1061,9 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
             raise ApprovalError("APPROVAL_POLICY_INVALID", "correction limit exceeds five cars")
         if sname == CIASI_ASSIST_NOTE and (max_cars is None or max_cars > 8):
             raise ApprovalError("APPROVAL_POLICY_INVALID", "ciasi assist note limit exceeds eight cars")
+        if sname == D19_TRIM and (max_cars != 1 or sdef["allowedBlockCodes"] != ["REPORT_CHANGED"]
+                                  or sdef["allowedInfoCodes"] != [] or sdef["allowedCatalogMetadata"] != []):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", "D19 scope requires exactly one report and no extras")
         for list_key in ("allowedBlockCodes", "allowedInfoCodes"):
             vals = sdef[list_key]
             if (not isinstance(vals, list)
@@ -1060,11 +1073,11 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
         if not sdef["allowedBlockCodes"]:
             raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname}.allowedBlockCodes cannot be empty")
         forbidden_overlap = never_set.intersection(sdef["allowedBlockCodes"])
-        if sname == CIASI_ASSIST_NOTE:
+        if sname in (CIASI_ASSIST_NOTE, D19_TRIM):
             forbidden_overlap.discard("REPORT_CHANGED")
         if forbidden_overlap:
             raise ApprovalError("APPROVAL_POLICY_INVALID", f"scope {sname} overlaps neverApprovableBlockCodes")
-        if sname == CIASI_ASSIST_NOTE:
+        if sname in (CIASI_ASSIST_NOTE, D19_TRIM):
             permitted = {"REPORT_CHANGED"}
             permitted_info = {"CATALOG"}
         else:
@@ -1371,11 +1384,37 @@ def collect_affected_cars(old: dict, new: dict, all_changes: list[dict], struct_
     return sorted(affected)
 
 
+def _check_d19_trim(changes, diffs, cars, catalog_hashes):
+    expected = {"code": "REPORT_CHANGED", "block": True, "target": D19_CAR,
+                "path": "crashTests[C-IASI:1016].testedTrim", "before": D19_BEFORE, "after": D19_AFTER}
+    if (catalog_hashes != D19_CATALOG_HASHES or cars != [D19_CAR]
+            or encoded(changes) != encoded([expected]) or len(diffs) != 1):
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "expected only the pinned D19 #1016 model correction")
+    diff = diffs[0]
+    reports = diff.get("before")
+    if (diff.get("kind") != "car_field" or diff.get("target") != D19_CAR
+            or diff.get("path") != ["crashTests"] or not isinstance(reports, list)):
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "unexpected D19 structural change")
+    matches = [i for i, report in enumerate(reports) if isinstance(report, dict)
+               and report.get("agency") == "C-IASI"
+               and report.get("reportUrl") == "https://www.ciasi.org.cn/products/show-1016.html"]
+    if len(matches) != 1 or reports[matches[0]].get("testedTrim") != D19_BEFORE:
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "unexpected original D19 report")
+    corrected = reports.copy()
+    corrected[matches[0]] = {**reports[matches[0]], "testedTrim": D19_AFTER}
+    if encoded(diff.get("after")) != encoded(corrected):
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "unexpected additional D19 report changes")
+
+
 def check_scope_authorization(policy: dict, scope_name: str, all_changes: list[dict],
-                              struct_diffs: list[dict], affected_cars: list[str]):
+                              struct_diffs: list[dict], affected_cars: list[str], *, catalog_hashes=None):
     if scope_name not in ACTIVE_SCOPES or scope_name not in policy["scopes"]:
         raise ApprovalError("APPROVAL_SCOPE_DENIED", "unknown scope")
     scope = policy["scopes"][scope_name]
+    if scope_name == D19_TRIM:
+        # The fixed policy is validated on load. Do not grant a general REPORT_CHANGED exception.
+        _check_d19_trim(all_changes, struct_diffs, affected_cars, catalog_hashes)
+        return
     never_set = set(policy["neverApprovableBlockCodes"])
     allowed_blocks = set(scope["allowedBlockCodes"])
     allowed_infos = set(scope["allowedInfoCodes"])
@@ -1535,7 +1574,8 @@ def build_approval_payload(old: dict, new: dict, old_modes: dict[str, str], new_
 
     struct_diffs = structural_business_diffs(old, new, old_modes, new_modes)
     affected_cars = collect_affected_cars(old, new, all_changes, struct_diffs)
-    check_scope_authorization(policy, scope_name, all_changes, struct_diffs, affected_cars)
+    check_scope_authorization(policy, scope_name, all_changes, struct_diffs, affected_cars,
+                              catalog_hashes=(old["rawSha256"], new["rawSha256"]))
 
     items = blocking_items_summary(blocking_changes)
     inline_items = items if len(items) <= policy["inlineItemsLimit"] else None
@@ -1782,7 +1822,8 @@ def verify_approval(old: dict, new: dict, old_modes: dict[str, str], new_modes: 
     affected_cars = collect_affected_cars(old, new, ordered_all, struct_diffs)
 
     # Enforce minimal scope authorization across ALL changes (BLOCK + INFO) and full structural diffs.
-    check_scope_authorization(policy, scope_name, ordered_all, struct_diffs, affected_cars)
+    check_scope_authorization(policy, scope_name, ordered_all, struct_diffs, affected_cars,
+                              catalog_hashes=(old["rawSha256"], new["rawSha256"]))
 
     if payload["baseCommit"] != old["commit"]:
         raise ApprovalError("APPROVAL_BASE_MISMATCH", "approval baseCommit does not match trusted BASE_SHA")
