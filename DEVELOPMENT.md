@@ -52,8 +52,8 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 | `scripts/catalog_guard.py` | 阶段 0/03/05 可信版本快照、结构差异比对、高风险阻断与离线 Ed25519 审批验签引擎（纯标准库） |
 | `scripts/backup_catalog.py` | 可信提交公开白名单（`allowed()`）、仓外备份归档与隔离恢复演练脚本（纯标准库） |
 | `scripts/candidate_output.py` | 机构采集与抓图脚本统一的仓外隔离候选目录输出模块 |
-| `scripts/approval_policy.json` | 阶段 03-C 高风险变更人工审批策略（当前 `approvers: {}`，03-C 关闭态） |
-| `scripts/trusted_approvers.pub` | 阶段 03-C 可信审批人 Ed25519 公钥清单（当前 0 条有效公钥） |
+| `scripts/approval_policy.json` | 阶段 03-C 人工审批策略。现有登记只覆盖第 7.5 节的两项中保研勘误 |
+| `scripts/trusted_approvers.pub` | 可信审批公钥清单。通用审批和正式版本签发均无可用公钥 |
 | `scripts/trial_contract.py` / `trial_extract.py` / `trial_score.py` | 阶段 06 离线 AI 资料提取契约、试验提取与五项硬门槛盲测评分台（纯标准库） |
 | `scripts/ai_extract_pipeline.py` | 阶段 08 仓外离线 AI 提取、按页四态分流、规则降级与 `Stage08CandidateBundleV1` 候选包打包/校验流水线（纯标准库） |
 | `scripts/start_local_workbench.py` | 阶段 07 本机回环一键启动器与 256-bit 一次性随机令牌注入脚本（支持 `--check` 只读预检和 `--per-commit` 独立目录） |
@@ -530,6 +530,17 @@ CI 用隔离、禁写字节码和显式 UTF-8 的 Python（`-I -B -X utf8`）执
 
 高风险正式数据变更（触发 `catalog_guard.py` 阻断项，如已核验记录修改、批量安全字段改动、批量清空、安全字段删除或类型变化）默认拒绝，严禁通过放宽保护阈值、关闭保护程序、临时跳过 CI 或在候选 PR 内自声明 `approved=true` 绕过。
 
+#### 当前登记与适用范围
+
+先核对可信基线中策略的 `approvers`、公钥清单及比较器。策略列出可定义的范围，只有登记到审批人且通过对应规则校验的范围才可使用。基线 `029ebff` 为 V1，登记 1 把 Ed25519 公钥，权限仅限以下两项。
+
+| 已登记范围 | 允许核对的差异 |
+| --- | --- |
+| `ciasi-assist-note-correction` | 每批最多 8 台。仅限中保研报告 `details.additionalNotes` 中唯一的辅助安全得分率数值及允许的目录更新时间，不得更换评级、链接、报告或核验状态 |
+| `ciasi-d19-1016-model-correction` | 只对应零跑 D19 中保研 1016 号报告送测型号中多出的一个 F。比较器固定更正前后目录摘要与字段值。已更正，不能复用于新目录或其他车 |
+
+上述登记及范围见 [#25](https://github.com/Kaga33/safecar-atlas/pull/25)、[#44](https://github.com/Kaga33/safecar-atlas/pull/44) 和[已完成的 D19 勘误](https://github.com/Kaga33/safecar-atlas/pull/45)。两项通用范围均无登记审批人。正式版本签发无专用登记，保留 `VERSION_RELEASE_PENDING`。禁止将专项登记用于工作台、车型核验、指导价、其他安全配置或版本申请，也不得代替负责人离线签发。
+
 #### 安全边界与投递契约
 - **可信基线**。除历史初始化外，比较器从 BASE_SHA 取得。仅在 BASE 为 3b6b572755dfcaaf26cd096172ad9f2393077a29 时允许本次引导。实际变更集合必须恰好为工作流列出的八个文件，均须存在且为 100644 普通 blob，审核人映射须为空，公钥文件仅含注释与空行。引导执行旧 BASE 比较器，负责人还需独立审查全部八个文件。
 - **正式注册**。引导后，普通比较只使用 BASE 的策略和公钥。任一注册文件变化时，只允许修改 scripts/approval_policy.json 和 scripts/trusted_approvers.pub 中一个或两个文件。BASE 比较器从候选 Git 树读取两份文件作为数据，校验模式、字段和审核人映射。禁止混入任何其他路径。注册内容不能授权本次审批。注册、轮换或撤销应由负责人单独审批，合入后才会成为后续比较的可信基础。
@@ -543,7 +554,7 @@ CI 用隔离、禁写字节码和显式 UTF-8 的 Python（`-I -B -X utf8`）执
 
 #### 阶段 03 PR-1 字段边界
 
-仅支持以下两种 scope。策略与可信比较器同时限制路径，新增未定义字段、使用字段允许类型以外的值或把对象放入字符串数组都会拒绝。两个车身比例字段允许数字或 null，电池安全字段允许对象或 null。字段缺失、null、false 与 0 分别比较。两个范围均禁止车型增删和重排、图片、碰撞报告、链接、车型身份、核验历史、价格、介绍和关键词变化。
+以下两个通用范围为初始策略定义，目前均无登记审批人。策略与可信比较器同时限制路径，新增未定义字段、使用字段允许类型以外的值或把对象放入字符串数组都会拒绝。两个车身比例字段允许数字或 null，电池安全字段允许对象或 null。字段缺失、null、false 与 0 分别比较。两个范围均禁止车型增删和重排、图片、碰撞报告、链接、车型身份、核验历史、价格、介绍和关键词变化。
 
 | 路径 | 两个范围共有的 24 条车型字段路径 |
 |---|---|
@@ -727,7 +738,7 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py
 2. **逐项审阅**。使用 `read_catalog` 校验完整快照。对已独立审核的单条变更，`review_binding` 核对 `SafeCarVersionV1` 映射候选，要求 `changes` 严格为空、目录及目标车摘要匹配、拟变更行与候选身份和来源一致。禁止删除、同时改多行、无变化升版、修改原归属或已知身份。快照最多 4 MiB，候选最多 64 KiB，严格拒绝重复键、布尔代替整数及浮点值。
 3. **冻结差异**。返回的 `SafeCarVersionReviewV1` 只描述待审操作。仓外分别保管原始差异、审核依据、真实身份和站长确认。关联可信提交、目录与车型摘要、目标编号、操作、前后文件字节摘要、候选规范内容摘要、工作台修订和正式修订。工作台 `mappingRevision` 是同基线同车的追加计数，不能用作正式修订号。
 4. **复核时重新取数**。可信调用方必须独立取得当前主线、最新审核状态和工作台映射修订，重新取得候选及拟提交 Git 文件字节，再用 `check_review_drift` 比对先前冻结的 14 项。文件换行改变也需要重核。重用旧输入无法发现外部变化。任何摘要都不能单独证明审批身份、权限或来源真实。
-5. **后续门禁**。07-B.4 保护范围见下节，可信凭据与正式授权仍须单独评审。主站加载及整包回退见第 7.10 节。保持 03-C 关闭及 data-rollback 冻结。
+5. **后续门禁**。07-B.4 保护范围见下节，可信凭据与正式授权仍须单独评审。主站加载及整包回退见第 7.10 节。保持 03-C 通用审批及正式版本签发关闭，data-rollback 冻结。
 
 专项回归命令为 `py -3 -I -B -X utf8 -m unittest discover -s scripts/tests -p test_version_catalog.py -v`。
 
