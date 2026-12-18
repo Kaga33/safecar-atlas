@@ -46,6 +46,7 @@ async function requestJson<T>(
     csrfToken?: string;
     idempotencyKey?: string;
     signal?: AbortSignal;
+    redirect?: RequestRedirect;
   } = {},
 ): Promise<T> {
   const base = getWorkbenchApiBase();
@@ -63,6 +64,7 @@ async function requestJson<T>(
   const resp = await fetch(`${base}${path}`, {
     method: options.method ?? 'GET',
     credentials: 'include',
+    redirect: options.redirect,
     headers,
     signal: options.signal,
     body:
@@ -175,6 +177,20 @@ export interface VersionPreview { carId: string; proposal: Proposal; excludedCha
 function exchange<T>(action: 'preview' | 'package' | 'rebind', csrfToken: string, body: unknown, signal: AbortSignal) {
   return requestJson<T>('/api/workbench/versions/' + action, {
     method: 'POST', csrfToken, body, signal, idempotencyKey: makeIdempotencyKey(action),
+  });
+}
+
+export interface TeamReview {
+  baseCommit: string;
+  target: string;
+  fields: Record<string, unknown>;
+  warnings: number;
+  sha256: string;
+}
+
+export function previewTeamReview(csrfToken: string, baseCommit: string, raw: string, signal: AbortSignal) {
+  return requestJson<TeamReview>('/api/workbench/team-review', {
+    method: 'POST', csrfToken, body: { baseCommit, raw }, signal, redirect: 'error',
   });
 }
 

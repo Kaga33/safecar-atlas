@@ -27,6 +27,7 @@ import {
   type Payload,
   type Status,
 } from './teamContract';
+import { transferContents } from './teamTransfer';
 
 declare const __TEAM_STYLE_HASH__: string;
 declare const __TEAM_PUBLIC_ASSETS__: string[];
@@ -156,6 +157,18 @@ async function detail(env: Env, id: string) {
   return Response.json({ item, history: history.results });
 }
 
+async function reviewFile(env: Env, user: Session, req: Request) {
+  check(user.role === 'admin', '仅站长可下载复核单', 403);
+  const body = await readBody(req);
+  only(body, ['id', 'rev', 'base']);
+  check(isId(body.id) && Number.isSafeInteger(body.rev) && Number(body.rev) > 0, '请核对采纳记录');
+  check(body.base === teamBase, conflict, 409);
+  const item = await lookup(env, body.id);
+  check(item && item.author !== user.id && item.rev === body.rev, conflict, 409);
+  const contents = transferContents(item);
+  return Response.json({ contents, sha256: await digest(contents) });
+}
+
 async function revise(env: Env, user: Session, body: Record<string, unknown>) {
   only(body, ['id', 'rev', 'base', 'operation', 'action', 'kind', 'target', 'payload', 'reason', 'checked']);
   const { id, rev, operation, base } = body;
@@ -280,6 +293,7 @@ async function route(req: Request, env: Env) {
   check(req.headers.get('X-CSRF-Token') === csrf, '登录状态有变化，请重新进入', 419);
   if (path === '/api/logout' && !get) return logout(env, session);
   if (path === '/api/members') return members(env, session, req);
+  if (path === '/api/review-file' && !get) return reviewFile(env, session, req);
   if (path === '/api/drafts') {
     if (!get) return revise(env, session, await readBody(req));
     const key = url.searchParams.get('id');
