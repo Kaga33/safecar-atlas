@@ -56,7 +56,8 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 | `scripts/trusted_approvers.pub` | 可信审批公钥清单。通用审批和正式版本签发均无可用公钥 |
 | `scripts/trial_contract.py` / `trial_extract.py` / `trial_score.py` | 阶段 06 离线 AI 资料提取契约、试验提取与五项硬门槛盲测评分台（纯标准库） |
 | `scripts/ai_extract_pipeline.py` | 阶段 08 仓外离线 AI 提取、按页四态分流、规则降级与 `Stage08CandidateBundleV1` 候选包打包/校验流水线（纯标准库） |
-| `scripts/start_local_workbench.py` | 阶段 07 本机回环一键启动器与 256-bit 一次性随机令牌注入脚本（支持 `--check` 只读预检和 `--per-commit` 独立目录） |
+| `scripts/start_local_workbench.py` | 阶段 07 本机回环启动器，支持只读预检、按提交隔离、打开浏览器及 256-bit 一次性随机令牌 |
+| `scripts/build_team_direct.py` | 在仓外生成两份限团队原地址的 Windows 直连入口 |
 | `scripts/sync_ciasi.py` | C-IASI 中保研只读核对与人工审核候选输出脚本（基于可信 `report_key` 索引，保留全部既有车型与历史报告不变，新增与冲突全入审核队列） |
 | `scripts/sync_cncap.py` | C-NCAP 2021/2024 版规程只读核对，记录送测车原始字段与动力疑点 |
 | `scripts/sync_overseas.py` | 按映射只读核对 Euro NCAP 与 IIHS 2023–2026 年报告，分车型保留历史归属 |
@@ -676,6 +677,8 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py
 
 需要按提交隔离新工作时，给上面两条命令都附加 `--per-commit`。它与 `--runtime-dir` 互斥。仓库父目录下使用 `.safecar-atlas-workbench-runtime-<HEAD 前 12 位>`，兼容此前手工指定的同名目录。自检不创建目录。启动时核对数据库绑定的完整提交，向后端传入这个提交并在前端启动前复查后端回复与当前 HEAD。仅前缀相同不能复用运行库。每次提交变化（含纯文档更新）都可能进入另一个目录，不迁移草稿、附件或审核记录。切换提交前先完成手上的工作并停止服务，旧库保留给原基线。
 
+需要双击启动时，可让仓外快捷方式调用同一脚本并附加 `--open-browser`。后端健康检查通过后，由 [Vite](https://v6.vite.dev/config/server-options#server-open) 绑定指定回环端口，再打开固定的 `/workbench`。端口占用时不改端口。不要把令牌写入命令行、文件、剪贴板脚本或网址。默认启动和 `--check` 均不自动打开浏览器。
+
 - 启动器默认使用仓外运行目录 `<仓库父目录>/.safecar-atlas-workbench-runtime`（可通过 `--runtime-dir` 指定其他仓外非符号链接目录，拒绝仓内路径与非回环地址），在内存中生成 256-bit 一次性随机令牌并通过后端子进程私有环境变量 `SAFECAR_LOCAL_WORKBENCH_TOKEN` 传递（后端读取后立即从进程环境移除，绝不传入 CLI 参数、不暴露给 Vite、不落盘）。若主干 `HEAD` 更新导致已有运行库绑定基线与当前 `HEAD` 不一致，`--check` 与启动预检均会只读拦截并原样保留旧库，提示改用新基线隔离目录（例如 `--runtime-dir <父目录>/.safecar-atlas-workbench-runtime-<新提交前12位>`）。
 - 在浏览器打开终端输出的 URL（默认 `http://127.0.0.1:5173/workbench`，若指定 `--vite-port 80` 则自动省略 `:80` 为 `http://127.0.0.1/workbench`），在「本机一次性令牌登录」卡片中选择 `local_contributor`（贡献者，起草/上传证据/采纳 AI 候选/提交审核）或 `local_maintainer`（维护者/审核员，复核他人提交/导出仓外候选包/控制写开关），粘贴终端打印的一次性令牌即可登录。本机账号分离在审计日志与导出 `MANUAL_PR_SUMMARY.json` 中明确记为 `local_token_account_separation` 且 `realIdentityTwoPersonVerified=false`（绝不伪装为真人双人认证）。
 - **严格单次消费**：令牌仅通过常量时间比对校验（60 秒内超过 5 次失败触发 `429 TOO_MANY_ATTEMPTS`），**首次成功登录后立即在服务端作废**（再次复用返回 `401 TOKEN_ALREADY_USED`），前端同步清空输入框且绝不写入 `localStorage`/`sessionStorage`。如需切换另一枚本机账号或重新登录，按 `Ctrl+C` 安全停止并重启启动脚本即可获取新的一次性令牌。
@@ -1092,3 +1095,15 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py
 2. 取得本次部署授权后仅更新指定环境。回读生效版本，按构建摘要复核首页、脚本和样式。检查匿名接口返回 401、登录跳转和成员权限。正式库可验证改名表单和取消操作，改名写入测试使用隔离库。回退代码不会还原成员署名或其他数据库内容。
 
 参考 [Workers 静态资源路由](https://developers.cloudflare.com/workers/static-assets/binding/)、[D1 本地开发](https://developers.cloudflare.com/d1/best-practices/local-development/)、[Auth0 授权码与 PKCE](https://auth0.com/docs/get-started/authentication-and-authorization-flow/authorization-code-flow-with-pkce/call-your-api-using-the-authorization-code-flow-with-pkce) 和 [关闭注册](https://support.auth0.com/center/s/article/Disable-Signups-at-Connection-Level)。
+
+#### 团队工作台的 Windows 直连包
+
+仅当正式地址在普通浏览器中无法访问时使用。站长在能访问两家公共解析服务的机器上运行下列命令，按提示输入受邀成员正在使用的 HTTPS 根地址。父目录需要已存在，目标目录必须全新且在仓外。不要输入登录链接、回调参数或账号。
+
+```powershell
+py -3 -I -B -X utf8 scripts/build_team_direct.py "$env:LOCALAPPDATA\SafeCarTeam-01"
+```
+
+- 生成时将同一主机名提交给 [Cloudflare](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/) 和 [Google](https://developers.google.com/speed/public-dns/docs/doh/json) 查 A 记录。只接受两方同时返回且落在 [Cloudflare 公布范围](https://www.cloudflare.com/ips/) 的两个不同 IPv4 地址。任一步失败都不分发。生成包内含团队地址，仅私下提供给受邀成员。
+- `Start.cmd` 和 `Backup.cmd` 先找 Edge，再找 Chrome。每个地址使用独立浏览器配置目录和隐私窗口，保留 HTTPS 域名、证书校验和原登录回调。仅对工作台主机指定连接地址和 [HTTP/3](https://developers.cloudflare.com/speed/optimization/protocol/http3/)。不改系统解析、代理、浏览器日常配置或云端。整个专用进程直接联网，身份服务仍需正常解析。浏览器可能在本机保留配置目录。
+- 关闭专用窗口后分别复测两个文件。核对原首页、匿名会话 401、登录后应返回的原回调地址。真实成员另验登录和回跳。若网络不支持 UDP 443、地址变化或[浏览器启动参数](https://www.chromium.org/developers/how-tos/run-chromium-with-flags/)失效，回到普通入口，换网络或在新目录重新生成后复测。禁止忽略证书告警、修改系统安全策略或放宽回调。手机、微信及不同运营商分开验收。

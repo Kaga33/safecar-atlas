@@ -47,10 +47,14 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py          # 启动回环后�
 
 ```powershell
 py -3 -I -B -X utf8 scripts/start_local_workbench.py --per-commit --check
-py -3 -I -B -X utf8 scripts/start_local_workbench.py --per-commit
+py -3 -I -B -X utf8 scripts/start_local_workbench.py --per-commit --open-browser
 ```
 
+**本机怎么编辑**。启动后保留命令行窗口。在浏览器选「本机贡献者」，只复制窗口里 `>>>` 和 `<<<` 之间的一次性令牌登录。「本机维护者」负责审核。未自动打开时，等前端就绪后访问 [本机工作台](http://127.0.0.1:5173/workbench)。用完在启动窗口按 `Ctrl+C`。本机稿件不会自动同步到团队或官网。
+
 **团队工作台**使用独立的 Workers、D1 和 Auth0。编辑从站长提供的正式入口登录，保存草稿后提交审核。站长在「待审核」核对申请，在「成员管理」开通编辑或修改团队署名。采纳建议和修改署名均不会更改主站。合成试用环境单独保留，默认主站构建不包含工作台。详见[团队工作台的构建与运维](./DEVELOPMENT.md#720-团队工作台的构建与运维)。
+
+**团队入口打不开时**，Windows 成员可用站长私下提供的[直连包](./DEVELOPMENT.md#团队工作台的-windows-直连包)。解压后双击 `Start.cmd`。若仍超时，关闭专用窗口后再试 `Backup.cmd`。窗口内所有标签页均直接联网，只用于团队工作，结束后退出账号并关闭窗口。遇到证书警告或不熟悉的登录地址请停止。手机继续使用原链接。
 
 **采纳后的交接**。站长打开「已采纳」，核对建议字段后点「下载复核单」。在本机工作台选择「团队复核单」，向站长核对文件摘要、车型、每项建议及来源。复核单只供私下交接，不要提交到仓库。
 

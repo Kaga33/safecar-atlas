@@ -137,6 +137,73 @@ class StartLocalWorkbenchTests(unittest.TestCase):
         self.assertEqual(posix_cmd[:7], ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port"])
         self.assertFalse(any(token in arg for arg in win_cmd + posix_cmd))
 
+    def test_browser_opt_in_only_opens_the_fixed_workbench_path(self) -> None:
+        cfg = launcher.validate_launch_options(
+            repo_root=REPO_ROOT, runtime_dir=self.tmp_root / "rt-browser",
+            host="127.0.0.1", port=8788, vite_port=5174,
+        )
+        for win in (True, False):
+            default = launcher.build_vite_command(cfg, is_windows=win)
+            self.assertEqual(default[-2:], ["5174", "--strictPort"])
+            self.assertNotIn("--open", default)
+            self.assertEqual(
+                launcher.build_vite_command(cfg, is_windows=win, open_browser=True),
+                [*default, "--open", "/workbench"],
+            )
+        self.assertFalse(launcher.parse_args([]).open_browser)
+        self.assertTrue(launcher.parse_args(["--open-browser"]).open_browser)
+
+    def test_check_does_not_open_browser_or_start_processes(self) -> None:
+        target = self.tmp_root / "check-browser"
+        with patch.object(launcher, "run_self_check", return_value={
+            "host": "127.0.0.1", "port": 8787, "vitePort": 5173, "baseCommit": "a" * 40,
+            "runtimeDir": str(target),
+        }), patch.object(launcher.subprocess, "Popen") as popen, patch("sys.stdout", io.StringIO()):
+            self.assertEqual(launcher.main(["--check", "--open-browser", "--runtime-dir", str(target)]), 0)
+            popen.assert_not_called()
+        self.assertFalse(target.exists())
+
+    def test_browser_launch_uses_default_handler_without_token_or_script(self) -> None:
+        with (
+            patch.object(launcher.socket, "socket"),
+            patch.dict(os.environ, {"BROWSER": "example.js", "BROWSER_ARGS": "--example"}),
+            patch.object(launcher, "checked_head", return_value="a" * 40),
+            patch.object(launcher.shutil, "which", return_value="/mock/npm"),
+            patch.object(launcher.subprocess, "Popen") as spawn,
+            patch.object(launcher, "wait_for_backend_health", return_value={"baseCommit": "a" * 40}),
+            patch.object(launcher, "print_usage_banner"),
+            patch.object(launcher, "terminate_process_tree"),
+            patch("sys.stdout", io.StringIO()),
+        ):
+            spawn.return_value.poll.side_effect = KeyboardInterrupt
+            self.assertEqual(launcher.main(["--open-browser", "--runtime-dir", str(self.tmp_root / "rt")]), 0)
+            self.assertEqual(os.environ["BROWSER"], "example.js")
+        backend, vite = spawn.call_args_list
+        token = backend.kwargs["env"][LOCAL_TOKEN_ENV_VAR]
+        self.assertEqual(vite.args[0][-3:], ["--strictPort", "--open", "/workbench"])
+        self.assertNotIn(token, str(vite.args))
+        for name in ("BROWSER", "BROWSER_ARGS"):
+            self.assertEqual(vite.kwargs["env"][name], "")
+        self.assertNotIn(LOCAL_TOKEN_ENV_VAR, vite.kwargs["env"])
+
+    def test_repeated_launch_stops_before_new_token_or_browser(self) -> None:
+        for port in (8787, 5173):
+            with (
+                self.subTest(port=port),
+                patch.object(launcher, "checked_head", return_value="a" * 40),
+                patch.object(launcher.socket, "socket") as socket_factory,
+                patch.object(launcher, "generate_one_time_token") as token,
+                patch.object(launcher.subprocess, "Popen") as spawn,
+                patch("sys.stderr", io.StringIO()) as err,
+            ):
+                busy = OSError(launcher.errno.EADDRINUSE, "busy")
+                bind = socket_factory.return_value.__enter__.return_value.bind
+                bind.side_effect = [busy] if port == 8787 else [None, busy]
+                self.assertEqual(launcher.main(["--open-browser", "--runtime-dir", str(self.tmp_root / "rt")]), 1)
+                self.assertIn(f"端口 {port} 已被占用", err.getvalue())
+                token.assert_not_called()
+                spawn.assert_not_called()
+
     def test_06_custom_vite_port_adds_loopback_allowed_origin(self) -> None:
         cfg = launcher.validate_launch_options(
             repo_root=REPO_ROOT,
