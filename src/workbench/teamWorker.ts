@@ -1,0 +1,304 @@
+import {
+  callback,
+  configuration,
+  digest,
+  getSession,
+  identity,
+  logout,
+  now,
+  startLogin,
+  type Env,
+  type Session,
+} from './teamAuth';
+import {
+  check,
+  isId,
+  nextStatus,
+  only,
+  Problem,
+  record,
+  teamBase,
+  text,
+  validatePayload,
+  type Action,
+  type Entry,
+  type Kind,
+  type Member,
+  type Payload,
+  type Status,
+} from './teamContract';
+
+const activeSession = `EXISTS (SELECT 1 FROM sessions s JOIN members m ON m.id=s.member
+  WHERE s.hash=? AND s.expires>unixepoch() AND s.generation=m.generation AND m.active=1)`;
+const capacity = '(SELECT count(*) FROM members WHERE active=1)<5';
+const conflict = '资料或权限已变化，请刷新后核对。未覆盖其他人的修改。';
+const summary = `r.id,r.rev,r.base,r.kind,r.target,r.author,m.name,r.status,r.updated,
+  json_extract(r.payload,'$.title') AS title`;
+const latest = 'NOT EXISTS (SELECT 1 FROM revisions v WHERE v.id=r.id AND v.rev>r.rev)';
+const filters = {
+  all: '',
+  mine: ' AND r.author=?',
+  review: " AND r.status IN ('submitted','reviewing')",
+  accepted: " AND r.status='accepted'",
+};
+const maxBody = 32 * 1024;
+
+async function readBody(req: Request) {
+  check(req.headers.get('Content-Type')?.split(';')[0] === 'application/json' && req.body, '仅支持 JSON');
+  check(Number(req.headers.get('Content-Length') ?? 0) <= maxBody, '请求过大', 413);
+  const bytes = new Uint8Array(maxBody);
+  const reader = req.body.getReader();
+  let length = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (length + value.length > maxBody) {
+      await reader.cancel();
+      throw new Problem('请求过大', 413);
+    }
+    bytes.set(value, length);
+    length += value.length;
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)));
+  } catch {
+    throw new Problem('无法读取请求');
+  }
+  check(record(body), '请求格式不正确');
+  return body;
+}
+
+async function members(env: Env, user: Session, req: Request) {
+  check(user.role === 'admin', '仅站长可管理成员', 403);
+  const db = env.DB;
+  if (req.method === 'POST') {
+    const body = await readBody(req);
+    if (body.action === 'add') {
+      only(body, ['action', 'name', 'subject']);
+      const name = text(body.name, 24, true).trim();
+      const subject = await identity(env, text(body.subject, 128, true).trim());
+      const added = await db
+        .prepare(
+          `INSERT INTO members(id,identity,name,role)
+        SELECT ?,?,?,'contributor' WHERE ${capacity} AND ${activeSession} ON CONFLICT DO NOTHING`,
+        )
+        .bind(crypto.randomUUID(), subject, name, user.hash)
+        .run();
+      check(added.meta.changes === 1, '请核对成员名、用户编号是否重复，或是否已满 5 人', 409);
+    } else {
+      only(body, ['action', 'id', 'generation']);
+      const enable = body.action === 'enable';
+      check(
+        (enable || body.action === 'disable') && isId(body.id) && Number.isSafeInteger(body.generation),
+        '成员信息不正确',
+      );
+      // Bump generation in the same statement so re-enabling never revives old sessions.
+      const changed = await db
+        .prepare(
+          `UPDATE members SET active=?, generation=generation+1
+        WHERE id=? AND role='contributor' AND active<>? AND generation=? AND ${activeSession}
+        ${enable ? 'AND ' + capacity : ''}`,
+        )
+        .bind(+enable, body.id, +enable, body.generation, user.hash)
+        .run();
+      check(changed.meta.changes === 1, '成员状态有变化或已满 5 人，请刷新', 409);
+    }
+  }
+  const rows = await db
+    .prepare('SELECT id,name,active,generation,role FROM members ORDER BY rowid')
+    .all<Member>();
+  return Response.json(rows.results);
+}
+
+async function lookup(env: Env, id: string) {
+  const row = await env.DB.prepare(
+    `SELECT ${summary}, r.payload,r.reason,m.active AS authorActive FROM revisions r
+    JOIN members m ON m.id=r.author WHERE r.id=? ORDER BY r.rev DESC LIMIT 1`,
+  )
+    .bind(id)
+    .first<Omit<Entry, 'payload'> & { payload: string }>();
+  return row ? { ...row, payload: JSON.parse(row.payload) as Payload } : null;
+}
+async function detail(env: Env, id: string) {
+  const item = await lookup(env, id);
+  check(item, '未找到该条记录', 404);
+  const history = await env.DB.prepare(
+    `SELECT r.rev,r.action,m.name,r.reason,r.updated FROM revisions r
+    JOIN members m ON m.id=r.actor WHERE r.id=? AND r.rev<=? ORDER BY r.rev DESC LIMIT 80`,
+  )
+    .bind(id, item.rev)
+    .all();
+  return Response.json({ item, history: history.results });
+}
+
+async function revise(env: Env, user: Session, body: Record<string, unknown>) {
+  only(body, ['id', 'rev', 'base', 'operation', 'action', 'kind', 'target', 'payload', 'reason', 'checked']);
+  const { id, rev, operation, base } = body;
+  check(isId(id) && isId(operation) && Number.isSafeInteger(rev) && Number(rev) >= 0, '申请或修订号不正确');
+  check(base === teamBase && !!base, '目录已更新，请刷新页面并重新核对', 409);
+  const fingerprint = await digest(JSON.stringify(body));
+  const db = env.DB;
+  async function replay() {
+    const old = await db
+      .prepare('SELECT fingerprint FROM revisions WHERE actor=? AND operation=?')
+      .bind(user.id, operation)
+      .first<{ fingerprint: string }>();
+    if (old) check(old.fingerprint === fingerprint, '请求编号已用于其他内容', 409);
+    return !!old;
+  }
+  if (await replay()) return detail(env, id);
+  const prior = await lookup(env, id);
+  check((prior?.rev ?? 0) === rev && (!prior || prior.base === base), conflict, 409);
+  const action = text(body.action, 12, true) as Action;
+  let kind: Kind, target: string, status: Status, payload: Payload;
+  const author = prior?.author ?? user.id;
+  const review = ['return', 'accept', 'reject', 'archive'].includes(action);
+  const reason = review ? text(body.reason, 500, true).trim() : '';
+  check(action === 'accept' || body.checked === undefined, '此操作无需勾选记录');
+  check(review || body.reason === undefined, '此操作无需审核意见');
+  if (!prior) {
+    check(user.role === 'contributor' && action === 'save', '仅编辑可创建草稿', 403);
+    check(
+      body.kind === 'new_car' ||
+        body.kind === 'edit_car' ||
+        body.kind === 'report' ||
+        body.kind === 'version',
+      '请选择申请类型',
+    );
+    kind = body.kind;
+    target = text(body.target, 90, true);
+    if (kind === 'new_car') check(target === 'car-' + id.replaceAll('-', ''), '车型编号不一致');
+    status = 'draft';
+    payload = validatePayload(kind, target, body.payload, false);
+  } else {
+    check(body.kind === undefined && body.target === undefined, '不能更换车型或申请类型');
+    kind = prior.kind;
+    target = prior.target;
+    status = nextStatus(
+      prior.status,
+      action,
+      author === user.id,
+      user.role === 'admin',
+      !!prior.authorActive,
+    );
+    check(action === 'save' || body.payload === undefined, '请先单独保存再提交或审核');
+    payload = action === 'save' ? validatePayload(kind, target, body.payload, false) : prior.payload;
+    if (action === 'submit' || action === 'accept') validatePayload(kind, target, payload, true);
+    if (action === 'accept') {
+      const { checked } = body;
+      const keys = Object.keys(payload.fields);
+      check(
+        Array.isArray(checked) && checked.length === keys.length && keys.every((k) => checked.includes(k)),
+        '请逐项核对本次变更',
+      );
+    }
+  }
+
+  // Competing transitions append the same next revision. Only one can win, including withdraw vs start.
+  // Concurrent editors of an existing car share a single active request, never each other's write access.
+  const reserve = !prior && (kind === 'edit_car' || kind === 'version');
+  const insert = await db
+    .prepare(
+      `INSERT INTO revisions
+    (id,rev,base,target,kind,author,actor,action,status,payload,reason,operation,fingerprint,updated)
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${activeSession}
+    ${action === 'archive' ? 'AND EXISTS (SELECT 1 FROM members WHERE id=? AND active=0)' : ''}
+    ${
+      reserve
+        ? `AND NOT EXISTS (SELECT 1 FROM revisions r WHERE r.target=? AND r.kind=?
+      AND r.base=? AND r.status IN ('draft','submitted','reviewing','returned') AND ${latest})`
+        : ''
+    }
+    ON CONFLICT DO NOTHING`,
+    )
+    .bind(
+      id,
+      Number(rev) + 1,
+      base,
+      target,
+      kind,
+      author,
+      user.id,
+      action,
+      status,
+      JSON.stringify(payload),
+      reason,
+      operation,
+      fingerprint,
+      now(),
+      user.hash,
+      ...(action === 'archive' ? [author] : []),
+      ...(reserve ? [target, kind, base] : []),
+    )
+    .run();
+  if (insert.meta.changes !== 1 && !(await replay())) {
+    throw new Problem(reserve ? '此车型已有进行中的申请，请在协作列表中查看' : conflict, 409);
+  }
+  return detail(env, id);
+}
+
+async function route(req: Request, env: Env) {
+  configuration(env, req);
+  const url = new URL(req.url);
+  const path = url.pathname;
+  const get = req.method === 'GET';
+  check(get || req.method === 'POST', '请求方式不支持', 405);
+  if (!get) check(req.headers.get('Origin') === env.TEAM_ORIGIN, '请在工作台内操作', 403);
+  if (path === '/auth/login' && !get) return startLogin(env);
+  if (path === '/auth/callback' && get) return callback(env, req);
+  if (path === '/favicon.ico' && get) return new Response(null, { status: 204 });
+  if (get && (path === '/' || path.startsWith('/assets/'))) return env.ASSETS.fetch(req);
+  const session = await getSession(env, req);
+  const { id, name, role, generation, active, csrf, expires } = session;
+  if (path === '/api/session' && get)
+    return Response.json({ user: { id, name, role, generation, active }, csrf, expires, base: teamBase });
+  check(req.headers.get('X-CSRF-Token') === csrf, '登录状态有变化，请重新进入', 419);
+  if (path === '/api/logout' && !get) return logout(env, session);
+  if (path === '/api/members') return members(env, session, req);
+  if (path === '/api/drafts') {
+    if (!get) return revise(env, session, await readBody(req));
+    const key = url.searchParams.get('id');
+    if (key !== null) {
+      check(isId(key), '无效的申请编号');
+      return detail(env, key);
+    }
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    check(Number.isSafeInteger(offset) && offset >= 0, '无效页码');
+    const filter = url.searchParams.get('filter') ?? 'all';
+    check(Object.hasOwn(filters, filter), '无效筛选条件');
+    const clause = filters[filter as keyof typeof filters];
+    const rows = await env.DB.prepare(
+      `SELECT ${summary} FROM revisions r JOIN members m ON m.id=r.author
+      WHERE ${latest}${clause} ORDER BY r.rowid DESC LIMIT 41 OFFSET ?`,
+    )
+      .bind(...(filter === 'mine' ? [id] : []), offset)
+      .all();
+    return Response.json({ items: rows.results.slice(0, 40), more: rows.results.length > 40 });
+  }
+  throw new Problem('没有此功能', 404);
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    let res: Response;
+    try {
+      res = await route(req, env);
+    } catch (e) {
+      const problem = e instanceof Problem ? e : new Problem('服务暂不可用，请稍后刷新核对', 503);
+      res = Response.json({ error: problem.message }, { status: problem.status });
+    }
+    const result = new Response(res.body, res);
+    result.headers.set('Cache-Control', 'private, no-store');
+    result.headers.set('X-Content-Type-Options', 'nosniff');
+    // Login is a same-origin form POST. Suppressing its Origin makes the browser send "null".
+    result.headers.set('Referrer-Policy', new URL(req.url).pathname === '/' ? 'same-origin' : 'no-referrer');
+    result.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    result.headers.set(
+      'Content-Security-Policy',
+      "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self' " +
+        (env.AUTH_ISSUER || '').replace(/[^a-zA-Z0-9.:/-]/g, ''),
+    );
+    return result;
+  },
+};

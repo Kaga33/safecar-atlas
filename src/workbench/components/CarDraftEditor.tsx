@@ -52,6 +52,7 @@ function formatTriStateBool(val: boolean | null | undefined): string {
 }
 
 interface CarDraftEditorProps {
+  team?: { originalLinkCount: number };
   admin?: boolean;
   kind: 'edit_car' | 'new_car';
   car: CarDraftModel;
@@ -71,6 +72,7 @@ interface CarDraftEditorProps {
 }
 
 export function CarDraftEditor({
+  team,
   admin = false,
   kind,
   car,
@@ -174,10 +176,10 @@ export function CarDraftEditor({
           data-testid="wb-dirty-draft-banner"
           className="p-2.5 rounded-[2px] bg-[#FFFBEB] border border-[#FCD34D] text-xs text-[#78350F] font-medium"
         >
-          当前修改尚未保存。请先点击「{isNewDraft ? '创建并保存草稿' : '保存草稿更新'}」，再上传或移除证据图{isNewDraft ? '、导入 AI 候选包' : ''}或提交审核。
+          当前修改尚未保存。请先点击「{isNewDraft ? '创建并保存草稿' : '保存草稿更新'}」，再{team ? '提交审核' : <>上传或移除证据图{isNewDraft ? '、导入 AI 候选包' : ''}或提交审核</>}。
         </div>
       )}
-      {!readOnly && isNewDraft && !isDirty && (
+      {!team && !readOnly && isNewDraft && !isDirty && (
         <div
           data-testid="wb-save-first-hint"
           className="p-2.5 rounded-[2px] bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E3A8A] font-medium"
@@ -194,7 +196,9 @@ export function CarDraftEditor({
             : 'bg-[#EFF6FF] border-l-[#1D4ED8] text-[#1E3A8A]'
         }`}
       >
-        {kind === 'new_car' ? (
+        {team ? (
+          <strong>只提交资料建议。请在依据摘要中写清来源、年款和配置，未知项留空。碰撞报告、核验状态和正式目录保持不变。</strong>
+        ) : kind === 'new_car' ? (
           <strong>
             请按官方或实拍资料填写安全配置，资料不清楚时请勿猜测。新增车型须人工复核，暂缓导出发布。
           </strong>
@@ -237,7 +241,7 @@ export function CarDraftEditor({
 
       <div className="pt-3 border-t border-[var(--border-subtle)]">
         <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">1. 车型资料</h3>
-        {kind === 'new_car' && <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+        {!team && kind === 'new_car' && <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
           已有车系补充年款、动力或配置，请从「新增版本或纠错」进入。新车型由系统自动编号。
         </p>}
         {admin && <details className="break-all text-xs text-[var(--text-secondary)]">
@@ -700,6 +704,12 @@ export function CarDraftEditor({
                   </span>
                   <span className="font-mono-num text-[var(--text-muted)]">{lk.url}</span>
                 </span>
+                {team && !readOnly && idx >= team.originalLinkCount && (
+                  <button type="button" className="shrink-0 font-semibold text-[var(--accent)]"
+                    onClick={() => onChangeCar({ ...car, referenceLinks: car.referenceLinks.filter((_, i) => i !== idx) })}>
+                    移除新增链接
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -748,7 +758,7 @@ export function CarDraftEditor({
       </div>
 
       {/* Advisory client hints */}
-      {hints.length > 0 && (
+      {!team && hints.length > 0 && (
         <div
           data-testid="wb-form-hints"
           className="p-3 rounded-[2px] bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#7F1D1D] space-y-1"

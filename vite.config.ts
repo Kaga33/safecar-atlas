@@ -44,7 +44,16 @@ function publicVersions(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), publicVersions()],
+  plugins: [react(), {
+    name: 'exclude-team-styles',
+    enforce: 'pre',
+    transform(source, id) {
+      if (id.endsWith('/src/index.css')) {
+        return source + '\n@source not "./workbench/team*.ts*";\n' +
+          '@source not "./workbench/components/TeamDesk.tsx";\n@source not "./workbench/__tests__/team.test.ts";';
+      }
+    },
+  }, tailwindcss(), publicVersions()],
   build: {
     rollupOptions: {
       output: {
