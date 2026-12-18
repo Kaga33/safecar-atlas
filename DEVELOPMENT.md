@@ -264,6 +264,8 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 - **零幻觉铁律与精修保护**：
   - 严禁填机构首页 URL，所有 `reportUrl` 与 `referenceLinks` 必须为具体车型直达报告页（如 C-IASI `/products/show-<id>.html`、C-NCAP `/evaluation/<id>`、IIHS `/ratings/vehicle/...`、Euro-NCAP `/assessments/...`）。
   - 官网报告未披露的硬件/价格字段必须标记为 `"待核实"` / `"unknown"` / `"未知（待群友补充）"` / `null` / `0`。历史脚本可能使用 0 或 false 占位，不可视作明确结论。报告定位或成绩核对通过，仍须查清国内年款、送测与最低配的差别。维护者逐项核实后才可录入，禁止由脚本或 AI 代作人工共识、填写核验日期或提升核验状态。
+  - **多车型配置表**应同时核对完整表头、目标列、行名和图例。先确认年款、动力、配置及座位数，特别留意同名普通版和 Pro 版、置顶列、选装包。网页复制或 PDF 文本提取可能丢失标配圆点、勾选及分栏。回看原页，避免把相邻列的横线当成本列结论。无法对应时保留待核实。
+  - **证据的适用范围**。车辆认证表用于核对型号，分项测试图标用于核对哪款车参加了哪个项目。气囊安装位置不能直接折算总数。安全带未系提醒、预紧、限力、驱动方式与动态锁舌分别查证。保留手册的「视装备而定」等条件，不能把单个座位或版本的结论扩大到全车或全系。
   - **`referenceLinks[].type` 严格区分**：`teardown`（拆车实测）**仅限实体拆车或白车身切割实测**；基于维修手册、官方配置表或白车身宣传图制作的视频/图文解析一律使用 `other`（参考资料）。
   - **同代同平台气囊红线**：严禁将老平台/经典版（如老平台经典轩逸 2 气囊）混填入新一代车型（如第 14 代轩逸 4 气囊）的 `hardware.airbags.baseCount`。
   - **侧气帘标配与形态解耦口径**：`curtainStandard`（是否全系所有配置均配备侧气帘）与 `curtainType`（侧气帘覆盖形态：`full` 完整贯穿 / `short` 短气帘 / `high-trim-only` 仅高配 / `none` 无侧气帘 / `unknown` 待核实）独立表达：`curtainStandard: true` 允许搭配 `full`、`short`（全系标配短气帘）、`unknown` 或省略，仅禁止自相矛盾的 `none` / `high-trim-only`；`curtainStandard: false` 禁止搭配 `full`，允许 `high-trim-only` / `none` / `short`（兼容伊兰特、星瑞等既有记录与仅高配短气帘）/ `unknown` 或省略。**短气帘避坑红线不变**：`standard-curtain-airbag` 标签仅允许在 `curtainStandard === true` 且 `curtainType !== "short"` 时挂载，`curtainType: "short"` 一律禁止挂 `standard-curtain-airbag` 并在备注与避坑中写明。前端卡片、详情抽屉与 PK 矩阵统一通过 `hardwareEvidence` / `getCurtainAirbagStatus` 区分展示完整贯穿、全系/高配短气帘、低配减配、无侧气帘与待核实。
