@@ -32,4 +32,13 @@ function mount() {
   search?.setSelectionRange(start, end);
 }
 
-mount();
+const style = document.querySelector<HTMLLinkElement>('#catalog-style');
+if (!style) {
+  mount();
+} else {
+  // Some browsers finish the module before the stylesheet. Keep the searchable
+  // panel and its manual retry link until the full theme actually applies, including on cache hits.
+  const styled = () => !!getComputedStyle(document.documentElement).getPropertyValue('--bg-canvas').trim();
+  if (styled()) mount();
+  else style.addEventListener('load', () => { if (styled()) mount(); }, { once: true });
+}
