@@ -3,7 +3,7 @@ import active from 'virtual:active-catalog';
 import { testedConfigurations } from '../testedConfigurations';
 import raw from '../../data/cars.json';
 import type { CarCatalogData } from '../../types/car';
-import { firstCover, publicImages } from '../../config/publicCatalog';
+import { earlyStylesheet, firstCover, publicImages } from '../../config/publicCatalog';
 import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from '../carFilters';
 import { isActiveCar } from '../catalogVisibility';
 
@@ -14,6 +14,18 @@ const offSale = [
 ];
 
 describe('在售车型与原始档案', () => {
+  it('只延后一个站内入口样式，保留原文件地址和首屏回退', () => {
+    const tag = '<link rel="stylesheet" crossorigin href="/assets/index-Ab_C-9.css">';
+    const panel = '<div id="catalog-start"><input id="early-search"></div>';
+    const changed = earlyStylesheet(tag + panel);
+    expect(changed).not.toContain('<link');
+    expect(changed.match(/data-css="\/assets\/index-Ab_C-9\.css"/g)).toHaveLength(1);
+    expect(earlyStylesheet(changed)).toBe(changed);
+    for (const other of [tag, panel, tag + tag + panel, tag.replace('index-', 'other-') + panel,
+      tag.replace('href="/', 'href="https://example.com/') + panel, tag.replace('-9.css', '-9.css?debug') + panel]) {
+      expect(earlyStylesheet(other)).toBe(other);
+    }
+  });
   it('送测配置索引只使用公开目录，保留每条报告关联和原对象', () => {
     const rows = testedConfigurations(active.cars);
     expect(rows).toHaveLength(active.cars.reduce((n, c) => n + c.crashTests.length, 0));

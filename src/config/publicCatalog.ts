@@ -7,6 +7,15 @@ import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from '../utils/carF
 
 export const activeCatalogId = '\0virtual:active-catalog';
 
+// Only the single local entry stylesheet can wait behind the self-contained startup panel.
+// Unknown layouts and development builds retain the browser's original blocking behavior.
+export function earlyStylesheet(html: string): string {
+  if (!html.includes('id="early-search"') || html.match(/<link\b[^>]*\brel=["']stylesheet["']/gi)?.length !== 1) return html;
+  const link = /<link rel="stylesheet" crossorigin href="(\/assets\/index-[\w-]+\.css)">/.exec(html);
+  if (!link || !html.includes('<div id="catalog-start">')) return html;
+  return html.replace(link[0], '').replace('<div id="catalog-start">', '<div id="catalog-start" data-css="' + link[1] + '">');
+}
+
 export function firstCover(cars: CarModel[]): string | undefined {
   const first = filterAndSortCars(cars.filter(isActiveCar), DEFAULT_FILTERS).find(isVerifiedCar);
   const url = first?.imageUrl;
@@ -51,13 +60,14 @@ export function publicCatalog(): Plugin {
       const json = JSON.stringify({ ...full, cars });
       return 'export default JSON.parse(' + JSON.stringify(json) + ');';
     },
-    transformIndexHtml(html) {
+    transformIndexHtml(source, ctx) {
+      const html = ctx.bundle ? earlyStylesheet(source) : source;
       // Start only the default list's first cover. Deep links need a different image.
       if (!cover) return html;
-      return [{ tag: 'script', injectTo: 'head-prepend', children:
+      return { html, tags: [{ tag: 'script', injectTo: 'head-prepend', children:
         "if(location.pathname==='/'&&!location.search){" +
         "const l=document.createElement('link');l.rel='preload';l.as='image';l.href=" +
-        JSON.stringify(cover) + ";document.head.append(l)}" }];
+        JSON.stringify(cover) + ";document.head.append(l)}" }] };
     },
     generateBundle() {
       if (!assets) throw Error('公开车型目录未加载');
