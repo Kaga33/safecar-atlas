@@ -104,3 +104,66 @@ class TeamReview(unittest.TestCase):
         self.post(self.packet(target="synth-unverified-suv-2026", fields={"referenceLinks": []}), 400)
         with patch.object(self.service.rules, "classify_risk", return_value=("v1_paused", [], [])):
             self.post(self.packet(), 409)
+
+    def version_packet(self, target=None, **changes):
+        fields = dict(generation=1, modelYear=2025, power="REEV", trim="标准版",
+                      sourceUrl="https://www.example.com/manual")
+        return self.packet(kind="version", target=target or self.car, fields={**fields, **changes})
+
+    def test_version_suggestion_only_reads_identity_even_for_a_verified_base_car(self):
+        for car in (self.car, "synth-verified-sedan-2026"):
+            raw = self.version_packet(target=car, generation="unknown", trim=None)
+            preview = self.post(raw)
+            self.assertEqual(preview, self.post(raw))
+            self.assertEqual(preview["kind"], "version")
+            self.assertEqual(preview["mappingRevision"], 0)
+            self.assertEqual(preview["fields"], json.loads(raw)["fields"])
+            self.assertNotIn("warnings", preview)
+            self.assertEqual(preview["sha256"], hashlib.sha256(raw.encode("utf-8")).hexdigest())
+        with read_conn(self.service.config.db_path) as conn:
+            for name in ("version_requests", "submissions", "approved_versions"):
+                self.assertEqual(conn.execute(f"SELECT count(*) FROM {name}").fetchone()[0], 0)
+        self.assertEqual(self.catalog(), self.initial)
+
+    def test_version_rejects_mixed_unsupported_and_unbound_identity(self):
+        for changes in (dict(generation=True), dict(generation=0), dict(generation=2**53), dict(modelYear=False),
+                        dict(modelYear=2026.5), dict(modelYear="2026"), dict(modelYear=999), dict(power="EREV"),
+                        dict(trim=""), dict(trim=" 豪华"), dict(trim="a\nb"), dict(trim="🚘"*61),
+                        dict(trim=None, modelYear="unknown", generation="unknown", power="unknown"),
+                        dict(sourceUrl="https://www.example.com/"), dict(sourceUrl="https://example.invalid/a"),
+                        dict(sourceUrl="https://www.example.com/a?b"), dict(sourceUrl=False), dict(note="私有说明"),
+                        dict(versionId="old"), dict(seriesId=self.car), dict(market="CN"), dict(kind="initial"),
+                        dict(verificationStatus="community-verified"), dict(crashTests=[]), {"price.note": "价格"}):
+            with self.subTest(changes=changes):
+                self.post(self.version_packet(**changes), 400)
+        raw = self.version_packet()
+        self.post(raw.replace('"trim":"标准版",', ''), 400)
+        self.post(raw.replace('"version"', '"edit_car"'), 400)
+        self.post(self.version_packet(target="missing"), 400)
+        self.post(raw, 409, baseCommit="f"*40)
+        self.post(self.packet(kind="version", catalogSha256="a"*64), 409)
+
+    def test_version_review_checks_busy_requests_and_current_revision_without_replacing(self):
+        row = self.change("create", client=self.other)
+        self.assertEqual(self.post(self.version_packet(), 409)["error"]["code"], "APPLICATION_BUSY")
+        self.change("cancel", row, client=self.other)
+        self.proposal.update(trim="ＡＢＣ 标准版")
+        self.approve()
+        self.assertEqual(self.post(self.version_packet(trim="abc  标准版"), 409)["error"]["code"],
+                         "VERSION_ALREADY_MAPPED")
+        second = self.version_packet(modelYear=2026)
+        self.assertEqual(self.post(second)["mappingRevision"], 1)
+        self.proposal.update(kind="year", modelYear=2027)
+        self.approve()
+        self.assertEqual(self.post(second)["mappingRevision"], 2)
+        self.change("create", expected=409, mappingRevision=1)
+
+    def test_manual_version_registration_needs_series_and_independent_review(self):
+        suggestion = self.post(self.version_packet())
+        fields = suggestion["fields"]
+        self.change("create", expected=400, proposal=fields)
+        self.change("create", expected=400, proposal={**self.proposal, **fields, "note": ""})
+        self.proposal.update(fields)
+        self.assertEqual(self.approve()[0]["sourceIds"], [fields["sourceUrl"]])
+        self.assertEqual(self.catalog()["cars"], self.initial["cars"])
+        self.assertEqual(self.post(self.version_packet(), 409)["error"]["code"], "VERSION_ALREADY_MAPPED")

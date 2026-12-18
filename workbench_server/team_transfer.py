@@ -7,6 +7,7 @@ import re
 from . import versions
 from .db import read_conn
 from .errors import WorkbenchError
+from .evidence import validate_external_reference_url
 from .rules_engine import validate_car_payload_strict
 
 
@@ -28,7 +29,7 @@ def read_file(guard, raw):
     except (TypeError, ValueError, RecursionError):
         raise WorkbenchError(400, "TEAM_FILE_INVALID", "Malformed team review file") from None
     require(isinstance(data, dict) and set(data) == {"schema", "catalogSha256", "kind", "target", "fields"})
-    require(data["schema"] == "SafeCarTeamReviewV1" and data["kind"] == "edit_car")
+    require(data["schema"] == "SafeCarTeamReviewV1" and data["kind"] in ("edit_car", "version"))
     require(isinstance(data["target"], str) and isinstance(data["fields"], dict) and data["fields"])
     return data
 
@@ -73,6 +74,32 @@ def apply_fields(service, original, fields):
     return car
 
 
+def review_version(service, conn, base, snap, target, fields):
+    # Team suggestions carry neither a series nor an ID. Never infer either from the legacy car.
+    require(set(fields) == {*versions.IDENTITY, "sourceUrl"})
+    year, generation, trim = fields["modelYear"], fields["generation"], fields["trim"]
+    require(year == "unknown" or (type(year) is int and 1000 <= year <= 9999))
+    require(generation == "unknown" or (type(generation) is int and 1 <= generation < 2**53))
+    require(fields["power"] in ("ICE", "HEV", "PHEV", "REEV", "BEV", "unknown"))
+    require(trim is None or (safe_text(trim, 120, True) and trim == trim.strip() and trim.isprintable()))
+    require(any(fields[key] != "unknown" for key in ("generation", "modelYear", "power")) or trim is not None)
+    url = fields["sourceUrl"]
+    require(safe_text(url, 1024, True))
+    versions.check_source(versions.source_policy(service), url)
+    validate_external_reference_url(url, allowed_domains=service.config.allowed_reference_domains)
+    versions.check_create_available(conn, base, target)
+    versions.check_available(conn, base, target)
+    index = versions.registry(conn, base, snap)
+    existing = next(iter(index.get(target, {}).values()), None)
+    if existing:
+        key = versions.identity(fields)
+        for group in index.values():
+            for row in group.values():
+                if row["seriesId"] == existing["seriesId"] and versions.identity(row) == key:
+                    versions.conflict("VERSION_ALREADY_MAPPED")
+    return versions.revision(conn, base, target)
+
+
 def preview(service, body):
     require(set(body) == {"baseCommit", "raw"})
     raw = body["raw"]
@@ -87,7 +114,13 @@ def preview(service, body):
         snap, _, _ = service.rules.read_base_snapshot(base)
         if data["catalogSha256"] != snap["rawSha256"]:
             raise WorkbenchError(409, "TEAM_CATALOG_CHANGED", "Team and local catalogs differ")
-        require(target in snap["cars"] and target not in snap["verified"])
+        require(target in snap["cars"])
+        receipt = {"sha256": sha256(raw.encode("utf-8")).hexdigest(), "target": target, "baseCommit": base,
+                   "catalogSha256": snap["rawSha256"], "kind": data["kind"], "fields": data["fields"]}
+        if data["kind"] == "version":
+            revision = review_version(service, conn, base, snap, target, data["fields"])
+            return {**receipt, "mappingRevision": revision}
+        require(target not in snap["verified"])
         original = snap["cars"][target]["record"]
         require(original["verificationStatus"] == "unverified")
         versions.check_scope(conn, base, original, target, 0, snap)
@@ -99,5 +132,4 @@ def preview(service, body):
     if (result.risk_class != "low_risk_ready" or result.blocking_codes or not result.validation_ok
             or result.affected_cars != [target] or result.base_catalog_raw_sha256 != data["catalogSha256"]):
         raise WorkbenchError(409, "TEAM_CHECK_FAILED", "Review halted by the pinned catalog rules")
-    return {"sha256": sha256(raw.encode("utf-8")).hexdigest(), "target": target, "baseCommit": base,
-            "warnings": len(result.validation_warnings), "fields": data["fields"]}
+    return {**receipt, "warnings": len(result.validation_warnings)}

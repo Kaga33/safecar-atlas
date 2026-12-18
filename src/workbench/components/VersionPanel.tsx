@@ -9,6 +9,7 @@ import { powerNames } from '../../utils/versionRelease';
 import { carTitle } from '../carDirectory';
 import { formatApiErrorZh, formatBeijingTime } from '../zhLabels';
 import { DownloadVersion, ImportMapping } from './VersionExchange';
+import { TeamImport } from './TeamImport';
 import { CarPicker } from './CarPicker';
 import { versionLabel } from './ReportPanel';
 import { versionPreview, type VersionGroup } from '../versionPreview';
@@ -38,7 +39,7 @@ function tabId() {
   } catch { return makeIdempotencyKey('tab'); }
 }
 
-export function VersionPanel(props: Props) {
+export function VersionPanel({ busy, onLoad, ...props }: Props & { busy: boolean; onLoad: (car: CarModel) => void }) {
   const { catalog, update } = props;
   const [device] = useState(tabId);
   const [items, setItems] = useState<VersionRequest[]>([]);
@@ -71,6 +72,8 @@ export function VersionPanel(props: Props) {
     if (car) select({ car, row: row ?? items.find(r => r.carId === id && !terminal(r)) });
   }
   return <>
+    <TeamImport catalog={catalog} csrf={props.csrf} busy={busy || loading || !!selected} onLoad={onLoad}
+      onVersion={(car, imported) => select({ car, imported })} />
     {!loading && !error && <CarPicker label="新增版本或纠错" cars={catalog.cars} onPick={id => open(id)} />}
     {!loading && !error && <ImportMapping csrf={props.csrf} baseCommit={catalog.baseCommit} open={preview => {
       const car = catalog.cars.find(c => c.id === preview.carId);
@@ -105,7 +108,7 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
     modelYear: 'unknown', generation: 'unknown', power: 'unknown', trim: null, versionId: null, note: '', sourceUrl: '',
   });
   const [reason, setReason] = useState('');
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(!!imported && !imported.origin);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [failed, setFailed] = useState(false);

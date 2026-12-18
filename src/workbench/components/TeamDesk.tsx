@@ -291,8 +291,11 @@ function ReviewFile({ item, api, busy }: { item: Entry; api: RequestTeam; busy: 
   }
   return (
     <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
-      <strong>主站发布前复核</strong>
-      <p>仅带出车型编号、目录摘要和建议字段。请私下交接，勿放入代码仓库。下载后仍需本机复核和人工发布。</p>
+      <strong>{item.kind === 'version' ? '国内版本登记前复核' : '主站发布前复核'}</strong>
+      <p>{item.kind === 'version'
+        ? '仅带出车型编号、目录摘要、代际、年款、动力、配置和来源。车系与依据说明须在本机复核。核准后只在本机登记。'
+        : '仅带出车型编号、目录摘要和建议字段。下载后仍需本机复核和人工发布。'}
+        请私下交接，勿放入代码仓库。</p>
       <label className="flex min-h-11 items-center gap-2">
         <input type="checkbox" className="size-5 shrink-0" disabled={reading || busy} checked={ready}
           onChange={(event) => setReady(event.target.checked)} />
@@ -699,7 +702,18 @@ function Editor({
             onSubmitForReview={() => change('submit')}
           />
         )}
-        {!version && base.crashTests.length > 0 && (
+        {version && <section className={box + ' space-y-2 break-words'}>
+          <h3 className="font-semibold">申请的国内版本</h3>
+          <p className="flex flex-wrap gap-2 text-sm">
+            {['generation', 'modelYear', 'power', 'trim'].map(key => (
+              <span key={key} className="max-w-full break-all rounded-sm bg-blue-50 px-2 py-1 text-blue-900">
+                {label(key)}　{display(key)}
+              </span>
+            ))}
+          </p>
+          <p className="text-sm text-slate-600">测试年份不能当作年款。原车价格、成绩、安全配置和核验状态均不沿用。</p>
+        </section>}
+        {base.crashTests.length > 0 && (
           <details className={box}>
             <summary className="cursor-pointer py-2 font-semibold">
               原车历史报告（{base.crashTests.length}）· 只读
@@ -713,7 +727,7 @@ function Editor({
         )}
         <section className={box}>
           <h3 className="font-bold">
-            {report ? '报告线索' : '变更对照'} · {paths.length} 项{changed ? '（尚未保存）' : ''}
+            {report ? '报告线索' : version ? '版本与来源核对' : '变更对照'} · {paths.length} 项{changed ? '（尚未保存）' : ''}
           </h3>
           {!paths.length && <p className="py-2 text-sm text-slate-600">还没有修改车型资料。</p>}
           {!edit && (originalZeroOrNo.length > 0 || checkSuggestion) && (
@@ -743,6 +757,8 @@ function Editor({
               </div>
               {key === 'referenceLinks' ? (
                 <SourceChanges original={base.referenceLinks} proposed={car.referenceLinks} edit={edit} />
+              ) : version ? (
+                <div className="whitespace-pre-wrap break-all bg-blue-50 p-2 text-blue-900">{suggestion(key)}</div>
               ) : (
                 <div className="grid gap-2 whitespace-pre-wrap break-all sm:grid-cols-2">
                   <p className="bg-slate-50 p-2 text-slate-600">原资料　{before(key)}</p>
