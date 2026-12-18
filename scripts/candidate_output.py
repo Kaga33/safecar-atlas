@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 
-from catalog_guard import check_path, regular, report_key
+from catalog_guard import _json_values_equal, check_path, regular, report_key
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -118,3 +118,68 @@ class Candidates:
             envelope["proposedCatalog"] = catalog
             self.write("candidate.json", (json.dumps(envelope, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode())
             print(f"[仅供人工复核] {self.folder}，正式目录未变。")
+
+    def finish_reports(self, original, observations, *, scope, restricted=False, skipped=0):
+        """Compare the observed report fields only. Never infer an assignment or a vehicle."""
+        owners = {}
+        counts = dict.fromkeys(scope["agencies"], 0)
+        energy = {car["id"]: car.get("energyType") for car in original["cars"]}
+        for car in original["cars"]:
+            for test in car["crashTests"]:
+                if test["agency"] in counts:
+                    owners.setdefault(report_key(test), {})[car["id"]] = test
+
+        rows = []
+        seen = set()
+        compared = set()
+        for entry in observations:
+            report = entry["report"]
+            agency = report["agency"]
+            key = report_key(report)
+            hint = entry.get("mappedCarId")
+            if (agency not in counts or ":url:" in key or key.endswith(":missing-url")
+                    or (key, hint) in seen or not _json_values_equal(entry, entry)):
+                raise ValueError(f"报告身份、重复记录或数值异常 {key}")
+            seen.add((key, hint))
+            counts[agency] += 1
+            history = owners.get(key, {})
+            reasons = []
+            if not history:
+                reasons.append("new_report")
+            elif hint and hint not in history:
+                reasons.append("mapping_conflict")
+            if len(history) > 1:
+                reasons.append("shared_report")
+            # A mapped-only run (including --limit) covers only the requested domestic car.
+            comparisons = []
+            for cid, previous in history.items():
+                if scope.get("mappedCarsOnly") and cid != hint:
+                    continue
+                compared.add((cid, key))
+                diff = [field for field, value in report.items()
+                        if field not in previous or not _json_values_equal(previous[field], value)]
+                check = {"carId": cid, "differentFields": diff}
+                if agency == "C-NCAP" and energy[cid] == "ev":
+                    displacement = str(entry["sourceEvidence"].get("carDisplacement", "")).strip()
+                    if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", displacement) and float(displacement) > 0:
+                        check["powertrainReview"] = True
+                comparisons.append(check)
+            if any(item.get("powertrainReview") for item in comparisons):
+                reasons.append("ev_with_reported_displacement")
+            if agency == "Euro-NCAP" and "postCrashSafety" in report.get("ncapScores", {}):
+                reasons.append("four_pillar_protocol")
+            if any(item["differentFields"] for item in comparisons):
+                reasons.append("report_fields_differ")
+            rows.append({**entry, "reportKey": key, "existingOwnerCarIds": sorted(history),
+                         "comparisons": comparisons, "reviewReasons": reasons})
+            if reasons:
+                print(f"[人工核对] {key} {hint or ''} {', '.join(reasons)}")
+
+        unseen = sorted((cid, key) for key, cars in owners.items() for cid in cars
+                        if (cid, key) not in compared)
+        print(f"报告观察 {len(rows)} 条，比较 {len(compared)} 个历史关联，未覆盖 {len(unseen)} 个。原目录保持不变。")
+        self.finish(original, original, scope=scope, successes=counts, failed=0,
+                    restricted=restricted, skipped=skipped,
+                    incomplete_reasons=["unobserved_existing_assignments"] if unseen else [],
+                    extra_counts={"compared": len(compared), "unobserved": len(unseen)},
+                    extra_fields={"audit": {"observations": rows, "unobservedAssignments": unseen}})

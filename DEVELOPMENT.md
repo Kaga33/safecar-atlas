@@ -58,8 +58,8 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 | `scripts/ai_extract_pipeline.py` | 阶段 08 仓外离线 AI 提取、按页四态分流、规则降级与 `Stage08CandidateBundleV1` 候选包打包/校验流水线（纯标准库） |
 | `scripts/start_local_workbench.py` | 阶段 07 本机回环一键启动器与 256-bit 一次性随机令牌注入脚本（支持 `--check` 只读预检） |
 | `scripts/sync_ciasi.py` | C-IASI 中保研只读核对与人工审核候选输出脚本（基于可信 `report_key` 索引，保留全部既有车型与历史报告不变，新增与冲突全入审核队列） |
-| `scripts/sync_cncap.py` | C-NCAP 2021/2024 版规程自动化采集与多机构合并脚本 |
-| `scripts/sync_overseas.py` | Euro-NCAP 与 IIHS（2023–2026 年国内在售车型）海外实测采集与国产差异警示合并脚本 |
+| `scripts/sync_cncap.py` | C-NCAP 2021/2024 版规程只读核对，记录送测车原始字段与动力疑点 |
+| `scripts/sync_overseas.py` | 按映射只读核对 Euro NCAP 与 IIHS 2023–2026 年报告，分车型保留历史归属 |
 | `scripts/fetch_car_images.py` | 实车官图增量抓取脚本（有驾主源含品牌全称别名与子车系车款下钻 + 汽车之家透明图备用 + 标题校验 Bing 兜底，支持 `--id` 定向重抓与 `--source` 选源） |
 | `scripts/discontinued_blacklist.json` | 国内已停售/品牌退市/换代淘汰旧款黑名单，同步与验收脚本自动跳过 |
 | `scripts/import_survey_csv.py` | 腾讯问卷原始导出 CSV 解析、逐条核验、`=Hyperlink` 提取、歧义提醒与只读清理清单脚本（默认仓外收件目录） |
@@ -262,7 +262,7 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
   - `IIHS` / `Euro-NCAP`：仅收录 `2023–2026 年` 且国内在售（含国产/进口）的同系车型，**强制填写 `domesticDiffNote`** 提示轴距、气囊与主动安全差异。
 - **零幻觉铁律与精修保护**：
   - 严禁填机构首页 URL，所有 `reportUrl` 与 `referenceLinks` 必须为具体车型直达报告页（如 C-IASI `/products/show-<id>.html`、C-NCAP `/evaluation/<id>`、IIHS `/ratings/vehicle/...`、Euro-NCAP `/assessments/...`）。
-  - 官网报告未披露的硬件/价格字段必须标记为 `"待核实"` / `"unknown"` / `"未知（待群友补充）"` / `null` / `0`，严禁模型猜测补全；历史脚本可能使用 0 或 false 占位，不可视作明确结论。候选可能包含覆盖、错误归并或移除历史报告的提议，逐项核实后再由维护者录入。
+  - 官网报告未披露的硬件/价格字段必须标记为 `"待核实"` / `"unknown"` / `"未知（待群友补充）"` / `null` / `0`。历史脚本可能使用 0 或 false 占位，不可视作明确结论。报告定位或成绩核对通过，仍须查清国内年款、送测与最低配的差别。维护者逐项核实后才可录入，禁止由脚本或 AI 代作人工共识、填写核验日期或提升核验状态。
   - **`referenceLinks[].type` 严格区分**：`teardown`（拆车实测）**仅限实体拆车或白车身切割实测**；基于维修手册、官方配置表或白车身宣传图制作的视频/图文解析一律使用 `other`（参考资料）。
   - **同代同平台气囊红线**：严禁将老平台/经典版（如老平台经典轩逸 2 气囊）混填入新一代车型（如第 14 代轩逸 4 气囊）的 `hardware.airbags.baseCount`。
   - **侧气帘标配与形态解耦口径**：`curtainStandard`（是否全系所有配置均配备侧气帘）与 `curtainType`（侧气帘覆盖形态：`full` 完整贯穿 / `short` 短气帘 / `high-trim-only` 仅高配 / `none` 无侧气帘 / `unknown` 待核实）独立表达：`curtainStandard: true` 允许搭配 `full`、`short`（全系标配短气帘）、`unknown` 或省略，仅禁止自相矛盾的 `none` / `high-trim-only`；`curtainStandard: false` 禁止搭配 `full`，允许 `high-trim-only` / `none` / `short`（兼容伊兰特、星瑞等既有记录与仅高配短气帘）/ `unknown` 或省略。**短气帘避坑红线不变**：`standard-curtain-airbag` 标签仅允许在 `curtainStandard === true` 且 `curtainType !== "short"` 时挂载，`curtainType: "short"` 一律禁止挂 `standard-curtain-airbag` 并在备注与避坑中写明。前端卡片、详情抽屉与 PK 矩阵统一通过 `hardwareEvidence` / `getCurtainAirbagStatus` 区分展示完整贯穿、全系/高配短气帘、低配减配、无侧气帘与待核实。
@@ -448,7 +448,15 @@ python scripts/sync_ciasi.py --limit 1 --candidate-dir D:\Temp\safecar-review-ne
 
 `candidate.json` 始终带有 `reviewRequired=true`。查看 `scope` 中对应脚本的机构、规程、年份、来源、指定 ID 和数量限制，以及 `counts` 中的成功、失败、跳过、缺失历史关联数和 `missingAssignments` 详情。成功数按实际采集的报告或图片计，缺失数按车型与报告的历史关联计。主动缩小范围会设置 `limited=true`，范围受限或丢失历史关联时 `incomplete=true`。默认范围仍受现有机构映射、黑名单和增量策略约束。
 
-无法确认分页完整、没有有效评级、选定范围无结果或有采集失败时不生成正常清单。无清单的残留图片视为不完整，脚本不会删除这些文件。其他未完成安全重构的采集脚本（C-NCAP / 海外机构）旧合并算法仍可产生错误，不能直接使用候选中的整份目录。问卷脚本不属于这四个脚本。
+无法确认分页完整、没有有效评级、选定范围无结果或有采集失败时不生成正常清单。无清单的残留图片视为不完整，脚本不会删除这些文件。问卷脚本不属于这四个脚本。
+
+**中汽测评与海外报告的只读核对**
+
+- `scripts/sync_cncap.py` 和 `scripts/sync_overseas.py` 只把观察值放在 `audit.observations`。三个机构脚本都原样保留 `proposedCatalog`，包括历史报告、排序、链接、署名、核验与日期。禁止直接复制候选入库。
+- 看 `reportKey`、`existingOwnerCarIds` 和 `comparisons` 判断已有归属及哪些可比字段有差异。`mappedCarId` 只供查找，不能据此建车、归并同名车、推断在售或转移国产差异说明。同一海外报告可能对应两台国产车，按各自映射分别核对。`reviewReasons` 为空也不代表已人工核验。
+- `counts.compared` 是本次实际比较的既有车型与报告关联数。`audit.unobservedAssignments` 中是所选机构未覆盖的历史关联，包括限量、停售名单、年份或映射范围之外的项目。存在未覆盖项时 `incomplete=true`。未覆盖不等于删除，不能只看 `missingAssignments`。
+- C-NCAP 对照详情编号、年份、规程、送测配置和三个分项。原始动力、排量与配置保存在 `sourceEvidence`。不要用车名子串推断动力。纯电档案关联正排量送测车时标出 `ev_with_reported_displacement`，需查公告型号与对应年款原厂表。安全配置图的勾选只支持列出的送测配置及座位，不能推断全系最低配、座位以外的覆盖或预紧器驱动类型。
+- 海外映射按最终路径和页面声明地址核对。IIHS 保留美规年款和评级行，不能代替国产实测。Euro NCAP 核对列表与报告页年份、星级及分项。2026 版四项按来源名称保存，`four_pillar_protocol` 提醒逐项核对。旧字段形状不同也会触发 `report_fields_differ`，不能单凭此标志判定分数有误。
 
 **中保研安全同步契约（阶段 1A-PR2）**
 
