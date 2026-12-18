@@ -1,11 +1,12 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import rawCatalog from './data/cars.json';
-import type { CarCatalogData, CarModel, CrashTestRecord, FilterState } from './types/car';
+import catalog from 'virtual:active-catalog';
+import type { CarModel, CrashTestRecord, FilterState } from './types/car';
 import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps, isVerifiedCar } from './utils/carFilters';
 import {
   buildRelativeUrl,
   loadSavedCompareIds,
   parseUrlState,
+  pruneCatalogUrl,
   saveCompareIds,
   writeUrlState,
 } from './utils/urlState';
@@ -23,7 +24,6 @@ const VersionBrowser = lazy(() => import('./components/VersionBrowser')
   .then(module => ({ default: module.PublicVersionBrowser })));
 const LazyWorkbenchApp = WORKBENCH_ENABLED ? lazy(() => import('./workbench/WorkbenchApp')) : null;
 
-const catalog = rawCatalog as CarCatalogData;
 const validCarIds = new Set(catalog.cars.map((c) => c.id));
 const carMap = new Map(catalog.cars.map((c) => [c.id, c]));
 const totalVerifiedCount = catalog.cars.filter(isVerifiedCar).length;
@@ -49,6 +49,8 @@ export function App() {
   const [unverifiedVisibleCount, setUnverifiedVisibleCount] = useState(0);
   const hasPushedOverlayRef = useRef(false);
 
+  useEffect(() => pruneCatalogUrl(validCarIds), []);
+
   // 筛选条件或排序变更时重置分页窗口并重新折叠待核验底表
   useEffect(() => {
     setVerifiedVisibleCount(PAGE_SIZE);
@@ -64,6 +66,7 @@ export function App() {
   const onTraverse = useCallback(() => {
     if (WORKBENCH_ENABLED) setWorkbenchOpen(isWorkbenchRoute());
     const next = parseUrlState(validCarIds);
+    pruneCatalogUrl(validCarIds);
     hasPushedOverlayRef.current = false;
     setInitialReport(undefined);
     setDetailCar(next.carId ? carMap.get(next.carId) ?? null : null);

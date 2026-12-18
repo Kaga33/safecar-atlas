@@ -1,11 +1,13 @@
 import { build } from 'vite';
 import { describe, expect, it } from 'vitest';
+import { publicCatalog } from '../../config/publicCatalog';
 
 // Inspect the emitted lazy chunks as well as the main entry. A hidden button
 // alone cannot tell us whether the local editor shipped in a public build.
 async function buildApp(flag: string | undefined) {
   const result = await build({
     configFile: false,
+    plugins: [publicCatalog()],
     envFile: false,
     publicDir: false,
     logLevel: 'silent',
@@ -22,15 +24,24 @@ async function buildApp(flag: string | undefined) {
   });
   const modules = new Set<string>();
   const code: string[] = [];
+  const assets = new Set<string>();
   for (const bundle of Array.isArray(result) ? result : [result]) {
     if (!('output' in bundle)) throw new Error('Expected a one-shot build');
     for (const item of bundle.output) {
-      if (item.type !== 'chunk') continue;
+      if (item.type === 'asset') {
+        assets.add(item.fileName);
+        continue;
+      }
       code.push(item.code);
       for (const id of item.moduleIds) modules.add(id.replaceAll('\\', '/').split('/src/').pop()!);
     }
   }
   expect(Array.from(modules).some(id => /workbench\/(team|components\/TeamDesk)/.test(id))).toBe(false);
+  expect(modules.has('data/cars.json')).toBe(false);
+  expect(assets.has('_headers')).toBe(true);
+  expect(assets.has('images/cars/toyota-corolla-2019.webp')).toBe(true);
+  expect(assets.has('images/cars/buick-gl8-phev-2024.webp')).toBe(false);
+  expect(assets.has('images/cars/rox-01-2023.webp')).toBe(false);
   expect(code.join('\n')).not.toMatch(/\/api\/drafts|\/api\/members|\/auth\/callback|CLIENT_SECRET/);
   return { modules, js: code.join('\n') };
 }
@@ -41,6 +52,7 @@ describe('公开目录与本机工作台的构建隔离', () => {
     expect(modules.has('components/VersionBrowser.tsx')).toBe(true);
     expect(modules.has('workbench/WorkbenchApp.tsx')).toBe(false);
     expect(modules.has('workbench/api.ts')).toBe(false);
+    expect(js).not.toMatch(/buick-gl8-phev-2024|denza-d9-dmi-2024|byd-qin-plus-dmi-2024|rox-01-2023/);
     expect(js).not.toMatch(/\/api\/workbench\/|127\.0\.0\.1:18471|wb-local-token-input/);
   }, 15000);
 

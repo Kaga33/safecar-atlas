@@ -34,6 +34,29 @@ export function parseUrlState(validIds: Set<string>): ParsedUrlState {
   };
 }
 
+/** Remove unavailable cars from old bookmarks without adding a step to Back. */
+export function pruneCatalogUrl(validIds: Set<string>): void {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  const params = url.searchParams;
+  const invalidCar = params.getAll('car').some(id => !validIds.has(id));
+  const invalidCompare = params.getAll('compare').some(value =>
+    value.split(',').some(id => !validIds.has(id.trim())));
+  if (!invalidCar && !invalidCompare) return;
+  const { carId, compareIds } = parseUrlState(validIds);
+  if (invalidCar) {
+    if (carId) params.set('car', carId);
+    else params.delete('car');
+  }
+  if (invalidCompare) {
+    if (compareIds.length) params.set('compare', compareIds.join(','));
+    else params.delete('compare');
+  }
+  try {
+    window.history.replaceState(window.history.state, '', url.href);
+  } catch { /* Some embedded browsers deny history updates. The selection is already filtered. */ }
+}
+
 /** 从 localStorage 读取已选对比车单 */
 export function loadSavedCompareIds(validIds: Set<string>): string[] {
   if (typeof window === 'undefined') return [];

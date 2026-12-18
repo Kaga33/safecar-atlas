@@ -1089,7 +1089,7 @@ def _classify_header_cell(text: str) -> str | None:
         return "level"
     if "车型" in t or "车系" in t or "车辆名称" in t:
         return "model"
-    if "企业" in t or "厂商" in t or "制造商" in t:
+    if t == "生产厂家" or "企业" in t or "厂商" in t or "制造商" in t:
         return "manufacturer"
     if "耐撞" in t or "维修" in t:
         return "crashworthinessAndRepair"
