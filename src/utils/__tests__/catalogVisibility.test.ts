@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import active from 'virtual:active-catalog';
+import raw from '../../data/cars.json';
+import type { CarCatalogData } from '../../types/car';
+import { publicImages } from '../../config/publicCatalog';
+import { isActiveCar } from '../catalogVisibility';
+
+const full = raw as CarCatalogData;
+const offSale = [
+  'byd-song-plus-dmi-2024', 'hongqi-hs7-2023', 'rox-01-2023',
+  'byd-seal-2023', 'li-auto-l7-2023', 'byd-sealion-07-2024',
+];
+
+describe('在售车型与原始档案', () => {
+  it('公开目录只排除已确认停售和未核验且无报告的记录，保留原顺序、字段和历史报告', () => {
+    const expected = full.cars.filter(car => !offSale.includes(car.id) &&
+      (car.verificationStatus === 'community-verified' || car.crashTests.length !== 0));
+    expect(active).toEqual({ ...full, cars: expected });
+    expect(full.cars.filter(isActiveCar)).toEqual(expected);
+    for (const id of offSale) {
+      expect(full.cars.find(car => car.id === id)?.crashTests.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('没有凭测评年份、动力或车型简称推断停售，保留纯海外报告和已核验未测车', () => {
+    const pending = { id: 'other-2018', verificationStatus: 'unverified' as const, crashTests: [] };
+    expect(isActiveCar(pending)).toBe(false);
+    expect(isActiveCar({ ...pending, verificationStatus: 'community-verified' })).toBe(true);
+    const car = full.cars.find(c => c.id === 'volvo-xc60-2024')!;
+    expect(car.crashTests.every(r => r.agency === 'IIHS')).toBe(true);
+    expect(isActiveCar(car)).toBe(true);
+    expect(isActiveCar({ ...car, id: 'hongqi-hs7-2023-phev' })).toBe(true);
+    expect(isActiveCar({ ...car, id: 'hongqi-hs7-2023', verificationStatus: 'community-verified' })).toBe(false);
+  });
+
+  it('在售图片按文件去重，保留版本参数和在用的共享图片', () => {
+    const car = { ...full.cars[0], imageUrl: '/images/cars/common.webp?v=2', evidenceImages: [] };
+    expect([...publicImages([car, { ...car, imageUrl: '/images/cars/common.webp' }])])
+      .toEqual(['images/cars/common.webp']);
+    expect(car.imageUrl).toBe('/images/cars/common.webp?v=2');
+    expect(publicImages([{ ...car, imageUrl: null }]).size).toBe(0);
+    expect(() => publicImages([{ ...car, imageUrl: '/images/cars/../../local.webp' }])).toThrow();
+    expect(() => publicImages([{ ...car, imageUrl: 'https://example.test/image.webp' }])).toThrow();
+  });
+});

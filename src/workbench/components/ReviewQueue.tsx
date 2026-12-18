@@ -135,7 +135,7 @@ export function ReviewQueue({
         </select>
 
         <div data-testid="wb-queue-carid-filter" className="grid grid-cols-[1fr_auto] gap-1">
-          <CarPicker cars={cars} label={carIdFilter ? names.get(carIdFilter) ?? '切换车型' : '按车型筛选'}
+          <CarPicker history cars={cars} label={carIdFilter ? names.get(carIdFilter) ?? '切换车型' : '按车型筛选'}
             onPick={onCarIdFilterChange} />
           {carIdFilter && <button type="button" className="min-h-11 cursor-pointer px-2 text-sm text-[var(--accent)]"
             onClick={() => onCarIdFilterChange('')}>清除筛选</button>}

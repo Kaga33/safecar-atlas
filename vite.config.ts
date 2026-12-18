@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { activeCatalogId, publicCatalog } from './src/config/publicCatalog';
 
 // The optional input is fixed. Never search the runtime directory or accept a candidate path.
 function publicVersions(): Plugin {
@@ -53,12 +54,12 @@ export default defineConfig({
           '@source not "./workbench/components/TeamDesk.tsx";\n@source not "./workbench/__tests__/team.test.ts";';
       }
     },
-  }, tailwindcss(), publicVersions()],
+  }, tailwindcss(), publicCatalog(), publicVersions()],
   build: {
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('src/data/cars.json')) return 'cars-data';
+          if (id === activeCatalogId) return 'cars-data';
           if (id.includes('node_modules')) return 'vendor';
         },
       },

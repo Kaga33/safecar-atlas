@@ -335,6 +335,28 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 15. **五态未知配置与 Euro NCAP 分规程展示（阶段 04）**：`hardwareDisplay.ts` 严格区分「已标配 / 选装或高配 / 确认未配备 / 待核实 / 不适用」五态语义，防止将历史脚本占位 `0`/`false` 误展示为确认未配备或在 PK 矩阵误判优胜；`crashReportDisplay.ts` 按规程区分展示 Euro NCAP 2023–2025 年成绩与 2026 年新四维指标（不将 2026 规程误标为旧综合分），并配合 `OverseasNotice.tsx` 强化海外国产差异提示。
 16. **四端统一的公开文本安全校验（PR #16）**：`scripts/catalog_guard.py`、`scripts/validate_cars.py`、`scripts/trial_contract.py` 与 `src/utils/fieldEvidence.ts` 统一允许公开说明文本中出现合法的带空格斜杠（如 `A / B`），但继续严格拦截本地路径前缀（`/foo`、`../`、`~/`）及 Windows 盘符，防止隐私或本机路径泄漏进公开目录。
 
+### 5.1 公开目录和在售范围
+
+原始档案仍以 `src/data/cars.json` 为准。备份、校验、团队基线摘要和已有申请继续使用原档案。主站构建与工作台新申请选车共用[收录判断](src/utils/catalogVisibility.ts)。
+
+- 未核验且 `crashTests` 为空时退出公开目录。仅有海外报告也算有报告，仍须展示市场差异。已核验且无报告的在售车保留。用车体验、配置表或同名旧车的报告均不能补成该车的碰撞成绩。
+- 国内正常新车销售已结束的车型按具体档案编号退出，核对车系、动力和版本。区分在售、停产在售和已停售。单店缺货、海外销售、旧测评年份或网页暂时不可用均不足以确认国内停售。来源有分歧时先保留。恢复销售时按同一标准复核，另售的接替车型不能沿用老车成绩或核验状态。
+- [主站构建](src/config/publicCatalog.ts)只输出公开条目、它们引用的封面和证据图以及 `_headers`。原图版本参数保留，文件去重。原始车型与图片不删除，历史报告不改挂。此前已物理清退车型的同步黑名单仍按第 5 节第 4 条执行。后续核对线上数据包时比较公开子集的完整记录、顺序及图片，不再用原始档案总数作公开总数。
+- 旧分享链接与已存对比只保留有效编号。团队与本机工作台保留申请历史，旧申请仍要按原有权限和摘要核对。公开目录的筛选不授予发布资格。
+
+**2026-12-18 国内新车复核**
+
+| 档案范围 | 交叉核对入口 |
+| --- | --- |
+| 宋 PLUS DM-i 荣耀版 | [宋 PLUS 新能源报价](https://www.autohome.com.cn/5761/price.html)及[盖世汽车对购车目录的核查](https://auto.gasgoo.com/news/202601/8I70441541C109.shtml) |
+| 红旗 HS7 燃油版 | [汽车之家](https://www.autohome.com.cn/4150/price.html)与[太平洋汽车](https://price.pcauto.com.cn/price/sg20462/)，不含 HS7 PHEV |
+| 极石 01 | [汽车之家](https://www.autohome.com.cn/7302/price.html)与[太平洋汽车](https://price.pcauto.com.cn/sg29992/)，ADAMAS 另列 |
+| 海豹纯电原车系 | [汽车之家](https://www.autohome.com.cn/6394/price.html)与[太平洋汽车](https://price.pcauto.com.cn/sg28011/)，不含海豹 06、07、08 |
+| 理想 L7 | [汽车之家](https://www.autohome.com.cn/6949/price.html)与[太平洋汽车](https://price.pcauto.com.cn/sg29163/) |
+| 海狮 07 EV | [汽车之家](https://www.autohome.com.cn/6851/price.html)与[太平洋汽车](https://price.pcauto.com.cn/sg30273/)，DM-i 另列 |
+
+星纪元 ET 先保留。[汽车之家报价](https://www.autohome.com.cn/7174/price.html)本次只见停售款，[太平洋汽车](https://price.pcauto.com.cn/sg29591/)仍列 2025 款，[厂商车型页](https://www.exeedcars.com/xjy/et/)仍可查。公开目录只能佐证销售线索，无法确认全国每家门店的实际库存。
+
 ---
 
 ## 6. 腾讯问卷纠错/补录工作流与四组硬性验收标准
@@ -430,6 +452,7 @@ python scripts/sync_ciasi.py --limit 1 --candidate-dir D:\Temp\safecar-review-ne
 
 **中保研安全同步契约（阶段 1A-PR2）**
 
+- 评级总表的制造商列兼容“生产企业”和官网使用的“生产厂家”。按列名解析，未知列、重复角色和行宽不符仍须停止。仅检查总表不代表已逐份审核详情或证明上游没有缺报。
 - `scripts/sync_ciasi.py` 以 `catalog_guard.report_key()` 识别报告，按每个历史归属分别判断。候选中的 `proposedCatalog` 保持输入目录内容和顺序，不改核验状态、报告、参考链接或时间字段。新车型、新报告只供人工审核。不可把整份候选复制到正式目录。
 - 列表按表头映射必需列，区分测评年份、车型年款与规程年份。校验 HTTP 状态、业务响应、分页和数量声明。在解析相对地址前检查原始路径，逐行核对 `href` 和支持的字面量 `onclick` 导航，不执行脚本。逐跳校验官方 HTTPS 域名和详情报告身份。遇到无法解释的导航、无可靠测试年份、报告身份非法或重复、结构错误、可检测截断或详情抓取失败时不生成正常清单。
 - `audit.matchedUnchanged` 需要品牌、车型及后缀、列表型号、详情送测版本、规程和可比成绩相符。已知差异进入独立审核队列 `audit.conflicts`。缺少关键证据、存在异常或历史细项不可比时进入 `audit.matchedUnconfirmed`，并用相同的 `unconfirmedId` 关联 `audit.pendingReview`。同时有确认冲突和不足时，冲突记录保留两类原因。固定映射只作提示，新增报告的列表与详情型号冲突标记为 `identity_conflict`。新增车型按组记录于 `audit.newCarCandidates`，逐报告进入待审队列。分组数和待审数不能直接相加。

@@ -1611,6 +1611,26 @@ class OfflineCiasiEndToEnd(unittest.TestCase):
         ok_entries, _ = call_list(200, json_body={"success": True, "code": 0, "data": {"total": 1, "count": 1, "views": valid_html}})
         self.assertEqual(len(ok_entries), 1)
 
+    def test_manufacturer_header_on_current_public_table(self):
+        real, httpx = self._real_modules()
+        html = self._table(2025, self._row(974, "示例", "样车")).replace("生产企业", "生产厂家")
+
+        def parse(source):
+            with httpx.Client(
+                transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"data": {"views": source}})),
+                trust_env=False,
+            ) as client:
+                return real.parse_list_entries(client, 2021, 2026)
+
+        entries, _ = parse(html)
+        self.assertEqual(entries[0]["manufacturer"], "测试厂")
+        self.assertEqual(entries[0]["model_num"], "CODE-974")
+        self.assertEqual(entries[0]["summary"]["crashworthinessAndRepair"], "A")
+        with self.assertRaisesRegex(ValueError, "无法识别的列"):
+            parse(html.replace("生产厂家", "生产厂家地址"))
+        with self.assertRaisesRegex(ValueError, "重复列角色"):
+            parse(html.replace("生产厂家", "生产厂家</th><th>生产企业"))
+
     def test_p1_06_table_headers_extra_columns_and_test_year(self):
         real, httpx = self._real_modules()
 

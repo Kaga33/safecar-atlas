@@ -1,14 +1,22 @@
 import { useMemo, useRef, useState } from 'react';
-import { BODY_LABELS, ENERGY_LABELS } from '../../types/car';
+import { BODY_LABELS, ENERGY_LABELS, type CarModel } from '../../types/car';
+import { isActiveCar } from '../../utils/catalogVisibility';
 import { carTitle, groupCars, type DirectoryCar, type DirectoryFilter } from '../carDirectory';
 
 const filters = [['all', '全部'], ['pending', '待核验'], ['verified', '已核验']] as const;
 
-export function CarPicker({ cars, onPick, label = '搜索车型并编辑' }: {
+type PickerProps = {
   label?: string;
-  cars: readonly DirectoryCar[];
   onPick: (id: string) => void;
-}) {
+} & (
+  | { history?: false; cars: readonly CarModel[] }
+  | { history: true; cars: readonly DirectoryCar[] }
+);
+
+export function CarPicker(props: PickerProps) {
+  const { onPick, label = '搜索车型并编辑' } = props;
+  const cars = useMemo(() => props.history ? props.cars : props.cars.filter(isActiveCar),
+    [props.cars, props.history]);
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');

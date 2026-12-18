@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { buildRelativeUrl, buildShareUrl, parseUrlState } from '../urlState';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildRelativeUrl, buildShareUrl, parseUrlState, pruneCatalogUrl } from '../urlState';
 
 const originalWindow = globalThis.window;
 
@@ -35,6 +35,29 @@ afterEach(() => {
 
 describe('urlState parsing and URL builders', () => {
   const validIds = new Set(['car-a', 'car-b', 'car-c', 'car-d']);
+
+  it('旧链接只去除失效车型，保留历史标记、其余对比项和其他参数', () => {
+    mockWindowUrl('https://example.test/?from=wx&car=gone&compare=car-b,gone,car-a#top');
+    const state = { atlasVersions: { session: 1, page: 'compare' } };
+    const replaceState = vi.fn();
+    Object.assign(window, { history: { state, replaceState } });
+    pruneCatalogUrl(validIds);
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+      state, '', 'https://example.test/?from=wx&compare=car-b%2Ccar-a#top');
+  });
+
+  it('有效链接不改写，内置浏览器禁止替换时也不会显示退市记录', () => {
+    mockWindowUrl('https://example.test/?car=car-a');
+    const replaceState = vi.fn(() => { throw Error('blocked'); });
+    Object.assign(window, { history: { replaceState } });
+    pruneCatalogUrl(validIds);
+    expect(replaceState).not.toHaveBeenCalled();
+    window.location.href = 'https://example.test/?car=gone&compare=gone';
+    window.location.search = '?car=gone&compare=gone';
+    pruneCatalogUrl(validIds);
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(undefined, '', 'https://example.test/');
+    expect(parseUrlState(validIds)).toEqual({ carId: null, compareIds: [], compareOpen: false });
+  });
 
   it('parses valid ?car= detail link and ignores unknown IDs', () => {
     mockWindowUrl('https://www.safecar.dpdns.org/?car=car-a');
