@@ -3,8 +3,15 @@ import { join } from 'node:path';
 import type { Plugin } from 'vite';
 import type { CarCatalogData, CarModel } from '../types/car';
 import { isActiveCar } from '../utils/catalogVisibility';
+import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from '../utils/carFilters';
 
 export const activeCatalogId = '\0virtual:active-catalog';
+
+export function firstCover(cars: CarModel[]): string | undefined {
+  const first = filterAndSortCars(cars.filter(isActiveCar), DEFAULT_FILTERS).find(isVerifiedCar);
+  const url = first?.imageUrl;
+  return url && /^\/images\/cars\/[\w.-]+\.webp(?:\?v=\d+)?$/.test(url) ? url : undefined;
+}
 
 /** Preserve query versions in the catalog. Emit each referenced file only once. */
 export function publicImages(cars: readonly CarModel[]): Set<string> {
@@ -26,6 +33,7 @@ export function publicImages(cars: readonly CarModel[]): Set<string> {
 export function publicCatalog(): Plugin {
   let root: string;
   let assets: Set<string> | undefined;
+  let cover: string | undefined;
   return {
     name: 'public-car-catalog',
     config: () => ({ build: { copyPublicDir: false } }),
@@ -37,10 +45,19 @@ export function publicCatalog(): Plugin {
       this.addWatchFile(source);
       const full: CarCatalogData = JSON.parse(readFileSync(source, 'utf8'));
       const cars = full.cars.filter(isActiveCar);
+      cover = firstCover(full.cars);
       assets = publicImages(cars);
       assets.add('_headers');
       const json = JSON.stringify({ ...full, cars });
       return 'export default JSON.parse(' + JSON.stringify(json) + ');';
+    },
+    transformIndexHtml(html) {
+      // Start only the default list's first cover. Deep links need a different image.
+      if (!cover) return html;
+      return [{ tag: 'script', injectTo: 'head-prepend', children:
+        "if(location.pathname==='/'&&!location.search){" +
+        "const l=document.createElement('link');l.rel='preload';l.as='image';l.href=" +
+        JSON.stringify(cover) + ";document.head.append(l)}" }];
     },
     generateBundle() {
       if (!assets) throw Error('公开车型目录未加载');

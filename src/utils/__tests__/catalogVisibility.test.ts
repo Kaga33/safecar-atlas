@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import active from 'virtual:active-catalog';
 import raw from '../../data/cars.json';
 import type { CarCatalogData } from '../../types/car';
-import { publicImages } from '../../config/publicCatalog';
+import { firstCover, publicImages } from '../../config/publicCatalog';
+import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from '../carFilters';
 import { isActiveCar } from '../catalogVisibility';
 
 const full = raw as CarCatalogData;
@@ -42,6 +43,20 @@ describe('在售车型与原始档案', () => {
       expect(active.cars.some(car => car.id === id)).toBe(true);
     }
     expect(isActiveCar({ ...et, id: 'exeed-et5' })).toBe(true);
+  });
+
+  it('只预取默认排序下第一张可见已核验卡片的原图，保留图片版本', () => {
+    const first = filterAndSortCars(active.cars, DEFAULT_FILTERS).find(isVerifiedCar)!;
+    const hidden = { ...first, id: 'exeed-sterra-et-2024', pinPriority: 9999 };
+    const cover = { ...first, imageUrl: '/images/cars/example.webp?v=3' };
+    expect(firstCover(full.cars)).toEqual(first.imageUrl);
+    expect(firstCover([hidden, cover])).toBe(cover.imageUrl);
+    expect(firstCover([hidden])).toBeUndefined();
+    expect(firstCover(active.cars.filter((car) => !isVerifiedCar(car)))).toBeUndefined();
+    for (const imageUrl of [null, 'https://example.com/car.webp', '/images/cars/a.webp?invalid=1',
+      '/images/cars/a.webp?v=3</script>']) {
+      expect(firstCover([{ ...first, imageUrl }])).toBeUndefined();
+    }
   });
 
   it('在售图片按文件去重，保留版本参数和在用的共享图片', () => {
