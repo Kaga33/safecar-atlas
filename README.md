@@ -43,6 +43,13 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py --check  # 只读预检
 py -3 -I -B -X utf8 scripts/start_local_workbench.py          # 启动回环后端和前端，生成一次性令牌
 ```
 
+如果更新后提示旧运行库绑定了其他提交，先保留旧目录。要处理当前提交的新稿件，改用下面两条命令。相同提交再次启动会打开同一个独立工作区。切换提交后，旧稿件仍留在原目录里，需要回到对应基线和原目录另行处理。
+
+```powershell
+py -3 -I -B -X utf8 scripts/start_local_workbench.py --per-commit --check
+py -3 -I -B -X utf8 scripts/start_local_workbench.py --per-commit
+```
+
 **团队工作台**使用独立的 Workers、D1 和 Auth0。编辑从站长提供的正式入口登录，保存草稿后提交审核。站长在「待审核」核对申请，在「成员管理」开通编辑或修改团队署名。采纳建议和修改署名均不会更改主站。合成试用环境单独保留，默认主站构建不包含工作台。详见[团队工作台的构建与运维](./DEVELOPMENT.md#720-团队工作台的构建与运维)。
 
 **采纳后的交接**。站长打开「已采纳」，核对建议字段后点「下载复核单」。在本机工作台选择「团队复核单」，向站长核对文件摘要、车型、每项建议及来源。复核单只供私下交接，不要提交到仓库。

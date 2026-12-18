@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -45,6 +45,45 @@ from workbench_server.tests.fixtures import (
 )
 
 ORIGIN = "http://127.0.0.1:5173"
+
+
+class ResponseDisconnectTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.service = Mock()
+        self.service.get_health.return_value = {"enabled": True}
+        with create_workbench_server(self.service) as server:
+            cls = server.RequestHandlerClass
+        handler = self.handler = cls.__new__(cls)
+        handler.path = "/api/workbench/health"
+        handler.headers = {}
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = Mock()
+        handler.close_connection = False
+
+    def test_disconnect_sending_body_does_not_trigger_a_second_response(self) -> None:
+        self.handler.wfile.write.side_effect = ConnectionAbortedError()
+        self.handler.do_GET()
+        self.service.get_health.assert_called_once()
+        self.handler.send_response.assert_called_once_with(200)
+        self.handler.wfile.write.assert_called_once()
+        self.assertTrue(self.handler.close_connection)
+
+    def test_disconnect_sending_headers_stops_before_writing_bytes(self) -> None:
+        for error in (ConnectionResetError, BrokenPipeError):
+            with self.subTest(error=error):
+                self.handler.close_connection = False
+                self.handler.end_headers.side_effect = error()
+                self.handler._send_bytes(200, b"image", "image/webp")
+                self.handler.wfile.write.assert_not_called()
+                self.assertTrue(self.handler.close_connection)
+
+    def test_service_failures_still_return_an_internal_error(self) -> None:
+        self.service.get_health.side_effect = ConnectionResetError()
+        self.handler.do_GET()
+        self.handler.send_response.assert_called_once_with(500)
+        self.assertIn(b"INTERNAL_ERROR", self.handler.wfile.write.call_args.args[0])
 
 
 class HttpTestClient:
