@@ -2,7 +2,27 @@
 
 更新于 2026-12-19。先读 [AGENTS.md](../AGENTS.md)，工程细则与数据保护见 [DEVELOPMENT.md](../DEVELOPMENT.md)，主站 UI 规范见 [DESIGN.md](../DESIGN.md)。本文件面向任意接手模型（Codex / Claude / Antigravity / Gemini / ChatGPT）与人工维护者。
 
-## 当前交接 · 本机编辑入口与团队原地址直连
+## 当前交接 · 桌面入口验收和三款车的证据复核
+
+- [#68](https://github.com/Kaga33/safecar-atlas/pull/68) 已合并至 `35fb2ab`。[分支](https://github.com/Kaga33/safecar-atlas/actions/runs/50403465312)和[主线](https://github.com/Kaga33/safecar-atlas/actions/runs/50405291510)各通过 18 项检查。合并后隔离恢复 382 个文件，相同检出方式重建的三套产物共 426 个文件与 #67 逐字节一致。原主目录从离线缓存补齐缺失依赖，锁文件未改，类型、前端测试和构建均通过。其中主站与本机版的 `_headers` 保留 Git 原始 LF，与统一 CRLF 副本仅换行不同。
+- 最终本地回归通过脚本 385 项、后端 144 项、前端 322 项。桌面脚本在合并后主目录只读自检通过。隔离演练验证了页面地址、两类端口冲突、贡献者登录、复核单与重启。[主站](https://www.safecar.dpdns.org/)首页和五个静态资源在默认网络、关闭代理时均与 Git 原文件构建相符。团队服务仍为 #60，未重复部署。两个 Windows 入口在 Edge 与 Chrome 上复测均到达原身份表单。普通浏览器直接打开仍可能超时，手机、微信、不同运营商与本人实际登录回跳仍待验证。
+- 本轮资料复核只补充交接和[多车型表格核对方法](../DEVELOPMENT.md#31-防幻觉与多机构自动化同步规范)。公开目录 151 台，其中 14 台已核验、137 台待核验。原优先组余下 10 台仍待核验。未改车型、证据图、历史报告或核验状态。
+
+### 帕萨特 Pro 的型号和后排侧气囊
+
+- [2024 年 9 月上市表](https://www.autohome.com.cn/news/202409/1300235.html)将普通版与 Pro 的龙耀版分列。对照[中保研原表第 2 页](https://www.ciasi.org.cn/uploads/push/d0b93931bc8240319f6c200762cacbd2.pdf#page=2)，左列为 2025 款 380TSI 龙运版 `SVW72028BV`，右列为龙耀版 `SVW72028CV`。两列均勾选后排侧面、前排中间及主驾膝部气囊，副驾膝部均为叉。龙运版对应耐撞与维修项目，龙耀版对应乘员、行人及辅助安全。原报告重新下载与原件摘要一致。
+- 从[上汽大众车辆认证信息](https://www.svw-volkswagen.com/about/informationDisclosure/?tabindex=clrzData)进入「帕萨特系列」，[现行表第 3 页](https://brand2.svw-volkswagen.com/cms/prod/D/20260129/8f296ff24b7296e1b03d77f49b9e9ca4.pdf#page=3)列明两个型号均为帕萨特 Pro。旧表缺少龙耀版对应型号。认证表未说明气囊数量或安全带配置。
+- 太平洋汽车[龙耀](https://price.pcauto.com.cn/m130578/config.html)、[龙运](https://price.pcauto.com.cn/m130575/config.html)、[龙尊](https://price.pcauto.com.cn/m127979/config.html)三款均选择 2025 款 Pro 380TSI。被动安全表的置顶车列中，后排侧气囊均为标配圆点，复制纯文本后相邻车型的横线容易被误读。结合中保研两列，旧备注「高配增配后排侧气囊」需要纠正。总数、同年款装备单和分座安全带仍须另核，不能据此将 9 直接改为 10。
+- [上汽大众帕萨特 Pro 操作手册](https://www.svw-volkswagen.com/service/manualmodel/?carname=%E5%B8%95%E8%90%A8%E7%89%B9%20Pro)选择「按功能 → 安全性 → 安全带 → 安全带自动回卷装置、安全带拉紧器、安全带限力器」。手册把拉紧器与限力器列在前排和后排外侧共四个座位，另述前排的可逆拉紧功能。该节未明确后排中间位限力、各座位驱动方式或动态锁舌。「安全气囊系统 → 侧面、中央安全气囊」把中央气囊定位在主驾座椅右侧。「安全气囊描述和功能」注明装备与市场限制。网页只选到车系，仍需与当年具体配置匹配。
+
+### 零跑 C16 和问界 M9
+
+- [上市表](https://www.autohome.com.cn/news/202406/1298030.html)确认增程智享版为 15.58 万元起售版本。[太平洋汽车](https://price.pcauto.com.cn/m129346/config.html)与[中关村在线](https://detail.zol.com.cn/1996/1995512/param.shtml)均列 2024 款增程 200 智享版的前排侧气囊和前后排头部气帘，后排侧气囊一栏未列配备。仍缺该版本三排覆盖、一至三排预紧、限力和动态锁舌的一手资料。不要以「全车未系提醒」代替证据。
+- 问界 M9 仅比对 2024 款增程 42 kWh 六座的 [Max](https://price.pcauto.com.cn/m126474/config.html) 和 [Ultra](https://price.pcauto.com.cn/m124943/config.html)。两者前排中央气囊与前后排侧气囊均显示标配。中央气囊和手册主驾内侧远端气囊仍需避免重计。未由此推到五座、52 kWh 或纯电版。
+
+Chrome 与 Edge 对上述六张分款表的表头、固定列和标记逐项核对一致。两种浏览器取得的帕萨特 Pro 安全带与预防式保护功能章节文字相同。关闭代理后用 Edge 1440 像素、Chrome 390 像素核对主站三款车的详情页，均显示「待核验」「待复核线索」和「待复核原注」，无页面脚本异常或整页横向溢出。帕萨特旧注仍在线，待专项审核。此文档阶段本地通过 8 项直连包、19 项启动器、34 项版本测试，数据四组通过，可信对照仅有既存换行差异。
+
+## 上一阶段 · 本机编辑入口与团队原地址直连
 
 - [#67](https://github.com/Kaga33/safecar-atlas/pull/67) 已合并至 `b41a816`。[分支](https://github.com/Kaga33/safecar-atlas/actions/runs/50366353218)与[主线](https://github.com/Kaga33/safecar-atlas/actions/runs/50367289130)均通过 18 项检查，隔离恢复 380 个文件。以下为本轮合并前的本机验证。正式团队工作台仍运行 #60。
 - **本机编辑**。站长的团队账号只负责审核和成员管理。另设仓外桌面入口，先按提交自检，再启动回环服务。用 `--open-browser` 在端口可用且前端就绪后打开本机编辑页。选择「本机贡献者」并用窗口中的一次性令牌登录。相同提交复用原目录，新提交不迁移旧稿。Chrome 和 Edge 隔离演练核对浏览器收到的地址、令牌登录、复核单、端口已占用、重复启动、停止和同端口重启。没有同步个人稿件或调整团队角色。
