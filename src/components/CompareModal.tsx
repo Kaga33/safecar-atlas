@@ -1,17 +1,17 @@
 import { reportUncertain } from '../utils/fieldEvidence';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  BODY_LABELS, ENERGY_LABELS, type CarModel, type CrashTestRecord, type SafetyGrade,
+  BODY_LABELS, type CarModel, type CrashTestRecord, type SafetyGrade,
 } from '../types/car';
 import {
-  formatMsrp, formatVerifiedAt, getBestNumberIds, getBestSeatbeltIds,
+  energyDisplay, formatMsrp, formatVerifiedAt, getBestNumberIds, getBestSeatbeltIds,
   getPrimaryCrashTest, getSortedCrashTests, isOverseasAgency,
 } from '../utils/carFilters';
 import {
   agencyName, comparableGradeIds, comparisonReport, euroFields, euroProtocol, officialReport,
 } from '../utils/crashReportDisplay';
 import {
-  activeFields, airbagCount, airbagFields, hardwareEvidence, otdText, percentage, positive,
+  activeFields, airbagCount, airbagFields, baseAirbagCount, hardwareEvidence, otdText, percentage, positive,
   priceLabel, reviewed, visibleCounts, type HardwareField,
 } from '../utils/hardwareDisplay';
 import { useDialogFocus } from '../utils/useDialogFocus';
@@ -199,11 +199,15 @@ function hardwareRows(cars: CarModel[]): CompareRow[] {
         const { baseCount } = visibleCounts(car);
         return reviewed(car) && positive(baseCount) ? baseCount : null;
       }),
-      render: car => airbagCount(visibleCounts(car).baseCount),
+      render: baseAirbagCount,
     },
     { key: 'testedAirbags', label: '档案记录气囊', render: car => airbagCount(visibleCounts(car).testedCount) },
     ...hardware(airbagFields),
-    { key: 'note', label: '气囊原注', render: car => car.hardware.airbags.note || '未记录' },
+    {
+      key: 'note', label: '气囊原注',
+      render: car => car.hardware.airbags.note
+        ? <>{!reviewed(car) && '待复核原注 · '}{car.hardware.airbags.note}</> : '未记录',
+    },
   ];
   for (const seat of ['front', 'rear'] as const) {
     const label = seat === 'front' ? '前排' : '后排';
@@ -317,7 +321,16 @@ export function CompareModal({
     },
     { key: 'source', label: '报告来源', render: car => <DataSourceBadge type={car.dataSourceType} compact /> },
     { key: 'consensus', label: '群内共识', render: car => <ConsensusBadge level={car.groupAdvice.consensusLevel} compact /> },
-    { key: 'type', label: '能源 / 车身', render: car => ENERGY_LABELS[car.energyType] + ' · ' + BODY_LABELS[car.bodyType] },
+    {
+      key: 'type', label: '能源 / 车身',
+      render: car => {
+        const power = energyDisplay(car);
+        return <>
+          {power.label} · {BODY_LABELS[car.bodyType]}
+          {power.note && <p className="text-[var(--overseas-warn-fg)]">{power.note}</p>}
+        </>;
+      },
+    },
     {
       key: 'primary', label: '主测版本', group: '主成绩速览 · NCAP 星级与百分比仅并列展示',
       render: car => {

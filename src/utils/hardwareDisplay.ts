@@ -165,10 +165,18 @@ export function visibleCounts(car: CarModel) {
   };
 }
 
+function formatBaseCount(car: CarModel, baseCount: number) {
+  return positive(baseCount) && !reviewed(car) ? `${airbagCount(baseCount)}（待核实）` : airbagCount(baseCount);
+}
+
+export function baseAirbagCount(car: CarModel) {
+  return formatBaseCount(car, visibleCounts(car).baseCount);
+}
+
 export function airbagText(car: CarModel) {
   const { baseCount, testedCount } = visibleCounts(car);
   if (!positive(baseCount) && !positive(testedCount)) return '未知';
-  return `最低配 ${airbagCount(baseCount)} · 档案记录 ${airbagCount(testedCount)}`;
+  return `最低配 ${formatBaseCount(car, baseCount)} · 档案记录 ${airbagCount(testedCount)}`;
 }
 
 export function percentage(value: number | null | undefined, missing = '暂无比例') {

@@ -271,7 +271,7 @@ export function App() {
                       以下为待群友核验底表（已展开 {visibleUnverifiedCars.length} / {unverifiedFiltered.length} 台）
                     </strong>
                     <span>
-                      档案可能仅含基础资料，低配差异、安全带预紧与年款差异尚未经群友复核，请谨慎参考或点击详情协助纠错。
+                      已有的碰撞成绩只适用于报告列明的版本。国内最低配、安全带和年款差异仍需人工复核。
                     </span>
                   </div>
                   <button
@@ -419,7 +419,7 @@ export function App() {
               已核验车型中暂无匹配 · 待核验底表中找到 {unverifiedFiltered.length} 台
             </h2>
             <p className="text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
-              这些车型当前可能仅有基础档案，低配差异与安全带参数尚未经群友核验。你可以展开底表查看并在详情页协助纠错。
+              这些车型的配置资料仍需人工复核。展开后可查看已收录的碰撞报告和送测版本。
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <button

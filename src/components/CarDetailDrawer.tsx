@@ -11,7 +11,6 @@ import { useEffect, useRef, useState } from 'react';
 import { SUBMISSION_FORM_URL } from '../config/links';
 import {
   BODY_LABELS,
-  ENERGY_LABELS,
   EVIDENCE_CATEGORY_LABELS,
   REFERENCE_LINK_TYPE_LABELS,
   SAFETY_TAG_LABELS,
@@ -20,6 +19,7 @@ import {
   type SafetyGrade,
 } from '../types/car';
 import {
+  energyDisplay,
   formatMsrp,
   formatVerifiedAt,
   getSortedCrashTests,
@@ -216,6 +216,7 @@ export function CarDetailDrawer({
   const extraNotes = activeTest?.agency !== 'Euro-NCAP' || euroProtocol(activeTest) === 'traditional'
     ? activeTest?.details?.additionalNotes : undefined;
   const { hardware, groupAdvice } = car;
+  const power = energyDisplay(car);
   const consensus = CONSENSUS_META[groupAdvice.consensusLevel] ?? CONSENSUS_META['pending-review'];
   const compareDisabled = !isCompared && compareFull;
   const quotes = car.price.quotes ?? [];
@@ -262,7 +263,7 @@ export function CarDetailDrawer({
               <span className="text-xs">报告来源 <DataSourceBadge type={car.dataSourceType} /></span>
               <ConsensusBadge level={groupAdvice.consensusLevel} />
               <span className="text-xs text-[var(--text-muted)]">
-                {ENERGY_LABELS[car.energyType]} · {BODY_LABELS[car.bodyType]}
+                {power.label} · {BODY_LABELS[car.bodyType]}
               </span>
             </div>
             <h2
@@ -310,8 +311,9 @@ export function CarDetailDrawer({
                 <AlertIcon className="w-4 h-4 shrink-0" />
                 <span>待核验底表车型 · 尚未经群友复核</span>
               </div>
+              {power.note && <p className="font-semibold">{power.note}</p>}
               <p className="text-[var(--text-primary)]">
-                当前条目仅收录公开碰撞成绩或基础档案，低配气囊配置、前后排安全带预紧/DLT 及年款改动尚未经群友核验。欢迎使用下方「本车纠错 / 补录」协助完善。
+                碰撞成绩只适用于报告列明的版本。最低配气囊数、前后排安全带和年款差异仍需人工复核。可用下方「本车纠错 / 补录」提供依据。
               </p>
             </div>
           )}
@@ -602,7 +604,7 @@ export function CarDetailDrawer({
               <HardwareFields car={car} fields={airbagFields} />
               {hardware.airbags.note && (
                 <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                  {hardware.airbags.note}
+                  {!reviewed(car) && '待复核原注 · '}{hardware.airbags.note}
                 </p>
               )}
             </div>

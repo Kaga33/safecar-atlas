@@ -60,7 +60,7 @@ export function NcapBreakdown({ test, compact }: { test: CrashTestRecord; compac
       </div>
     );
   }
-  const fields = euro ? euroFields : chinaFields;
+  const fields = euro ? euroFields : chinaFields(test);
   const overall = percentage(scores.overallRate, '');
   return (
     <div className="text-xs space-y-2">

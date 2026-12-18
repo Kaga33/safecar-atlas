@@ -11,11 +11,15 @@ export const euroFields = [
   ['activeSafetyRate', '安全辅助'],
 ] as const;
 
-export const chinaFields = [
-  ['occupantRate', '乘员保护'],
-  ['pedestrianRate', '行人保护'],
-  ['activeSafetyRate', '主动安全'],
-] as const;
+export function chinaFields(test: CrashTestRecord) {
+  const roadUsers = test.protocolVersion === '2024版规程' ? '弱势道路使用者（VRU）'
+    : test.protocolVersion === '2021版规程' ? '行人保护' : '行人或 VRU（待核实）';
+  return [
+    ['occupantRate', '乘员保护'],
+    ['pedestrianRate', roadUsers],
+    ['activeSafetyRate', '主动安全'],
+  ] as const;
+}
 
 export function agencyName(agency: TestAgency) {
   return agency === 'Euro-NCAP' ? 'Euro NCAP' : agency;
