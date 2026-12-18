@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import errno
 import json
 import os
 from pathlib import Path
 import secrets
 import shutil
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -192,9 +194,11 @@ def npm_executable(*, is_windows: bool | None = None) -> str:
     return "npm.cmd" if win else "npm"
 
 
-def build_vite_command(cfg: LaunchConfig, *, is_windows: bool | None = None) -> list[str]:
+def build_vite_command(
+    cfg: LaunchConfig, *, is_windows: bool | None = None, open_browser: bool = False,
+) -> list[str]:
     """Build Vite dev server subprocess argv."""
-    return [
+    command = [
         npm_executable(is_windows=is_windows),
         "run",
         "dev",
@@ -205,6 +209,10 @@ def build_vite_command(cfg: LaunchConfig, *, is_windows: bool | None = None) -> 
         str(cfg.vite_port),
         "--strictPort",
     ]
+    # Vite opens this fixed page only after it has bound the requested port.
+    if open_browser:
+        command.extend(["--open", "/workbench"])
+    return command
 
 
 def build_vite_env(cfg: LaunchConfig, base_env: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -333,6 +341,24 @@ def run_self_check(cfg: LaunchConfig) -> dict[str, Any]:
         "backendUrl": cfg.backend_base_url,
         "npmExecutable": npm_bin,
     }
+
+
+def check_browser_ports(cfg: LaunchConfig) -> None:
+    """Do not start a second desktop session against an already listening service."""
+    family = socket.AF_INET6 if cfg.host == "::1" else socket.AF_INET
+    for port in (cfg.port, cfg.vite_port):
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            if os.name != "nt":
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind((cfg.host, port))
+            except OSError as exc:
+                if exc.errno != errno.EADDRINUSE:
+                    raise
+                raise RuntimeError(
+                    f"端口 {port} 已被占用。若工作台已启动，请回到原窗口。"
+                    "需要重新登录时，在原窗口按 Ctrl+C 停止服务后再启动。"
+                ) from exc
 
 
 def wait_for_backend_health(
@@ -482,6 +508,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Vite frontend dev server port (default: 5173).",
     )
     parser.add_argument(
+        "--open-browser",
+        action="store_true",
+        help="Open /workbench in the default browser once Vite is listening. Ignored with --check.",
+    )
+    parser.add_argument(
         "--check",
         action="store_true",
         help="Read-only self-check mode: validate paths, git baseline, and launcher invariants without starting servers.",
@@ -521,6 +552,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         base_commit = checked_head(cfg)
         check_existing_runtime_db(cfg.runtime_dir, base_commit)
+        if args.open_browser:
+            check_browser_ports(cfg)
     except Exception as exc:
         print(f"[start_local_workbench] 启动前检查未通过:\n{exc}", file=sys.stderr)
         return 1
@@ -533,8 +566,12 @@ def main(argv: list[str] | None = None) -> int:
     token = generate_one_time_token()
     backend_cmd = build_backend_command(cfg)
     backend_env = build_backend_env(token)
-    vite_cmd = build_vite_command(cfg)
+    vite_cmd = build_vite_command(cfg, open_browser=args.open_browser)
     vite_env = build_vite_env(cfg)
+    if args.open_browser:
+        # Vite can otherwise run a BROWSER script or inherit extra arguments.
+        vite_env["BROWSER"] = ""
+        vite_env["BROWSER_ARGS"] = ""
 
     popen_kwargs: dict[str, Any] = {
         "cwd": str(cfg.repo_root),
