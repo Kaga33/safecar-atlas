@@ -1,5 +1,4 @@
 import { DownloadVersion } from './components/VersionExchange';
-import { TeamImport } from './components/TeamImport';
 import { VersionPanel } from './components/VersionPanel';
 import { ReportPanel, versionLabel } from './components/ReportPanel';
 import { CarPicker } from './components/CarPicker';
@@ -1341,13 +1340,9 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
 
               <div className="grid grid-cols-2 items-start gap-2 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-4 [&>details]:col-span-full [&>details]:border-t [&>details]:border-[var(--border-subtle)] lg:[&>details]:col-span-1 lg:[&>details[open]]:col-span-full">
                 <CarPicker cars={catalogCars} onPick={(id) => handleStartEditCar(id)} />
-                {catalog?.versionsByCar && session?.csrfToken && (
-                  <TeamImport key={sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
-                    catalog={catalog} csrf={session.csrfToken} busy={busy}
-                    onLoad={(car) => handleStartEditCar(car.id, car)} />
-                )}
                 {catalog?.versionMappings && session?.csrfToken && (
                   <VersionPanel key={sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
+                    busy={busy} onLoad={(car) => handleStartEditCar(car.id, car)}
                     catalog={catalog} admin={currentUser.role === 'admin'} csrf={session.csrfToken} update={setCatalog} />
                 )}
                 {catalog?.versionsByCar && session?.csrfToken && (

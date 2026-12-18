@@ -305,8 +305,8 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     ...extra,
   });
   describe('采纳后的本机复核单', () => {
-    async function accept(target = car.id, fields: Record<string, unknown> = payload.fields) {
-      const row = { ...draft(), target, payload: { ...payload, fields } };
+    async function accept(target = car.id, fields: Record<string, unknown> = payload.fields, kind = 'edit_car') {
+      const row = { ...draft(), target, kind, payload: { ...payload, fields } };
       expect((await create(row)).status).toBe(200);
       expect((await create(action(row.id, 1, 'submit'))).status).toBe(200);
       expect((await send('owner', '/api/drafts', action(row.id, 2, 'start'))).status).toBe(200);
@@ -315,6 +315,21 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       return { id: row.id, rev: 4, base };
     }
     const path = '/api/review-file';
+    it('站长可单独交接国内版本身份，不能附带原车核验结论或转交停售车', async () => {
+      const target = catalog.find(c => c.verificationStatus !== 'unverified')!.id;
+      const fields = { modelYear: 2026, generation: 'unknown', power: 'BEV', trim: null,
+        sourceUrl: 'https://www.miit.gov.cn/test' };
+      const request = await accept(target, fields, 'version');
+      expect((await send(editor, path, request)).status).toBe(403);
+      expect((await send('owner', path, { ...request, rev: 3 })).status).toBe(409);
+      const response = await send('owner', path, request);
+      expect(response.status).toBe(200);
+      const contents = JSON.stringify({ schema: 'SafeCarTeamReviewV1', catalogSha256: base, kind: 'version',
+        target, fields });
+      expect(await response.json()).toEqual({ contents, sha256: await digest(contents) });
+      const retired = await accept('exeed-sterra-et-2024', fields, 'version');
+      expect((await send('owner', path, retired)).status).toBe(409);
+    });
     it('只读查询采纳修订，文件不带人员、内部编号、意见、摘要或无关原车资料', async () => {
       const request = await accept();
       const revisions = () => db.prepare('SELECT * FROM revisions ORDER BY rev').all();

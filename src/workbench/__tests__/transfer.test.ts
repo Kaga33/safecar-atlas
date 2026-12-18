@@ -29,7 +29,7 @@ const legacy: ReportTarget = {
 };
 const local = {
   baseCommit: 'e'.repeat(40), baseCatalogJsonSha256: 'b'.repeat(64), version: '1', updatedAt: '',
-  cars: [car], mappingRevisions: {}, versionMappings: {}, publishedMappings: {}, versionSourceHosts: [],
+  cars: [car], mappingRevisions: {}, versionMappings: {}, publishedMappings: {}, versionSourceHosts: ['www.miit.gov.cn'],
   versionsByCar: { [car.id]: [legacy] },
 };
 async function transfer() {
@@ -44,6 +44,7 @@ describe('团队复核单与本机草稿隔离', () => {
     expect(raw).not.toMatch(/私有|编辑署名|private|crashTests/);
     const before = structuredClone(car);
     const { draft } = await readTeamReview(local, raw, result);
+    if (!draft) throw new Error('Expected an ordinary draft');
     expect(draft).toEqual({ ...car, price: { ...car.price, note: 'unknown' }, keywords: fields.keywords,
       dataSourceNote: fields.dataSourceNote, referenceLinks: fields.referenceLinks });
     expect(draft.crashTests).not.toBe(car.crashTests);
@@ -73,6 +74,53 @@ describe('团队复核单与本机草稿隔离', () => {
       const file = JSON.stringify({ ...JSON.parse(raw), fields });
       const altered = { ...result, fields, sha256: await digest(file) };
       await expect(readTeamReview(local, file, altered)).rejects.toThrow();
+    }
+  });
+
+  const version = { modelYear: 2026, generation: 'unknown', power: 'REEV', trim: 'unknown',
+    sourceUrl: 'https://www.miit.gov.cn/example' };
+  async function versionFile() {
+    const raw = transferContents({ ...item, kind: 'version', payload: { ...item.payload, fields: version } });
+    const result = { ...JSON.parse(raw), baseCommit: local.baseCommit, sha256: await digest(raw), mappingRevision: 0 };
+    return { raw, result };
+  }
+  it('版本申请整单隔离，保留自由文本，不会产生普通车型草稿', async () => {
+    const { raw, result } = await versionFile();
+    expect(JSON.parse(raw)).toEqual({ schema: 'SafeCarTeamReviewV1', kind: 'version', catalogSha256: teamBase,
+      target: car.id, fields: version });
+    const preview = await readTeamReview(local, raw, result);
+    expect(preview.result.fields).toEqual(version);
+    expect(preview.draft).toBeUndefined();
+    expect(raw).not.toMatch(/私有|编辑署名|private|verification|price|crashTests|v_id|note/);
+  });
+  it('文件与回执都必须绑定原目录、本机版本修订及已知对象', async () => {
+    const { raw, result } = await versionFile();
+    for (const patch of [{ kind: 'edit_car', warnings: 0 }, { catalogSha256: 'b'.repeat(64) },
+      { mappingRevision: false }, { mappingRevision: 1 }, { mappingRevision: -1 }]) {
+      await expect(readTeamReview(local, raw, { ...result, ...patch })).rejects.toThrow();
+    }
+    await expect(readTeamReview({ ...local, versionsByCar: {} }, raw, result)).rejects.toThrow();
+    await expect(readTeamReview({ ...local, mappingRevisions: { [car.id]: 1 } }, raw, result)).rejects.toThrow();
+    const entry = { carId: car.id, seriesId: car.id, seriesName: '合成车系', market: 'CN' as const,
+      versionId: 'v_a', sourceIds: [version.sourceUrl], generation: 1, modelYear: 2025, trim: null, power: 'BEV' as const };
+    const mapped = { ...local, versionMappings: { [car.id]: [entry] }, mappingRevisions: { [car.id]: 1 },
+      versionsByCar: { [car.id]: [entry] } };
+    await expect(readTeamReview(mapped, raw, result)).rejects.toThrow();
+    await expect(readTeamReview(mapped, raw, { ...result, mappingRevision: 1 })).resolves.toMatchObject({ original: car });
+    await expect(readTeamReview({ ...mapped, versionsByCar: local.versionsByCar }, raw,
+      { ...result, mappingRevision: 1 })).rejects.toThrow();
+  });
+  it('版本只接收四项身份和白名单公开详情页，不收其他身份、状态或价格', async () => {
+    const { raw, result } = await versionFile();
+    for (const patch of [{ generation: true }, { generation: 0 }, { modelYear: '2025' }, { power: 'EREV' },
+      { trim: '\n' }, { trim: '' }, { versionId: 'v_a' }, { generation: 1, market: 'CN' }, { 'price.note': '0' },
+      { power: 'unknown', modelYear: 'unknown', trim: null }, { verificationStatus: 'unverified' },
+      { sourceUrl: 'https://www.miit.gov.cn/' }, { sourceUrl: 'https://example.org/page' }]) {
+      const fields = { ...version, ...patch };
+      const file = JSON.stringify({ ...JSON.parse(raw), fields });
+      const altered = { ...result, fields, sha256: await digest(file) };
+      await expect(readTeamReview(local, file, altered)).rejects.toThrow();
+      expect(() => transferContents({ ...item, kind: 'version', payload: { ...item.payload, fields } })).toThrow();
     }
   });
 });

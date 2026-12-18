@@ -136,6 +136,12 @@ def claim_draft(conn, submission_id, session):
         conflict("DEVICE_BUSY")
 
 
+def check_create_available(conn, base, car_id):
+    if conn.execute("""SELECT 1 FROM version_requests WHERE base_commit=? AND car_id=?
+                       AND state IN ('draft','submitted','reviewing','returned')""", (base, car_id)).fetchone():
+        conflict("APPLICATION_BUSY")
+
+
 def check_available(conn, base, car_id, *, ordinary_id=None, request_id=None):
     if conn.execute("""
         SELECT 1 FROM version_requests WHERE base_commit=? AND car_id=? AND id!=?
@@ -311,9 +317,7 @@ def apply(conn, session, body, snapshot, domains, now, verify_origin, policy):
     if action == "create":
         if body["expectedRevision"] != 0:
             conflict()
-        if conn.execute("""SELECT 1 FROM version_requests WHERE base_commit=? AND car_id=?
-                           AND state IN ('draft','submitted','reviewing','returned')""", (base, car_id)).fetchone():
-            conflict("APPLICATION_BUSY")
+        check_create_available(conn, base, car_id)
         request_id = "vr_" + secrets.token_hex(12)
         old, reviewer, reason = None, None, ""
     else:

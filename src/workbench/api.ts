@@ -180,13 +180,16 @@ function exchange<T>(action: 'preview' | 'package' | 'rebind', csrfToken: string
   });
 }
 
-export interface TeamReview {
+export type TeamVersion = Pick<Proposal, 'generation' | 'modelYear' | 'power' | 'trim' | 'sourceUrl'>;
+export type TeamReview = {
   baseCommit: string;
+  catalogSha256: string;
   target: string;
-  fields: Record<string, unknown>;
-  warnings: number;
   sha256: string;
-}
+} & (
+  | { kind: 'edit_car'; fields: Record<string, unknown>; warnings: number }
+  | { kind: 'version'; fields: TeamVersion; mappingRevision: number }
+);
 
 export function previewTeamReview(csrfToken: string, baseCommit: string, raw: string, signal: AbortSignal) {
   return requestJson<TeamReview>('/api/workbench/team-review', {

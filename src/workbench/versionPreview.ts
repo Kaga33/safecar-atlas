@@ -1,5 +1,5 @@
 import { powerNames } from '../utils/versionRelease';
-import type { Proposal, ReportTarget } from './api';
+import type { Proposal, ReportTarget, TeamVersion } from './api';
 
 export const versionGroups = { series: '车系与申请', identity: '年款与动力', evidence: '来源与依据' };
 export type VersionGroup = keyof typeof versionGroups;
@@ -29,6 +29,20 @@ export function versionSourceIssue(raw: string, hosts?: readonly string[]) {
         !path.split('/').some(s => s === '.' || s === '..')) return '';
   } catch { /* Invalid percent encoding. */ }
   return '请填写有效的公开详情页链接。';
+}
+
+// A review file is an exact projection, never a partial version or a car patch.
+export function isTeamVersion(fields: Record<string, unknown>, hosts?: readonly string[]): fields is TeamVersion {
+  const { generation, modelYear, power, trim, sourceUrl } = fields;
+  return Object.keys(fields).length === 5 &&
+    (generation === 'unknown' || (typeof generation === 'number' && Number.isSafeInteger(generation) && generation > 0)) &&
+    (modelYear === 'unknown' || (typeof modelYear === 'number' && Number.isInteger(modelYear) && modelYear >= 1000 && modelYear <= 9999)) &&
+    typeof power === 'string' && Object.hasOwn(powerNames, power) &&
+    (trim === null || (typeof trim === 'string' && !!trim && trim === trim.trim() && trim.length <= 120 &&
+      !/[\p{C}\p{Z}]/u.test(trim.replaceAll(' ', '')))) &&
+    (generation !== 'unknown' || modelYear !== 'unknown' || power !== 'unknown' || trim !== null) &&
+    typeof sourceUrl === 'string' && !!sourceUrl && sourceUrl === sourceUrl.trim() && sourceUrl.length <= 1024 &&
+    !versionSourceIssue(sourceUrl, hosts);
 }
 
 // Only an active correction has a comparable, registered version. Saved drafts
