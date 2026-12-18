@@ -5,13 +5,13 @@ import { NcapBreakdown, OverseasNotice, Stars } from './OverseasNotice';
 import { PriceNote } from './HardwareDetails';
 import {
   BODY_LABELS,
-  ENERGY_LABELS,
   DATA_SOURCE_LABELS,
   SAFETY_TAG_LABELS,
   type CarModel,
   type CrashTestRecord,
 } from '../types/car';
 import {
+  energyDisplay,
   formatMsrp,
   formatVerifiedAt,
   getSortedCrashTests,
@@ -107,7 +107,7 @@ function renderCrashMatrix(test: CrashTestRecord) {
   return <NcapBreakdown test={test} compact />;
 }
 
-export function CarSummary({ car, title = car.model, energy = ENERGY_LABELS[car.energyType], onOpenDetail }: {
+export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
   car: CarModel;
   title?: string;
   energy?: string;
@@ -115,6 +115,7 @@ export function CarSummary({ car, title = car.model, energy = ENERGY_LABELS[car.
 }) {
   const consensus =
     CONSENSUS_META[car.groupAdvice.consensusLevel] ?? CONSENSUS_META['pending-review'];
+  const power = energyDisplay(car);
   const primaryTest = getPrimaryCrashTest(car);
   const otherCount = car.crashTests.length - 1;
   const euro = getSortedCrashTests(car).find(t => t.agency === 'Euro-NCAP' && t !== primaryTest);
@@ -137,7 +138,7 @@ export function CarSummary({ car, title = car.model, energy = ENERGY_LABELS[car.
           <div className="flex flex-wrap items-center gap-1.5 mt-1">
             <ConsensusBadge level={car.groupAdvice.consensusLevel} compact />
             <span className="text-xs text-[var(--text-muted)]">
-              {energy} · {BODY_LABELS[car.bodyType]}
+              {energy ?? power.label} · {BODY_LABELS[car.bodyType]}
             </span>
           </div>
         </div>
@@ -192,6 +193,7 @@ export function CarSummary({ car, title = car.model, energy = ENERGY_LABELS[car.
               {primaryTest.testYear} 发布 · {primaryTest.protocolVersion}
             </p>
             <p>实测版本 · {primaryTest.testedTrim || '待核实'}</p>
+            {power.note && <p className="text-[var(--overseas-warn-fg)] font-semibold">{power.note}</p>}
             {onOpenDetail && otherCount > 0 && (
               <button type="button" className="min-h-11 text-left text-[var(--accent)] font-semibold cursor-pointer"
                 onClick={() => onOpenDetail(car, euro)}>

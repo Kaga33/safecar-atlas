@@ -70,8 +70,8 @@ export function HeaderBar({
         <div className={'flex items-center gap-1.5 sm:gap-2.5 shrink-0 relative ' +
           (onOpenWorkbench ? 'max-[390px]:[&>button>svg]:hidden max-[390px]:[&>a>svg]:hidden max-[390px]:[&>button]:px-1.5 max-[390px]:[&>button]:min-w-11 max-[390px]:[&>button]:justify-center max-[390px]:[&>a]:px-1.5' : '')} ref={popoverRef}>
           <span className="hidden lg:inline font-mono-num text-xs text-[var(--text-muted)] mr-1">
-            已核验 <strong className="text-[var(--text-primary)]">{verifiedCount}</strong> 台 · 底表共{' '}
-            {totalCount} 台 · 更新 {updatedAt}
+            已核验 <strong className="text-[var(--text-primary)]">{verifiedCount}</strong> 台 · 待核验{' '}
+            {totalCount - verifiedCount} 台 · 共 {totalCount} 台 · 更新 {updatedAt}
           </span>
 
           <button
@@ -112,7 +112,8 @@ export function HeaderBar({
             <div
               role="dialog"
               aria-label="碰撞评级色块与来源说明"
-              className="absolute right-0 top-[calc(100%+8px)] w-[min(92vw,380px)] z-40 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] shadow-[0_12px_32px_rgba(17,20,24,0.14)] p-4"
+              style={{ maxHeight: 'calc(100dvh - 80px)' }}
+              className="absolute right-0 top-[calc(100%+8px)] w-[min(92vw,380px)] overflow-y-auto z-40 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] shadow-[0_12px_32px_rgba(17,20,24,0.14)] p-4"
             >
               <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--border-subtle)]">
                 <h2 className="text-sm font-bold text-[var(--text-primary)]">
@@ -147,8 +148,9 @@ export function HeaderBar({
                   TSP+ / TSP 年度最高奖及分项评定。
                 </div>
                 <div>
-                  <strong className="text-[var(--text-primary)]">来源印记：</strong>
-                  报告来源与车型核验分开标示。绿标为权威实测，蓝标为同系配置推演，紫标为暂无官方实测的群友硬件共创。
+                  <strong className="text-[var(--text-primary)]">车型核验</strong>
+                  <p>已核验表示群友已复核车型资料。待核验的车型也可能有碰撞成绩，请看具体送测版本。</p>
+                  <p>绿标为权威实测，蓝标为同系配置推演，紫标为暂无官方实测的群友硬件共创。</p>
                 </div>
               </div>
             </div>

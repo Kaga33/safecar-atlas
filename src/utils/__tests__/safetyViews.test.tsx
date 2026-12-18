@@ -9,7 +9,7 @@ import { CompareModal } from '../../components/CompareModal';
 import { FilterBar } from '../../components/FilterBar';
 import { NcapBreakdown, OfficialLink, OverseasNotice, Stars } from '../../components/OverseasNotice';
 import { EvidenceBadge } from '../../components/SafetyMetaBadges';
-import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps, getPrimaryCrashTest } from '../carFilters';
+import { DEFAULT_FILTERS, energyDisplay, filterAndSortCars, getFilterGaps, getPrimaryCrashTest } from '../carFilters';
 import { euroProtocol } from '../crashReportDisplay';
 
 const { cars } = raw as CarCatalogData;
@@ -34,6 +34,106 @@ function buttons(tree: ReactNode): { children: ReactNode; onClick: () => void }[
     return node.type === 'button' ? [node.props] : buttons(node.props.children);
   });
 }
+
+describe('车型核验、送测版本与筛选', () => {
+  const g90 = find('maxus-g90-2024');
+  const et = find('exeed-sterra-et-2024');
+  const evFilters = { ...DEFAULT_FILTERS, energyTypes: [g90.energyType] };
+  const mixed = ['leapmotor-c16-2024', 'aito-m9-2024', 'shangjie-h5-2025', 'aito-m7-2022'];
+
+  it('国内送测动力冲突只提示核对，不改档案、不算纯电或推断成混动', () => {
+    const before = structuredClone(g90);
+    expect(g90.energyType).toBe('ev');
+    expect(energyDisplay(g90)).toMatchObject({ conflict: true, label: '动力待核实' });
+    for (const view of [card(g90), drawer(g90), compare(g90, et)]) {
+      expect(text(view)).toContain('动力待核实');
+      expect(text(view)).toContain('C-NCAP 送测配置写有 2.0T');
+    }
+    expect(filterAndSortCars([g90, et], evFilters)).toEqual([et]);
+    expect(getFilterGaps([g90, et], evFilters)).toEqual([{ car: g90, reasons: ['动力待核实'] }]);
+    for (const other of ['ice', 'hybrid'] as const) {
+      const filters = { ...DEFAULT_FILTERS, energyTypes: [other] };
+      expect(filterAndSortCars([g90], filters)).toHaveLength(0);
+      expect(getFilterGaps([g90], filters)).toHaveLength(0);
+    }
+    for (const query of ['G90', '2.0T', '动力待核实']) {
+      expect(filterAndSortCars([g90], { ...DEFAULT_FILTERS, query })).toEqual([g90]);
+    }
+    expect(filterAndSortCars([g90], { ...DEFAULT_FILTERS, query: '纯电' })).toHaveLength(0);
+    expect(g90).toEqual(before);
+  });
+
+  it('动力缺口保留筛选范围，其他明确不满足的条件仍排除', () => {
+    const filters = { ...evFilters, query: 'G90' };
+    const html = render(<FilterBar filters={filters} gaps={getFilterGaps([g90, et], filters)}
+      resultCount={0} verifiedResultCount={0} totalCount={2} onChange={noop} onReset={noop} onOpenDetail={noop} />);
+    expect(text(html)).toContain('当前符合 0 台｜另有 1 台');
+    expect(text(html)).toContain('大通 G90动力待核实');
+    expect(getFilterGaps([g90], { ...filters, query: '其他车型' })).toHaveLength(0);
+    expect(getFilterGaps([g90], { ...filters, priceRange: 'under-10' })).toHaveLength(0);
+    expect(getFilterGaps([g90], { ...filters, bodyTypes: ['sedan'] })).toHaveLength(0);
+  });
+
+  it('混动档案提示纯电送测范围，保留原有分类和报告', () => {
+    const group = mixed.map(find);
+    for (const car of group) {
+      const report = car.crashTests.find(t => t.testedTrim.includes('纯电'))!;
+      const note = report.agency + ' 报告含纯电版，成绩不能直接套用到混动版。';
+      expect(energyDisplay(car)).toEqual({ label: '混动', conflict: false, note });
+      for (const view of [card(car), drawer(car, report), compare(car, g90)]) {
+        expect(text(view)).toContain(note);
+      }
+    }
+    const filters = { ...DEFAULT_FILTERS, energyTypes: [group[0].energyType] };
+    expect(filterAndSortCars(group, filters)).toHaveLength(4);
+    expect(getFilterGaps(group, filters)).toHaveLength(0);
+  });
+
+  it('不按车名子串、海外车型、推演、无效链接或续航描述判断动力', () => {
+    const test = g90.crashTests[0];
+    for (const car of [
+      { ...g90, model: 'G9 2.0T', crashTests: [] },
+      { ...g90, crashTests: [{ ...euro(et), testedTrim: '2.0T' }] },
+      { ...g90, crashTests: [{ ...test, reportUrl: null }] },
+      { ...g90, crashTests: [{ ...test, testedTrim: 'G9X2.0T 纯电版' }] },
+      { ...g90, dataSourceType: 'trim-inferred' as const },
+      { ...g90, verificationStatus: 'community-verified' as const },
+      { ...g90, energyType: 'hybrid' as const, crashTests: [{ ...test, testedTrim: '纯电续航 200km' }] },
+    ]) {
+      expect(energyDisplay(car).note).toBeNull();
+    }
+  });
+
+  it('分项名称依据中汽测评规程，不能按测评年份猜测', () => {
+    const sample = g90.crashTests[0];
+    expect(sample.testYear).toBe(2024);
+    expect(sample.protocolVersion).toBe('2021版规程');
+    const display = (test: CrashTestRecord) => text(render(<NcapBreakdown test={test} />));
+    expect(display(sample)).toContain('行人保护');
+    expect(display({ ...sample, protocolVersion: '2024版规程' })).toContain('弱势道路使用者（VRU）');
+    expect(display({ ...sample, protocolVersion: '待定' })).toContain('行人或 VRU（待核实）');
+    expect(text(drawer(et))).toContain('弱势道路使用者（VRU）');
+    expect(text(compare(g90, et))).toContain('行人保护');
+  });
+
+  it('待核验气囊原注和最低配数值就近提示，未记录保持未知', () => {
+    const car = find('vw-passat-2024');
+    for (const view of [card(car), drawer(car), compare(car, et)]) {
+      expect(text(view)).toContain('9 个（待核实）');
+    }
+    for (const view of [drawer(car), compare(car, et)]) {
+      expect(text(view)).toContain('待复核原注 · ' + car.hardware.airbags.note);
+    }
+    expect(text(card(g90))).toContain('气囊未知');
+    expect(text(drawer(cars[0]))).not.toContain('待复核原注');
+  });
+
+  it('核验与待核验各报各的数量，保留筛选命中总数', () => {
+    const html = render(<FilterBar filters={DEFAULT_FILTERS} gaps={[]}
+      resultCount={7} verifiedResultCount={2} totalCount={7} onChange={noop} onReset={noop} onOpenDetail={noop} />);
+    expect(text(html)).toContain('已核验 2 台 · 待核验 5 台 · 共 7 台');
+  });
+});
 
 describe('卡片到抽屉', () => {
   it('31 台国内主成绩的欧规入口只传临时报告，常规详情仍用首选', () => {

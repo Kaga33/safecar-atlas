@@ -73,6 +73,12 @@ export function FilterBar({
   const [sortOpen, setSortOpen] = useState(false);
   const sortMenuRef = useRef<HTMLDivElement>(null);
   const activeCount = countActiveFilters(filters);
+  const counts = (
+    <span className="font-mono-num text-xs text-[var(--text-muted)]">
+      已核验 <strong className="text-[var(--text-primary)]">{verifiedResultCount}</strong> 台 · 待核验{' '}
+      {resultCount - verifiedResultCount} 台 · 共 {resultCount} 台
+    </span>
+  );
 
   const currentSortLabel =
     SORT_OPTIONS.find((opt) => opt.value === filters.sortBy)?.label ?? '默认推荐序';
@@ -318,10 +324,10 @@ export function FilterBar({
             </div>
 
             <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 pt-1 md:pt-0">
-              <span className="font-mono-num text-xs text-[var(--text-muted)] whitespace-nowrap">
-                已核验 <strong className="text-[var(--text-primary)]">{verifiedResultCount}</strong> 台 / 底表共{' '}
-                {activeCount > 0 ? `${resultCount}（全库 ${totalCount}）` : totalCount} 台
-              </span>
+              <div className="flex flex-wrap gap-x-2">
+                {counts}
+                {activeCount > 0 && <span className="text-xs text-[var(--text-muted)]">全库 {totalCount} 台</span>}
+              </div>
               <div className="flex items-center gap-2">
                 {activeCount > 0 && (
                   <button
@@ -338,7 +344,7 @@ export function FilterBar({
                   onClick={() => setMobileExpanded(false)}
                   className="md:hidden min-h-[44px] min-w-11 px-3 rounded-[2px] bg-[#111418] text-white text-xs font-medium cursor-pointer"
                 >
-                  查看结果（{verifiedResultCount}/{resultCount}）
+                  查看结果（{resultCount} 台）
                 </button>
               </div>
             </div>
@@ -346,20 +352,19 @@ export function FilterBar({
         </div>
 
         {/* 移动端收起状态下的精简状态条 */}
-        {!mobileExpanded && activeCount > 0 && (
+        {!mobileExpanded && (
           <div className="md:hidden flex items-center justify-between text-xs pt-1 border-t border-[var(--border-subtle)]">
-            <span className="font-mono-num text-[var(--text-muted)]">
-              已核验 <strong className="text-[var(--text-primary)]">{verifiedResultCount}</strong> 台 · 含底表{' '}
-              {resultCount} 台
-            </span>
-            <button
-              type="button"
-              onClick={onReset}
-              className="min-h-[44px] min-w-11 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] cursor-pointer"
-            >
-              <ResetIcon className="w-3.5 h-3.5" />
-              <span>重置</span>
-            </button>
+            {counts}
+            {activeCount > 0 && (
+              <button
+                type="button"
+                onClick={onReset}
+                className="min-h-[44px] min-w-11 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] cursor-pointer"
+              >
+                <ResetIcon className="w-3.5 h-3.5" />
+                <span>重置</span>
+              </button>
+            )}
           </div>
         )}
         <div className="text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -369,7 +374,7 @@ export function FilterBar({
           {filters.safetyTags.length > 0 && (
             <p>按档案标签筛选 · {filters.safetyTags.map(t => SAFETY_TAG_LABELS[t]).join('、')}，标签范围请查阅原注。</p>
           )}
-          {(filters.priceRange !== 'all' || filters.safetyTags.length > 0) && <>
+          {(filters.priceRange !== 'all' || filters.safetyTags.length > 0 || gaps.length > 0) && <>
             <p role="status" className="font-semibold tabular-nums">
               当前符合 {resultCount} 台｜另有 {gaps.length} 台因资料不足或范围待核实未计入
             </p>
