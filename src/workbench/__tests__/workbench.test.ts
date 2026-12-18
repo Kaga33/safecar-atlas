@@ -14,6 +14,7 @@ import { AuditHistoryTimeline } from '../components/AuditHistoryTimeline';
 import { CarDraftEditor } from '../components/CarDraftEditor';
 import { EvidencePanel } from '../components/EvidencePanel';
 import { ReviewActionPanel } from '../components/ReviewActionPanel';
+import { confirmExport } from '../exportReceipt';
 import { ReviewQueue } from '../components/ReviewQueue';
 import { SessionBar } from '../components/SessionBar';
 import { StructuredDiffView } from '../components/StructuredDiffView';
@@ -38,6 +39,8 @@ import type {
   AiCandidateBatch,
   AiCandidateItem,
   CarDraftModel,
+  ExportResult,
+  ReviewEventRecord,
   SubmissionDetail,
   SubmissionSummary,
   WorkbenchAccount,
@@ -283,6 +286,106 @@ describe('workbench advisory form hints & diff helpers', () => {
     expect(
       isHighRiskDiffChange({ code: 'SAFETY', target: 'c', path: 'hardware.airbags.note', block: false }),
     ).toBe(true);
+  });
+});
+
+describe('导出回执与本机复核', () => {
+  const user: WorkbenchAccount = { userId: 'reviewer_a', displayName: '审核员', role: 'admin', authProvider: 'local_token' };
+  const before = makeSampleSubmission({
+    status: 'human_approved_low_risk_ready', humanApprovedBy: user.userId, humanApprovedAt: '2026-12-14T00:06:00Z',
+  });
+  const name = 'candidate-pkg-20261214T000700Z-0a123456789b';
+  function sample(synthetic = false): ExportResult {
+    const event: ReviewEventRecord = {
+      eventId: 'demo_export', seq: 3, action: 'exported_for_manual_pr', actorId: user.userId, actorRole: 'admin',
+      fromStatus: 'exporting_manual_pr', toStatus: 'exported_for_manual_pr', submissionId: before.id,
+      submissionVersion: before.version + 1, baseCommit: before.baseCommit, riskClass: 'low_risk_ready',
+      reason: 'Exported sanitized candidate bundle ' + name, createdAt: '2026-12-14T00:07:00Z',
+      candidateJsonSha256: before.frozenCandidateJsonSha256, diffSha256: before.frozenDiffSha256,
+      metadata: { bundleName: name, syntheticDemoOnly: synthetic, cumulativeTouchedCars: 1 },
+      prevHash: '1'.repeat(64), eventHash: '2'.repeat(64),
+    };
+    return {
+      submission: { ...before, status: 'exported_for_manual_pr', version: before.version + 1,
+        reviewHistory: [...before.reviewHistory, event], exportBundleName: name, updatedAt: event.createdAt },
+      exportBundleName: name, exportPath: 'private-export-folder',
+      ledgerSnapshot: { exportCount: 1, cumulativeTouchedCarCount: 1, maxCumulativeExportedCars: 8 },
+      manualPrSummary: {
+        schemaVersion: 2, syntheticDemoOnly: synthetic, baseCommit: before.baseCommit, updatedAt: before.frozenUpdatedAt,
+        exportMode: synthetic ? 'synthetic-demo-only-do-not-merge' : 'manual-pr-candidate-only',
+        targetCarIds: [before.targetCarId], candidateRawCatalogSha256: before.frozenCandidateRawSha256,
+        candidateCanonicalCatalogSha256: before.frozenCandidateJsonSha256,
+        gateChecks: { catalogGuard: 'PASS', validateCars: 'PASS' },
+        diffSummary: { blockingCount: 0, totalChanges: 1, affectedCars: [before.targetCarId] },
+        humanReview: { riskClass: 'low_risk_ready', reviewedAt: before.humanApprovedAt,
+          identityVerificationMode: synthetic ? 'synthetic_demo_only' : 'local_token_account_separation',
+          realIdentityTwoPersonVerified: false },
+      },
+    };
+  }
+
+  function panel(submission: SubmissionDetail, overrides: Partial<Parameters<typeof ReviewActionPanel>[0]> = {}) {
+    return renderToStaticMarkup(createElement(ReviewActionPanel, {
+      submission, currentUser: user, allGroupsChecked: true, busy: false, lastExport: null,
+      onReview: async () => {}, onExport: async () => {}, ...overrides,
+    }));
+  }
+
+  it('仅保留与原单匹配的核对信息，保留已审资料，不显示私有路径或声称已核验真人', () => {
+    const result = sample();
+    result.submission = { ...result.submission, title: '不应替换' };
+    const checked = confirmExport(before, result, user)!;
+    expect(checked.submission.title).toBe(before.title);
+    expect(JSON.stringify(checked)).not.toContain('private-export-folder');
+    const html = panel(checked.submission, { lastExport: checked.receipt });
+    expect(html).toContain(before.frozenCandidateRawSha256);
+    expect(html).toContain('本批累计涉及 1 / 8');
+    expect(html).toContain('发布进度需另行核对');
+    expect(panel(before)).toContain('本机只核对了不同账号');
+    expect(panel(before)).not.toContain('双人人工复核已通过');
+    expect(panel(checked.submission, { lastExport: { ...checked.receipt, version: 8 } })).not.toContain('本批累计');
+    expect(panel(checked.submission, { currentUser: { ...user, role: 'contributor' } })).not.toContain('SHA-256');
+  });
+
+  it('残缺、错单、越版、换基线、错摘要、混入其他车辆、非整数计数和审核身份矛盾均不确认', () => {
+    const good = sample();
+    for (const patch of [
+      { id: 'other' }, { kind: 'new_car' }, { version: before.version }, { status: 'submitted' },
+      { targetCarId: 'other' }, { baseCommit: 'b'.repeat(40) }, { frozenCandidateRawSha256: 'a'.repeat(64) },
+      { exportBundleName: '../bad-path' }, { reviewHistory: [] }, { reviewHistory: [null] },
+    ]) expect(confirmExport(before, { ...good, submission: { ...good.submission, ...patch } } as ExportResult, user)).toBeNull();
+    for (const patch of [
+      { candidateCanonicalCatalogSha256: 'a'.repeat(64) }, { targetCarIds: [before.targetCarId, 'extra'] },
+      { baseCommit: null }, { diffSummary: {} }, { schemaVersion: true }, { syntheticDemoOnly: 1 },
+      { humanReview: { ...(good.manualPrSummary.humanReview as object), realIdentityTwoPersonVerified: true } },
+      { exportMode: 'synthetic-demo-only-do-not-merge' }, { gateChecks: { catalogGuard: 'PASS' } },
+    ]) expect(confirmExport(before, { ...good, manualPrSummary: { ...good.manualPrSummary, ...patch } }, user)).toBeNull();
+    expect(confirmExport(before, {} as ExportResult, user)).toBeNull();
+    expect(confirmExport(before, good, { ...user, userId: 'other' })).toBeNull();
+    for (const n of [NaN, Infinity, 0, 1.5, 9, true]) {
+      const result = sample();
+      result.ledgerSnapshot.cumulativeTouchedCarCount = n as number;
+      expect(confirmExport(before, result, user)).toBeNull();
+    }
+  });
+
+  it('演练包和重新打开的演练提交单持续显示禁用说明，不能误报为普通候选', () => {
+    const demo = { ...user, authProvider: 'demo_local' };
+    expect(confirmExport(before, sample(), demo)).toBeNull();
+    const approved = confirmExport(before, sample(true), demo)!;
+    expect(approved.receipt.synthetic).toBe(true);
+    for (const lastExport of [null, approved.receipt]) {
+      const html = panel(approved.submission, { lastExport });
+      expect(html).toContain('仅供演练，禁止合入正式目录');
+      expect(html).not.toContain('MANUAL_PR_SUMMARY');
+    }
+  });
+
+  it('结果待核对时只提供重读，暂停重复导出', () => {
+    const html = panel(before, { onCheckExport: () => {} });
+    expect(html).toContain('重新读取导出状态');
+    expect(html).not.toContain('wb-export-btn');
+    expect(panel({ ...before, status: 'exporting_manual_pr' }, { onCheckExport: () => {} })).toContain('正在生成候选包');
   });
 });
 

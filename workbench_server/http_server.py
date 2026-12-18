@@ -92,6 +92,16 @@ def create_workbench_server(
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
+        def handle_one_request(self) -> None:
+            # A browser can drop a speculative connection or a keep-alive between requests.
+            self.raw_requestline = b""
+            try:
+                super().handle_one_request()
+            except (ConnectionResetError, ConnectionAbortedError):
+                if self.raw_requestline:
+                    raise
+                self.close_connection = True
+
         def _extract_session_id(self) -> str | None:
             raw_cookie = self.headers.get("Cookie")
             if not raw_cookie:
