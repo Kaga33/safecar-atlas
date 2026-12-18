@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import active from 'virtual:active-catalog';
+import { testedConfigurations } from '../testedConfigurations';
 import raw from '../../data/cars.json';
 import type { CarCatalogData } from '../../types/car';
 import { firstCover, publicImages } from '../../config/publicCatalog';
@@ -13,6 +14,12 @@ const offSale = [
 ];
 
 describe('在售车型与原始档案', () => {
+  it('送测配置索引只使用公开目录，保留每条报告关联和原对象', () => {
+    const rows = testedConfigurations(active.cars);
+    expect(rows).toHaveLength(active.cars.reduce((n, c) => n + c.crashTests.length, 0));
+    expect(rows.every(r => !offSale.includes(r.car.id) && r.car.crashTests[r.index] === r.report)).toBe(true);
+    expect(new Set(rows.map(r => r.car.id + ':' + r.index)).size).toBe(rows.length);
+  });
   it('公开目录只排除已确认停售和未核验且无报告的记录，保留原顺序、字段和历史报告', () => {
     const expected = full.cars.filter(car => !offSale.includes(car.id) &&
       (car.verificationStatus === 'community-verified' || car.crashTests.length !== 0));

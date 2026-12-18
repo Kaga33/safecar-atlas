@@ -16,6 +16,7 @@ import { CarSilhouette, RecordOutline } from './CarSilhouette';
 import { carTitle } from '../workbench/carDirectory';
 import { OverseasNotice } from './OverseasNotice';
 import { VersionIdentity, identityFields } from './VersionIdentity';
+import { TestedConfigurations } from './TestedConfigurations';
 
 const empty: VersionMapping[] = [];
 const action = 'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 px-2 text-sm font-semibold text-[var(--accent)] hover:underline disabled:opacity-40';
@@ -257,6 +258,8 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
   const [powers, select] = useState<Power[]>([]);
   const [compare, setCompare] = useState<DirectoryRow[]>([]);
   const [limit, setLimit] = useState(24);
+  const [testing, showTests] = useState(false);
+  const [testSeed, setTestSeed] = useState<{ query: string; revision: number }>();
   const { page, enter, back } = navigation;
   const showCompare = page === 'compare' && compare.length >= 2;
   const visible = page === 'list' || showCompare;
@@ -271,6 +274,7 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
     directory.filter(({ rows }) => rows.some(({ v }) => sameVersion(candidate, v))), [directory, focusCandidate, candidate]);
   const results = useMemo(() => matchVersions(scope, powers, query, candidate), [scope, powers, query, candidate]);
   const preview = candidate !== undefined || mappings !== empty;
+  const canSearchTests = !preview && !!onDetail;
   // A forward traversal can revisit a comparison after a row was removed.
   useEffect(() => {
     if (page === 'compare' && !showCompare) back();
@@ -311,6 +315,16 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
   function reset() {
     setQuery(''); select([]); setLimit(24); setFocusCandidate(false);
   }
+  function switchMode(tests: boolean, useVersionQuery = false) {
+    if (testing === tests) return;
+    if (tests && (!testSeed || useVersionQuery)) {
+      setTestSeed({ query, revision: (testSeed?.revision ?? 0) + 1 });
+    }
+    if (list.current) list.current.scrollTop = 0;
+    position.current = 0;
+    previous.current = null;
+    showTests(tests);
+  }
   return <dialog ref={dialog} onCancel={e => { e.preventDefault(); back(); }} aria-label="按版本查找"
     className="m-auto h-dvh max-h-dvh w-full max-w-[1360px] bg-[var(--bg-canvas)] text-[var(--text-primary)] backdrop:bg-black/40 min-[87rem]:h-[94dvh] min-[87rem]:rounded">
     <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-sm tabular-nums [overflow-wrap:anywhere]">
@@ -329,7 +343,17 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
         版本资料暂不可用，仍可查原车档案。关闭后重新打开可重试。
       </p>}
       <div ref={list} hidden={showCompare || loading} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 pt-3 sm:px-6">
+        {canSearchTests && <div role="group" aria-label="查找范围"
+          className="flex border-b border-[var(--border-default)] bg-white px-4 sm:px-6">
+          {[false, true].map(tests => <button key={String(tests)}
+            className="min-h-11 flex-1 cursor-pointer px-3 font-semibold text-[var(--text-secondary)] aria-pressed:text-[var(--accent)] aria-pressed:shadow-[inset_0_-3px_0_var(--accent)] sm:flex-initial"
+            aria-pressed={testing === tests} onClick={() => switchMode(tests)}>{tests ? '送测配置' : '车系与版本'}</button>)}
+        </div>}
+        {testSeed && canSearchTests && <div hidden={!testing}>
+          <TestedConfigurations key={testSeed.revision} cars={cars} initialQuery={testSeed.query}
+            open={(car, report) => { rememberList(); onDetail(car, report); }} />
+        </div>}
+        <div hidden={testing && canSearchTests} className="border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 pt-3 sm:px-6">
           <div className="flex items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <SearchIcon className="pointer-events-none absolute top-3.5 left-3 h-4 w-4 text-[var(--text-muted)]" />
@@ -363,11 +387,12 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
           </div>
           {!!powers.length && !expanded && <p className="pb-2 text-xs text-[var(--accent)] md:hidden">{powers.map(p => powerNames[p]).join(' · ')}</p>}
         </div>
-        <div className="px-4 py-4 sm:px-6 sm:py-5">
+        <div hidden={testing && canSearchTests} className="px-4 py-4 sm:px-6 sm:py-5">
           {!results.length && <div className="space-y-2 py-8 text-center">
             <p className="font-bold">暂无符合条件的版本记录</p>
             <p className="text-[var(--text-secondary)]">{unavailable ?
               '暂不能按登记年款查询，请尝试品牌或原车型名称。' : '年款需单独登记，原车名或报告中的年份不会用于匹配。'}</p>
+            {canSearchTests && <button className={action} onClick={() => switchMode(true, true)}>改查送测配置<ArrowRightIcon /></button>}
           </div>}
           <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 min-[75rem]:grid-cols-3">
             {results.slice(0, limit).map(({ series, rows }) =>
@@ -381,7 +406,7 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
             onClick={() => setLimit(limit + 24)}>加载更多车系</button>}
         </div>
       </div>
-      {!showCompare && !!compare.length && <footer className="animate-slide-up flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2">
+      {!testing && !showCompare && !!compare.length && <footer className="animate-slide-up flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2">
         <ol aria-label="已选对比记录" className="max-h-20 w-full overflow-y-auto text-xs leading-5 text-[var(--text-secondary)] md:min-w-0 md:flex-1">
           {compare.map(({ series, v }, i) => {
             const fields = identityFields(v);

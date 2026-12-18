@@ -36,6 +36,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
   const [initialUrl] = useState(() => parseUrlState(validCarIds));
   const [filters, setFilters] = useState<FilterState>(() => ({ ...DEFAULT_FILTERS, query: initialQuery }));
   const [initialReport, setInitialReport] = useState<CrashTestRecord>();
+  const versionReport = useRef<{ session: number; car: CarModel; report: CrashTestRecord } | null>(null);
   const [detailCar, setDetailCar] = useState<CarModel | null>(() =>
     initialUrl.carId ? carMap.get(initialUrl.carId) ?? null : null,
   );
@@ -68,8 +69,12 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
     const next = parseUrlState(validCarIds);
     pruneCatalogUrl(validCarIds);
     hasPushedOverlayRef.current = false;
-    setInitialReport(undefined);
-    setDetailCar(next.carId ? carMap.get(next.carId) ?? null : null);
+    const car = next.carId ? carMap.get(next.carId) ?? null : null;
+    const marker = window.history.state?.atlasVersions;
+    const saved = versionReport.current;
+    setInitialReport(saved && saved.car === car && marker?.page === 'detail' && marker.session === saved.session
+      ? saved.report : undefined);
+    setDetailCar(car);
     if (next.compareIds.length >= 2 && next.compareOpen) {
       setCompareIds(next.compareIds);
       setCompareModalOpen(true);
@@ -126,6 +131,8 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
     const url = { carId: car.id, compareIds, compareOpen: false };
     if (versions.page === 'list') {
       if (!versions.enter('detail', buildRelativeUrl(url))) return;
+      // Back/forward restores the selected sample in this version session. Shared URLs stay car-only.
+      versionReport.current = report ? { session: versions.session, car, report } : null;
     } else {
       writeUrlState(url, 'push');
       hasPushedOverlayRef.current = true;

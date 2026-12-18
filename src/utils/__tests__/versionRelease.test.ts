@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import VersionBrowser from '../../components/VersionBrowser';
+import { TestedConfigurations } from '../../components/TestedConfigurations';
 import raw from '../../data/cars.json';
-import type { CarCatalogData } from '../../types/car';
+import type { CarCatalogData, CrashTestRecord } from '../../types/car';
+import { matchConfigurations, testedConfigurations } from '../testedConfigurations';
 import type { VersionMapping } from '../../workbench/versionContract';
 import { matchVersions, readCandidate, versionDirectory } from '../versionRelease';
 
@@ -25,6 +27,63 @@ async function pack(values: unknown) {
   const sha256 = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
   return { contents: raw.slice(0, -1) + ',"sha256":"' + sha256 + '"}', sha256 };
 }
+
+describe('原车送测配置独立查询', () => {
+  const local: CrashTestRecord = { agency: 'C-IASI', testYear: 2026, protocolVersion: '2023版规程',
+    testedTrim: 'X12/13（2024款 纯电 旗舰） / X14（PHEV 标准版）',
+    trimWarning: '分项可能采用不同配置', reportUrl: 'https://www.ciasi.org.cn/products/show-1016.html' };
+  const abroad: CrashTestRecord = { agency: 'Euro-NCAP', testYear: 2025, protocolVersion: '海外规程',
+    testedTrim: 'Sample 2.0', domesticDiffNote: '海外样车说明', reportUrl: 'https://example.invalid/details' };
+  const vehicle = { ...car, id: 'sample-2021', brand: '大众', model: '甲', code: 'other',
+    keywords: ['2020款', '增程'], crashTests: [abroad, local] };
+  const rows = testedConfigurations([vehicle]);
+  const find = (q: string) => matchConfigurations(rows, q, '', '');
+  it('归一化大小写和全角字符，型号内斜杠原样保留，逐项独立匹配', () => {
+    const hit = find('VW 甲 Ｘ１２/１３ 2024款 旗舰');
+    expect(hit).toHaveLength(1);
+    expect(hit[0].matching.map(t => t.text)).toEqual(['X12/13（2024款 纯电 旗舰）']);
+    expect(hit[0].trims).toHaveLength(2);
+    expect(hit[0].report).toBe(local);
+    expect(hit[0].car).toBe(vehicle);
+    expect(find('phev 标准版')).toHaveLength(1);
+    for (const q of ['HEV', '纯电 标准版', '甲 2024 X14', '旗舰 sample', '其他配置', '增程', 'other', '海外样车说明'])
+      expect(find(q)).toHaveLength(0);
+  });
+  it('报告发布日期、规程与送测原文分开，搜索送测配置不会新增登记年款', () => {
+    for (const q of ['2020款', '2021', '2023', '2025', '2026']) expect(find(q)).toHaveLength(0);
+    expect(matchConfigurations(rows, '2024', 'C-IASI', '2026')).toHaveLength(1);
+    expect(matchConfigurations(rows, '2024', 'C-IASI', '2024')).toHaveLength(0);
+    expect(matchConfigurations(rows, '2024', 'Euro-NCAP', '')).toHaveLength(0);
+    expect(matchVersions(versionDirectory([vehicle], []), [], '2024')).toHaveLength(0);
+  });
+  it('同一报告在不同车型分别保留，跳过无报告车型，不更改原车顺序', () => {
+    const cars = [vehicle, { ...vehicle, id: 'other', crashTests: [local] },
+      { ...vehicle, id: 'empty', crashTests: [] }];
+    const before = structuredClone(cars);
+    const list = testedConfigurations(cars);
+    expect(list.map(r => r.car.id)).toEqual([vehicle.id, 'other', vehicle.id]);
+    expect(list[0].index).toBe(1);
+    expect(list[2].index).toBe(0);
+    expect(cars).toEqual(before);
+  });
+  it('只显示原文、差异提示和机构白名单链接，不附带原车安全评价', () => {
+    const html = renderToStaticMarkup(createElement(TestedConfigurations, {
+      cars: [vehicle], initialQuery: '', open() {},
+    }));
+    expect(html).toContain('1 台车 · 2 条送测记录');
+    expect(html).toContain('海外版成绩 · 请核对国产版差异');
+    expect(html).toContain('海外样车说明');
+    expect(html).toContain('分项可能采用不同配置');
+    expect(html).toContain('本报告链接待核实');
+    expect(html).toContain(local.reportUrl);
+    expect(html).not.toMatch(/example.invalid|侧气帘|已核验|安全标杆|sample-2021/);
+  });
+  it('主站可以切换范围，本机候选保持隔离', () => {
+    const props = { cars: [vehicle], navigation, onDetail() {} };
+    expect(renderToStaticMarkup(createElement(VersionBrowser, props))).toContain('aria-label="查找范围"');
+    expect(renderToStaticMarkup(createElement(VersionBrowser, { ...props, mappings: [] }))).not.toContain('aria-label="查找范围"');
+  });
+});
 
 describe('主站版本查询和工作台候选隔离', () => {
   it('原记录显示原车识别层，混动细类与独立版本保持未知', () => {
