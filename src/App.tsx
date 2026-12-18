@@ -1,5 +1,5 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import catalog from 'virtual:active-catalog';
+import catalog, { sharedPhotos } from 'virtual:active-catalog';
 import type { CarModel, CrashTestRecord, FilterState } from './types/car';
 import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps, isVerifiedCar } from './utils/carFilters';
 import {
@@ -482,6 +482,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
 
       <CarDetailDrawer
         key={detailCar?.id}
+        sharedPhotos={sharedPhotos}
         initialReport={initialReport}
         car={detailCar}
         isCompared={detailCar ? compareIds.includes(detailCar.id) : false}

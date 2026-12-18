@@ -7,6 +7,7 @@ import type {
   TestAgency,
 } from '../types/car';
 import { DataSourceBadge } from './SafetyMetaBadges';
+import { carTitle } from '../workbench/carDirectory';
 
 interface CarSilhouetteProps {
   imageUrl: string | null;
@@ -284,7 +285,7 @@ export function CarSilhouette({
         <div className="absolute inset-x-0 inset-y-2 flex items-center justify-center pointer-events-none">
           <img
             src={imageUrl}
-            alt={`${brand} ${model}`}
+            alt={carTitle({ brand, model })}
             className="max-h-full max-w-[82%] object-contain mix-blend-multiply select-none"
             loading="lazy"
             onError={() => setImgFailed(true)}
@@ -292,7 +293,7 @@ export function CarSilhouette({
         </div>
 
         <div className="flex items-center justify-between font-mono-num text-xs leading-none text-[var(--text-muted)] z-10">
-          <span className="bg-[#EDF0F4]/85 px-1 rounded-[2px]">{brand} OFFICIAL</span>
+          <span className="bg-white/90 text-[var(--text-secondary)] px-1.5 py-0.5 rounded-[2px]">车型参考图</span>
           <span className="bg-white/90 text-[var(--text-secondary)] px-1.5 py-0.5 rounded-[2px]">
             {agencyText}
           </span>
@@ -317,7 +318,7 @@ export function CarSilhouette({
       </div>
 
       <div className="flex items-center justify-between font-mono-num text-xs leading-none text-[var(--text-muted)] pt-1">
-        <span>{brand} CHASSIS</span>
+        <span className="text-[var(--text-secondary)]">通用轮廓示意</span>
         <span>{agencyText}</span>
       </div>
     </div>

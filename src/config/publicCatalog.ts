@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 import type { CarCatalogData, CarModel } from '../types/car';
 import { isActiveCar } from '../utils/catalogVisibility';
+import { evidencePhoto } from '../utils/fieldEvidence';
 import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from '../utils/carFilters';
 
 export const activeCatalogId = '\0virtual:active-catalog';
@@ -37,11 +39,38 @@ export function publicImages(cars: readonly CarModel[]): Set<string> {
   return images;
 }
 
+// A shared source or filename alone says nothing about the picture. Compare the
+// actual files on the build host. Only URLs of visible, shared evidence go to the client.
+export function sharedEvidenceUrls(activeCars: readonly CarModel[], digest: (file: string) => string) {
+  const groups = new Map<string, { owners: Set<string>; urls: Set<string> }>();
+  for (const car of activeCars) {
+    for (const { url } of car.evidenceImages ?? []) {
+      if (Object.hasOwn(car, 'safetyProfile') && !evidencePhoto(car, url)) continue;
+      const key = digest(url.split('?')[0].slice(1));
+      const group = groups.get(key) ?? { owners: new Set<string>(), urls: new Set<string>() };
+      group.owners.add(car.id);
+      group.urls.add(url);
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()].flatMap(group => group.owners.size > 1 ? [...group.urls] : []);
+}
+
+function publicFile(root: string, fileName: string) {
+  let path = root;
+  for (const segment of ['public', ...fileName.split('/')]) {
+    path = join(path, segment);
+    if (lstatSync(path).isSymbolicLink()) throw Error('公开文件不能经过符号链接');
+  }
+  return path;
+}
+
 // Keep the complete catalog available to the validators, tests and review history.
 // Only this explicit entry point produces the public catalog and its static files.
 export function publicCatalog(): Plugin {
   let root: string;
   let assets: Set<string> | undefined;
+  const evidence = new Map<string, Buffer>();
   let cover: string | undefined;
   return {
     name: 'public-car-catalog',
@@ -56,9 +85,19 @@ export function publicCatalog(): Plugin {
       const cars = full.cars.filter(isActiveCar);
       cover = firstCover(full.cars);
       assets = publicImages(cars);
+      evidence.clear();
+      const shared = sharedEvidenceUrls(cars, file => {
+        if (!assets?.has(file)) throw Error('证据图未列入公开目录');
+        const path = publicFile(root, file);
+        this.addWatchFile(path);
+        const bytes = evidence.get(file) ?? readFileSync(path);
+        evidence.set(file, bytes);
+        return createHash('sha256').update(bytes).digest('hex');
+      });
       assets.add('_headers');
       const json = JSON.stringify({ ...full, cars });
-      return 'export default JSON.parse(' + JSON.stringify(json) + ');';
+      return 'export default JSON.parse(' + JSON.stringify(json) + ');' +
+        'export const sharedPhotos = new Set(' + JSON.stringify(shared) + ');';
     },
     transformIndexHtml(source, ctx) {
       const html = ctx.bundle ? earlyStylesheet(source) : source;
@@ -72,13 +111,9 @@ export function publicCatalog(): Plugin {
     generateBundle() {
       if (!assets) throw Error('公开车型目录未加载');
       for (const fileName of assets) {
-        let path = root;
-        for (const segment of ['public', ...fileName.split('/')]) {
-          path = join(path, segment);
-          if (lstatSync(path).isSymbolicLink()) throw Error('公开文件不能经过符号链接');
-        }
+        const path = publicFile(root, fileName);
         this.addWatchFile(path);
-        this.emitFile({ type: 'asset', fileName, source: readFileSync(path) });
+        this.emitFile({ type: 'asset', fileName, source: evidence.get(fileName) ?? readFileSync(path) });
       }
     },
   };
