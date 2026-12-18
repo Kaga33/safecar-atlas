@@ -3,11 +3,21 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import worker from '../teamWorker';
 import { digest, identity, configuration, type Env } from '../teamAuth';
 import { migration } from '../teamSchema';
-import { catalog, fieldsFor, materialize, nextStatus, original, validatePayload } from '../teamContract';
+import {
+  catalog,
+  fieldsFor,
+  materialize,
+  nextStatus,
+  original,
+  validatePayload,
+  validIdentity,
+} from '../teamContract';
 
 vi.hoisted(() => {
   vi.stubGlobal('__TEAM_BASE__', 'a'.repeat(64));
   vi.stubGlobal('__TEAM_HOSTS__', ['www.miit.gov.cn']);
+  vi.stubGlobal('__TEAM_STYLE_HASH__', 'fixturehash');
+  vi.stubGlobal('__TEAM_PUBLIC_ASSETS__', ['/assets/index-aBcDEfg1.js', '/assets/team-hIJkLmN2.css']);
 });
 const base = 'a'.repeat(64);
 const origin = 'https://team.example.org';
@@ -17,6 +27,26 @@ const payload = { title: '车型资料', note: '合成依据', fields: { 'price.
 const uid = () => crypto.randomUUID();
 
 describe('团队建议保留原始资料边界', () => {
+  it('缺少必要信息或类型异常的会话不能更新登录状态', () => {
+    const user = { id: 'editor', name: '合成成员', role: 'contributor', active: 1, generation: 1 };
+    const session = { user, base, csrf: 'local', expires: 2000000000 };
+    expect(validIdentity(session)).toBe(true);
+    for (const invalid of [
+      null,
+      {},
+      [],
+      { ...session, base: '' },
+      { ...session, csrf: null },
+      { ...session, expires: false },
+      { ...session, expires: NaN },
+      { ...session, expires: Infinity },
+      { ...session, user: { ...user, active: 0 } },
+      { ...session, user: { ...user, active: true } },
+      { ...session, user: { ...user, generation: false } },
+      { ...session, user: { ...user, name: {} } },
+    ])
+      expect(validIdentity(invalid)).toBe(false);
+  });
   it('所有原车只读字段可无损回显，不生成空变更', () => {
     for (const c of catalog) {
       expect(fieldsFor('edit_car', c)).toEqual({});
@@ -68,6 +98,14 @@ describe('团队建议保留原始资料边界', () => {
     const tags = c.safetyTags.filter((t) => t !== 'standard-curtain-airbag');
     expect(materialize('edit_car', c.id, { ...fields, safetyTags: tags }, hosts).safetyTags).toEqual(tags);
     expect(c.safetyTags).toContain('standard-curtain-airbag');
+  });
+  it('气囊数量保留未核实和零的区别，拒绝非整数、越界值及布尔值', () => {
+    for (const key of ['baseCount', 'testedCount'] as const) {
+      const read = (value: unknown) =>
+        materialize('edit_car', car.id, { ['hardware.airbags.' + key]: value }, hosts).hardware.airbags[key];
+      for (const value of [null, 0, 1, 50]) expect(read(value)).toBe(value);
+      for (const value of [false, true, '1', 1.5, -1, 51, NaN, Infinity]) expect(() => read(value)).toThrow();
+    }
   });
   it('仅能新增备案公开来源，不可覆盖既有链接', () => {
     const ref = { type: 'official-spec', label: '资料', url: 'https://www.miit.gov.cn/example' };
@@ -185,6 +223,66 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       env,
     );
   }
+  describe('登录首屏和静态资源缓存', () => {
+    const js = '/assets/index-aBcDEfg1.js';
+    const css = '/assets/team-hIJkLmN2.css';
+    function request(path: string, type: string, status = 200, cookie = false) {
+      const headers = new Headers({ 'Content-Type': type, 'Cache-Control': 'public' });
+      if (cookie) headers.set('Set-Cookie', 'test=1');
+      env.ASSETS.fetch = async () => new Response('fixture', { status, headers });
+      return worker.fetch(new Request(origin + path), env);
+    }
+    it('首页仅允许本次构建的内嵌样式，保留原生登录来源', async () => {
+      const res = await request('/?login=failed', 'text/html');
+      expect(res.headers.get('cache-control')).toBe('private, no-store');
+      const policy = res.headers.get('content-security-policy');
+      expect(policy).toContain("style-src 'self' 'sha256-fixturehash'");
+      expect(policy).toContain("form-action 'self' " + env.AUTH_ISSUER);
+      expect(policy).not.toContain('unsafe-inline');
+      expect(res.headers.get('referrer-policy')).toBe('same-origin');
+      expect(res.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+    });
+    it.each([
+      [js, 'application/javascript; charset=utf-8'],
+      [js, 'text/javascript'],
+      [css, 'text/css; charset=utf-8'],
+    ])('只在浏览器复用构建清单中的 %s (%s)', async (path, mime) => {
+      const res = await request(path, mime);
+      expect(res.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+      expect(res.headers.get('content-security-policy')).not.toContain('fixturehash');
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    });
+    it.each([
+      ['/assets/old-aBcDEfg1.js', 'text/javascript', 200, false],
+      [js + '?retry=1', 'text/javascript', 200, false],
+      [js, 'text/html', 200, false],
+      [css, 'text/javascript', 200, false],
+      [js, 'text/css', 200, false],
+      [js, 'text/javascript', 302, false],
+      [js, 'text/javascript', 404, false],
+      [css, 'text/css', 200, true],
+    ] as const)('异常或非清单资源禁止存储 %s %s %d %s', async (path, type, status, cookie) => {
+      expect((await request(path, type, status, cookie)).headers.get('cache-control')).toBe(
+        'private, no-store',
+      );
+    });
+    it('无论登录与否均不缓存会话、业务数据、认证跳转和错误', async () => {
+      for (const path of ['/api/session', '/api/drafts', '/api/members']) {
+        const denied = await worker.fetch(new Request(origin + path), env);
+        expect(denied.status).toBe(401);
+        expect(denied.headers.get('cache-control')).toBe('private, no-store');
+        const signed = await send('owner', path);
+        expect(signed.status).toBe(200);
+        expect(signed.headers.get('cache-control')).toBe('private, no-store');
+      }
+      for (const res of [await send('owner', '/auth/login', {}), await send('owner', '/auth/callback')]) {
+        expect(res.status).toBe(303);
+        expect(res.headers.get('cache-control')).toBe('private, no-store');
+        expect(res.headers.get('set-cookie')).toBeTruthy();
+        expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+      }
+    });
+  });
   function draft() {
     return {
       id: uid(),
@@ -230,6 +328,82 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     const members = await (await send('owner', '/api/members')).json();
     expect(members).toHaveLength(5);
     expect(members[0]).not.toHaveProperty('identity');
+  });
+  describe('站长修改编辑署名', () => {
+    const request = { action: 'rename', id: editor, generation: 1, previousName: '原名', name: '新署名' };
+    const rename = (changes: object = {}) => send('owner', '/api/members', { ...request, ...changes });
+    beforeEach(() => {
+      db.prepare('UPDATE members SET name=? WHERE id=?').run('原名', editor);
+      db.prepare('UPDATE members SET name=? WHERE id=?').run('同事', peer);
+    });
+    it('申请、审核历史和采纳记录按原成员显示新署名，保留修订、权限与登录', async () => {
+      const row = draft();
+      const { id } = row;
+      expect((await create(row)).ok).toBe(true);
+      expect((await create(action(id, 1, 'submit'))).ok).toBe(true);
+      expect((await send('owner', '/api/drafts', action(id, 2, 'start'))).ok).toBe(true);
+      const accept = action(id, 3, 'accept', { reason: '核对', checked: ['price.note'] });
+      expect((await send('owner', '/api/drafts', accept)).ok).toBe(true);
+      const rows = () => db.prepare('SELECT * FROM revisions ORDER BY rev').all();
+      const member = () => db.prepare('SELECT * FROM members WHERE id=?').get(editor);
+      const before = rows(),
+        originalMember = member();
+      const session = await (await send(editor, '/api/session')).json();
+      expect((await rename({ name: ' 新署名 ' })).status).toBe(200);
+      expect(member()).toEqual({ ...originalMember, name: '新署名' });
+      expect(rows()).toEqual(before);
+      expect(await (await send(editor, '/api/session')).json()).toEqual({
+        ...session,
+        user: { ...session.user, name: '新署名' },
+      });
+      const list = await (await send(peer, '/api/drafts?filter=accepted')).json();
+      expect(list.items).toMatchObject([{ id, author: editor, name: '新署名', rev: 4 }]);
+      const read = await (await send(editor, '/api/drafts?id=' + id)).json();
+      expect(read.item).toMatchObject({ name: '新署名', author: editor, status: 'accepted' });
+      expect(read.history).toMatchObject([
+        { name: 'owner' },
+        { name: 'owner' },
+        { name: '新署名' },
+        { name: '新署名' },
+      ]);
+    });
+    it('仅站长可改编辑署名，拒绝额外字段、空白、超长、重名和无变化', async () => {
+      expect((await send(editor, '/api/members', request)).status).toBe(403);
+      expect((await send('owner', '/api/members', request, { 'X-CSRF-Token': '' })).status).toBe(419);
+      for (const change of [
+        { id: 'owner', previousName: 'owner' },
+        { role: 'admin' },
+        { subject: 'auth0|other' },
+        { generation: true },
+        { previousName: undefined },
+        { name: '  ' },
+        { name: '\u200b' },
+        { name: '甲\n乙' },
+        { name: '字'.repeat(25) },
+        { name: ' 原名 ' },
+      ])
+        expect((await rename(change)).status).toBe(400);
+      for (const name of ['同事', ' owner ']) expect((await rename({ name })).status).toBe(409);
+      expect((await rename({ name: '字'.repeat(24) })).ok).toBe(true);
+    });
+    it('两个窗口同时改同一人的署名，只保存先成功的一次', async () => {
+      const results = await Promise.all([rename(), rename({ name: '另一署名' })]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      const winner = results[0].ok ? '新署名' : '另一署名';
+      expect((await (await send(editor, '/api/session')).json()).user.name).toBe(winner);
+    });
+    it('停用使旧表单失效，修改已停用成员的署名不会恢复其权限', async () => {
+      const row = draft();
+      expect((await create(row)).ok).toBe(true);
+      expect((await send('owner', '/api/members', { action: 'disable', id: editor, generation: 1 })).ok).toBe(
+        true,
+      );
+      expect((await rename()).status).toBe(409);
+      expect((await rename({ generation: 2 })).ok).toBe(true);
+      expect((await send(editor, '/api/session')).status).toBe(401);
+      const read = await (await send('owner', '/api/drafts?id=' + row.id)).json();
+      expect(read.item).toMatchObject({ author: editor, authorActive: 0, name: '新署名', status: 'draft' });
+    });
   });
   it('停用后立即失效，恢复不能复用旧登录', async () => {
     const update = (action: string, generation: number) =>
@@ -286,7 +460,11 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     expect((await list('owner', 'review')).items).toMatchObject([{ id: row.id, status: 'submitted' }]);
     await send('owner', '/api/drafts', action(row.id, 2, 'start'));
     expect((await list('owner', 'review')).items).toMatchObject([{ id: row.id, status: 'reviewing' }]);
-    await send('owner', '/api/drafts', action(row.id, 3, 'accept', { reason: '核对', checked: ['price.note'] }));
+    await send(
+      'owner',
+      '/api/drafts',
+      action(row.id, 3, 'accept', { reason: '核对', checked: ['price.note'] }),
+    );
     expect((await list('owner', 'review')).items).toEqual([]);
     expect((await list('owner', 'accepted')).items).toMatchObject([{ id: row.id, rev: 4 }]);
     expect((await send(editor, '/api/drafts?filter=other')).status).toBe(400);

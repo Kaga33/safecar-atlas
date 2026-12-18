@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { CarPicker } from './CarPicker';
 import { CarDraftEditor } from './CarDraftEditor';
 import { carTitle } from '../carDirectory';
+import { REFERENCE_LINK_TYPE_LABELS, type ReferenceLink } from '../../types/car';
 import { powerNames } from '../../utils/versionRelease';
 import type { Power } from '../versionContract';
 import { formatBeijingTime, formatDiffValueZh, formatFieldPathZh } from '../zhLabels';
@@ -12,7 +13,13 @@ import {
   labels,
   materialize,
   original,
+  Problem,
+  record,
+  teamAirbagLimit,
   teamBase,
+  teamPriceLimit,
+  teamReferenceIssue,
+  validatePayload,
   valueAt,
   type Action,
   type Card,
@@ -42,21 +49,184 @@ const specialLabels: Record<string, string> = {
   modelYear: '年款',
   generation: '代际',
 };
-const actions: Record<Action, string> = {
-  save: '保存草稿',
-  submit: '提交人工审核',
-  withdraw: '撤回修改',
-  cancel: '撤销草稿',
-  start: '开始审核',
-  return: '退回修改',
-  accept: '确认采纳',
-  reject: '不采纳',
-  archive: '关闭已停用成员的草稿',
+const actions: Record<Action, { label: string; status: Entry['status'] }> = {
+  save: { label: '保存草稿', status: 'draft' },
+  submit: { label: '提交人工审核', status: 'submitted' },
+  withdraw: { label: '撤回修改', status: 'draft' },
+  cancel: { label: '撤销草稿', status: 'cancelled' },
+  start: { label: '开始审核', status: 'reviewing' },
+  return: { label: '退回修改', status: 'returned' },
+  accept: { label: '确认采纳', status: 'accepted' },
+  reject: { label: '不采纳', status: 'rejected' },
+  archive: { label: '关闭已停用成员的草稿', status: 'cancelled' },
 };
 const time = (t: number) => formatBeijingTime(new Date(t * 1000).toISOString(), { includeLabel: false });
 type Detail = { item: Entry; history: Revision[] };
 type Page = { items: Card[]; more: boolean };
 type Desk = { me: Identity; api: RequestTeam; dirty: MutableRefObject<boolean> };
+type Options = { payload?: Payload; reason?: string; checked?: string[] };
+type Pending = { action: Action; payload?: Payload; latest?: Entry };
+
+function validTime(seconds: number) {
+  return Number.isSafeInteger(seconds) && seconds > 0 && Number.isFinite(new Date(seconds * 1000).getTime());
+}
+
+function validCard(card: Card) {
+  return (
+    !!card &&
+    typeof card.id === 'string' &&
+    !!card.id &&
+    typeof card.base === 'string' &&
+    typeof card.target === 'string' &&
+    typeof card.author === 'string' &&
+    typeof card.name === 'string' &&
+    typeof card.title === 'string' &&
+    typeof card.kind === 'string' &&
+    Object.hasOwn(kinds, card.kind) &&
+    typeof card.status === 'string' &&
+    Object.hasOwn(labels, card.status) &&
+    Number.isSafeInteger(card.rev) &&
+    card.rev > 0 &&
+    validTime(card.updated)
+  );
+}
+
+function consistentRevision({ item, history }: Detail, previous: Card | Entry) {
+  const delta = item.rev - previous.rev;
+  if (
+    delta < 0 ||
+    item.target !== previous.target ||
+    item.kind !== previous.kind ||
+    item.author !== previous.author
+  )
+    return false;
+  // Member names and access can change independently of a particular revision.
+  if (
+    delta === 0 &&
+    (item.status !== previous.status ||
+      item.updated !== previous.updated ||
+      ('reason' in previous && item.reason !== previous.reason))
+  )
+    return false;
+  // Only a save can change the proposal. Don't extrapolate across a gap in the available history.
+  if (delta > history.length || history.slice(0, delta).some((h) => h.action === 'save')) return true;
+  return (
+    item.title === previous.title &&
+    (!('payload' in previous) || JSON.stringify(item.payload) === JSON.stringify(previous.payload))
+  );
+}
+
+function checkDetail(value: Detail, id: string, previous?: Card | Entry) {
+  const item = value?.item;
+  const invalid = new Problem('未收到完整修订，请稍后核对进度', 0);
+  if (
+    !validCard(item) ||
+    item.id !== id ||
+    typeof item.reason !== 'string' ||
+    (item.authorActive !== 0 && item.authorActive !== 1) ||
+    !record(item.payload?.fields) ||
+    item.title !== item.payload.title ||
+    !Array.isArray(value.history) ||
+    // teamWorker.detail returns the last 80 revisions, newest first.
+    value.history.length !== Math.min(80, item.rev) ||
+    !value.history.every(
+      (h, i) =>
+        h &&
+        h.rev === item.rev - i &&
+        validTime(h.updated) &&
+        typeof h.name === 'string' &&
+        typeof h.reason === 'string' &&
+        typeof h.action === 'string' &&
+        (h.rev !== 1 || h.action === 'save') &&
+        Object.hasOwn(actions, h.action),
+    ) ||
+    actions[value.history[0].action].status !== item.status ||
+    value.history[0].updated !== item.updated ||
+    value.history[0].reason !== item.reason ||
+    (previous && !consistentRevision(value, previous))
+  )
+    throw invalid;
+  if (item.base !== teamBase) throw new Problem('原目录已更新，旧申请暂停编辑和审核', 409);
+  // Validate before unmounting a dirty editor. Malformed fields must never reach materialize during render.
+  try {
+    const submitted = item.status !== 'draft' && item.status !== 'cancelled';
+    validatePayload(item.kind, item.target, item.payload, submitted);
+  } catch {
+    throw invalid;
+  }
+}
+
+// Only continue editing on the exact next saved copy. Never merge another window's changes.
+function savedCopy(previous: Entry, value: Detail, sent: Payload) {
+  const { item, history } = value;
+  if (item.rev !== previous.rev + 1 || item.status !== 'draft' || history[0].action !== 'save') return false;
+  try {
+    const expected = validatePayload(previous.kind, previous.target, sent, false);
+    return JSON.stringify(expected) === JSON.stringify(item.payload);
+  } catch {
+    return false;
+  }
+}
+
+function statusLabel(item: Entry) {
+  return item.kind === 'report' && item.status === 'accepted' ? '已接收 · 待专项核实' : labels[item.status];
+}
+
+// Read-only details have passed checkDetail and the kind-specific source rules.
+// Never turn text being typed, inherited metadata or a contributor's label into a destination.
+function SourceAddress({ url, edit }: { url: string; edit: boolean }) {
+  if (edit || !/^https:\/\//i.test(url)) return <bdi dir="ltr">{url}</bdi>;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+      className="block min-h-11 break-all py-3 text-[var(--accent)] underline underline-offset-2"
+    >
+      <bdi dir="ltr">{url}</bdi> <span aria-hidden="true">↗</span>
+      <span className="sr-only">（新窗口打开）</span>
+    </a>
+  );
+}
+
+function SourceChanges({
+  original,
+  proposed,
+  edit,
+}: {
+  original: ReferenceLink[];
+  proposed: ReferenceLink[];
+  edit: boolean;
+}) {
+  // Only appends are allowed. Take the old list exclusively from the baseline.
+  const added = proposed.slice(original.length);
+  return (
+    <div className="space-y-2 break-all">
+      {original.length > 0 && (
+        <details className="bg-slate-50 px-2 text-slate-600">
+          <summary className="min-h-11 cursor-pointer py-3">原资料 · 保留 {original.length} 条</summary>
+          <p className="whitespace-pre-wrap pb-2">
+            {formatDiffValueZh(original, 'referenceLinks', { side: 'before' })}
+          </p>
+        </details>
+      )}
+      <div className="bg-blue-50 p-2 text-blue-900">
+        <strong>本次新增 {added.length} 条</strong>
+        <ol className="divide-y divide-slate-200">
+          {added.map((link, index) => (
+            <li key={index} className="pt-2">
+              <p className="whitespace-pre-wrap">
+                {index + 1}. [{REFERENCE_LINK_TYPE_LABELS[link.type]}] <bdi>{link.label}</bdi>
+              </p>
+              <SourceAddress url={link.url} edit={edit} />
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
 
 function blank(me: Identity, kind: Kind, target?: string): Detail {
   const id = crypto.randomUUID();
@@ -87,15 +257,21 @@ function Editor({
   me,
   dirty,
   busy,
+  notice,
+  pending,
+  verify,
   change,
   back,
   refresh,
 }: Pick<Desk, 'me' | 'dirty'> & {
   detail: Detail;
   busy: boolean;
+  notice: string;
+  pending?: Pending;
+  verify: (unchanged: boolean) => void;
   back: () => void;
   refresh: () => void;
-  change: (action: Action, options?: object) => void;
+  change: (action: Action, options?: Options) => void;
 }) {
   const { item, history } = detail;
   const { kind, target, rev, status, payload } = item;
@@ -123,49 +299,123 @@ function Editor({
   const [sourceUrl, setSource] = useState(String(payload.fields.sourceUrl ?? ''));
   const [reason, setReason] = useState('');
   const [checked, setChecked] = useState<string[]>([]);
-  const [changed, setChanged] = useState(false);
+  const [changed, setChanged] = useState(kind === 'new_car' && rev === 0);
+  const [carIssue, setCarIssue] = useState('');
+  const yearIssue = year && !/^[1-9]\d{3}$/.test(year) ? '年款须为四位年份，不确定请留空' : '';
+  const generationIssue =
+    generation &&
+    (!/^\d+$/.test(generation) || !Number.isSafeInteger(Number(generation)) || Number(generation) <= 0)
+      ? '代际须为正整数，不确定请留空'
+      : '';
+  const inputIssue = version ? yearIssue || generationIssue : carIssue;
+  const unsaved = changed || !!inputIssue || !!reason || checked.length > 0 || !!pending;
+  useLayoutEffect(() => {
+    dirty.current = unsaved;
+  }, [dirty, unsaved]);
   function touch() {
-    dirty.current = true;
     setChanged(true);
   }
   const fields: Payload['fields'] = report
     ? { agency, reportUrl }
     : version
       ? {
-          modelYear: year ? Number(year) : 'unknown',
-          generation: generation ? Number(generation) : 'unknown',
+          modelYear: yearIssue ? null : year ? Number(year) : 'unknown',
+          generation: generationIssue ? null : generation ? Number(generation) : 'unknown',
           power,
           trim: trim.trim() || null,
           sourceUrl,
         }
       : fieldsFor(kind, car);
   const paths = Object.keys(fields);
-  const before = (key: string) => (kind === 'edit_car' ? formatDiffValueZh(valueAt(base, key), key) : '—');
+  const before = (key: string) =>
+    kind === 'edit_car' ? formatDiffValueZh(valueAt(base, key), key, { side: 'before' }) : '—';
+  const hardware = paths.filter((key) => key.startsWith('hardware.'));
+  const zeroOrNo = (value: unknown) => value === 0 || value === false;
+  const originalZeroOrNo = kind === 'edit_car' ? hardware.filter((key) => zeroOrNo(valueAt(base, key))) : [];
+  const checkSuggestion = hardware.some((key) => zeroOrNo(fields[key]));
+  const originalNote =
+    originalZeroOrNo.some((key) => key.startsWith('hardware.airbags.')) &&
+    !paths.includes('hardware.airbags.note')
+      ? base.hardware.airbags.note
+      : '';
   const label = (key: string) => specialLabels[key] ?? formatFieldPathZh(key);
-  function display(key: string) {
-    const value = fields[key];
+  function suggestion(key: string) {
+    const url = key === 'reportUrl' ? reportUrl : key === 'sourceUrl' ? sourceUrl : '';
+    return url ? <SourceAddress url={url} edit={edit} /> : display(key);
+  }
+  function display(key: string, value = fields[key]) {
+    if (value === null && key.startsWith('hardware.')) return '未核实';
     if (version) {
       if (key === 'power') return powerNames[value as Power];
-      if (key === 'modelYear' || key === 'generation')
+      if (key === 'modelYear' || key === 'generation') {
+        if (value === null) return '输入有误，请修正';
         return value === 'unknown' ? '待核实' : key === 'modelYear' ? value + ' 款' : '第 ' + value + ' 代';
-      if (key === 'trim') return trim || '待核实';
+      }
+      if (key === 'trim') return String(value || '待核实');
     }
     return formatDiffValueZh(value, key);
   }
+  const draft: Payload = { title, note, fields };
   const save = () => {
-    const draft: Payload = { title, note, fields };
-    change('save', { payload: draft });
+    if (!inputIssue) change('save', { payload: draft });
   };
+  const latest = pending?.latest;
   const reviewing = admin && status === 'reviewing';
   const heading = car.brand && car.model ? carTitle(car) : '新增车型';
-  const statusText = report && status === 'accepted' ? '已接收 · 待专项核实' : labels[status];
+  const statusText = statusLabel(item);
   return (
     <div className="space-y-3">
+      {notice && !unsaved && (
+        <p role="status" className="bg-green-50 p-3 text-green-900">
+          {notice}
+        </p>
+      )}
+      {pending && (
+        <section className={box + ' space-y-2 break-all border-amber-500 text-sm'}>
+          {latest ? (
+            <>
+              <p role="status" className="font-semibold">
+                服务器已有第 {latest.rev} 次修订 · {statusLabel(latest)}
+              </p>
+              <p>本页输入已保留。请先核对并记下需要保留的内容，载入后将替换本页。</p>
+              <details>
+                <summary className="min-h-11 cursor-pointer py-3 font-semibold">查看最新内容</summary>
+                <div className="space-y-2 whitespace-pre-wrap">
+                  <p>{latest.payload.title}</p>
+                  <p>依据摘要　{latest.payload.note || '未填写'}</p>
+                  {latest.reason && <p>审核意见　{latest.reason}</p>}
+                  {Object.entries(latest.payload.fields).map(([key, value]) => (
+                    <p key={key}>
+                      {label(key)}　{display(key, value)}
+                    </p>
+                  ))}
+                </div>
+              </details>
+              <button className={btn} onClick={refresh} disabled={busy}>
+                载入最新修订
+              </button>
+            </>
+          ) : (
+            <>
+              <p>「{actions[pending.action].label}」的结果待核对。可继续填写，核对时不会发送本页输入。</p>
+              <button
+                className={btn}
+                disabled={busy}
+                onClick={() =>
+                  verify(!inputIssue && JSON.stringify(draft) === JSON.stringify(pending.payload))
+                }
+              >
+                核对操作结果
+              </button>
+            </>
+          )}
+        </section>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button className={btn} onClick={back} disabled={busy}>
           ← 协作列表
         </button>
-        {rev > 0 && (
+        {rev > 0 && !pending && (
           <button className={btn} onClick={refresh} disabled={busy}>
             刷新进度
           </button>
@@ -179,7 +429,10 @@ function Editor({
           <span className="font-semibold text-blue-800">{statusText}</span>
         </div>
         <p className="text-sm text-slate-600">
-          {item.name} {rev ? ' · 第 ' + rev + ' 次修订 · ' + time(item.updated) : ' · 尚未保存'}
+          {pending && '本页 · '}
+          {rev
+            ? item.name + ' · 第 ' + rev + ' 次修订 · ' + time(item.updated)
+            : me.user.name + (pending ? ' · 首次保存待核对' : ' · 尚未保存')}
           {!mine && !admin ? ' · 同事的申请，仅可查看' : ''}
         </p>
         {item.reason && (
@@ -280,13 +533,20 @@ function Editor({
                     inputMode="numeric"
                     placeholder="不确定请留空"
                     value={year}
-                    maxLength={4}
+                    aria-label="年款"
+                    aria-invalid={!!yearIssue}
+                    aria-describedby={yearIssue ? 'year-error' : undefined}
                     className={field}
                     onChange={(e) => {
                       touch();
-                      setYear(e.target.value.replace(/\D/g, ''));
+                      setYear(e.target.value);
                     }}
                   />
+                  {yearIssue && (
+                    <span id="year-error" className="mt-1.5 block text-red-700">
+                      {yearIssue}
+                    </span>
+                  )}
                 </label>
                 <label>
                   代际
@@ -294,13 +554,20 @@ function Editor({
                     inputMode="numeric"
                     placeholder="第几代"
                     value={generation}
-                    maxLength={4}
+                    aria-label="代际"
+                    aria-invalid={!!generationIssue}
+                    aria-describedby={generationIssue ? 'generation-error' : undefined}
                     className={field}
                     onChange={(e) => {
                       touch();
-                      setGeneration(e.target.value.replace(/\D/g, ''));
+                      setGeneration(e.target.value);
                     }}
                   />
+                  {generationIssue && (
+                    <span id="generation-error" className="mt-1.5 block text-red-700">
+                      {generationIssue}
+                    </span>
+                  )}
                 </label>
                 <label>
                   配置名称
@@ -343,7 +610,14 @@ function Editor({
         )}
         {!report && !version && edit && (
           <CarDraftEditor
-            team={{ originalLinkCount: base.referenceLinks.length }}
+            team={{
+              needsCheck: !!pending,
+              originalLinkCount: base.referenceLinks.length,
+              airbagLimit: teamAirbagLimit,
+              priceLimit: teamPriceLimit,
+              referenceIssue: (links) => teamReferenceIssue(base.referenceLinks, links),
+            }}
+            onInputIssue={setCarIssue}
             kind={kind}
             car={car}
             title={title}
@@ -386,6 +660,13 @@ function Editor({
             {report ? '报告线索' : '变更对照'} · {paths.length} 项{changed ? '（尚未保存）' : ''}
           </h3>
           {!paths.length && <p className="py-2 text-sm text-slate-600">还没有修改车型资料。</p>}
+          {!edit && (originalZeroOrNo.length > 0 || checkSuggestion) && (
+            <div className="mt-3 space-y-1 break-all bg-amber-50 p-3 text-sm text-amber-900">
+              {originalZeroOrNo.length > 0 && <p>原资料中的 0 或「否」可能是占位值，不能据此认定未配备。</p>}
+              {originalNote && <p className="whitespace-pre-wrap">原气囊说明　{originalNote}</p>}
+              {checkSuggestion && <p>建议的 0 或「否」须有明确依据，请核对适用年款和配置。</p>}
+            </div>
+          )}
           {paths.map((key) => (
             <div key={key} className="mt-3 space-y-2 border-t border-slate-200 pt-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -404,10 +685,14 @@ function Editor({
                   </label>
                 )}
               </div>
-              <div className="grid gap-2 whitespace-pre-wrap break-all sm:grid-cols-2">
-                <p className="bg-slate-50 p-2 text-slate-600">原资料　{before(key)}</p>
-                <p className="bg-blue-50 p-2 text-blue-900">建议值　{display(key)}</p>
-              </div>
+              {key === 'referenceLinks' ? (
+                <SourceChanges original={base.referenceLinks} proposed={car.referenceLinks} edit={edit} />
+              ) : (
+                <div className="grid gap-2 whitespace-pre-wrap break-all sm:grid-cols-2">
+                  <p className="bg-slate-50 p-2 text-slate-600">原资料　{before(key)}</p>
+                  <div className="bg-blue-50 p-2 text-blue-900">建议值　{suggestion(key)}</div>
+                </div>
+              )}
             </div>
           ))}
         </section>
@@ -420,13 +705,10 @@ function Editor({
                 className={field}
                 value={reason}
                 maxLength={500}
-                onChange={(e) => {
-                  dirty.current = true;
-                  setReason(e.target.value);
-                }}
+                onChange={(e) => setReason(e.target.value)}
               />
             </label>
-            <div className="flex flex-wrap gap-2">
+            <fieldset disabled={!!pending} className="flex flex-wrap gap-2">
               <button
                 className={primary}
                 disabled={!reason.trim() || checked.length !== paths.length}
@@ -440,10 +722,11 @@ function Editor({
               <button className={btn} disabled={!reason.trim()} onClick={() => change('reject', { reason })}>
                 不采纳
               </button>
-            </div>
+            </fieldset>
           </section>
         )}
-        <div className="flex flex-wrap gap-2">
+        {inputIssue && <p className="text-sm text-red-700">{inputIssue}</p>}
+        <fieldset disabled={!!pending} className="flex min-w-0 flex-wrap gap-2">
           {admin && !item.authorActive && editable(status) && (
             <button
               className={btn}
@@ -467,12 +750,12 @@ function Editor({
           )}
           {edit && (
             <>
-              <button className={primary} onClick={save} disabled={!!rev && !changed}>
+              <button className={primary} onClick={save} disabled={!!inputIssue || (!!rev && !changed)}>
                 {rev ? '保存修改' : '保存为草稿'}
               </button>
               {rev > 0 && (
                 <>
-                  <button className={btn} disabled={changed} onClick={() => change('submit')}>
+                  <button className={btn} disabled={changed || !!inputIssue} onClick={() => change('submit')}>
                     提交审核
                   </button>
                   <button
@@ -487,14 +770,16 @@ function Editor({
               )}
             </>
           )}
-        </div>
+        </fieldset>
       </fieldset>
       {history.length > 0 && (
         <details className={box}>
-          <summary className="cursor-pointer py-2 font-bold">协作记录</summary>
+          <summary className="cursor-pointer py-2 font-bold">
+            协作记录{rev > history.length && `（最近 ${history.length} 条，共 ${rev} 条）`}
+          </summary>
           {history.map((h) => (
             <p className="break-all border-t border-slate-200 py-2 text-sm" key={h.rev}>
-              {time(h.updated)} · {h.name} · {actions[h.action]} {h.reason}
+              {time(h.updated)} · {h.name} · {actions[h.action].label} {h.reason}
             </p>
           ))}
         </details>
@@ -511,13 +796,18 @@ export function TeamDesk({ api, me, dirty }: Desk) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [pending, setPending] = useState<Pending>();
+  const [readback, setReadback] = useState('');
   const [filter, setFilter] = useState('all');
-  const [adding, setAdding] = useState(false);
-  const [energy, setEnergy] = useState('');
-  const [body, setBody] = useState('');
+  const [newCar, setNewCar] = useState<{ energyType: string; bodyType: string }>();
   const last = useRef({ data: '', operation: '' });
+  const delayed = useRef<Payload | undefined>(undefined);
   const admin = me.user.role === 'admin';
   const allowLeave = () => !dirty.current || confirm('放弃未保存的输入？');
+  useLayoutEffect(() => {
+    // The editor takes over the same leave guard when a request is open.
+    if (!detail) dirty.current = !!(newCar?.energyType || newCar?.bodyType);
+  }, [detail, dirty, newCar]);
   const loading = useRef(false);
   async function run(fn: () => Promise<void>) {
     if (loading.current) return;
@@ -525,6 +815,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
     setBusy(true);
     setError('');
     setNotice('');
+    setReadback('');
     try {
       await fn();
     } catch (e) {
@@ -536,14 +827,20 @@ export function TeamDesk({ api, me, dirty }: Desk) {
     }
   }
   function list(start = 0, selected = filter) {
-    if (!allowLeave()) return;
+    // Filtering or refreshing the list keeps the new-car selection on screen.
+    if (detail && !allowLeave()) return;
     void run(async () => {
       const rows = await api<Page>('drafts?offset=' + start + '&filter=' + selected);
+      if (!Array.isArray(rows?.items) || !rows.items.every(validCard) || typeof rows.more !== 'boolean') {
+        throw new Problem('未收到完整列表，请重新读取。', 0);
+      }
       setFilter(selected);
       setPage(rows);
       setOffset(start);
       setDetail(undefined);
-      dirty.current = false;
+      setPending(undefined);
+      delayed.current = undefined;
+      last.current = { data: '', operation: '' };
       window.scrollTo(0, 0);
     });
   }
@@ -554,46 +851,108 @@ export function TeamDesk({ api, me, dirty }: Desk) {
     setInstance((key) => key + 1);
     dirty.current = false;
     setDetail(next);
-    setAdding(false);
+    setPending(undefined);
+    delayed.current = undefined;
+    last.current = { data: '', operation: '' };
+    setNewCar(undefined);
     setError('');
     setNotice(msg);
     window.scrollTo(0, 0);
+  }
+  function pick(kind: 'edit_car' | 'version' | 'report', id: string) {
+    if (allowLeave()) show(blank(me, kind, id));
   }
   function open(id: string) {
     if (allowLeave())
       void run(async () => {
         const value = await api<Detail>('drafts?id=' + id);
-        if (value.item.base !== teamBase) throw Error('原目录已更新，旧申请暂停编辑和审核');
+        checkDetail(value, id, detail?.item ?? page.items.find((card) => card.id === id));
         show(value);
       });
   }
-  function change(action: Action, options: object = {}) {
-    if (!detail) return;
-    const { id, rev, kind, target } = detail.item;
+  function verify(unchanged: boolean) {
+    if (!detail || !pending) return;
+    const previous = detail.item;
+    void run(async () => {
+      let value: Detail | undefined;
+      try {
+        value = await api<Detail>('drafts?id=' + previous.id);
+        checkDetail(value, previous.id, previous);
+      } catch (e) {
+        if (!(e instanceof Problem && e.status === 404 && previous.rev === 0)) throw e;
+      }
+      if (!value || value.item.rev === previous.rev) {
+        // A read can overtake a timed-out write. Keep one previous attempt in this tab only.
+        delayed.current = pending.payload;
+        setPending(undefined);
+        setReadback('尚未查到本次更新，输入已保留。请核对后手动重试。');
+      } else {
+        const matched = pending.payload && savedCopy(previous, value, pending.payload);
+        const late = pending.payload && delayed.current && savedCopy(previous, value, delayed.current);
+        if (!matched && !late) {
+          setPending({ ...pending, latest: value.item });
+        } else if (matched && unchanged) {
+          show(value, '已核对，草稿已保存');
+        } else {
+          // Keep the editor mounted. The user may still be typing, including incomplete fields.
+          delayed.current = undefined;
+          setDetail(value);
+          setPending(undefined);
+          setReadback('已核对上次保存，后来补充的内容仍需另行保存。');
+        }
+      }
+      window.scrollTo(0, 0);
+    });
+  }
+  function change(action: Action, options: Options = {}) {
+    if (!detail || pending || loading.current) return;
+    const previous = detail.item;
+    const { id, rev, kind, target } = previous;
     const body = { action, id, rev, base: teamBase, ...(rev ? {} : { kind, target }), ...options };
     const data = JSON.stringify(body);
     if (last.current.data !== data) last.current = { data, operation: crypto.randomUUID() };
     void run(async () => {
-      const value = await api<Detail>('drafts', { ...body, operation: last.current.operation });
+      const attempt = { action, payload: options.payload };
+      let value: Detail;
+      try {
+        value = await api<Detail>('drafts', { ...body, operation: last.current.operation });
+        checkDetail(value, id, previous);
+      } catch (e) {
+        if (e instanceof Problem) {
+          const uncertain = e.status === 0 || e.status === 408 || e.status >= 500;
+          if (uncertain || (e.status === 409 && (rev > 0 || delayed.current))) setPending(attempt);
+        }
+        throw e;
+      }
+      // Replaying the same operation can return a newer, different revision.
+      if (
+        value.item.rev !== rev + 1 ||
+        value.history[0].action !== action ||
+        (options.payload && !savedCopy(previous, value, options.payload))
+      ) {
+        setPending({ ...attempt, latest: value.item });
+        window.scrollTo(0, 0);
+        return;
+      }
       show(value, action === 'save' ? '草稿已保存' : '进度已更新');
     });
   }
   return (
     <div className="space-y-3" aria-busy={busy}>
+      {readback && (
+        <p role="status" className="bg-blue-50 p-3 text-blue-900">
+          {readback}
+        </p>
+      )}
       {error && (
         <p role="alert" className="border-l-4 border-red-600 bg-red-50 p-3 text-red-900">
           {error}
         </p>
       )}
-      {notice && (
-        <p role="status" className="bg-green-50 p-3 text-green-900">
-          {notice}
-        </p>
-      )}
       {detail ? (
         <Editor
           key={instance}
-          {...{ detail, me, dirty, busy, change }}
+          {...{ detail, me, dirty, busy, change, notice, pending, verify }}
           back={() => list()}
           refresh={() => open(detail.item.id)}
         />
@@ -608,33 +967,27 @@ export function TeamDesk({ api, me, dirty }: Desk) {
             </p>
             {!admin && (
               <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-4">
-                <CarPicker
-                  cars={catalog}
-                  label="选择车型修订"
-                  onPick={(id) => show(blank(me, 'edit_car', id))}
-                />
-                <CarPicker
-                  cars={catalog}
-                  label="申请国内版本"
-                  onPick={(id) => show(blank(me, 'version', id))}
-                />
-                <CarPicker
-                  cars={catalog}
-                  label="提交碰撞线索"
-                  onPick={(id) => show(blank(me, 'report', id))}
-                />
-                <button className={primary} onClick={() => setAdding(!adding)}>
-                  {adding ? '取消新增' : '新增车型'}
+                <CarPicker cars={catalog} label="选择车型修订" onPick={(id) => pick('edit_car', id)} />
+                <CarPicker cars={catalog} label="申请国内版本" onPick={(id) => pick('version', id)} />
+                <CarPicker cars={catalog} label="提交碰撞线索" onPick={(id) => pick('report', id)} />
+                <button
+                  className={primary}
+                  onClick={() => {
+                    if (!newCar) setNewCar({ energyType: '', bodyType: '' });
+                    else if (allowLeave()) setNewCar(undefined);
+                  }}
+                >
+                  {newCar ? '取消新增' : '新增车型'}
                 </button>
               </fieldset>
             )}
-            {adding && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {newCar && (
+              <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
                 <select
                   aria-label="新增能源类型"
                   className={field}
-                  value={energy}
-                  onChange={(e) => setEnergy(e.target.value)}
+                  value={newCar.energyType}
+                  onChange={(e) => setNewCar({ ...newCar, energyType: e.target.value })}
                 >
                   <option value="">选择能源类型</option>
                   <option value="ev">纯电</option>
@@ -644,8 +997,8 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 <select
                   aria-label="新增车身形式"
                   className={field}
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
+                  value={newCar.bodyType}
+                  onChange={(e) => setNewCar({ ...newCar, bodyType: e.target.value })}
                 >
                   <option value="">选择车身形式</option>
                   <option value="sedan">轿车</option>
@@ -654,18 +1007,16 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 </select>
                 <button
                   className={btn}
-                  disabled={!energy || !body || busy}
+                  disabled={!newCar.energyType || !newCar.bodyType}
                   onClick={() => {
                     const value = blank(me, 'new_car');
-                    value.item.payload.fields = { energyType: energy, bodyType: body };
-                    setEnergy('');
-                    setBody('');
+                    value.item.payload.fields = newCar;
                     show(value);
                   }}
                 >
                   开始填写
                 </button>
-              </div>
+              </fieldset>
             )}
           </section>
           <section className={box}>
@@ -679,7 +1030,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
               {Object.entries(filters).map(([f, label]) => (
                 <button
                   key={f}
-                  className="min-h-11 cursor-pointer border-b-2 border-transparent text-sm aria-pressed:border-blue-700 aria-pressed:font-bold aria-pressed:text-blue-800"
+                  className="min-h-11 min-w-11 cursor-pointer border-b-2 border-transparent text-sm aria-pressed:border-blue-700 aria-pressed:font-bold aria-pressed:text-blue-800"
                   aria-pressed={filter === f}
                   disabled={busy}
                   onClick={() => list(0, f)}

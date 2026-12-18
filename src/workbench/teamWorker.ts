@@ -28,6 +28,9 @@ import {
   type Status,
 } from './teamContract';
 
+declare const __TEAM_STYLE_HASH__: string;
+declare const __TEAM_PUBLIC_ASSETS__: string[];
+
 const activeSession = `EXISTS (SELECT 1 FROM sessions s JOIN members m ON m.id=s.member
   WHERE s.hash=? AND s.expires>unixepoch() AND s.generation=m.generation AND m.active=1)`;
 const capacity = '(SELECT count(*) FROM members WHERE active=1)<5';
@@ -69,6 +72,12 @@ async function readBody(req: Request) {
   return body;
 }
 
+function memberName(value: unknown) {
+  const name = text(value, 24, true).trim();
+  check(!/[\n\u2028\u2029]/.test(name) && /[^\s\p{Cf}]/u.test(name), '请填写单行可见的署名');
+  return name;
+}
+
 async function members(env: Env, user: Session, req: Request) {
   check(user.role === 'admin', '仅站长可管理成员', 403);
   const db = env.DB;
@@ -76,7 +85,7 @@ async function members(env: Env, user: Session, req: Request) {
     const body = await readBody(req);
     if (body.action === 'add') {
       only(body, ['action', 'name', 'subject']);
-      const name = text(body.name, 24, true).trim();
+      const name = memberName(body.name);
       const subject = await identity(env, text(body.subject, 128, true).trim());
       const added = await db
         .prepare(
@@ -86,6 +95,21 @@ async function members(env: Env, user: Session, req: Request) {
         .bind(crypto.randomUUID(), subject, name, user.hash)
         .run();
       check(added.meta.changes === 1, '请核对成员名、用户编号是否重复，或是否已满 5 人', 409);
+    } else if (body.action === 'rename') {
+      only(body, ['action', 'id', 'generation', 'previousName', 'name']);
+      check(isId(body.id) && Number.isSafeInteger(body.generation), '成员信息不正确');
+      const previous = text(body.previousName, 24, true);
+      const name = memberName(body.name);
+      check(name !== previous, '请填写新的署名');
+      // Compare both fields atomically. A rename must not invalidate the editor's session.
+      const renamed = await db
+        .prepare(
+          `UPDATE OR IGNORE members SET name=?
+        WHERE id=? AND role='contributor' AND generation=? AND name=? AND ${activeSession}`,
+        )
+        .bind(name, body.id, body.generation, previous, user.hash)
+        .run();
+      check(renamed.meta.changes === 1, '署名已占用或成员资料已变化，请换个署名或刷新后核对', 409);
     } else {
       only(body, ['action', 'id', 'generation']);
       const enable = body.action === 'enable';
@@ -288,15 +312,31 @@ export default {
       const problem = e instanceof Problem ? e : new Problem('服务暂不可用，请稍后刷新核对', 503);
       res = Response.json({ error: problem.message }, { status: problem.status });
     }
+    const url = new URL(req.url);
     const result = new Response(res.body, res);
-    result.headers.set('Cache-Control', 'private, no-store');
+    const contentType = (res.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    const asset =
+      req.method === 'GET' &&
+      !url.search &&
+      res.status === 200 &&
+      !res.headers.has('Set-Cookie') &&
+      typeof __TEAM_PUBLIC_ASSETS__ !== 'undefined' &&
+      __TEAM_PUBLIC_ASSETS__.includes(url.pathname) &&
+      (url.pathname.endsWith('.css')
+        ? contentType === 'text/css'
+        : contentType === 'text/javascript' || contentType === 'application/javascript');
+    result.headers.set('Cache-Control', asset ? 'private, max-age=31536000, immutable' : 'private, no-store');
     result.headers.set('X-Content-Type-Options', 'nosniff');
     // Login is a same-origin form POST. Suppressing its Origin makes the browser send "null".
-    result.headers.set('Referrer-Policy', new URL(req.url).pathname === '/' ? 'same-origin' : 'no-referrer');
+    result.headers.set('Referrer-Policy', url.pathname === '/' ? 'same-origin' : 'no-referrer');
     result.headers.set('X-Robots-Tag', 'noindex, nofollow');
     result.headers.set(
       'Content-Security-Policy',
-      "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self' " +
+      "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; " +
+        (url.pathname === '/' && typeof __TEAM_STYLE_HASH__ !== 'undefined'
+          ? "style-src 'self' 'sha256-" + __TEAM_STYLE_HASH__ + "'; "
+          : '') +
+        "form-action 'self' " +
         (env.AUTH_ISSUER || '').replace(/[^a-zA-Z0-9.:/-]/g, ''),
     );
     return result;

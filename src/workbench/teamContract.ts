@@ -10,18 +10,19 @@ import {
 } from './formHints';
 import type { CarDraftModel } from './types';
 
-declare const __TEAM_BASE__: string;
+import { check, Problem, record } from './teamSession';
+export {
+  check,
+  Problem,
+  record,
+  teamBase,
+  validIdentity,
+  validMember,
+  type Member,
+  type Identity,
+} from './teamSession';
 declare const __TEAM_HOSTS__: string[];
 export const catalog = (data as CarCatalogData).cars;
-export const teamBase = typeof __TEAM_BASE__ === 'string' ? __TEAM_BASE__ : '';
-export type Member = {
-  id: string;
-  name: string;
-  role: 'admin' | 'contributor';
-  active: number;
-  generation: number;
-};
-export type Identity = { user: Member; csrf: string; expires: number; base: string };
 export type Kind = 'edit_car' | 'new_car' | 'report' | 'version';
 export type Status = 'draft' | 'submitted' | 'reviewing' | 'returned' | 'accepted' | 'rejected' | 'cancelled';
 export type Action =
@@ -51,20 +52,6 @@ export type Card = {
 export type Entry = Card & { payload: Payload; reason: string; authorActive: number };
 export type Revision = { rev: number; action: Action; name: string; reason: string; updated: number };
 
-export class Problem extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-  ) {
-    super(message);
-  }
-}
-export function check(condition: unknown, message: string, status = 400): asserts condition {
-  if (!condition) throw new Problem(message, status);
-}
-export function record(val: unknown): val is Record<string, unknown> {
-  return typeof val === 'object' && val !== null && !Array.isArray(val);
-}
 export function only(value: unknown, names: string[]): asserts value is Record<string, unknown> {
   check(record(value) && Object.keys(value).every((k) => names.includes(k)), '包含不支持的字段');
 }
@@ -119,8 +106,11 @@ const oneOf =
     choices.includes(v);
 const tri = oneOf(true, false, null);
 const short: Rule = (v) => typeof v === 'string' && v.length <= 500;
-const count: Rule = (v) => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 50);
-const money: Rule = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100000;
+export const teamAirbagLimit = 50;
+const count: Rule = (v) =>
+  v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= teamAirbagLimit);
+export const teamPriceLimit = 100000;
+const money: Rule = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= teamPriceLimit;
 const belt = oneOf('火药双预紧限力', '电机预紧限力', '火药预紧限力', '仅限力式', '普通锁止式', '待核实');
 const common: Record<string, Rule> = {
   'price.msrpMin': money,
@@ -180,20 +170,27 @@ export function fieldsFor(kind: Kind, car: CarDraftModel): Payload['fields'] {
   return fields;
 }
 function validateLinks(before: ReferenceLink[], after: ReferenceLink[], hosts: readonly string[]) {
-  check(
-    after.length <= before.length + 10 && same(before, after.slice(0, before.length)),
-    '原有来源不能删除或替换',
-  );
+  check(after.length <= before.length + 10, '每份申请最多新增 10 条来源');
+  check(same(before, after.slice(0, before.length)), '原有来源不能删除或替换');
   for (const item of after.slice(before.length)) {
     only(item, ['url', 'label', 'type']);
     text(item.label, 100, true);
     const url = text(item.url, 1024, true);
     check(
-      oneOf('official-spec', 'ciasi', 'cncap', 'iihs', 'euroncap', 'teardown', 'other')(item.type) &&
-        !validateReferenceUrlHint(url) &&
-        !versionSourceIssue(url, hosts),
-      '请填写备案网站的公开详情链接，不带查询参数',
+      oneOf('official-spec', 'ciasi', 'cncap', 'iihs', 'euroncap', 'teardown', 'other')(item.type),
+      '请选择外链类型',
     );
+    const issue = validateReferenceUrlHint(url) || versionSourceIssue(url, hosts);
+    check(!issue, issue);
+  }
+}
+export function teamReferenceIssue(before: ReferenceLink[], after: ReferenceLink[]) {
+  try {
+    validateLinks(before, after, __TEAM_HOSTS__);
+    return '';
+  } catch (error) {
+    if (error instanceof Problem) return error.message;
+    throw error;
   }
 }
 export function materialize(
