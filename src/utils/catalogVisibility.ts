@@ -10,6 +10,7 @@ const offSaleInChina = new Set([
   'byd-seal-2023',         // Original BEV, not the numbered Seal models.
   'li-auto-l7-2023',
   'byd-sealion-07-2024',   // EV only.
+  'exeed-sterra-et-2024',  // Original ET. ET5, ES and EX7 are separate products.
 ]);
 
 type Listing = Pick<CarModel, 'id' | 'verificationStatus' | 'crashTests'>;

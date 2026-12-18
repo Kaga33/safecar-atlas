@@ -357,8 +357,9 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 | 海豹纯电原车系 | [汽车之家](https://www.autohome.com.cn/6394/price.html)与[太平洋汽车](https://price.pcauto.com.cn/sg28011/)，不含海豹 06、07、08 |
 | 理想 L7 | [汽车之家](https://www.autohome.com.cn/6949/price.html)与[太平洋汽车](https://price.pcauto.com.cn/sg29163/) |
 | 海狮 07 EV | [汽车之家](https://www.autohome.com.cn/6851/price.html)与[太平洋汽车](https://price.pcauto.com.cn/sg30273/)，DM-i 另列 |
+| 星纪元 ET 原车系 | [汽车之家](https://www.autohome.com.cn/7174/)与[太平洋汽车](https://price.pcauto.com.cn/sg29591/)均标已停售，[价格页](https://price.pcauto.com.cn/sg29591/price.html)列 2023 至 2025 款停售。星纪元 ES、星途 ET5 和 EX7 分开判断 |
 
-星纪元 ET 先保留。[汽车之家报价](https://www.autohome.com.cn/7174/price.html)本次只见停售款，[太平洋汽车](https://price.pcauto.com.cn/sg29591/)仍列 2025 款，[厂商车型页](https://www.exeedcars.com/xjy/et/)仍可查。公开目录只能佐证销售线索，无法确认全国每家门店的实际库存。
+星纪元 ET 曾因资料分歧保留。复查时从[旧车型页](https://www.exeedcars.com/xjy/et/)进入[预约试驾](https://www.exeedcars.com/driveTest/?type=et)，与[通用入口](https://www.exeedcars.com/driveTest/)对照，实际均只有 8 种选择，包含 ET5 和 EX7，没有星纪元 ET。[12 月 11 日的门店推广](https://auto.zol.com.cn/1282/12824475_all.html)指向 2025 款，不能证明 2024 款纯电 625 Pro 仍正常销售。结合两家平台的明确停售标识，本轮退出。是否有个别库存车未核实。后续如厂商恢复接单，按上述原则复核。
 
 ---
 
