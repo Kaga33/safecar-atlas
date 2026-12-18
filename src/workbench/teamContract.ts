@@ -10,18 +10,19 @@ import {
 } from './formHints';
 import type { CarDraftModel } from './types';
 
-declare const __TEAM_BASE__: string;
+import { check, Problem, record } from './teamSession';
+export {
+  check,
+  Problem,
+  record,
+  teamBase,
+  validIdentity,
+  validMember,
+  type Member,
+  type Identity,
+} from './teamSession';
 declare const __TEAM_HOSTS__: string[];
 export const catalog = (data as CarCatalogData).cars;
-export const teamBase = typeof __TEAM_BASE__ === 'string' ? __TEAM_BASE__ : '';
-export type Member = {
-  id: string;
-  name: string;
-  role: 'admin' | 'contributor';
-  active: number;
-  generation: number;
-};
-export type Identity = { user: Member; csrf: string; expires: number; base: string };
 export type Kind = 'edit_car' | 'new_car' | 'report' | 'version';
 export type Status = 'draft' | 'submitted' | 'reviewing' | 'returned' | 'accepted' | 'rejected' | 'cancelled';
 export type Action =
@@ -51,48 +52,6 @@ export type Card = {
 export type Entry = Card & { payload: Payload; reason: string; authorActive: number };
 export type Revision = { rev: number; action: Action; name: string; reason: string; updated: number };
 
-export class Problem extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-  ) {
-    super(message);
-  }
-}
-export function check(condition: unknown, message: string, status = 400): asserts condition {
-  if (!condition) throw new Problem(message, status);
-}
-export function record(val: unknown): val is Record<string, unknown> {
-  return typeof val === 'object' && val !== null && !Array.isArray(val);
-}
-export function validMember(val: unknown): val is Member {
-  return (
-    record(val) &&
-    typeof val.id === 'string' &&
-    !!val.id &&
-    typeof val.name === 'string' &&
-    !!val.name.trim() &&
-    (val.role === 'admin' || val.role === 'contributor') &&
-    (val.active === 1 || val.active === 0) &&
-    typeof val.generation === 'number' &&
-    Number.isSafeInteger(val.generation) &&
-    val.generation > 0
-  );
-}
-export function validIdentity(val: unknown): val is Identity {
-  return (
-    record(val) &&
-    validMember(val.user) &&
-    val.user.active === 1 &&
-    typeof val.base === 'string' &&
-    !!val.base &&
-    typeof val.csrf === 'string' &&
-    !!val.csrf &&
-    typeof val.expires === 'number' &&
-    Number.isSafeInteger(val.expires) &&
-    val.expires > 0
-  );
-}
 export function only(value: unknown, names: string[]): asserts value is Record<string, unknown> {
   check(record(value) && Object.keys(value).every((k) => names.includes(k)), '包含不支持的字段');
 }

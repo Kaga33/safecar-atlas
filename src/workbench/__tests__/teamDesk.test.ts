@@ -1,7 +1,15 @@
 import { act, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeamDesk } from '../components/TeamDesk';
-import { catalog, Problem, teamBase, type Entry, type Identity, type Payload } from '../teamContract';
+import {
+  catalog,
+  Problem,
+  teamBase,
+  type Entry,
+  type Identity,
+  type Payload,
+  type Revision,
+} from '../teamContract';
 import type { RequestTeam } from '../team';
 import { clickElement, installFakeDom, setInputValue, type FakeElement } from './domTestHarness';
 
@@ -18,13 +26,25 @@ afterEach(() => {
 const car = catalog.find((row) => row.id === 'leapmotor-c16-2024')!;
 const title = '合成申请';
 const payload: Payload = { title, note: '隔离演练', fields: { 'price.note': '合成变更' } };
+type AlterReply = (detail: { item: Entry; history: Revision[] }) => void;
 
 // Mount the real editor, including both sets of save/submit buttons.
 async function openDesk(
   admin = false,
   fault?:
-    'offline' | 'lost' | 'late' | 'conflict' | 'replay' | 'bad-body' | 'bad-list' | 'bad-field' | 'bad-time',
-  kind: 'edit_car' | 'version' = 'edit_car',
+    | 'offline'
+    | 'lost'
+    | 'late'
+    | 'conflict'
+    | 'replay'
+    | 'bad-body'
+    | 'bad-list'
+    | 'bad-field'
+    | 'bad-time'
+    | AlterReply,
+  kind: Entry['kind'] = 'edit_car',
+  fields?: Payload['fields'],
+  target = car.id,
 ) {
   const dom = installFakeDom();
   const { createRoot } = await import('react-dom/client');
@@ -45,18 +65,19 @@ async function openDesk(
   };
   let item: Entry = {
     id: 'item',
-    rev: 1,
+    rev: admin ? 3 : 1,
     kind,
     title,
-    target: car.id,
+    target,
     author: 'editor',
     name: '编辑',
     updated: 1,
     base: teamBase,
     authorActive: 1,
     reason: '',
-    payload:
-      kind === 'version'
+    payload: fields
+      ? { ...payload, fields }
+      : kind === 'version'
         ? {
             ...payload,
             fields: { modelYear: 2025, generation: 1, power: 'unknown', trim: null, sourceUrl: '' },
@@ -69,7 +90,8 @@ async function openDesk(
   const api: RequestTeam = async <T>(path: string, body?: unknown) => {
     if (path.startsWith('drafts?offset=')) {
       if (listReads++ && fault === 'bad-list') return {} as T;
-      return { items: [item], more: false } as T;
+      const { payload: _payload, reason: _reason, authorActive: _active, ...card } = item;
+      return { items: [card], more: false } as T;
     }
     if (!body && listReads === 1 && dirty.current && fault === 'bad-field') {
       return {
@@ -94,13 +116,26 @@ async function openDesk(
       }
       if (writes.length === 1 && fault === 'bad-body') return {} as T;
       item = { ...item, rev: item.rev + 1, payload: row.payload ?? item.payload };
+      if (row.action === 'submit') item.status = 'submitted';
       if (writes.length === 1 && fault === 'lost') throw new Problem('未收到回执', 0);
       if (fault === 'conflict' || fault === 'replay') {
         item = { ...item, rev: fault === 'replay' ? 3 : 2, payload: { ...payload, note: '另一窗口的修订' } };
         if (fault === 'conflict') throw new Problem('修订冲突', 409);
       }
     }
-    return { item, history: [{ rev: item.rev, action: 'save', name: '编辑', reason: '', updated: 1 }] } as T;
+    const history = Array.from({ length: item.rev }, (_, i): Revision => {
+      const rev = item.rev - i;
+      const action =
+        admin && rev === 3
+          ? 'start'
+          : (admin || item.status === 'submitted') && rev === 2
+            ? 'submit'
+            : 'save';
+      return { rev, action, name: action === 'start' ? '站长' : '编辑', reason: '', updated: 1 };
+    });
+    const reply = structuredClone({ item, history });
+    if (typeof fault === 'function') fault(reply);
+    return reply as T;
   };
   const all = (selector: string) => dom.container.querySelectorAll(selector);
   const get = (selector: string) => {
@@ -128,6 +163,378 @@ async function openDesk(
     throw e;
   }
 }
+
+describe('团队审核 · 修订与回执一致性', () => {
+  const unusable: [string, AlterReply][] = [
+    [
+      '审核中缺少依据',
+      ({ item }) => {
+        item.payload.note = '';
+      },
+    ],
+    [
+      '审核中缺少变更项',
+      ({ item }) => {
+        item.payload.fields = {};
+      },
+    ],
+    [
+      '列表与同版标题不一致',
+      ({ item }) => {
+        item.title = item.payload.title = '其他标题';
+      },
+    ],
+    [
+      '操作与进度冲突',
+      ({ history }) => {
+        history[0].action = 'submit';
+      },
+    ],
+    [
+      '修订与记录意见不同',
+      ({ history }) => {
+        history[0].reason = '另一条意见';
+      },
+    ],
+    [
+      '末尾历史被截断',
+      ({ history }) => {
+        history.pop();
+      },
+    ],
+  ];
+  it.each(unusable)('%s时停留在列表，不呈现审核入口', async (_, alter) => {
+    const { all, container, writes, close } = await openDesk(true, alter);
+    try {
+      expect(container.textContent).toContain('未收到完整修订');
+      expect(all('input[type="checkbox"]')).toHaveLength(0);
+      expect(writes).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('同版建议被替换时保留原内容和审核意见，允许署名变化', async () => {
+    let reads = 0;
+    const { get, button, click, fill, container, close } = await openDesk(true, ({ item }) => {
+      if (++reads === 2) item.name = '新署名';
+      if (reads === 3) item.payload.note = '回执中的其他内容';
+    });
+    try {
+      await click(button('刷新进度'));
+      expect(container.textContent).toContain('新署名');
+      await fill(get('textarea'), '核对中');
+      vi.stubGlobal('confirm', () => true);
+      await click(button('刷新进度'));
+      expect(container.textContent).toContain('未收到完整修订');
+      expect(container.textContent).not.toContain('回执中的其他内容');
+      expect(get('textarea').value).toBe('核对中');
+    } finally {
+      await close();
+    }
+  });
+
+  it('提交审核的回执不可更换已存建议，待核对期间不重发', async () => {
+    let replies = 0;
+    const { button, click, container, writes, close } = await openDesk(false, ({ item }) => {
+      if (++replies === 2) item.payload.fields['price.note'] = '回执中的其他建议';
+    });
+    try {
+      await click(button('提交审核'));
+      expect(container.textContent).toContain('未收到完整修订');
+      expect(container.textContent).not.toContain('回执中的其他建议');
+      await click(button('核对操作结果'));
+      expect(container.textContent).toContain('载入最新修订');
+      expect(writes).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  });
+
+  it('超过 80 次修订时允许读取最新记录，标明展示范围', async () => {
+    const { container, close } = await openDesk(false, ({ item, history }) => {
+      item.rev = 81;
+      const [save] = history;
+      history.splice(0, 1, ...Array.from({ length: 80 }, (_, i) => ({ ...save, rev: 81 - i })));
+    });
+    try {
+      expect(container.textContent).toContain('最近 80 条，共 81 条');
+      expect(container.textContent).not.toContain('未收到完整修订');
+    } finally {
+      await close();
+    }
+  });
+
+  it('空摘要与空变更仍可留在草稿，不套用送审条件', async () => {
+    const { button, container, close } = await openDesk(false, ({ item }) => {
+      item.payload = { title, note: '', fields: {} };
+    });
+    try {
+      expect(container.textContent).toContain('还没有修改车型资料');
+      expect(button('提交审核')).toBeDefined();
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe('团队审核 · 安全配置与原档占位值', () => {
+  const original = catalog.find(
+    (row) =>
+      row.hardware.airbags.baseCount === 0 &&
+      row.hardware.airbags.knee === false &&
+      row.hardware.airbags.note,
+  )!;
+  const fields = { 'hardware.airbags.baseCount': null, 'hardware.airbags.knee': null };
+
+  it('保留原始数值和布尔值，说明未核实的含义，原档说明不增加勾选项', async () => {
+    const { container, all, close } = await openDesk(true, undefined, 'edit_car', fields, original.id);
+    try {
+      expect(container.textContent).toContain('原资料　0');
+      expect(container.textContent).toContain('原资料　否');
+      expect(container.textContent).toContain('不能据此认定未配备');
+      expect(container.textContent).toContain(original.hardware.airbags.note);
+      expect(container.textContent.match(/建议值　未核实/g)).toHaveLength(2);
+      expect(all('input[type="checkbox"]')).toHaveLength(2);
+    } finally {
+      await close();
+    }
+  });
+
+  it('同时修改说明时只在原资料侧保留原文，建议侧自由文本不做枚举翻译', async () => {
+    const changes = { ...fields, 'hardware.airbags.note': 'full' };
+    const { container, close } = await openDesk(true, undefined, 'edit_car', changes, original.id);
+    try {
+      expect(container.textContent.split(original.hardware.airbags.note!)).toHaveLength(2);
+      expect(container.textContent).toContain('原资料　' + original.hardware.airbags.note);
+      expect(container.textContent).toContain('建议值　full');
+      expect(container.textContent).not.toContain('原气囊说明');
+    } finally {
+      await close();
+    }
+  });
+
+  it('只修改主动安全时不展示无关的气囊说明', async () => {
+    const old = catalog.find((row) => row.hardware.activeSafety.aebStandard === false)!;
+    const changes = { 'hardware.activeSafety.aebStandard': null };
+    const { container, close } = await openDesk(true, undefined, 'edit_car', changes, old.id);
+    try {
+      expect(container.textContent).toContain('不能据此认定未配备');
+      expect(container.textContent).toContain('建议值　未核实');
+      expect(container.textContent).not.toContain('原气囊说明');
+    } finally {
+      await close();
+    }
+  });
+
+  it('0 和否仍按原类型显示，其他字段的空值不解释为未核实', async () => {
+    const changes = { 'hardware.airbags.baseCount': 0, 'hardware.activeSafety.l2Standard': false };
+    const { container, close } = await openDesk(true, undefined, 'edit_car', changes);
+    try {
+      expect(container.textContent).toContain('建议值　0');
+      expect(container.textContent).toContain('建议值　否');
+      expect(container.textContent).toContain('建议的 0 或「否」须有明确依据');
+      expect(container.textContent).not.toContain('原气囊说明');
+    } finally {
+      await close();
+    }
+    const old = catalog.find((row) => row.dataSourceNote)!;
+    const other = await openDesk(true, undefined, 'edit_car', { dataSourceNote: null }, old.id);
+    try {
+      expect(other.container.textContent).toContain('建议值　未填写');
+      expect(other.container.textContent).not.toContain('不能据此认定未配备');
+    } finally {
+      await other.close();
+    }
+  });
+});
+
+describe('团队新增车型 · 选择只用于当前申请', () => {
+  async function start() {
+    const desk = await openDesk();
+    const { get, click, button } = desk;
+    await click(button('← 协作列表'));
+    await click(button('新增车型'));
+    const energy = () => get('[aria-label="新增能源类型"]');
+    const body = () => get('[aria-label="新增车身形式"]');
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    return { ...desk, energy, body, confirm };
+  }
+
+  it('尚未选择或手动清空时可直接取消，重新打开不会带入旧选项', async () => {
+    const { button, close, click, fill, energy, body, confirm, dirty } = await start();
+    try {
+      expect(dirty.current).toBe(false);
+      await fill(energy(), 'ev');
+      expect(dirty.current).toBe(true);
+      await fill(energy(), '');
+      expect(dirty.current).toBe(false);
+      await click(button('取消新增'));
+      expect(confirm).not.toHaveBeenCalled();
+      await click(button('新增车型'));
+      expect(energy().value).toBe('');
+      expect(body().value).toBe('');
+      expect(button('开始填写').disabled).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  it('筛选和刷新保留选择，取消放弃也保留，确认放弃后两项均清空', async () => {
+    const { button, click, fill, close, energy, body, confirm, dirty, writes } = await start();
+    try {
+      await fill(energy(), 'ev');
+      await fill(body(), 'mpv');
+      await click(button('刷新列表'));
+      await click(button('我的'));
+      expect(confirm).not.toHaveBeenCalled();
+      await click(button('取消新增'));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(energy().value).toBe('ev');
+      expect(body().value).toBe('mpv');
+      expect(dirty.current).toBe(true);
+      confirm.mockReturnValue(true);
+      await click(button('取消新增'));
+      expect(dirty.current).toBe(false);
+      await click(button('新增车型'));
+      expect(energy().value).toBe('');
+      expect(body().value).toBe('');
+      expect(button('开始填写').disabled).toBe(true);
+      expect(writes).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('只选一项时打开已有申请也先确认，完成切换后清除旧选择', async () => {
+    const { all, button, click, fill, close, body, confirm, dirty } = await start();
+    try {
+      const existing = () => all('button').find((el) => el.textContent.includes(title))!;
+      await fill(body(), 'sedan');
+      await click(existing());
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(body().value).toBe('sedan');
+      confirm.mockReturnValue(true);
+      await click(existing());
+      expect(dirty.current).toBe(false);
+      await click(button('← 协作列表'));
+      await click(button('新增车型'));
+      expect(body().value).toBe('');
+    } finally {
+      await close();
+    }
+  });
+
+  it('开始填写不要求放弃当前选择，首个字段尚未改动时返回也需确认', async () => {
+    const { button, click, fill, close, energy, body, confirm, dirty, writes } = await start();
+    try {
+      await fill(energy(), 'hybrid');
+      await fill(body(), 'suv');
+      await click(button('开始填写'));
+      expect(confirm).not.toHaveBeenCalled();
+      expect(dirty.current).toBe(true);
+      await click(button('← 协作列表'));
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(button('保存为草稿')).toBeDefined();
+      confirm.mockReturnValue(true);
+      await click(button('← 协作列表'));
+      expect(dirty.current).toBe(false);
+      await click(button('新增车型'));
+      expect(energy().value).toBe('');
+      expect(body().value).toBe('');
+      expect(writes).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe('团队审核 · 逐条核对来源', () => {
+  const url = 'https://www.miit.gov.cn/synthetic/first';
+  const link = { type: 'official-spec', label: 'full', url };
+  const version = { modelYear: 2025, generation: 1, power: 'unknown', trim: null, sourceUrl: url };
+  const report = { agency: 'C-IASI', reportUrl: 'https://www.ciasi.org.cn/products/show-906.html' };
+
+  it('原资料仅展示一次，逐条列出新增来源，原样保留自由文本与网址', async () => {
+    const second = { ...link, label: 'standard-curtain-airbag', url: url + '-second' };
+    const fields = { referenceLinks: [...car.referenceLinks, link, second] };
+    const { all, container, get, button, fill, dirty, writes, close } = await openDesk(
+      true,
+      undefined,
+      'edit_car',
+      fields,
+    );
+    try {
+      expect(container.textContent).toContain('本次新增 2 条');
+      for (const original of car.referenceLinks) {
+        expect(container.textContent.split(original.url)).toHaveLength(2);
+      }
+      expect(container.textContent).toContain('full');
+      expect(container.textContent).toContain(second.label);
+      expect(all('a').map((a) => a.getAttribute('href'))).toEqual([url, second.url]);
+      expect(all('input[type="checkbox"]')).toHaveLength(1);
+      expect(dirty.current).toBe(false);
+      await fill(get('textarea'), '本机核对');
+      expect(button('确认采纳').disabled).toBe(true);
+      expect(writes).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it.each([
+    ['version', version, url],
+    ['report', report, report.reportUrl],
+    ['edit_car', { referenceLinks: [...car.referenceLinks, link] }, url],
+  ] as const)('%s 详情仅为校验过的来源提供独立窗口，不传递来源页面', async (kind, fields, address) => {
+    const { all, get, close } = await openDesk(true, undefined, kind, fields);
+    try {
+      expect(all('a')).toHaveLength(1);
+      const a = get('a');
+      expect(a.textContent).toContain(address);
+      expect(a.getAttribute('href')).toBe(address);
+      expect(a.getAttribute('target')).toBe('_blank');
+      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(a.getAttribute('referrerPolicy')).toBe('no-referrer');
+      expect(a.className).toContain('min-h-11');
+    } finally {
+      await close();
+    }
+  });
+
+  it.each([
+    ['edit_car', { 'price.note': url }],
+    ['version', { ...version, trim: url, sourceUrl: '' }],
+    ['version', { ...version, sourceUrl: 'https://example.org/synthetic' }],
+    ['report', { ...report, reportUrl: url }],
+    [
+      'edit_car',
+      { referenceLinks: [...car.referenceLinks, { ...link, url: 'http://www.miit.gov.cn/test' }] },
+    ],
+  ] as const)('%s 不将普通文本、空链接或不符合来源规则的内容变成跳转入口', async (kind, fields) => {
+    const { all, close } = await openDesk(true, undefined, kind, fields);
+    try {
+      expect(all('a')).toHaveLength(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('编辑中的文本不会生成可点击链接，新增长网址可完整核对', async () => {
+    const fields = { referenceLinks: [...car.referenceLinks, link] };
+    const { all, button, close } = await openDesk(false, undefined, 'edit_car', fields);
+    try {
+      expect(all('a')).toHaveLength(0);
+      const entry = button('移除新增链接').parentElement!;
+      expect(entry.textContent).toContain(url);
+      expect(entry.querySelector('span')?.className).toContain('break-all');
+      expect(entry.querySelector('span')?.className).toContain('flex-col');
+    } finally {
+      await close();
+    }
+  });
+});
 
 describe('团队车型修订 · 保留原始输入', () => {
   it('协作列表的筛选按钮预留至少 44 像素的宽度和高度', async () => {

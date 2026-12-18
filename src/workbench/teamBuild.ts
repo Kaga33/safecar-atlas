@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { realpathSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { realpathSync, mkdirSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 import { migration } from './teamSchema';
+import { teamHtml } from './teamLogin';
 
 // Separate entry points: no localhost API, demo users, evidence files, or secret injection.
 export default defineConfig(({ mode, command }) => {
@@ -82,12 +83,22 @@ export default defineConfig(({ mode, command }) => {
           name: 'team-html',
           transformIndexHtml: {
             order: 'pre',
-            handler: () =>
-              '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>车安图鉴 · 团队工作台</title></head><body><div id="root"></div><script type="module" src="/src/workbench/team.tsx"></script></body></html>',
+            handler: () => teamHtml,
           },
         },
       ],
-      build: { outDir: join(target, 'site'), emptyOutDir: false },
+      build: {
+        outDir: join(target, 'site'),
+        emptyOutDir: false,
+        // Keep the large public catalog reusable across editor-only updates.
+        rollupOptions: {
+          output: {
+            manualChunks(id) {
+              if (id.endsWith('/src/data/cars.json')) return 'team-catalog';
+            },
+          },
+        },
+      },
     };
   }
   if (
@@ -96,8 +107,31 @@ export default defineConfig(({ mode, command }) => {
   ) {
     throw Error('目录变动或输出已存在，请重新构建');
   }
+  // Pin the exact inline style and public, content-addressed assets emitted by this build.
+  const html = readFileSync(join(target, 'site/index.html'), 'utf8');
+  const styles = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)];
+  const entry = html.match(/<script\b[^>]*src="\/assets\/(index-[\w-]{8,}\.js)"/);
+  if (
+    styles.length !== 1 ||
+    !html.includes('action="/auth/login" method="post"') ||
+    /<link\b/i.test(html) ||
+    html.match(/<script\b/gi)?.length !== 1 ||
+    !entry
+  )
+    throw Error('请核对登录首屏和样式');
+  const styleHash = createHash('sha256').update(styles[0][1].replaceAll('\r\n', '\n')).digest('base64');
+  const assets = readdirSync(join(target, 'site/assets')).sort();
+  if (!assets.length || assets.some((name) => !/^[\w-]+-[\w-]{8,}\.(js|css)$/.test(name)))
+    throw Error('出现未识别的团队静态资源');
+  if (readFileSync(join(target, 'site/assets', entry[1])).length > 12 * 1024)
+    throw Error('登录入口脚本超过 12 KiB，请核对是否提前引入了编辑器或车型目录');
   return {
     ...common,
+    define: {
+      ...common.define,
+      __TEAM_STYLE_HASH__: JSON.stringify(styleHash),
+      __TEAM_PUBLIC_ASSETS__: JSON.stringify(assets.map((file) => '/assets/' + file)),
+    },
     build: {
       outDir: target,
       emptyOutDir: false,

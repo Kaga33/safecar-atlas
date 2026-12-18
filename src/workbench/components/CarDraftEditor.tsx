@@ -759,7 +759,7 @@ export function CarDraftEditor({
                 key={`${lk.url}-${idx}`}
                 className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[2px] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs"
               >
-                <span className="truncate">
+                <span className={team && idx >= team.originalLinkCount ? 'flex min-w-0 flex-col break-all' : 'truncate'}>
                   <span className="font-semibold text-[var(--text-primary)] mr-1.5">
                     [{REFERENCE_LINK_TYPE_LABELS[lk.type]}] {lk.label}
                   </span>

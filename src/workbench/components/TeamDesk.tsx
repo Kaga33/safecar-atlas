@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } f
 import { CarPicker } from './CarPicker';
 import { CarDraftEditor } from './CarDraftEditor';
 import { carTitle } from '../carDirectory';
+import { REFERENCE_LINK_TYPE_LABELS, type ReferenceLink } from '../../types/car';
 import { powerNames } from '../../utils/versionRelease';
 import type { Power } from '../versionContract';
 import { formatBeijingTime, formatDiffValueZh, formatFieldPathZh } from '../zhLabels';
@@ -48,16 +49,16 @@ const specialLabels: Record<string, string> = {
   modelYear: '年款',
   generation: '代际',
 };
-const actions: Record<Action, string> = {
-  save: '保存草稿',
-  submit: '提交人工审核',
-  withdraw: '撤回修改',
-  cancel: '撤销草稿',
-  start: '开始审核',
-  return: '退回修改',
-  accept: '确认采纳',
-  reject: '不采纳',
-  archive: '关闭已停用成员的草稿',
+const actions: Record<Action, { label: string; status: Entry['status'] }> = {
+  save: { label: '保存草稿', status: 'draft' },
+  submit: { label: '提交人工审核', status: 'submitted' },
+  withdraw: { label: '撤回修改', status: 'draft' },
+  cancel: { label: '撤销草稿', status: 'cancelled' },
+  start: { label: '开始审核', status: 'reviewing' },
+  return: { label: '退回修改', status: 'returned' },
+  accept: { label: '确认采纳', status: 'accepted' },
+  reject: { label: '不采纳', status: 'rejected' },
+  archive: { label: '关闭已停用成员的草稿', status: 'cancelled' },
 };
 const time = (t: number) => formatBeijingTime(new Date(t * 1000).toISOString(), { includeLabel: false });
 type Detail = { item: Entry; history: Revision[] };
@@ -90,7 +91,32 @@ function validCard(card: Card) {
   );
 }
 
-function checkDetail(value: Detail, id: string, previous?: Entry) {
+function consistentRevision({ item, history }: Detail, previous: Card | Entry) {
+  const delta = item.rev - previous.rev;
+  if (
+    delta < 0 ||
+    item.target !== previous.target ||
+    item.kind !== previous.kind ||
+    item.author !== previous.author
+  )
+    return false;
+  // Member names and access can change independently of a particular revision.
+  if (
+    delta === 0 &&
+    (item.status !== previous.status ||
+      item.updated !== previous.updated ||
+      ('reason' in previous && item.reason !== previous.reason))
+  )
+    return false;
+  // Only a save can change the proposal. Don't extrapolate across a gap in the available history.
+  if (delta > history.length || history.slice(0, delta).some((h) => h.action === 'save')) return true;
+  return (
+    item.title === previous.title &&
+    (!('payload' in previous) || JSON.stringify(item.payload) === JSON.stringify(previous.payload))
+  );
+}
+
+function checkDetail(value: Detail, id: string, previous?: Card | Entry) {
   const item = value?.item;
   const invalid = new Problem('未收到完整修订，请稍后核对进度', 0);
   if (
@@ -101,7 +127,8 @@ function checkDetail(value: Detail, id: string, previous?: Entry) {
     !record(item.payload?.fields) ||
     item.title !== item.payload.title ||
     !Array.isArray(value.history) ||
-    !value.history.length ||
+    // teamWorker.detail returns the last 80 revisions, newest first.
+    value.history.length !== Math.min(80, item.rev) ||
     !value.history.every(
       (h, i) =>
         h &&
@@ -110,19 +137,20 @@ function checkDetail(value: Detail, id: string, previous?: Entry) {
         typeof h.name === 'string' &&
         typeof h.reason === 'string' &&
         typeof h.action === 'string' &&
+        (h.rev !== 1 || h.action === 'save') &&
         Object.hasOwn(actions, h.action),
     ) ||
-    (previous &&
-      (item.target !== previous.target ||
-        item.kind !== previous.kind ||
-        item.author !== previous.author ||
-        item.rev < previous.rev))
+    actions[value.history[0].action].status !== item.status ||
+    value.history[0].updated !== item.updated ||
+    value.history[0].reason !== item.reason ||
+    (previous && !consistentRevision(value, previous))
   )
     throw invalid;
   if (item.base !== teamBase) throw new Problem('原目录已更新，旧申请暂停编辑和审核', 409);
   // Validate before unmounting a dirty editor. Malformed fields must never reach materialize during render.
   try {
-    validatePayload(item.kind, item.target, item.payload, false);
+    const submitted = item.status !== 'draft' && item.status !== 'cancelled';
+    validatePayload(item.kind, item.target, item.payload, submitted);
   } catch {
     throw invalid;
   }
@@ -142,6 +170,62 @@ function savedCopy(previous: Entry, value: Detail, sent: Payload) {
 
 function statusLabel(item: Entry) {
   return item.kind === 'report' && item.status === 'accepted' ? '已接收 · 待专项核实' : labels[item.status];
+}
+
+// Read-only details have passed checkDetail and the kind-specific source rules.
+// Never turn text being typed, inherited metadata or a contributor's label into a destination.
+function SourceAddress({ url, edit }: { url: string; edit: boolean }) {
+  if (edit || !/^https:\/\//i.test(url)) return <bdi dir="ltr">{url}</bdi>;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+      className="block min-h-11 break-all py-3 text-[var(--accent)] underline underline-offset-2"
+    >
+      <bdi dir="ltr">{url}</bdi> <span aria-hidden="true">↗</span>
+      <span className="sr-only">（新窗口打开）</span>
+    </a>
+  );
+}
+
+function SourceChanges({
+  original,
+  proposed,
+  edit,
+}: {
+  original: ReferenceLink[];
+  proposed: ReferenceLink[];
+  edit: boolean;
+}) {
+  // Only appends are allowed. Take the old list exclusively from the baseline.
+  const added = proposed.slice(original.length);
+  return (
+    <div className="space-y-2 break-all">
+      {original.length > 0 && (
+        <details className="bg-slate-50 px-2 text-slate-600">
+          <summary className="min-h-11 cursor-pointer py-3">原资料 · 保留 {original.length} 条</summary>
+          <p className="whitespace-pre-wrap pb-2">
+            {formatDiffValueZh(original, 'referenceLinks', { side: 'before' })}
+          </p>
+        </details>
+      )}
+      <div className="bg-blue-50 p-2 text-blue-900">
+        <strong>本次新增 {added.length} 条</strong>
+        <ol className="divide-y divide-slate-200">
+          {added.map((link, index) => (
+            <li key={index} className="pt-2">
+              <p className="whitespace-pre-wrap">
+                {index + 1}. [{REFERENCE_LINK_TYPE_LABELS[link.type]}] <bdi>{link.label}</bdi>
+              </p>
+              <SourceAddress url={link.url} edit={edit} />
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
 }
 
 function blank(me: Identity, kind: Kind, target?: string): Detail {
@@ -215,7 +299,7 @@ function Editor({
   const [sourceUrl, setSource] = useState(String(payload.fields.sourceUrl ?? ''));
   const [reason, setReason] = useState('');
   const [checked, setChecked] = useState<string[]>([]);
-  const [changed, setChanged] = useState(false);
+  const [changed, setChanged] = useState(kind === 'new_car' && rev === 0);
   const [carIssue, setCarIssue] = useState('');
   const yearIssue = year && !/^[1-9]\d{3}$/.test(year) ? '年款须为四位年份，不确定请留空' : '';
   const generationIssue =
@@ -243,9 +327,24 @@ function Editor({
         }
       : fieldsFor(kind, car);
   const paths = Object.keys(fields);
-  const before = (key: string) => (kind === 'edit_car' ? formatDiffValueZh(valueAt(base, key), key) : '—');
+  const before = (key: string) =>
+    kind === 'edit_car' ? formatDiffValueZh(valueAt(base, key), key, { side: 'before' }) : '—';
+  const hardware = paths.filter((key) => key.startsWith('hardware.'));
+  const zeroOrNo = (value: unknown) => value === 0 || value === false;
+  const originalZeroOrNo = kind === 'edit_car' ? hardware.filter((key) => zeroOrNo(valueAt(base, key))) : [];
+  const checkSuggestion = hardware.some((key) => zeroOrNo(fields[key]));
+  const originalNote =
+    originalZeroOrNo.some((key) => key.startsWith('hardware.airbags.')) &&
+    !paths.includes('hardware.airbags.note')
+      ? base.hardware.airbags.note
+      : '';
   const label = (key: string) => specialLabels[key] ?? formatFieldPathZh(key);
+  function suggestion(key: string) {
+    const url = key === 'reportUrl' ? reportUrl : key === 'sourceUrl' ? sourceUrl : '';
+    return url ? <SourceAddress url={url} edit={edit} /> : display(key);
+  }
   function display(key: string, value = fields[key]) {
+    if (value === null && key.startsWith('hardware.')) return '未核实';
     if (version) {
       if (key === 'power') return powerNames[value as Power];
       if (key === 'modelYear' || key === 'generation') {
@@ -298,7 +397,7 @@ function Editor({
             </>
           ) : (
             <>
-              <p>「{actions[pending.action]}」的结果待核对。可继续填写，核对时不会发送本页输入。</p>
+              <p>「{actions[pending.action].label}」的结果待核对。可继续填写，核对时不会发送本页输入。</p>
               <button
                 className={btn}
                 disabled={busy}
@@ -561,6 +660,13 @@ function Editor({
             {report ? '报告线索' : '变更对照'} · {paths.length} 项{changed ? '（尚未保存）' : ''}
           </h3>
           {!paths.length && <p className="py-2 text-sm text-slate-600">还没有修改车型资料。</p>}
+          {!edit && (originalZeroOrNo.length > 0 || checkSuggestion) && (
+            <div className="mt-3 space-y-1 break-all bg-amber-50 p-3 text-sm text-amber-900">
+              {originalZeroOrNo.length > 0 && <p>原资料中的 0 或「否」可能是占位值，不能据此认定未配备。</p>}
+              {originalNote && <p className="whitespace-pre-wrap">原气囊说明　{originalNote}</p>}
+              {checkSuggestion && <p>建议的 0 或「否」须有明确依据，请核对适用年款和配置。</p>}
+            </div>
+          )}
           {paths.map((key) => (
             <div key={key} className="mt-3 space-y-2 border-t border-slate-200 pt-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -579,10 +685,14 @@ function Editor({
                   </label>
                 )}
               </div>
-              <div className="grid gap-2 whitespace-pre-wrap break-all sm:grid-cols-2">
-                <p className="bg-slate-50 p-2 text-slate-600">原资料　{before(key)}</p>
-                <p className="bg-blue-50 p-2 text-blue-900">建议值　{display(key)}</p>
-              </div>
+              {key === 'referenceLinks' ? (
+                <SourceChanges original={base.referenceLinks} proposed={car.referenceLinks} edit={edit} />
+              ) : (
+                <div className="grid gap-2 whitespace-pre-wrap break-all sm:grid-cols-2">
+                  <p className="bg-slate-50 p-2 text-slate-600">原资料　{before(key)}</p>
+                  <div className="bg-blue-50 p-2 text-blue-900">建议值　{suggestion(key)}</div>
+                </div>
+              )}
             </div>
           ))}
         </section>
@@ -664,10 +774,12 @@ function Editor({
       </fieldset>
       {history.length > 0 && (
         <details className={box}>
-          <summary className="cursor-pointer py-2 font-bold">协作记录</summary>
+          <summary className="cursor-pointer py-2 font-bold">
+            协作记录{rev > history.length && `（最近 ${history.length} 条，共 ${rev} 条）`}
+          </summary>
           {history.map((h) => (
             <p className="break-all border-t border-slate-200 py-2 text-sm" key={h.rev}>
-              {time(h.updated)} · {h.name} · {actions[h.action]} {h.reason}
+              {time(h.updated)} · {h.name} · {actions[h.action].label} {h.reason}
             </p>
           ))}
         </details>
@@ -687,13 +799,15 @@ export function TeamDesk({ api, me, dirty }: Desk) {
   const [pending, setPending] = useState<Pending>();
   const [readback, setReadback] = useState('');
   const [filter, setFilter] = useState('all');
-  const [adding, setAdding] = useState(false);
-  const [energy, setEnergy] = useState('');
-  const [body, setBody] = useState('');
+  const [newCar, setNewCar] = useState<{ energyType: string; bodyType: string }>();
   const last = useRef({ data: '', operation: '' });
   const delayed = useRef<Payload | undefined>(undefined);
   const admin = me.user.role === 'admin';
   const allowLeave = () => !dirty.current || confirm('放弃未保存的输入？');
+  useLayoutEffect(() => {
+    // The editor takes over the same leave guard when a request is open.
+    if (!detail) dirty.current = !!(newCar?.energyType || newCar?.bodyType);
+  }, [detail, dirty, newCar]);
   const loading = useRef(false);
   async function run(fn: () => Promise<void>) {
     if (loading.current) return;
@@ -713,7 +827,8 @@ export function TeamDesk({ api, me, dirty }: Desk) {
     }
   }
   function list(start = 0, selected = filter) {
-    if (!allowLeave()) return;
+    // Filtering or refreshing the list keeps the new-car selection on screen.
+    if (detail && !allowLeave()) return;
     void run(async () => {
       const rows = await api<Page>('drafts?offset=' + start + '&filter=' + selected);
       if (!Array.isArray(rows?.items) || !rows.items.every(validCard) || typeof rows.more !== 'boolean') {
@@ -726,7 +841,6 @@ export function TeamDesk({ api, me, dirty }: Desk) {
       setPending(undefined);
       delayed.current = undefined;
       last.current = { data: '', operation: '' };
-      dirty.current = false;
       window.scrollTo(0, 0);
     });
   }
@@ -740,16 +854,19 @@ export function TeamDesk({ api, me, dirty }: Desk) {
     setPending(undefined);
     delayed.current = undefined;
     last.current = { data: '', operation: '' };
-    setAdding(false);
+    setNewCar(undefined);
     setError('');
     setNotice(msg);
     window.scrollTo(0, 0);
+  }
+  function pick(kind: 'edit_car' | 'version' | 'report', id: string) {
+    if (allowLeave()) show(blank(me, kind, id));
   }
   function open(id: string) {
     if (allowLeave())
       void run(async () => {
         const value = await api<Detail>('drafts?id=' + id);
-        checkDetail(value, id, detail?.item);
+        checkDetail(value, id, detail?.item ?? page.items.find((card) => card.id === id));
         show(value);
       });
   }
@@ -850,33 +967,27 @@ export function TeamDesk({ api, me, dirty }: Desk) {
             </p>
             {!admin && (
               <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-4">
-                <CarPicker
-                  cars={catalog}
-                  label="选择车型修订"
-                  onPick={(id) => show(blank(me, 'edit_car', id))}
-                />
-                <CarPicker
-                  cars={catalog}
-                  label="申请国内版本"
-                  onPick={(id) => show(blank(me, 'version', id))}
-                />
-                <CarPicker
-                  cars={catalog}
-                  label="提交碰撞线索"
-                  onPick={(id) => show(blank(me, 'report', id))}
-                />
-                <button className={primary} onClick={() => setAdding(!adding)}>
-                  {adding ? '取消新增' : '新增车型'}
+                <CarPicker cars={catalog} label="选择车型修订" onPick={(id) => pick('edit_car', id)} />
+                <CarPicker cars={catalog} label="申请国内版本" onPick={(id) => pick('version', id)} />
+                <CarPicker cars={catalog} label="提交碰撞线索" onPick={(id) => pick('report', id)} />
+                <button
+                  className={primary}
+                  onClick={() => {
+                    if (!newCar) setNewCar({ energyType: '', bodyType: '' });
+                    else if (allowLeave()) setNewCar(undefined);
+                  }}
+                >
+                  {newCar ? '取消新增' : '新增车型'}
                 </button>
               </fieldset>
             )}
-            {adding && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {newCar && (
+              <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
                 <select
                   aria-label="新增能源类型"
                   className={field}
-                  value={energy}
-                  onChange={(e) => setEnergy(e.target.value)}
+                  value={newCar.energyType}
+                  onChange={(e) => setNewCar({ ...newCar, energyType: e.target.value })}
                 >
                   <option value="">选择能源类型</option>
                   <option value="ev">纯电</option>
@@ -886,8 +997,8 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 <select
                   aria-label="新增车身形式"
                   className={field}
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
+                  value={newCar.bodyType}
+                  onChange={(e) => setNewCar({ ...newCar, bodyType: e.target.value })}
                 >
                   <option value="">选择车身形式</option>
                   <option value="sedan">轿车</option>
@@ -896,18 +1007,16 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 </select>
                 <button
                   className={btn}
-                  disabled={!energy || !body || busy}
+                  disabled={!newCar.energyType || !newCar.bodyType}
                   onClick={() => {
                     const value = blank(me, 'new_car');
-                    value.item.payload.fields = { energyType: energy, bodyType: body };
-                    setEnergy('');
-                    setBody('');
+                    value.item.payload.fields = newCar;
                     show(value);
                   }}
                 >
                   开始填写
                 </button>
-              </div>
+              </fieldset>
             )}
           </section>
           <section className={box}>

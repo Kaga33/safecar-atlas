@@ -16,6 +16,8 @@ import {
 vi.hoisted(() => {
   vi.stubGlobal('__TEAM_BASE__', 'a'.repeat(64));
   vi.stubGlobal('__TEAM_HOSTS__', ['www.miit.gov.cn']);
+  vi.stubGlobal('__TEAM_STYLE_HASH__', 'fixturehash');
+  vi.stubGlobal('__TEAM_PUBLIC_ASSETS__', ['/assets/index-aBcDEfg1.js', '/assets/team-hIJkLmN2.css']);
 });
 const base = 'a'.repeat(64);
 const origin = 'https://team.example.org';
@@ -221,6 +223,66 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       env,
     );
   }
+  describe('登录首屏和静态资源缓存', () => {
+    const js = '/assets/index-aBcDEfg1.js';
+    const css = '/assets/team-hIJkLmN2.css';
+    function request(path: string, type: string, status = 200, cookie = false) {
+      const headers = new Headers({ 'Content-Type': type, 'Cache-Control': 'public' });
+      if (cookie) headers.set('Set-Cookie', 'test=1');
+      env.ASSETS.fetch = async () => new Response('fixture', { status, headers });
+      return worker.fetch(new Request(origin + path), env);
+    }
+    it('首页仅允许本次构建的内嵌样式，保留原生登录来源', async () => {
+      const res = await request('/?login=failed', 'text/html');
+      expect(res.headers.get('cache-control')).toBe('private, no-store');
+      const policy = res.headers.get('content-security-policy');
+      expect(policy).toContain("style-src 'self' 'sha256-fixturehash'");
+      expect(policy).toContain("form-action 'self' " + env.AUTH_ISSUER);
+      expect(policy).not.toContain('unsafe-inline');
+      expect(res.headers.get('referrer-policy')).toBe('same-origin');
+      expect(res.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+    });
+    it.each([
+      [js, 'application/javascript; charset=utf-8'],
+      [js, 'text/javascript'],
+      [css, 'text/css; charset=utf-8'],
+    ])('只在浏览器复用构建清单中的 %s (%s)', async (path, mime) => {
+      const res = await request(path, mime);
+      expect(res.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+      expect(res.headers.get('content-security-policy')).not.toContain('fixturehash');
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    });
+    it.each([
+      ['/assets/old-aBcDEfg1.js', 'text/javascript', 200, false],
+      [js + '?retry=1', 'text/javascript', 200, false],
+      [js, 'text/html', 200, false],
+      [css, 'text/javascript', 200, false],
+      [js, 'text/css', 200, false],
+      [js, 'text/javascript', 302, false],
+      [js, 'text/javascript', 404, false],
+      [css, 'text/css', 200, true],
+    ] as const)('异常或非清单资源禁止存储 %s %s %d %s', async (path, type, status, cookie) => {
+      expect((await request(path, type, status, cookie)).headers.get('cache-control')).toBe(
+        'private, no-store',
+      );
+    });
+    it('无论登录与否均不缓存会话、业务数据、认证跳转和错误', async () => {
+      for (const path of ['/api/session', '/api/drafts', '/api/members']) {
+        const denied = await worker.fetch(new Request(origin + path), env);
+        expect(denied.status).toBe(401);
+        expect(denied.headers.get('cache-control')).toBe('private, no-store');
+        const signed = await send('owner', path);
+        expect(signed.status).toBe(200);
+        expect(signed.headers.get('cache-control')).toBe('private, no-store');
+      }
+      for (const res of [await send('owner', '/auth/login', {}), await send('owner', '/auth/callback')]) {
+        expect(res.status).toBe(303);
+        expect(res.headers.get('cache-control')).toBe('private, no-store');
+        expect(res.headers.get('set-cookie')).toBeTruthy();
+        expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+      }
+    });
+  });
   function draft() {
     return {
       id: uid(),

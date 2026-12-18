@@ -28,6 +28,9 @@ import {
   type Status,
 } from './teamContract';
 
+declare const __TEAM_STYLE_HASH__: string;
+declare const __TEAM_PUBLIC_ASSETS__: string[];
+
 const activeSession = `EXISTS (SELECT 1 FROM sessions s JOIN members m ON m.id=s.member
   WHERE s.hash=? AND s.expires>unixepoch() AND s.generation=m.generation AND m.active=1)`;
 const capacity = '(SELECT count(*) FROM members WHERE active=1)<5';
@@ -309,15 +312,31 @@ export default {
       const problem = e instanceof Problem ? e : new Problem('服务暂不可用，请稍后刷新核对', 503);
       res = Response.json({ error: problem.message }, { status: problem.status });
     }
+    const url = new URL(req.url);
     const result = new Response(res.body, res);
-    result.headers.set('Cache-Control', 'private, no-store');
+    const contentType = (res.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    const asset =
+      req.method === 'GET' &&
+      !url.search &&
+      res.status === 200 &&
+      !res.headers.has('Set-Cookie') &&
+      typeof __TEAM_PUBLIC_ASSETS__ !== 'undefined' &&
+      __TEAM_PUBLIC_ASSETS__.includes(url.pathname) &&
+      (url.pathname.endsWith('.css')
+        ? contentType === 'text/css'
+        : contentType === 'text/javascript' || contentType === 'application/javascript');
+    result.headers.set('Cache-Control', asset ? 'private, max-age=31536000, immutable' : 'private, no-store');
     result.headers.set('X-Content-Type-Options', 'nosniff');
     // Login is a same-origin form POST. Suppressing its Origin makes the browser send "null".
-    result.headers.set('Referrer-Policy', new URL(req.url).pathname === '/' ? 'same-origin' : 'no-referrer');
+    result.headers.set('Referrer-Policy', url.pathname === '/' ? 'same-origin' : 'no-referrer');
     result.headers.set('X-Robots-Tag', 'noindex, nofollow');
     result.headers.set(
       'Content-Security-Policy',
-      "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self' " +
+      "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; " +
+        (url.pathname === '/' && typeof __TEAM_STYLE_HASH__ !== 'undefined'
+          ? "style-src 'self' 'sha256-" + __TEAM_STYLE_HASH__ + "'; "
+          : '') +
+        "form-action 'self' " +
         (env.AUTH_ISSUER || '').replace(/[^a-zA-Z0-9.:/-]/g, ''),
     );
     return result;
