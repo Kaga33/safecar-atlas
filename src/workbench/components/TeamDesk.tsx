@@ -30,6 +30,7 @@ import {
   type Revision,
 } from '../teamContract';
 import type { RequestTeam } from '../team';
+import { transferContents, transferIssue } from '../teamTransfer';
 
 const btn =
   'min-h-11 cursor-pointer rounded-sm border border-slate-300 bg-white px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50';
@@ -252,8 +253,62 @@ function blank(me: Identity, kind: Kind, target?: string): Detail {
   };
 }
 
+function ReviewFile({ item, api, busy }: { item: Entry; api: RequestTeam; busy: boolean }) {
+  const [ready, setReady] = useState(false);
+  const [message, setMessage] = useState('');
+  const [reading, setReading] = useState(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const issue = transferIssue(item);
+  if (issue) return <p className="bg-amber-50 p-3 text-sm">后续处理　{issue}</p>;
+
+  async function download() {
+    setReading(true);
+    setMessage('');
+    try {
+      const { id, rev, base } = item;
+      const { contents, sha256 } = await api<{ contents: string; sha256: string }>('review-file', { id, rev, base });
+      if (contents !== transferContents(item)) throw new Error();
+      const bytes = new TextEncoder().encode(contents);
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      if (Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('') !== sha256) throw new Error();
+      if (!mounted.current) return;
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.download = 'review-' + sha256.slice(0, 12) + '.json';
+      link.href = url;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setMessage('请在本机工作台选择「团队复核单」，核对文件摘要。SHA-256　' + sha256);
+    } catch {
+      setMessage('未能核对采纳记录，请刷新详情后重试。');
+    } finally {
+      setReading(false);
+    }
+  }
+  return (
+    <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
+      <strong>主站发布前复核</strong>
+      <p>仅带出车型编号、目录摘要和建议字段。请私下交接，勿放入代码仓库。下载后仍需本机复核和人工发布。</p>
+      <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" className="size-5 shrink-0" disabled={reading || busy} checked={ready}
+          onChange={(event) => setReady(event.target.checked)} />
+        已核对来源，字段可公开且不含个人信息
+      </label>
+      <button type="button" className={btn} disabled={!ready || reading || busy} onClick={download}>
+        {reading ? '正在核对…' : '下载复核单'}
+      </button>
+      <p role="status" className="break-all">{message}</p>
+    </div>
+  );
+}
+
 function Editor({
   detail,
+  api,
   me,
   dirty,
   busy,
@@ -263,7 +318,7 @@ function Editor({
   change,
   back,
   refresh,
-}: Pick<Desk, 'me' | 'dirty'> & {
+}: Desk & {
   detail: Detail;
   busy: boolean;
   notice: string;
@@ -448,6 +503,7 @@ function Editor({
               : '采纳记录归属 ' + item.name + '。本次仅记录建议，不更改主站或公开署名。'}
           </p>
         )}
+        {admin && status === 'accepted' && !pending && <ReviewFile item={item} api={api} busy={busy} />}
         {!edit && (
           <div className="space-y-1 border-t border-slate-200 pt-2">
             <strong>{title}</strong>
@@ -952,7 +1008,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
       {detail ? (
         <Editor
           key={instance}
-          {...{ detail, me, dirty, busy, change, notice, pending, verify }}
+          {...{ detail, api, me, dirty, busy, change, notice, pending, verify }}
           back={() => list()}
           refresh={() => open(detail.item.id)}
         />

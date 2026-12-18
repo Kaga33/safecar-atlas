@@ -1,0 +1,106 @@
+"""Exercise the same loopback, strict JSON, pinned Git and guard paths used by the workbench."""
+import hashlib
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from workbench_server.tests import test_versions as tests
+from workbench_server.db import read_conn
+
+
+class TeamReview(unittest.TestCase):
+    setUp = tests.VersionWorkflow.setUp
+    tearDown = tests.VersionWorkflow.tearDown
+    _client = tests.VersionWorkflow._client
+    catalog = tests.VersionWorkflow.catalog
+    change = tests.VersionWorkflow.change
+    approve = tests.VersionWorkflow.approve
+    car = tests.VersionWorkflow.car
+    path = tests.VersionWorkflow.path
+    url = "/api/workbench/team-review"
+
+    def packet(self, **more):
+        snap = self.service.rules.read_base_snapshot()[0]
+        data = dict(schema="SafeCarTeamReviewV1", catalogSha256=snap["rawSha256"], kind="edit_car",
+                    target=self.car, fields={"price.note": "合成资料"})
+        return json.dumps({**data, **more}, ensure_ascii=False, separators=(",", ":"))
+
+    def post(self, raw, expected=200, **more):
+        status, value, _ = self.author.json("POST", self.url,
+            json_body={"baseCommit": self.base_commit, "raw": raw, **more})
+        self.assertEqual(status, expected, value)
+        return value
+
+    def test_preview_is_repeatable_read_only_and_uses_trusted_comparison(self):
+        raw = self.packet(fields={"price.note": "合成资料", "price.msrpMin": 12, "price.msrpMax": 13.8,
+            "keywords": ["测试", "新词"], "dataSourceNote": "公开资料说明",
+            "referenceLinks": [{"type": "official-spec", "label": "来源", "url": "https://www.example.com/spec"}]})
+        with patch.object(self.service.rules, "evaluate_candidate", wraps=self.service.rules.evaluate_candidate) as call:
+            value = self.post(raw)
+            self.assertEqual(value, self.post(raw))
+            self.assertEqual(call.call_count, 2)
+        self.assertEqual(value["fields"], json.loads(raw)["fields"])
+        self.assertEqual(value["sha256"], hashlib.sha256(raw.encode("utf-8")).hexdigest())
+        self.assertEqual(value["target"], self.car)
+        self.assertEqual(self.catalog(), self.initial)
+        with read_conn(self.service.config.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM submissions").fetchone()[0], 0)
+
+    def test_only_manual_submission_after_preview_can_reach_review_and_external_export(self):
+        value = self.post(self.packet())
+        original = next(row for row in self.initial["cars"] if row["id"] == self.car)
+        car = {**original, "price": {**original["price"], "note": value["fields"]["price.note"]}}
+        path = "/api/workbench/submissions"
+        status, draft, _ = self.author.json("POST", path, idempotency_key="manual-save",
+            json_body=dict(kind="edit_car", targetCarId=self.car, title="本机手动复核", carPayload=car))
+        self.assertEqual(status, 201, draft)
+        path += "/" + draft["id"]
+        status, submitted, _ = self.author.json("POST", path + "/submit", idempotency_key="manual-submit",
+            json_body={"expectedVersion": draft["version"]})
+        self.assertEqual(status, 200, submitted)
+        status, approved, _ = self.admin.json("POST", path + "/review", idempotency_key="manual-review",
+            json_body=dict(action="approve_human", expectedVersion=submitted["version"], reason="隔离复核",
+                           expectedCandidateSha256=submitted["frozenCandidateJsonSha256"]))
+        self.assertEqual(status, 200, approved)
+        status, output, _ = self.admin.json("POST", path + "/export", idempotency_key="manual-export",
+            json_body={"expectedVersion": approved["version"]})
+        self.assertEqual(status, 200, output)
+        self.assertEqual(output["submission"]["status"], "exported_for_manual_pr")
+        self.assertTrue(output["manualPrSummary"]["syntheticDemoOnly"])
+        exported = json.loads((Path(output["exportPath"]) / "src/data/cars.json").read_bytes())
+        self.assertEqual(next(row for row in exported["cars"] if row["id"] == self.car), car)
+        self.assertEqual(self.catalog(), self.initial)
+
+    def test_reject_wrong_catalog_identity_or_version_and_recheck_head(self):
+        raw = self.packet()
+        self.post(raw, 409, baseCommit="f"*40)
+        self.post(self.packet(catalogSha256="a"*64), 409)
+        self.post(self.packet(target="synth-verified-sedan-2026"), 400)
+        self.post(self.packet(target="missing"), 400)
+        with patch.object(self.service.rules, "current_head_commit", return_value="f"*40):
+            self.post(raw, 409)
+        self.approve()
+        self.post(raw, 409)
+
+    def test_only_exact_changes_no_mixing_or_partial_fallback(self):
+        raw = self.packet()
+        self.post(raw, 400, accepted=True)
+        for bad in (raw[:-1], 'x' * 65537, [], self.packet(approved=True), self.packet(kind="new_car"),
+                    raw.replace('{"schema"', '{"target":"other","schema"'), self.packet(fields={}),
+                    raw.replace('"合成资料"', 'NaN'), raw.replace('"合成资料"', '1e999')):
+            self.post(bad, 400)
+        for more in ({"price.msrpMin": False}, {"price.msrpMax": -1}, {"price.msrpMin": 11},
+                     {"price.msrpMin": 15}, {"keywords": [False]}, {"referenceLinks": [{}]},
+                     {"verificationStatus": "community-verified"}, {"safetyProfile": {}},
+                     {"hardware.airbags.baseCount": 5}, {"contributors": []}, {"crashTests": []},
+                     {"energyType": "ev"}, {"groupAdvice.oneLiner": "测试"}, {"__proto__": {}},
+                     {"referenceLinks": [{"label": "测试", "type": "other", "url": "https://invalid.example/manual"}]}):
+            self.post(self.packet(fields={"price.note": "合成资料", **more}), 400)
+
+    def test_existing_references_preserved_and_policy_cannot_be_overridden(self):
+        self.post(self.packet(target="synth-unverified-suv-2026", fields={"referenceLinks": []}), 400)
+        with patch.object(self.service.rules, "classify_risk", return_value=("v1_paused", [], [])):
+            self.post(self.packet(), 409)

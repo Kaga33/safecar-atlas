@@ -304,6 +304,58 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     operation: uid(),
     ...extra,
   });
+  describe('采纳后的本机复核单', () => {
+    async function accept(target = car.id, fields: Record<string, unknown> = payload.fields) {
+      const row = { ...draft(), target, payload: { ...payload, fields } };
+      expect((await create(row)).status).toBe(200);
+      expect((await create(action(row.id, 1, 'submit'))).status).toBe(200);
+      expect((await send('owner', '/api/drafts', action(row.id, 2, 'start'))).status).toBe(200);
+      const decision = action(row.id, 3, 'accept', { reason: '非公开的审核意见', checked: Object.keys(fields) });
+      expect((await send('owner', '/api/drafts', decision)).status).toBe(200);
+      return { id: row.id, rev: 4, base };
+    }
+    const path = '/api/review-file';
+    it('只读查询采纳修订，文件不带人员、内部编号、意见、摘要或无关原车资料', async () => {
+      const request = await accept();
+      const revisions = () => db.prepare('SELECT * FROM revisions ORDER BY rev').all();
+      const before = revisions();
+      const response = await send('owner', path, request);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      const contents = JSON.stringify({
+        schema: 'SafeCarTeamReviewV1', catalogSha256: base, kind: 'edit_car', target: car.id, fields: payload.fields,
+      });
+      const result = { contents, sha256: await digest(contents) };
+      expect(await response.json()).toEqual(result);
+      expect(await (await send('owner', path, request)).json()).toEqual(result);
+      expect(revisions()).toEqual(before);
+    });
+    it('只允许站长核对当前目录的已采纳申请', async () => {
+      const row = draft();
+      await create(row);
+      const request = { id: row.id, base, rev: 1 };
+      expect((await send('owner', path, request)).status).toBe(409);
+      expect((await send('guest', path, request)).status).toBe(401);
+      expect((await send(editor, path, request)).status).toBe(403);
+      expect((await send('owner', path, request, { 'X-CSRF-Token': '' })).status).toBe(419);
+      expect((await send('owner', path, request, { Origin: 'https://example.com' })).status).toBe(403);
+      expect((await send('owner', path, { ...request, fields: payload.fields })).status).toBe(400);
+      expect((await send('owner', path, { ...request, rev: true })).status).toBe(400);
+      const newer = await accept(catalog.find((c) => c.verificationStatus === 'unverified' && c.id !== car.id)!.id);
+      expect((await send('owner', path, { ...newer, rev: 2 })).status).toBe(409);
+      expect((await send('owner', path, { ...newer, base: 'f'.repeat(64) })).status).toBe(409);
+    });
+    it('已核验车型、退出目录的旧车与掺入安全配置的申请整份停止', async () => {
+      const mixed = await accept(car.id, { ...payload.fields, 'hardware.airbags.note': '合成专项建议' });
+      const protectedCar = await accept(catalog.find((c) => c.verificationStatus !== 'unverified')!.id);
+      const retired = await accept('exeed-sterra-et-2024');
+      for (const request of [mixed, protectedCar, retired]) {
+        const response = await send('owner', path, request);
+        expect(response.status).toBe(409);
+        expect(await response.json()).not.toHaveProperty('contents');
+      }
+    });
+  });
   it('未配置或云端指向本地登录时拒绝运行，登录要求同源', async () => {
     expect(() =>
       configuration({ ...env, AUTH_ISSUER: 'http://localhost:9000/' }, new Request(origin)),

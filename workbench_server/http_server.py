@@ -28,6 +28,7 @@ from .config import (
     validate_loopback_origin,
 )
 from .errors import WorkbenchError
+from .team_transfer import preview as preview_team_review
 from .service import WorkbenchService
 
 SUBMISSION_ID_RE = re.compile(r"^sub_[0-9a-f]{16}$")
@@ -314,6 +315,11 @@ def create_workbench_server(
             if method == "GET" and path == "/api/workbench/catalog":
                 sess = service.auth.require_session(self._extract_session_id())
                 self._send_json(200, service.list_base_catalog(sess))
+                return
+
+            if method == "POST" and path == "/api/workbench/team-review":
+                self._require_mutation_guards()
+                self._send_json(200, preview_team_review(service, self._read_json_body(strict=True)))
                 return
 
             exchange = re.fullmatch(r"/api/workbench/versions/(preview|package|rebind)", path)
