@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
+import { isBundleName, type ExportReceipt } from '../exportReceipt';
 import {
   BLOCKED_STATUS_SET,
-  type ExportResult,
   type SubmissionDetail,
   type WorkbenchAccount,
 } from '../types';
@@ -12,7 +12,8 @@ interface ReviewActionPanelProps {
   currentUser: WorkbenchAccount;
   allGroupsChecked: boolean;
   busy: boolean;
-  lastExport: ExportResult | null;
+  lastExport: ExportReceipt | null;
+  onCheckExport?: () => void;
   onReview: (action: 'approve_human' | 'request_changes' | 'reject', reason: string) => Promise<void>;
   onExport: () => Promise<void>;
 }
@@ -23,6 +24,7 @@ export function ReviewActionPanel({
   allGroupsChecked,
   busy,
   lastExport,
+  onCheckExport,
   onReview,
   onExport,
 }: ReviewActionPanelProps) {
@@ -43,6 +45,10 @@ export function ReviewActionPanel({
     (submission.assignedReviewerId === undefined || submission.assignedReviewerId === currentUser.userId);
   const isBlockedApproved = BLOCKED_STATUS_SET.has(submission.status);
   const canExport = isAdmin && submission.status === 'human_approved_low_risk_ready';
+  const receipt = isAdmin && lastExport?.submissionId === submission.id && lastExport.version === submission.version &&
+    lastExport.bundleName === submission.exportBundleName ? lastExport : null;
+  const demo = currentUser.authProvider === 'demo_local' || receipt?.synthetic === true ||
+    submission.reviewHistory.some(e => e.action === 'exported_for_manual_pr' && e.metadata?.syntheticDemoOnly === true);
 
   const handleAction = async (action: 'approve_human' | 'request_changes' | 'reject') => {
     if (!reason.trim()) {
@@ -153,10 +159,22 @@ export function ReviewActionPanel({
       )}
 
       {/* Controlled low-risk candidate bundle export */}
-      {canExport && (
+      {isAdmin && onCheckExport && (
+        <div role="alert" className="space-y-2 text-sm">
+          <p>{submission.status === 'exporting_manual_pr' ? '正在生成候选包，请稍后重新读取进度。'
+            : '还不能确认是否已导出。请先读取原单，核对最新状态和仓外目录，避免重复操作。'}</p>
+          <button type="button" disabled={busy} onClick={onCheckExport}
+            className="min-h-11 px-3 rounded-sm border border-[var(--border-default)] font-semibold">
+            重新读取导出状态
+          </button>
+        </div>
+      )}
+      {canExport && !onCheckExport && (
         <div className="p-3 rounded-[2px] bg-[#F0FDF4] border border-[#86EFAC] space-y-2">
           <div className="text-xs text-[#14532D] font-semibold">
-            双人人工复核已通过且符合首版低风险导出范围：可导出纯数据候选包，由授权维护者复核后手工合入正式目录。
+            {demo ? '当前为演练环境。只可导出演练包，禁止合入正式目录。'
+              : '这份提交单已审核，符合低风险导出范围。导出只会在仓外生成候选包。'}
+            {currentUser.authProvider === 'local_token' && <p>本机只核对了不同账号。请另行确认编辑与审核由两人完成。</p>}
           </div>
           <button
             type="button"
@@ -165,23 +183,28 @@ export function ReviewActionPanel({
             onClick={() => void onExport()}
             className="min-h-[40px] px-4 rounded-[2px] bg-[#111418] hover:bg-[#272D35] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
-            导出纯数据候选包
+            {demo ? '导出演练包' : '导出纯数据候选包'}
           </button>
         </div>
       )}
 
       {submission.status === 'exported_for_manual_pr' && (
-        <div className="p-3 rounded-[2px] bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E3A8A] space-y-1">
-          <div className="font-bold">已导出候选包：{submission.exportBundleName}</div>
-          <p>
-            候选包仅包含经校验的车型资料、新增证据图片及脱敏人工复核摘要，不含任何内部记录编号或隐私信息。
-          </p>
-          {lastExport && (
-            <p className="text-[12px]">
-              本批防拆单累计进度：已触及 {lastExport.ledgerSnapshot.cumulativeTouchedCarCount} /{' '}
-              {lastExport.ledgerSnapshot.maxCumulativeExportedCars} 台车
-            </p>
+        <div className="p-3 rounded-[2px] bg-[#EFF6FF] border border-[#BFDBFE] text-sm text-[#1E3A8A] space-y-3">
+          <div className="font-bold">{demo ? '仅供演练，禁止合入正式目录' : '已导出候选包，发布进度需另行核对'}</div>
+          {isBundleName(submission.exportBundleName) && <p className="break-all">{submission.exportBundleName}</p>}
+          {isAdmin && !demo && (
+            <>
+              <p>请对照仓外包中的 <span className="break-all">MANUAL_PR_SUMMARY.json</span>，再核实审核身份与资料来源。</p>
+              <dl className="space-y-2">
+                <div><dt className="font-semibold">车型编号</dt><dd className="break-all">{submission.targetCarId}</dd></div>
+                <div><dt className="font-semibold">审核基线</dt><dd className="break-all">{submission.baseCommit}</dd></div>
+                <div><dt className="font-semibold">审核时的 cars.json SHA-256</dt>
+                  <dd className="break-all">{submission.frozenCandidateRawSha256 || '待核对'}</dd></div>
+              </dl>
+              <p>仅将核实过的资料单独提交审核。请勿复制整个目录或提交摘要文件。</p>
+            </>
           )}
+          {receipt && <p>本批累计涉及 {receipt.touched} / {receipt.limit} 台车。</p>}
         </div>
       )}
     </section>

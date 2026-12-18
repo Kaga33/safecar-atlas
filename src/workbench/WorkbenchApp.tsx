@@ -9,6 +9,7 @@ import {
   deleteEvidence,
   disposeAiCandidate,
   exportSubmission,
+  WorkbenchApiError,
   fetchAiCandidates,
   fetchAuditHistory,
   fetchBaseCatalog,
@@ -38,6 +39,7 @@ import { AuditHistoryTimeline } from './components/AuditHistoryTimeline';
 import { CarDraftEditor } from './components/CarDraftEditor';
 import { EvidencePanel } from './components/EvidencePanel';
 import { ReviewActionPanel } from './components/ReviewActionPanel';
+import { confirmExport, type ExportReceipt } from './exportReceipt';
 import { ReviewQueue } from './components/ReviewQueue';
 import { SessionBar } from './components/SessionBar';
 import { StructuredDiffView } from './components/StructuredDiffView';
@@ -59,7 +61,6 @@ import {
   type AiCandidateListResponse,
   type AuditChainVerification,
   type CarDraftModel,
-  type ExportResult,
   type ReviewEventRecord,
   type SubmissionDetail,
   type SubmissionSummary,
@@ -122,7 +123,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const [incompleteEditor, setIncompleteEditor] = useState<number | null>(null);
   const isDirty = draftChanged || incompleteEditor === editorInstanceKey;
   const [checkedDiffGroups, setCheckedDiffGroups] = useState<Record<string, boolean>>({});
-  const [lastExport, setLastExport] = useState<ExportResult | null>(null);
+  const [lastExport, setLastExport] = useState<ExportReceipt | null>(null);
+  const [pendingExportId, setPendingExportId] = useState<string | null>(null);
 
   // Global audit state
   const [globalAuditEvents, setGlobalAuditEvents] = useState<ReviewEventRecord[]>([]);
@@ -273,6 +275,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     setIsDirty(clean.isDirty);
     setCheckedDiffGroups(clean.checkedDiffGroups);
     setLastExport(clean.lastExport);
+    setPendingExportId(null);
     setGlobalAuditEvents(clean.globalAuditEvents);
     setAuditVerification(clean.auditVerification);
     aiCandidatesReqSeqRef.current += 1;
@@ -414,6 +417,13 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         ) {
           return;
         }
+        if (detail?.id !== id || !Number.isSafeInteger(detail.version) || !detail.carPayload ||
+            !Array.isArray(detail.reviewHistory) || !Array.isArray(detail.participantUserIds)) {
+          setBannerError({ message: '返回的提交单不完整或不匹配，请重新读取原单。' });
+          return;
+        }
+        setPendingExportId(prev => prev === id ? null : prev);
+        setBannerInfo(null);
         selectedSubmissionIdRef.current = detail.id;
         setSelectedSubmission(detail);
         setEditorMode('existing_sub');
@@ -891,9 +901,11 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   };
 
   const handleExport = async () => {
-    if (!session?.csrfToken || !selectedSubmission) return;
+    if (!session?.csrfToken || session.user?.role !== 'admin' || !selectedSubmission ||
+        selectedSubmission.status !== 'human_approved_low_risk_ready' || pendingExportId === selectedSubmission.id) return;
     const targetSubId = selectedSubmission.id;
     const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
+    const current = () => isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' });
     setBannerError(null);
     setBannerInfo(null);
     try {
@@ -903,19 +915,32 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         selectedSubmission.version,
         ctx.signal,
       );
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' })) return;
-      setLastExport(res);
-      selectedSubmissionIdRef.current = res.submission.id;
-      setSelectedSubmission(res.submission);
-      const q = await fetchQueueWithFilters(queuePage, ctx.signal);
-      if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
-      applyQueue(q);
-      setBannerInfo(`已导出候选包：${res.exportBundleName}`);
+      if (!current()) return;
+      const confirmed = confirmExport(selectedSubmission, res, session.user);
+      if (!confirmed) {
+        setPendingExportId(targetSubId);
+        return;
+      }
+      setLastExport(confirmed.receipt);
+      setSelectedSubmission(confirmed.submission);
+      setBannerInfo(confirmed.receipt.synthetic ? '已导出演练包，禁止用于正式发布。' : '候选包已导出，主站尚未更新。');
+      try {
+        const q = await fetchQueueWithFilters(queuePage, ctx.signal);
+        if (!current()) return;
+        if (!Array.isArray(q?.items) || !Number.isSafeInteger(q.total) ||
+            q.items.some(item => !item || (item.id === targetSubId &&
+              (item.version !== confirmed.submission.version || item.status !== confirmed.submission.status)))) {
+          throw new Error('Incomplete or outdated queue');
+        }
+        applyQueue(q);
+      } catch {
+        if (current()) setBannerError({ message: '已导出，但列表暂时无法刷新。请稍后刷新列表，无需重新导出。' });
+      }
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' })) return;
-      setBannerError(formatApiErrorZh(err, '导出候选包失败'));
-      await executeSelectSubmission(targetSubId);
+      if (!current()) return;
+      setPendingExportId(targetSubId);
+      setBannerError(err instanceof WorkbenchApiError ? formatApiErrorZh(err)
+        : { message: '暂时无法确认导出结果，请先读取原单。' });
     } finally {
       endTrackedRequest(ctx);
     }
@@ -1573,6 +1598,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                             allGroupsChecked={allGroupsChecked}
                             busy={busy}
                             lastExport={lastExport}
+                            onCheckExport={pendingExportId === selectedSubmission.id || selectedSubmission.status === 'exporting_manual_pr'
+                              ? () => handleSelectSubmission(selectedSubmission.id) : undefined}
                             onReview={handleReview}
                             onExport={handleExport}
                           />

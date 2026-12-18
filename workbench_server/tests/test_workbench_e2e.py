@@ -85,6 +85,25 @@ class ResponseDisconnectTests(unittest.TestCase):
         self.handler.send_response.assert_called_once_with(500)
         self.assertIn(b"INTERNAL_ERROR", self.handler.wfile.write.call_args.args[0])
 
+    def test_a_closed_idle_connection_stops_before_any_request_or_response(self) -> None:
+        self.handler.rfile = Mock()
+        self.handler.raw_requestline = b"GET /previous HTTP/1.1\r\n"
+        for error in (ConnectionResetError, ConnectionAbortedError):
+            with self.subTest(error=error):
+                self.handler.close_connection = False
+                self.handler.rfile.readline.side_effect = error()
+                self.handler.handle_one_request()
+                self.assertTrue(self.handler.close_connection)
+                self.handler.send_response.assert_not_called()
+                self.service.get_health.assert_not_called()
+
+    def test_resets_during_request_processing_are_not_treated_as_idle(self) -> None:
+        self.handler.rfile = Mock()
+        self.handler.rfile.readline.return_value = b"GET /api/workbench/health HTTP/1.1\r\n"
+        self.handler.parse_request = Mock(side_effect=ConnectionResetError())
+        with self.assertRaises(ConnectionResetError):
+            self.handler.handle_one_request()
+
 
 class HttpTestClient:
     """Minimal stdlib HTTP client holding a per-user session cookie jar and CSRF token."""

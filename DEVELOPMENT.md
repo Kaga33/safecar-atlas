@@ -664,6 +664,12 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py
 - 在浏览器打开终端输出的 URL（默认 `http://127.0.0.1:5173/workbench`，若指定 `--vite-port 80` 则自动省略 `:80` 为 `http://127.0.0.1/workbench`），在「本机一次性令牌登录」卡片中选择 `local_contributor`（贡献者，起草/上传证据/采纳 AI 候选/提交审核）或 `local_maintainer`（维护者/审核员，复核他人提交/导出仓外候选包/控制写开关），粘贴终端打印的一次性令牌即可登录。本机账号分离在审计日志与导出 `MANUAL_PR_SUMMARY.json` 中明确记为 `local_token_account_separation` 且 `realIdentityTwoPersonVerified=false`（绝不伪装为真人双人认证）。
 - **严格单次消费**：令牌仅通过常量时间比对校验（60 秒内超过 5 次失败触发 `429 TOO_MANY_ATTEMPTS`），**首次成功登录后立即在服务端作废**（再次复用返回 `401 TOKEN_ALREADY_USED`），前端同步清空输入框且绝不写入 `localStorage`/`sessionStorage`。如需切换另一枚本机账号或重新登录，按 `Ctrl+C` 安全停止并重启启动脚本即可获取新的一次性令牌。
 
+#### 本机候选包的导出结果
+
+本机前端以[导出回执核对](src/workbench/exportReceipt.ts)比对审核时的提交、目标车、下一修订、目录原始和规范化摘要、审核时间、检查结果、身份模式、累计数量及导出事件。只有当前会话、角色、原单仍匹配时才更新。目录名使用服务端生成的候选包名称。页面不显示私有绝对路径，不从导出回复覆盖已核对的车型内容。回执的一致性不能证明附件内容正确、真人身份或主站已经发布。
+
+回执不完整或网络结果不明时保留原单，暂停重复导出。用「重新读取导出状态」读取原单，不自动重发写请求。已确认导出后，列表缺失、过旧或刷新失败均不得撤回导出结果。复核候选包时对照 `MANUAL_PR_SUMMARY.json` 中的 `targetCarIds`、`baseCommit`、`candidateRawCatalogSha256` 和实际候选文件的原始字节。演练包禁止用于正式资料，本机令牌账号分离不能代替真实双人确认。
+
 #### 工作台全面大白话中文化与展示红线（PR #21）
 
 - **集中映射层与契约隔离**：工作台前端展示文案统一收敛于 `src/workbench/zhLabels.ts`（涵盖字段中文名、审核状态、阻断/校验错误码、AI 候选状态与分流标签、审计事件与结构差异描述），底层 HTTP API 字段名、枚举值与 JSON 载荷 **100% 保持不变**，严禁因中文化修改接口契约。

@@ -1,7 +1,7 @@
+import type { ExportReceipt } from './exportReceipt';
 import type {
   AuditChainVerification,
   CarDraftModel,
-  ExportResult,
   ReviewEventRecord,
   SubmissionDetail,
   SubmissionSummary,
@@ -20,7 +20,7 @@ export interface WorkbenchViewSlice {
   draftNote: string;
   isDirty: boolean;
   checkedDiffGroups: Record<string, boolean>;
-  lastExport: ExportResult | null;
+  lastExport: ExportReceipt | null;
   globalAuditEvents: ReviewEventRecord[];
   auditVerification: AuditChainVerification | null;
 }
