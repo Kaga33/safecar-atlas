@@ -35,6 +35,38 @@ function buttons(tree: ReactNode): { children: ReactNode; onClick: () => void }[
   });
 }
 
+describe('车型图片的适用范围', () => {
+  it('原档案封面只作参考，无封面时标注通用轮廓，保留原资料来源标识', () => {
+    const car = find('honda-civic-2023');
+    const normal = card(car);
+    const outline = card({ ...car, imageUrl: null });
+    expect(normal).toContain('车型参考图');
+    expect(normal).toContain(car.imageUrl!);
+    expect(normal).not.toContain('通用轮廓示意');
+    expect(outline).toContain('通用轮廓示意');
+    expect(outline).not.toContain('车型参考图');
+    expect(card(find('haval-big-dog-2026'))).toContain('alt="哈弗 大狗"');
+    for (const html of [normal, outline]) {
+      expect(html).not.toMatch(/OFFICIAL|CHASSIS/);
+      expect(html).toContain(car.code);
+    }
+  });
+
+  it('只有对应的资料图带跨车提示，保留原图注和其他图', () => {
+    const car = find('haval-big-dog-2026');
+    const before = structuredClone(car);
+    const chosen = car.evidenceImages![0];
+    const gallery = render(<CarDetailDrawer {...props} car={car} onClose={noop} sharedPhotos={new Set([chosen.url])} />);
+    expect(text(gallery)).toContain('车型资料图');
+    expect(text(gallery)).toContain('共用图片也出现在其他车型档案中');
+    expect(text(gallery).match(/跨车共用/g)).toHaveLength(1);
+    expect(gallery.split('data-testid="evidence-thumb-1"')[0]).toContain('跨车共用');
+    for (const image of car.evidenceImages!) expect(text(gallery)).toContain(image.caption);
+    expect(text(drawer(car))).not.toMatch(/共用图片|跨车共用/);
+    expect(car).toEqual(before);
+  });
+});
+
 describe('车型核验、送测版本与筛选', () => {
   const g90 = find('maxus-g90-2024');
   const et = find('exeed-sterra-et-2024');

@@ -47,7 +47,7 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 | `src/components/CompareModal.tsx` | 多车横向 PK 弹窗（含群内共识、前/后排安全带对比、移动端 3 车双向横滑） |
 | `src/workbench/` | 懒加载本地编辑与人工审核工作台前端（含 `WorkbenchApp.tsx`、大白话集中映射层 `zhLabels.ts`、`formHints.ts`、`workbenchSwitch.ts`、`components/{AiCandidatePanel,StructuredDiffView,AuditHistoryTimeline,CarDraftEditor,EvidencePanel,ReviewActionPanel,ReviewQueue,SessionBar}.tsx` 及 `src/workbench/__tests__/`） |
 | `workbench_server/` | 100% 离线单机审核工作台后端（`http_server.py`、`service.py`、`rules_engine.py`、`ai_candidates.py`、`auth.py`、`config.py`、`db.py`、`evidence.py`、`exporter.py`、`audit.py` 及 `workbench_server/tests/`；零上游写凭据、零外网请求） |
-| `public/images/cars/` | 本地实车左前 45° 白底官图存放目录（WebP / PNG） |
+| `public/images/cars/` | 主站车型参考图，按公开目录引用打包 WebP。图片来源与许可另行核对 |
 | `public/images/evidence/<car-id>/` | 审核通过的群友实拍/白车身证据图（去水印、去 EXIF、转 WebP，详情抽屉缩略图+Lightbox 展示） |
 | `scripts/catalog_guard.py` | 阶段 0/03/05 可信版本快照、结构差异比对、高风险阻断与离线 Ed25519 审批验签引擎（纯标准库） |
 | `scripts/backup_catalog.py` | 可信提交公开白名单（`allowed()`）、仓外备份归档与隔离恢复演练脚本（纯标准库） |
@@ -283,27 +283,32 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 
 ---
 
-## 4. 实车白底官图规范
+## 4. 车型参考图与证据图
 
-1. **存放与命名**：将图片放入 `public/images/cars/`，建议按 `<car-id>.webp`（或 `.png`）命名，在 `cars.json` 中填写 `"/images/cars/<filename>"`（如 `"/images/cars/li-auto-l6-2024.webp"`）。也可使用仓库内置的 `scripts/fetch_car_images.py` 辅助整理为白底 WebP（标准画幅 `600×400`）。
-2. **画面与纯白底硬性要求**：统一采用**左前 45° 官图视角**、**纯平白底（`#FFFFFF`，四角像素必须为纯白）**、车身四周留白充足且无水印与地面深灰渐变阴影。**严禁将带室外/展厅实景背景的原图直接写入 `public/images/cars/`**；当子车系仅能抓到车款实拍图或群友提供实拍图时，必须先做主体抠图（例如使用 `uv run --python 3.12 --with rembg --with onnxruntime --with pillow --with numpy` 分离主体并去除邻车/背景杂物）、裁除水印并铺纯白 `#FFFFFF` 底，居中规整为 `600×400` WebP 后再入库，同时核查无重复错配官图。对于**指定历史年款或代际建档**（如 `2019款卡罗拉`、`轩逸（第 14 代）` 等多代同堂或已换代车型），严禁直接沿用有驾搜索页默认车系卡（通常对应最新换代/改款造型），必须下钻 `/pic/s-<series_id>` → `/m-<mid>` 检索对应年款/代际车款图并人工目视确认造型一致后再抠图入库。
-3. **前端融合与降级机制**：`CarSilhouette.tsx` 在 `.engineering-grid-bg`（`#EDF0F4` 工程方格底色）上对 `<img>` 应用 `mix-blend-multiply`（正片叠底），使纯白背景自动透明融入方格图纸；当 `imageUrl` 为 `null` 或加载失败（`onError`）时，自动无缝降级为对应车身的工程蓝图 SVG 线稿。
-4. **自动化抓取脚本（`scripts/fetch_car_images.py`）**：
+1. **存放与命名**。封面使用 `public/images/cars/<car-id>.webp`，证据图按车型保存在 `public/images/evidence/<car-id>/`。主站构建只接受规定路径的 WebP。资料中的路径以 `/images/` 开头，缓存版本参数保留。原始附件和许可材料留在仓外。
+2. **来源与适用范围**。在仓外按文件记录原始页面或原件出处、访问日期、图片摘要、对应年款和配置、可用范围及其依据。分别核对展示、处理、署名和车标使用条件。视频编号、提交记录、资料来源徽章和白底外观均不足以单独确认图片许可。保留历史图片和原始出处。需要授权的素材先核对使用条件，勿以去水印代替授权。版本、车系或车型不同须分别确认，历史款不能用搜索默认返回的最新款代替。
+3. **展示与降级**。白底左前 45° 参考图保留纯白四角和车身留白，建议画幅 `600×400`。已有参考图通过 `mix-blend-multiply` 与方格底色融合。无图或加载失败显示「通用轮廓示意」。原创白银灰工程示意稿待另行核准，不能冒充实车图。不要求成员找图或实拍。
+4. **图片候选脚本**（`scripts/fetch_car_images.py`）。只整理仓外候选，按第 7.2 节核对。涉及正式图片的变更须与代码和文档隔离，遵守目录保护规则。
    - **运行环境**：Python 3.10+，依赖 `httpx` 与 `pillow`（脚本头部已声明 PEP 723 依赖）。
    - **抓取策略（三源分级 + 子车系校验）**：
      - **有驾主源**：预热会话 Cookie 后搜索 SSR 页面 `window.__INITIAL_STATE__.search.aladdin`，自动展开 `BRAND_SEARCH_ALIASES` 品牌全称别名（如 `昊铂` → `广汽昊铂`、`大通` → `上汽大通MAXUS`）；并通过 `_aladdin_title_matches` 校验命中卡标题是否真正包含目标子车系，若父车系覆盖子车系（如 `朗逸新锐` 命中 `大众朗逸`）则拒绝误用父系官图，自动下钻 `/pic/s-<series_id>` 与 `/m-<mid>` 检索在售最新车款无水印原图。
      - **汽车之家透明图备用**：通过 `AjaxIndexCarFind` 精确匹配完整车系/子车系（不回退父车系，跳过 `96x96` 品牌标）并自动将 4:3 透明图居中裁切规整为 `600×400` 白底 WebP。
      - **Bing CN 兜底**：过滤图库水印/无关域名并校验结果 `t` 标题关键词相关性。
    - **防风控与容错**：复用 `httpx.Client` 会话，默认单车间隔 `2.0–4.5s` 随机延时（支持 `--delay-min` / `--delay-max` 调参）；仅在内存转换图片，指定隔离目录才写候选，已移除正式目录检查点；遇 `403`/`429`/`5xx`/网络超时按指数退避最多重试 2 次，单车失败仅跳过并打印原因，不中断整体流程。
-   - **图片处理与非白底提醒**：过滤动图、竖图、过小图（`< 400×220`）及异常宽高比（非 `1.1–2.6`），通过 `alpha_composite` 铺纯白底 `(255, 255, 255)`、最大宽度 `800px` 等比缩放存为 `quality=85` 的 `.webp`；若保存后四角存在非纯白像素（`min(rgb) < 245`，常见于车款实拍兜底），输出提示提醒先抠图铺纯白底再提交。
-   - **常用命令**：
-     - `python scripts/fetch_car_images.py`：默认增量抓取（跳过 `imageUrl` 非空且本地 `.webp` 已存在的车型）
-     - `python scripts/fetch_car_images.py --id vw-lavida-xr-2023`：仅定向重抓指定 `car.id`（不会覆盖原图）
-     - `python scripts/fetch_car_images.py --id maxus-g90-2024 --source autohome`：指定单一数据源定向重抓
-     - `python scripts/fetch_car_images.py --limit 3`：仅抓取前 3 台待更新车型（用于冒烟测试）
-     - `python scripts/fetch_car_images.py --delay-min 0.8 --delay-max 1.5`：批量补图时自定义随机延时区间
-     - `python scripts/fetch_car_images.py --force`：强制重新抓取全部车型官图，仍只预览或导出候选
-5. **静态图片缓存与原地替换约定**：`public/images/` 下的静态图片不带文件名哈希，[edgeone.json](./edgeone.json)、[public/_headers](./public/_headers) 与 [vercel.json](./vercel.json) 已统一为 `/images/*` 配置 `Cache-Control: public, max-age=0, must-revalidate`（基于 `ETag` 走 304 协商缓存，避免 EdgeOne 默认下发 1 年 `max-age=31536000` 强缓存导致旧图长期不更新）。**若对已上线发布的 `public/images/cars/` 或 `public/images/evidence/` 图片执行同名原地覆盖替换**，必须在 `src/data/cars.json` 对应图片路径末尾追加或递增查询版本号（如 `"?v=2"`，或直接改用新文件名），立即穿透已访问端与边缘节点的历史缓存。
+   - **图片处理与非白底提醒**。过滤动图、竖图、过小图（低于 `400×220`）及异常宽高比（超出 `1.1–2.6`），通过 `alpha_composite` 铺白底，最大宽度 `800px` 等比缩放，以 `quality=85` 保存 WebP。四角像素检查（`min(rgb) < 245`）仅供筛查，仍需人工核对车型、画面与可用范围。
+   - **Windows 下查看参数**。在项目根目录运行下方只读帮助。指定 `--id` 可定位单车，`--source` 指定来源，`--limit` 限制数量。默认跳过已有图，`--force` 重新生成候选。使用 `--candidate-dir` 时指定独立仓外目录，不将候选目录复制进正式目录。
+
+     ```powershell
+     py -3 -I -B -X utf8 -c "import runpy,sys;sys.path.insert(0,'scripts');runpy.run_path('scripts/fetch_car_images.py',run_name='__main__')" --help
+     ```
+
+5. **静态图片缓存**。`public/images/` 下的静态图片不带文件名哈希。[edgeone.json](./edgeone.json)、[public/_headers](./public/_headers) 和 [vercel.json](./vercel.json) 为 `/images/*` 配置 `Cache-Control: public, max-age=0, must-revalidate`。同名替换涉及 `IMAGE_REPLACED` 保护，不能直接覆盖。将来如有获准的图片更新流程，还须核对文件名和查询版本（例如 `?v=2`），并检查浏览器和边缘缓存实际返回的文件摘要。
+
+### 跨车共用图片
+
+`src/config/publicCatalog.ts` 只在公开车型范围内，对可展示的证据图按文件内容计算 SHA-256。不同车型编号对应相同文件内容时，在公开虚拟模块中单独导出涉及的图片地址。原始目录、图片、版本参数、图注和核验状态不变。文件路径复用原有白名单和符号链接检查，打包采用比对时读取的同一份证据图字节。浏览器无需为判断共用关系额外下载证据图。
+
+「跨车共用」只反映图片内容相同。同一车型内多次引用、标题相同或源自同一视频均不单独触发此提示。拼图逐块核对车型，带星号的说明回查完整脚注。只做字节比对，裁切、重编码或外观近似的图片仍需另核。未出现提示也不能证明图片独立或适用于全系。
 
 ---
 

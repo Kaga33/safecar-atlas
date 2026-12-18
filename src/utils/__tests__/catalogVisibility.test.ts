@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import active from 'virtual:active-catalog';
+import active, { sharedPhotos } from 'virtual:active-catalog';
 import { testedConfigurations } from '../testedConfigurations';
 import raw from '../../data/cars.json';
-import type { CarCatalogData } from '../../types/car';
-import { earlyStylesheet, firstCover, publicImages } from '../../config/publicCatalog';
+import type { CarCatalogData, CarModel } from '../../types/car';
+import { earlyStylesheet, firstCover, publicImages, sharedEvidenceUrls } from '../../config/publicCatalog';
 import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from '../carFilters';
 import { isActiveCar } from '../catalogVisibility';
 
@@ -76,6 +76,42 @@ describe('在售车型与原始档案', () => {
       '/images/cars/a.webp?v=3</script>']) {
       expect(firstCover([{ ...first, imageUrl }])).toBeUndefined();
     }
+  });
+
+  it('只标出不同车型共用的证据内容，保留查询版本、同车重复和同源异图的区别', () => {
+    const photo = (id: string, image: string) => ({
+      ...full.cars[0], id, imageUrl: '/images/cars/common.webp',
+      evidenceImages: [{ url: '/images/evidence/' + id + '/' + image, caption: '同一标题', source: '同一来源' }],
+    });
+    const a = photo('a', 'one.webp?v=3');
+    a.evidenceImages.push(photo('a', 'two.webp').evidenceImages[0]);
+    const b = photo('b', 'other.webp');
+    const c = photo('c', 'copy.webp');
+    const digest = (file: string) => {
+      expect(file).toMatch(/^images\/evidence\/[abc]\/\w+\.webp$/);
+      return file.endsWith('other.webp') ? 'different' : 'same';
+    };
+    expect(sharedEvidenceUrls([a, b], digest)).toEqual([]);
+    expect(sharedEvidenceUrls([a, b, c], digest)).toEqual([
+      '/images/evidence/a/one.webp?v=3', '/images/evidence/a/two.webp', '/images/evidence/c/copy.webp',
+    ]);
+    expect(sharedEvidenceUrls([a, b], () => 'updated')).toHaveLength(3);
+  });
+
+  it('同一路径的多车引用只记一次，字段证据不允许展示的路径不参与标记', () => {
+    const url = '/images/evidence/a/one.webp';
+    const a: CarModel = { ...full.cars[0], id: 'a', evidenceImages: [{ url, caption: 'A' }] };
+    const b = { ...a, id: 'b' };
+    expect(sharedEvidenceUrls([a, b], () => 'same')).toEqual([url]);
+    expect(sharedEvidenceUrls([a, { ...b, safetyProfile: undefined }], () => 'same')).toEqual([]);
+  });
+
+  it('公开索引从在售档案计算，覆盖同图跨车异名，保留普通图', () => {
+    const shown = new Set(active.cars.flatMap(c => c.evidenceImages?.map(i => i.url) ?? []));
+    expect([...sharedPhotos].every(url => shown.has(url))).toBe(true);
+    expect(sharedPhotos.has('/images/evidence/honda-civic-2023/02-seatbelt-pretensioner.webp')).toBe(true);
+    expect(sharedPhotos.has('/images/evidence/honda-integra-2022/02-seatbelt-pretensioner-ref.webp')).toBe(true);
+    expect(sharedPhotos.has('/images/evidence/haval-big-dog-2026/02-airbag-spec.webp')).toBe(false);
   });
 
   it('在售图片按文件去重，保留版本参数和在用的共享图片', () => {

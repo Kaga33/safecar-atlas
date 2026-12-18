@@ -7,7 +7,7 @@ import { activeFields, airbagFields, airbagText, otdText, percentage, priceLabel
 import { agencyName, euroProtocol } from '../utils/crashReportDisplay';
 import { HardwareFields, BatteryDetails } from './HardwareDetails';
 import { OverseasNotice, OfficialLink, NcapBreakdown, Stars } from './OverseasNotice';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SUBMISSION_FORM_URL } from '../config/links';
 import {
   BODY_LABELS,
@@ -48,6 +48,7 @@ import {
 
 interface CarDetailDrawerProps {
   car: CarModel | null;
+  sharedPhotos?: ReadonlySet<string>;
   initialReport?: CrashTestRecord;
   isCompared: boolean;
   compareFull: boolean;
@@ -141,6 +142,7 @@ export function renderActiveTestOverview(test: CrashTestRecord) {
 
 export function CarDetailDrawer({
   car,
+  sharedPhotos,
   initialReport,
   isCompared,
   compareFull,
@@ -158,9 +160,22 @@ export function CarDetailDrawer({
   }, [car, initialReport]);
   const dialog = useDialogFocus(Boolean(car));
   const [quotesExpanded, setQuotesExpanded] = useState(false);
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [lightboxIndex, selectImage] = useState<number | null>(null);
+  const [originalSize, setOriginalSize] = useState(false);
+  const photoViewport = useRef<HTMLDivElement>(null);
+  const setLightboxIndex = useCallback<typeof selectImage>((index) => {
+    setOriginalSize(false);
+    selectImage(index);
+  }, []);
 
   const preview = useDialogFocus(lightboxIndex !== null);
+
+  useLayoutEffect(() => {
+    const viewport = photoViewport.current;
+    if (!originalSize || !viewport) return;
+    viewport.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    viewport.focus({ preventScroll: true });
+  }, [originalSize]);
 
   useEffect(() => {
     setCopied(false);
@@ -168,10 +183,11 @@ export function CarDetailDrawer({
     selectReport(initialReport);
     setQuotesExpanded(false);
     setLightboxIndex(null);
-  }, [car?.id, initialReport]);
+  }, [car?.id, initialReport, setLightboxIndex]);
 
   const evidenceImages = car && Object.hasOwn(car, 'safetyProfile')
     ? car.evidenceImages?.filter(i => evidencePhoto(car, i.url)) ?? [] : car?.evidenceImages ?? [];
+  const isShared = (url: string) => sharedPhotos?.has(url) ?? false;
 
   useEffect(() => {
     if (!car) return;
@@ -203,7 +219,7 @@ export function CarDetailDrawer({
       document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [car, onClose, lightboxIndex, evidenceImages.length]);
+  }, [car, onClose, lightboxIndex, evidenceImages.length, setLightboxIndex]);
 
   if (!car) return null;
 
@@ -689,15 +705,20 @@ export function CarDetailDrawer({
             </div>
           </section>
 
-          {/* 4.5 实拍与白车身证据图（点击放大） */}
+          {/* 保留原图注和出处，同图跨车展示时另行提示。 */}
           {evidenceImages.length > 0 && (
             <section data-testid="evidence-gallery" className="space-y-2.5">
               <div className="flex items-baseline justify-between gap-2 pb-1 border-b border-[var(--border-subtle)]">
                 <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                  实拍与白车身证据图（{evidenceImages.length} 张）
+                  车型资料图（{evidenceImages.length} 张）
                 </h3>
                 <span className="text-xs text-[var(--text-muted)]">点击看大图</span>
               </div>
+              {evidenceImages.some(img => isShared(img.url)) && (
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  共用图片也出现在其他车型档案中。请核对图中车型、配置和星号说明。
+                </p>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {evidenceImages.map((img, idx) => (
                   <button
@@ -716,11 +737,14 @@ export function CarDetailDrawer({
                       />
                     </div>
                     <div className="p-2 space-y-1 flex-1 flex flex-col justify-between">
-                      {img.category && (
-                        <span className="self-start px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-medium leading-none">
+                      <div className="flex flex-wrap gap-1 text-xs font-medium">
+                        {img.category && <span className="rounded-[2px] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--text-secondary)]">
                           {EVIDENCE_CATEGORY_LABELS[img.category]}
-                        </span>
-                      )}
+                        </span>}
+                        {isShared(img.url) && <span className="rounded-[2px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[var(--accent)]">
+                          跨车共用
+                        </span>}
+                      </div>
                       <p className="text-xs text-[var(--text-primary)] leading-snug line-clamp-2">
                         {img.caption}
                       </p>
@@ -903,12 +927,12 @@ export function CarDetailDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="证据图大图预览"
-          className="fixed inset-0 z-[60] bg-[#111418]/88 flex flex-col justify-between p-3 sm:p-6"
+          className="fixed inset-0 z-[60] bg-[#111418]/96 flex flex-col justify-between p-3 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setLightboxIndex(null);
           }}
         >
-          <div className="flex items-center justify-between gap-3 text-white">
+          <div className="flex items-center justify-between gap-2 text-white">
             <div className="flex items-center gap-2 text-xs font-mono-num">
               <span className="px-2 py-0.5 rounded-[2px] bg-white/15">
                 {lightboxIndex + 1} / {evidenceImages.length}
@@ -919,6 +943,10 @@ export function CarDetailDrawer({
                 </span>
               )}
             </div>
+            <button type="button" onClick={() => setOriginalSize(size => !size)}
+              className="ml-auto h-11 shrink-0 cursor-pointer rounded-[2px] bg-white/15 px-3 text-sm hover:bg-white/25">
+              {originalSize ? '适应屏幕' : '原尺寸'}
+            </button>
             <button
               type="button"
               data-testid="close-lightbox"
@@ -931,7 +959,8 @@ export function CarDetailDrawer({
           </div>
 
           <div
-            className="flex-1 min-h-0 flex items-center justify-center gap-2 sm:gap-4 py-3"
+            className={'relative flex-1 min-h-0 flex items-center justify-center gap-2 sm:gap-4 py-3' +
+              (evidenceImages.length > 1 ? ' max-sm:portrait:pb-16' : '')}
             onClick={(e) => {
               if (e.target === e.currentTarget) setLightboxIndex(null);
             }}
@@ -946,17 +975,29 @@ export function CarDetailDrawer({
                     (lightboxIndex - 1 + evidenceImages.length) % evidenceImages.length,
                   )
                 }
-                className="min-w-[44px] min-h-[44px] px-2.5 rounded-[2px] bg-white/15 hover:bg-white/25 text-white text-sm font-bold cursor-pointer shrink-0"
+                className="max-sm:portrait:absolute max-sm:portrait:bottom-2 max-sm:portrait:right-[55%] min-w-[44px] min-h-[44px] px-2.5 rounded-[2px] bg-white/15 hover:bg-white/25 text-white text-sm font-bold cursor-pointer shrink-0"
               >
                 ←
               </button>
             )}
 
-            <img
-              src={evidenceImages[lightboxIndex].url}
-              alt={evidenceImages[lightboxIndex].caption}
-              className="max-h-[75dvh] max-w-[calc(100vw-140px)] sm:max-w-[82vw] object-contain bg-white rounded-[2px] shadow-2xl"
-            />
+            <div ref={photoViewport} tabIndex={originalSize ? 0 : undefined}
+              role={originalSize ? 'region' : undefined}
+              aria-label={originalSize ? '原尺寸图片，可滚动查看' : undefined}
+              onKeyDown={event => {
+                if (originalSize && ['ArrowLeft', 'ArrowRight'].includes(event.key)) event.stopPropagation();
+              }}
+              onClick={event => {
+                if (!originalSize && event.target === event.currentTarget) setLightboxIndex(null);
+              }}
+              className={'flex h-full min-w-0 flex-1 overscroll-contain ' + (originalSize ? 'overflow-auto' : '')}>
+              <img
+                src={evidenceImages[lightboxIndex].url}
+                alt={evidenceImages[lightboxIndex].caption}
+                className={'m-auto shrink-0 rounded-[2px] bg-white object-contain shadow-2xl ' +
+                  (originalSize ? 'max-w-none' : 'max-h-full max-w-full')}
+              />
+            </div>
 
             {evidenceImages.length > 1 && (
               <button
@@ -964,20 +1005,25 @@ export function CarDetailDrawer({
                 data-testid="lightbox-next"
                 aria-label="下一张"
                 onClick={() => setLightboxIndex((lightboxIndex + 1) % evidenceImages.length)}
-                className="min-w-[44px] min-h-[44px] px-2.5 rounded-[2px] bg-white/15 hover:bg-white/25 text-white text-sm font-bold cursor-pointer shrink-0"
+                className="max-sm:portrait:absolute max-sm:portrait:bottom-2 max-sm:portrait:left-[55%] min-w-[44px] min-h-[44px] px-2.5 rounded-[2px] bg-white/15 hover:bg-white/25 text-white text-sm font-bold cursor-pointer shrink-0"
               >
                 →
               </button>
             )}
           </div>
 
-          <div className="max-w-3xl w-full mx-auto bg-[#1B2028] border border-white/15 rounded-[2px] px-4 py-2.5 text-xs text-white/90 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-            <p className="leading-relaxed">{evidenceImages[lightboxIndex].caption}</p>
-            {evidenceImages[lightboxIndex].source && (
-              <span className="text-white/60 shrink-0">
-                来源：{evidenceImages[lightboxIndex].source}
-              </span>
-            )}
+          <div aria-live="polite" aria-atomic="true" className="max-w-3xl w-full mx-auto">
+            <div key={lightboxIndex} className="bg-[#1B2028] border border-white/15 rounded-[2px] px-4 py-2.5 text-xs leading-relaxed text-white/90 max-h-[34dvh] overflow-y-auto [overflow-wrap:anywhere]">
+              {isShared(evidenceImages[lightboxIndex].url) && (
+                <strong className="block text-white">跨车共用 · 请核对图中车型、配置和星号说明</strong>
+              )}
+              <p>{evidenceImages[lightboxIndex].caption}</p>
+              {evidenceImages[lightboxIndex].source && (
+                <span className="text-white/75">
+                  来源：{evidenceImages[lightboxIndex].source}
+                </span>
+              )}
+            </div>
           </div>
         </div>
       )}
