@@ -69,6 +69,12 @@ async function readBody(req: Request) {
   return body;
 }
 
+function memberName(value: unknown) {
+  const name = text(value, 24, true).trim();
+  check(!/[\n\u2028\u2029]/.test(name) && /[^\s\p{Cf}]/u.test(name), '请填写单行可见的署名');
+  return name;
+}
+
 async function members(env: Env, user: Session, req: Request) {
   check(user.role === 'admin', '仅站长可管理成员', 403);
   const db = env.DB;
@@ -76,7 +82,7 @@ async function members(env: Env, user: Session, req: Request) {
     const body = await readBody(req);
     if (body.action === 'add') {
       only(body, ['action', 'name', 'subject']);
-      const name = text(body.name, 24, true).trim();
+      const name = memberName(body.name);
       const subject = await identity(env, text(body.subject, 128, true).trim());
       const added = await db
         .prepare(
@@ -86,6 +92,21 @@ async function members(env: Env, user: Session, req: Request) {
         .bind(crypto.randomUUID(), subject, name, user.hash)
         .run();
       check(added.meta.changes === 1, '请核对成员名、用户编号是否重复，或是否已满 5 人', 409);
+    } else if (body.action === 'rename') {
+      only(body, ['action', 'id', 'generation', 'previousName', 'name']);
+      check(isId(body.id) && Number.isSafeInteger(body.generation), '成员信息不正确');
+      const previous = text(body.previousName, 24, true);
+      const name = memberName(body.name);
+      check(name !== previous, '请填写新的署名');
+      // Compare both fields atomically. A rename must not invalidate the editor's session.
+      const renamed = await db
+        .prepare(
+          `UPDATE OR IGNORE members SET name=?
+        WHERE id=? AND role='contributor' AND generation=? AND name=? AND ${activeSession}`,
+        )
+        .bind(name, body.id, body.generation, previous, user.hash)
+        .run();
+      check(renamed.meta.changes === 1, '署名已占用或成员资料已变化，请换个署名或刷新后核对', 409);
     } else {
       only(body, ['action', 'id', 'generation']);
       const enable = body.action === 'enable';

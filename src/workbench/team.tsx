@@ -14,10 +14,13 @@ const panel = 'rounded-sm border border-slate-300 bg-white p-4 sm:p-6';
 
 function Members({ api }: { api: RequestTeam }) {
   const [members, setMembers] = useState<Member[]>([]);
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const [saved, setSaved] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   async function load(body?: unknown) {
     setError('');
+    setSaved('');
     setBusy(true);
     try {
       setMembers(await api<Member[]>('members', body));
@@ -37,26 +40,121 @@ function Members({ api }: { api: RequestTeam }) {
     <section className={panel + ' space-y-4'}>
       <h2 className="text-lg font-bold">团队成员 · {n}/5</h2>
       <p className="text-sm text-slate-600">停用立即撤销工作台访问，保留原稿和署名。恢复后需要重新登录。</p>
-      {members.map((m) => (
-        <div key={m.id} className="flex items-center justify-between gap-2 border-t border-slate-200 pt-3">
-          <div className="min-w-0 break-all">
-            <strong>{m.name}</strong> · {m.role === 'admin' ? '管理员' : m.active ? '编辑' : '已停用'}
+      {members.map((m) =>
+        editing?.id === m.id ? (
+          <form
+            key={m.id}
+            className="grid gap-3 border-t border-slate-200 pt-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const name = editing.name.trim();
+              if (busy || !name || name === m.name) return;
+              if (
+                await load({
+                  action: 'rename',
+                  id: m.id,
+                  generation: m.generation,
+                  previousName: m.name,
+                  name,
+                })
+              ) {
+                setEditing(null);
+                setSaved(m.id);
+              }
+            }}
+          >
+            <label className="break-all font-semibold">
+              修改「{m.name}」的署名
+              <input
+                className={input + ' mt-2 min-h-11 font-normal'}
+                aria-describedby="name-hint"
+                autoFocus
+                autoComplete="off"
+                maxLength={24}
+                required
+                disabled={busy}
+                value={editing.name}
+                onChange={(e) => {
+                  setError('');
+                  setEditing({ id: m.id, name: e.target.value });
+                }}
+              />
+            </label>
+            <p id="name-hint" className="text-sm text-slate-600">
+              最多 24
+              字，团队内不能重名。保存后，成员刷新草稿、审核历史和采纳记录即可看到新署名。账号和权限不变。
+            </p>
+            {error && (
+              <p role="alert" className="text-red-700">
+                {error}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                className={primary}
+                disabled={busy || !editing.name.trim() || editing.name.trim() === m.name}
+              >
+                保存署名
+              </button>
+              <button
+                type="button"
+                className={button}
+                disabled={busy}
+                onClick={() => {
+                  setEditing(null);
+                  setError('');
+                }}
+              >
+                取消
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div
+            key={m.id}
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3"
+          >
+            <div className="min-w-0 break-all">
+              <strong>{m.name}</strong> · {m.role === 'admin' ? '管理员' : m.active ? '编辑' : '已停用'}
+              {saved === m.id && (
+                <span role="status" className="ml-2 text-sm text-green-900">
+                  署名已更新
+                </span>
+              )}
+            </div>
+            {m.role !== 'admin' && (
+              <fieldset className="flex gap-2" disabled={busy || !!editing}>
+                <button
+                  className={button}
+                  aria-label={'修改署名 · ' + m.name}
+                  onClick={() => {
+                    setError('');
+                    setSaved('');
+                    setEditing({ id: m.id, name: m.name });
+                  }}
+                >
+                  修改署名
+                </button>
+                <button
+                  className={button}
+                  disabled={!m.active && n >= 5}
+                  onClick={() => {
+                    if (!m.active || confirm('停用 ' + m.name + '？该成员将立即失去访问权限。'))
+                      void load({
+                        action: m.active ? 'disable' : 'enable',
+                        id: m.id,
+                        generation: m.generation,
+                      });
+                  }}
+                >
+                  {m.active ? '停用' : '恢复'}
+                </button>
+              </fieldset>
+            )}
           </div>
-          {m.role !== 'admin' && (
-            <button
-              className={button}
-              disabled={busy || (!m.active && n >= 5)}
-              onClick={() => {
-                if (!m.active || confirm('停用 ' + m.name + '？该成员将立即失去访问权限。'))
-                  void load({ action: m.active ? 'disable' : 'enable', id: m.id, generation: m.generation });
-              }}
-            >
-              {m.active ? '停用' : '恢复'}
-            </button>
-          )}
-        </div>
-      ))}
-      {error && (
+        ),
+      )}
+      {!editing && error && (
         <p role="alert" className="text-red-700">
           {error}
         </p>
@@ -83,7 +181,7 @@ function Members({ api }: { api: RequestTeam }) {
           Auth0 用户编号
           <input className={input} name="subject" required placeholder="auth0|…" autoComplete="off" />
         </label>
-        <button className={primary} disabled={busy || n >= 5}>
+        <button className={primary} disabled={busy || !!editing || n >= 5}>
           {n >= 5 ? '团队已满' : '添加编辑'}
         </button>
       </form>
@@ -150,7 +248,8 @@ function Team() {
         void api<Identity>('session')
           .then((v) => {
             if (v.csrf !== me.csrf) locked('已切换登录，请重新进入');
-            if (v.base !== teamBase) locked('目录已更新，请刷新页面');
+            else if (v.base !== teamBase) locked('目录已更新，请刷新页面');
+            else if (v.user.name !== me.user.name) setMe((current) => (current === me ? v : current));
           })
           .catch(() => {});
     };

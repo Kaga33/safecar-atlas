@@ -231,6 +231,82 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     expect(members).toHaveLength(5);
     expect(members[0]).not.toHaveProperty('identity');
   });
+  describe('站长修改编辑署名', () => {
+    const request = { action: 'rename', id: editor, generation: 1, previousName: '原名', name: '新署名' };
+    const rename = (changes: object = {}) => send('owner', '/api/members', { ...request, ...changes });
+    beforeEach(() => {
+      db.prepare('UPDATE members SET name=? WHERE id=?').run('原名', editor);
+      db.prepare('UPDATE members SET name=? WHERE id=?').run('同事', peer);
+    });
+    it('申请、审核历史和采纳记录按原成员显示新署名，保留修订、权限与登录', async () => {
+      const row = draft();
+      const { id } = row;
+      expect((await create(row)).ok).toBe(true);
+      expect((await create(action(id, 1, 'submit'))).ok).toBe(true);
+      expect((await send('owner', '/api/drafts', action(id, 2, 'start'))).ok).toBe(true);
+      const accept = action(id, 3, 'accept', { reason: '核对', checked: ['price.note'] });
+      expect((await send('owner', '/api/drafts', accept)).ok).toBe(true);
+      const rows = () => db.prepare('SELECT * FROM revisions ORDER BY rev').all();
+      const member = () => db.prepare('SELECT * FROM members WHERE id=?').get(editor);
+      const before = rows(),
+        originalMember = member();
+      const session = await (await send(editor, '/api/session')).json();
+      expect((await rename({ name: ' 新署名 ' })).status).toBe(200);
+      expect(member()).toEqual({ ...originalMember, name: '新署名' });
+      expect(rows()).toEqual(before);
+      expect(await (await send(editor, '/api/session')).json()).toEqual({
+        ...session,
+        user: { ...session.user, name: '新署名' },
+      });
+      const list = await (await send(peer, '/api/drafts?filter=accepted')).json();
+      expect(list.items).toMatchObject([{ id, author: editor, name: '新署名', rev: 4 }]);
+      const read = await (await send(editor, '/api/drafts?id=' + id)).json();
+      expect(read.item).toMatchObject({ name: '新署名', author: editor, status: 'accepted' });
+      expect(read.history).toMatchObject([
+        { name: 'owner' },
+        { name: 'owner' },
+        { name: '新署名' },
+        { name: '新署名' },
+      ]);
+    });
+    it('仅站长可改编辑署名，拒绝额外字段、空白、超长、重名和无变化', async () => {
+      expect((await send(editor, '/api/members', request)).status).toBe(403);
+      expect((await send('owner', '/api/members', request, { 'X-CSRF-Token': '' })).status).toBe(419);
+      for (const change of [
+        { id: 'owner', previousName: 'owner' },
+        { role: 'admin' },
+        { subject: 'auth0|other' },
+        { generation: true },
+        { previousName: undefined },
+        { name: '  ' },
+        { name: '\u200b' },
+        { name: '甲\n乙' },
+        { name: '字'.repeat(25) },
+        { name: ' 原名 ' },
+      ])
+        expect((await rename(change)).status).toBe(400);
+      for (const name of ['同事', ' owner ']) expect((await rename({ name })).status).toBe(409);
+      expect((await rename({ name: '字'.repeat(24) })).ok).toBe(true);
+    });
+    it('两个窗口同时改同一人的署名，只保存先成功的一次', async () => {
+      const results = await Promise.all([rename(), rename({ name: '另一署名' })]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      const winner = results[0].ok ? '新署名' : '另一署名';
+      expect((await (await send(editor, '/api/session')).json()).user.name).toBe(winner);
+    });
+    it('停用使旧表单失效，修改已停用成员的署名不会恢复其权限', async () => {
+      const row = draft();
+      expect((await create(row)).ok).toBe(true);
+      expect((await send('owner', '/api/members', { action: 'disable', id: editor, generation: 1 })).ok).toBe(
+        true,
+      );
+      expect((await rename()).status).toBe(409);
+      expect((await rename({ generation: 2 })).ok).toBe(true);
+      expect((await send(editor, '/api/session')).status).toBe(401);
+      const read = await (await send('owner', '/api/drafts?id=' + row.id)).json();
+      expect(read.item).toMatchObject({ author: editor, authorActive: 0, name: '新署名', status: 'draft' });
+    });
+  });
   it('停用后立即失效，恢复不能复用旧登录', async () => {
     const update = (action: string, generation: number) =>
       send('owner', '/api/members', { action, id: editor, generation });

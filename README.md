@@ -42,7 +42,9 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py --check  # 只读预检
 py -3 -I -B -X utf8 scripts/start_local_workbench.py          # 启动回环后端和前端，生成一次性令牌
 ```
 
-接续阶段 07-B 时，先用 `git worktree list` 确认工作树，阅读该工作树的[交接记录](./docs/HANDOFF.md)。版本查询、申请和线索的本地验证范围见[开发文档第 7.7 节](./DEVELOPMENT.md)。本机预览和候选包均未发布。
+**团队工作台**使用独立的 Workers、D1 和 Auth0。编辑从站长提供的正式入口登录，保存草稿后提交审核。站长在「待审核」核对申请，在「成员管理」开通编辑或修改团队署名。采纳建议和修改署名均不会更改主站。合成试用环境单独保留，默认主站构建不包含工作台。详见[团队工作台的构建与运维](./DEVELOPMENT.md#720-团队工作台的构建与运维)。
+
+接手前先用 `git worktree list` 确认工作树，再阅读对应的[交接记录](./docs/HANDOFF.md)。版本查询、申请和线索的本地验证范围见[开发文档第 7.7 节](./DEVELOPMENT.md)。
 
 ## 日常维护与数据录入
 

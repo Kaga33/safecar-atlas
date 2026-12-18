@@ -179,7 +179,7 @@ function Editor({
           <span className="font-semibold text-blue-800">{statusText}</span>
         </div>
         <p className="text-sm text-slate-600">
-          {item.name} {rev ? ' · 第 ' + rev + ' 次修订 · ' + time(item.updated) : ' · 尚未保存'}
+          {rev ? item.name + ' · 第 ' + rev + ' 次修订 · ' + time(item.updated) : me.user.name + ' · 尚未保存'}
           {!mine && !admin ? ' · 同事的申请，仅可查看' : ''}
         </p>
         {item.reason && (
