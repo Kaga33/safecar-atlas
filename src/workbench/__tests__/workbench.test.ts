@@ -1476,9 +1476,20 @@ describe('R2-06: submission switch resets EvidencePanel & ReviewActionPanel, abo
 
       // (3) Unsaved dirty draft switch protection (cancel preserves edits, confirm switches)
       await clickQueueItem('草稿单A');
+      const linkLabel = dom.container.querySelector('[aria-label="链接标题"]')!;
+      await act(async () => { setInputValue(linkLabel, '未追加'); });
+      expect(dom.container.querySelector('[data-testid="wb-save-draft-btn"]')?.disabled).toBe(true);
+      await clickQueueItem('草稿单B');
+      expect(dom.container.querySelector('[data-testid="wb-unsaved-switch-guard"]')).not.toBeNull();
+      await act(async () => { clickElement(dom.container.querySelector('[data-testid="wb-cancel-switch-btn"]')!); });
+      await act(async () => { setInputValue(linkLabel, ''); });
+      expect(dom.container.querySelector('[data-testid="wb-dirty-draft-banner"]')).toBeNull();
+      expect(dom.container.querySelector('[data-testid="wb-save-draft-btn"]')?.disabled).toBe(false);
       await act(async () => {
         setInputValue(dom.container.querySelector('[data-testid="wb-keywords-input"]')!, '未保存关键词');
       });
+      await act(async () => { setInputValue(linkLabel, '再试'); });
+      await act(async () => { setInputValue(linkLabel, ''); });
       expect(dom.container.querySelector('[data-testid="wb-dirty-draft-banner"]')).not.toBeNull();
 
       // Attempt to switch to draftB -> intercepted by unsaved switch guard!

@@ -51,8 +51,41 @@ function formatTriStateBool(val: boolean | null | undefined): string {
   return '';
 }
 
+const countFields = [
+  ['baseCount', '最低配气囊数', 'wb-airbags-base-count'],
+  ['testedCount', '送测气囊数', 'wb-airbags-tested-count'],
+] as const;
+type CountField = (typeof countFields)[number][0];
+const priceFields = [
+  ['msrpMin', '指导价下限（万元）'],
+  ['msrpMax', '指导价上限（万元）'],
+] as const;
+type PriceField = (typeof priceFields)[number][0];
+type PendingInputs = Partial<Record<CountField | PriceField | 'linkLabel' | 'linkUrl', string>>;
+const pendingLinkHint = '外链还未加入草稿，请先点「追加外链」或清空待追加内容。';
+
+// Keep existing three- and four-decimal prices. Reject any conversion that changes significant digits.
+function priceError(raw: string, limit?: number) {
+  if (!raw) return '请填写金额，清空不会改成 0。';
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)) return '请用数字和小数点填写完整的非负金额。';
+  const value = Number(raw);
+  if (limit !== undefined && value > limit) return '金额不能超过 ' + limit + ' 万元。';
+  const [whole, fraction = ''] = raw.split('.');
+  const decimals = fraction.replace(/0+$/, '');
+  const normalized = (whole.replace(/^0+/, '') || '0') + (decimals ? '.' + decimals : '');
+  if (!Number.isFinite(value) || String(value) !== normalized) return '金额精度无法保留，请核对原数值。';
+  return '';
+}
+
 interface CarDraftEditorProps {
-  team?: { originalLinkCount: number };
+  team?: {
+    needsCheck?: boolean;
+    originalLinkCount: number;
+    airbagLimit: number;
+    priceLimit: number;
+    referenceIssue: (links: ReferenceLink[]) => string;
+  };
+  onInputIssue?: (issue: string) => void;
   admin?: boolean;
   kind: 'edit_car' | 'new_car';
   car: CarDraftModel;
@@ -73,6 +106,7 @@ interface CarDraftEditorProps {
 
 export function CarDraftEditor({
   team,
+  onInputIssue,
   admin = false,
   kind,
   car,
@@ -91,11 +125,53 @@ export function CarDraftEditor({
   lockedFieldKeys,
 }: CarDraftEditorProps) {
   const isFieldDisabled = (fieldKey: string) => readOnly || Boolean(lockedFieldKeys?.has(fieldKey));
-  const [newLinkLabel, setNewLinkLabel] = useState('');
-  const [newLinkUrl, setNewLinkUrl] = useState('');
   const [newLinkType, setNewLinkType] = useState<ReferenceLinkType>('official-spec');
   const [newLinkError, setNewLinkError] = useState<string | null>(null);
   const [keywordsInput, setKeywordsInput] = useState(car.keywords.join(', '));
+  // Keep incomplete text outside the draft. Only an explicit empty input means unknown.
+  const [pending, setPending] = useState<PendingInputs>({});
+  const { linkLabel: newLinkLabel = '', linkUrl: newLinkUrl = '' } = pending;
+  const countHint = team ? `请填 0 至 ${team.airbagLimit} 的整数，未核实请留空` : '请填非负整数，未核实请留空';
+  function inputIssue(value: PendingInputs) {
+    for (const [key, label] of priceFields) {
+      const raw = value[key];
+      const message = raw === undefined ? '' : priceError(raw, team?.priceLimit);
+      if (message) return label + '有误，' + message;
+    }
+    const field = countFields.find(([key]) => value[key] !== undefined);
+    if (field) return field[1] + '有误，' + countHint;
+    return value.linkLabel || value.linkUrl ? pendingLinkHint : '';
+  }
+  const issue = inputIssue(pending);
+  function updatePending(next: PendingInputs) {
+    setPending(next);
+    onInputIssue?.(inputIssue(next));
+  }
+  function editLink(linkLabel: string, linkUrl: string) {
+    updatePending({ ...pending, linkLabel, linkUrl });
+    setNewLinkError(null);
+  }
+  function updatePrice(key: PriceField, raw: string) {
+    updatePending({ ...pending, [key]: raw });
+    if (!priceError(raw, team?.priceLimit)) {
+      onChangeCar({ ...car, price: { ...car.price, [key]: Number(raw) } });
+    }
+  }
+  function updateCount(key: CountField, raw: string) {
+    const value = Number(raw);
+    if (raw !== '' && (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || (team && value > team.airbagLimit))) {
+      updatePending({ ...pending, [key]: raw });
+      return;
+    }
+    updatePending({ ...pending, [key]: undefined });
+    onChangeCar({
+      ...car,
+      hardware: {
+        ...car.hardware,
+        airbags: { ...car.hardware.airbags, [key]: raw === '' ? null : value },
+      },
+    });
+  }
 
   const hints = validateCarDraftHints(car, kind);
   const isVerifiedCar = car.verificationStatus === 'community-verified';
@@ -117,12 +193,14 @@ export function CarDraftEditor({
       url: newLinkUrl.trim(),
       type: newLinkType,
     };
-    onChangeCar({
-      ...car,
-      referenceLinks: [...car.referenceLinks, link],
-    });
-    setNewLinkLabel('');
-    setNewLinkUrl('');
+    const referenceLinks = [...car.referenceLinks, link];
+    const problem = team?.referenceIssue(referenceLinks);
+    if (problem) {
+      setNewLinkError(problem);
+      return;
+    }
+    onChangeCar({ ...car, referenceLinks });
+    editLink('', '');
   };
 
   return (
@@ -148,7 +226,7 @@ export function CarDraftEditor({
           {!readOnly && (
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || team?.needsCheck || !!issue}
               data-testid="wb-save-draft-btn"
               onClick={onSaveDraft}
               className="min-h-[40px] px-3.5 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
@@ -159,7 +237,7 @@ export function CarDraftEditor({
           {!readOnly && canSubmit && (
             <button
               type="button"
-              disabled={busy || isDirty}
+              disabled={busy || team?.needsCheck || isDirty || !!issue}
               data-testid="wb-submit-draft-btn"
               onClick={onSubmitForReview}
               className="min-h-[40px] px-4 rounded-[2px] bg-[var(--accent)] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
@@ -171,7 +249,10 @@ export function CarDraftEditor({
       </div>
 
       {/* P2-4: Explicit dirty draft warning preventing silent overwrite or submitting stale saved copy */}
-      {!readOnly && isDirty && (
+      {!readOnly && issue && (
+        <p role="alert" className="text-sm text-[#B91C1C]">{issue}</p>
+      )}
+      {!readOnly && isDirty && !issue && !team?.needsCheck && (
         <div
           data-testid="wb-dirty-draft-banner"
           className="p-2.5 rounded-[2px] bg-[#FFFBEB] border border-[#FCD34D] text-xs text-[#78350F] font-medium"
@@ -320,32 +401,32 @@ export function CarDraftEditor({
         <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">2. 价格、搜索关键词与资料说明</h3>
         <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">待核验车常规可改字段</p>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <label className="block text-xs">
-            <span className="text-[var(--text-secondary)]">指导价下限（万元）</span>
-            <input
-              type="number"
-              step="0.01"
-              disabled={readOnly}
-              value={car.price.msrpMin}
-              onChange={(e) =>
-                onChangeCar({ ...car, price: { ...car.price, msrpMin: Number(e.target.value) || 0 } })
-              }
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] font-mono-num text-sm disabled:bg-[var(--bg-subtle)]"
-            />
-          </label>
-          <label className="block text-xs">
-            <span className="text-[var(--text-secondary)]">指导价上限（万元）</span>
-            <input
-              type="number"
-              step="0.01"
-              disabled={readOnly}
-              value={car.price.msrpMax}
-              onChange={(e) =>
-                onChangeCar({ ...car, price: { ...car.price, msrpMax: Number(e.target.value) || 0 } })
-              }
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] font-mono-num text-sm disabled:bg-[var(--bg-subtle)]"
-            />
-          </label>
+          {priceFields.map(([key, label]) => {
+            const raw = pending[key];
+            const error = raw === undefined ? '' : priceError(raw, team?.priceLimit);
+            const id = 'wb-' + key;
+            return (
+              <label key={key} className="block text-xs">
+                <span className="text-[var(--text-secondary)]">{label}</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  aria-label={label}
+                  data-testid={id}
+                  disabled={isFieldDisabled('price.' + key)}
+                  aria-invalid={!!error}
+                  aria-describedby={error ? id + '-error' : undefined}
+                  value={raw ?? car.price[key]}
+                  onChange={(e) => updatePrice(key, e.target.value)}
+                  onBlur={() => {
+                    if (raw !== undefined && !error) updatePending({ ...pending, [key]: undefined });
+                  }}
+                  className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] font-mono-num text-sm disabled:bg-[var(--bg-subtle)]"
+                />
+                {error && <span id={id + '-error'} className="mt-1.5 block text-[#B91C1C]">{error}</span>}
+              </label>
+            );
+          })}
           <label className="block text-xs sm:col-span-2">
             <span className="text-[var(--text-secondary)]">价格补充说明</span>
             <input
@@ -401,54 +482,34 @@ export function CarDraftEditor({
       {/* P1-7: Safety hardware section with explicit nullable/unfilled inputs for new cars */}
       <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
         <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">3. 主被动安全硬件</h3>
-        <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">修改此区字段后，首版仅可人工复核并暂缓自动发布；未知项请保持留空</p>
+        <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+          {team
+            ? kind === 'edit_car'
+              ? '原档中的 0 或「否」可能是占位值，不能据此认定未配备。缺少依据时请保留原值。'
+              : '未核实的数量请留空。配置不明时选「未核实 / 留空」，不要填 0 或选「否」。'
+            : '修改此区字段后，首版仅可人工复核并暂缓自动发布。未知项请保持留空。'}
+        </p>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <label className="block text-xs">
-            <span className="text-[var(--text-secondary)]">最低配气囊数</span>
-            <input
-              type="number"
-              min={0}
-              data-testid="wb-airbags-base-count"
-              disabled={isFieldDisabled('hardware.airbags.baseCount')}
-              placeholder="未核实/留空"
-              value={car.hardware.airbags.baseCount === null ? '' : car.hardware.airbags.baseCount}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                const nextVal = raw === '' ? null : Math.max(0, Math.trunc(Number(raw)));
-                onChangeCar({
-                  ...car,
-                  hardware: {
-                    ...car.hardware,
-                    airbags: { ...car.hardware.airbags, baseCount: Number.isNaN(nextVal as number) ? null : nextVal },
-                  },
-                });
-              }}
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] font-mono-num text-sm disabled:bg-[var(--bg-subtle)]"
-            />
-          </label>
-          <label className="block text-xs">
-            <span className="text-[var(--text-secondary)]">送测气囊数</span>
-            <input
-              type="number"
-              min={0}
-              data-testid="wb-airbags-tested-count"
-              disabled={isFieldDisabled('hardware.airbags.testedCount')}
-              placeholder="未核实/留空"
-              value={car.hardware.airbags.testedCount === null ? '' : car.hardware.airbags.testedCount}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                const nextVal = raw === '' ? null : Math.max(0, Math.trunc(Number(raw)));
-                onChangeCar({
-                  ...car,
-                  hardware: {
-                    ...car.hardware,
-                    airbags: { ...car.hardware.airbags, testedCount: Number.isNaN(nextVal as number) ? null : nextVal },
-                  },
-                });
-              }}
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] font-mono-num text-sm disabled:bg-[var(--bg-subtle)]"
-            />
-          </label>
+          {countFields.map(([key, label, id]) => (
+            <label key={key} className="block text-xs">
+              <span className="text-[var(--text-secondary)]">{label}</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                data-testid={id}
+                disabled={isFieldDisabled('hardware.airbags.' + key)}
+                placeholder="未核实/留空"
+                aria-invalid={pending[key] !== undefined}
+                aria-describedby={pending[key] !== undefined ? id + '-error' : undefined}
+                value={pending[key] ?? car.hardware.airbags[key] ?? ''}
+                onChange={(e) => updateCount(key, e.target.value)}
+                className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] font-mono-num text-sm disabled:bg-[var(--bg-subtle)]"
+              />
+              {pending[key] !== undefined && (
+                <span id={id + '-error'} className="mt-1.5 block text-[#B91C1C]">{countHint}</span>
+              )}
+            </label>
+          ))}
           <label className="block text-xs">
             <span className="text-[var(--text-secondary)]">前排安全带</span>
             <select
@@ -734,14 +795,16 @@ export function CarDraftEditor({
             <input
               type="text"
               value={newLinkLabel}
-              onChange={(e) => setNewLinkLabel(e.target.value)}
+              aria-label="链接标题"
+              onChange={(e) => editLink(e.target.value, newLinkUrl)}
               placeholder="链接标题（如官方配置表）"
               className="sm:col-span-3 min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-xs"
             />
             <input
               type="url"
               value={newLinkUrl}
-              onChange={(e) => setNewLinkUrl(e.target.value)}
+              aria-label="外链地址"
+              onChange={(e) => editLink(newLinkLabel, e.target.value)}
               placeholder="https://www.ciasi.org.cn/products/show-1234.html"
               className="sm:col-span-5 min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] font-mono-num text-xs"
             />
@@ -754,7 +817,20 @@ export function CarDraftEditor({
             </button>
           </div>
         )}
-        {newLinkError && <p className="text-xs text-[#B91C1C] font-medium">{newLinkError}</p>}
+        {!readOnly && (newLinkLabel || newLinkUrl) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <p className="text-[var(--text-secondary)]">{pendingLinkHint}</p>
+            <button type="button" className="font-semibold text-[var(--accent)]" onClick={() => {
+              editLink('', '');
+              setNewLinkType('official-spec');
+            }}>
+              清空待追加内容
+            </button>
+          </div>
+        )}
+        {newLinkError && (
+          <p role="alert" className="text-xs text-[#B91C1C] font-medium">{newLinkError}</p>
+        )}
       </div>
 
       {/* Advisory client hints */}

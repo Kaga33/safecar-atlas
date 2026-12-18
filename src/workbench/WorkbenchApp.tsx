@@ -117,8 +117,10 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     ? versionOptions?.find(v => v.versionId === selectedSubmission.versionId && v.market === 'CN') : undefined;
   const [draftTitle, setDraftTitle] = useState('');
   const [draftNote, setDraftNote] = useState('');
-  const [isDirty, setIsDirty] = useState(false);
+  const [draftChanged, setIsDirty] = useState(false);
   const [editorInstanceKey, setEditorInstanceKey] = useState(0);
+  const [incompleteEditor, setIncompleteEditor] = useState<number | null>(null);
+  const isDirty = draftChanged || incompleteEditor === editorInstanceKey;
   const [checkedDiffGroups, setCheckedDiffGroups] = useState<Record<string, boolean>>({});
   const [lastExport, setLastExport] = useState<ExportResult | null>(null);
 
@@ -643,7 +645,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   };
 
   const handleSaveDraft = async () => {
-    if (!session?.csrfToken || !draftCar) return;
+    if (!session?.csrfToken || !draftCar || incompleteEditor === editorInstanceKey) return;
     const { car: materialized, missingFields } = materializeDraftToCarModel(draftCar);
     if (!materialized) {
       setBannerError({ message: `请补齐必填项后再保存草稿：${missingFields.join('；')}` });
@@ -1470,6 +1472,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                             readOnly={!isDraftEditable}
                             busy={busy}
                             isDirty={isDirty}
+                              onInputIssue={(issue) => setIncompleteEditor(issue ? editorInstanceKey : null)}
                             lockedFieldKeys={adoptingFieldKeys}
                             onChangeTitle={(v) => {
                               setDraftTitle(v);

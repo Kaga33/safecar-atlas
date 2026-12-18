@@ -3,7 +3,15 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import worker from '../teamWorker';
 import { digest, identity, configuration, type Env } from '../teamAuth';
 import { migration } from '../teamSchema';
-import { catalog, fieldsFor, materialize, nextStatus, original, validatePayload } from '../teamContract';
+import {
+  catalog,
+  fieldsFor,
+  materialize,
+  nextStatus,
+  original,
+  validatePayload,
+  validIdentity,
+} from '../teamContract';
 
 vi.hoisted(() => {
   vi.stubGlobal('__TEAM_BASE__', 'a'.repeat(64));
@@ -17,6 +25,26 @@ const payload = { title: '车型资料', note: '合成依据', fields: { 'price.
 const uid = () => crypto.randomUUID();
 
 describe('团队建议保留原始资料边界', () => {
+  it('缺少必要信息或类型异常的会话不能更新登录状态', () => {
+    const user = { id: 'editor', name: '合成成员', role: 'contributor', active: 1, generation: 1 };
+    const session = { user, base, csrf: 'local', expires: 2000000000 };
+    expect(validIdentity(session)).toBe(true);
+    for (const invalid of [
+      null,
+      {},
+      [],
+      { ...session, base: '' },
+      { ...session, csrf: null },
+      { ...session, expires: false },
+      { ...session, expires: NaN },
+      { ...session, expires: Infinity },
+      { ...session, user: { ...user, active: 0 } },
+      { ...session, user: { ...user, active: true } },
+      { ...session, user: { ...user, generation: false } },
+      { ...session, user: { ...user, name: {} } },
+    ])
+      expect(validIdentity(invalid)).toBe(false);
+  });
   it('所有原车只读字段可无损回显，不生成空变更', () => {
     for (const c of catalog) {
       expect(fieldsFor('edit_car', c)).toEqual({});
@@ -68,6 +96,14 @@ describe('团队建议保留原始资料边界', () => {
     const tags = c.safetyTags.filter((t) => t !== 'standard-curtain-airbag');
     expect(materialize('edit_car', c.id, { ...fields, safetyTags: tags }, hosts).safetyTags).toEqual(tags);
     expect(c.safetyTags).toContain('standard-curtain-airbag');
+  });
+  it('气囊数量保留未核实和零的区别，拒绝非整数、越界值及布尔值', () => {
+    for (const key of ['baseCount', 'testedCount'] as const) {
+      const read = (value: unknown) =>
+        materialize('edit_car', car.id, { ['hardware.airbags.' + key]: value }, hosts).hardware.airbags[key];
+      for (const value of [null, 0, 1, 50]) expect(read(value)).toBe(value);
+      for (const value of [false, true, '1', 1.5, -1, 51, NaN, Infinity]) expect(() => read(value)).toThrow();
+    }
   });
   it('仅能新增备案公开来源，不可覆盖既有链接', () => {
     const ref = { type: 'official-spec', label: '资料', url: 'https://www.miit.gov.cn/example' };
@@ -362,7 +398,11 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     expect((await list('owner', 'review')).items).toMatchObject([{ id: row.id, status: 'submitted' }]);
     await send('owner', '/api/drafts', action(row.id, 2, 'start'));
     expect((await list('owner', 'review')).items).toMatchObject([{ id: row.id, status: 'reviewing' }]);
-    await send('owner', '/api/drafts', action(row.id, 3, 'accept', { reason: '核对', checked: ['price.note'] }));
+    await send(
+      'owner',
+      '/api/drafts',
+      action(row.id, 3, 'accept', { reason: '核对', checked: ['price.note'] }),
+    );
     expect((await list('owner', 'review')).items).toEqual([]);
     expect((await list('owner', 'accepted')).items).toMatchObject([{ id: row.id, rev: 4 }]);
     expect((await send(editor, '/api/drafts?filter=other')).status).toBe(400);
