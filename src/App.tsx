@@ -29,12 +29,12 @@ const carMap = new Map(catalog.cars.map((c) => [c.id, c]));
 const totalVerifiedCount = catalog.cars.filter(isVerifiedCar).length;
 const PAGE_SIZE = 24;
 
-export function App() {
+export function App({ initialQuery = '' }: { initialQuery?: string }) {
   const [workbenchOpen, setWorkbenchOpen] = useState(
     () => WORKBENCH_ENABLED && isWorkbenchRoute(),
   );
   const [initialUrl] = useState(() => parseUrlState(validCarIds));
-  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<FilterState>(() => ({ ...DEFAULT_FILTERS, query: initialQuery }));
   const [initialReport, setInitialReport] = useState<CrashTestRecord>();
   const [detailCar, setDetailCar] = useState<CarModel | null>(() =>
     initialUrl.carId ? carMap.get(initialUrl.carId) ?? null : null,
