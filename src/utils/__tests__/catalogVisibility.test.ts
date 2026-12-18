@@ -8,7 +8,7 @@ import { isActiveCar } from '../catalogVisibility';
 const full = raw as CarCatalogData;
 const offSale = [
   'byd-song-plus-dmi-2024', 'hongqi-hs7-2023', 'rox-01-2023',
-  'byd-seal-2023', 'li-auto-l7-2023', 'byd-sealion-07-2024',
+  'byd-seal-2023', 'li-auto-l7-2023', 'byd-sealion-07-2024', 'exeed-sterra-et-2024',
 ];
 
 describe('在售车型与原始档案', () => {
@@ -31,6 +31,17 @@ describe('在售车型与原始档案', () => {
     expect(isActiveCar(car)).toBe(true);
     expect(isActiveCar({ ...car, id: 'hongqi-hs7-2023-phev' })).toBe(true);
     expect(isActiveCar({ ...car, id: 'hongqi-hs7-2023', verificationStatus: 'community-verified' })).toBe(false);
+  });
+
+  it('星纪元 ET 原始档案和中欧两份报告留存，星纪元 ES 和其他 ET 车型不受影响', () => {
+    const et = full.cars.find(car => car.id === 'exeed-sterra-et-2024')!;
+    expect(isActiveCar(et)).toBe(false);
+    expect(et.crashTests.map(t => t.agency)).toEqual(expect.arrayContaining(['C-NCAP', 'Euro-NCAP']));
+    expect(publicImages(active.cars).has('images/cars/exeed-sterra-et-2024.webp')).toBe(false);
+    for (const id of ['exeed-sterra-es-2024', 'nio-et5-2022', 'nio-et7-2022']) {
+      expect(active.cars.some(car => car.id === id)).toBe(true);
+    }
+    expect(isActiveCar({ ...et, id: 'exeed-et5' })).toBe(true);
   });
 
   it('在售图片按文件去重，保留版本参数和在用的共享图片', () => {
