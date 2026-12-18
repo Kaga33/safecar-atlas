@@ -294,6 +294,86 @@ class StartLocalWorkbenchTests(unittest.TestCase):
             if prev is not None:
                 os.environ[LOCAL_TOKEN_ENV_VAR] = prev
 
+    def test_12_per_commit_selects_a_stable_external_path_and_pins_full_backend_base(self) -> None:
+        parent = self.tmp_root / launcher.DEFAULT_RUNTIME_DIRNAME
+        with patch.object(launcher, "resolve_default_runtime_dir", return_value=parent):
+            for sha in ("a" * 40, "b" * 40):
+                with self.subTest(sha=sha), patch.object(launcher, "resolve_git_head", return_value=sha):
+                    cfg = launcher.validate_launch_options(
+                        repo_root=REPO_ROOT, runtime_dir=None, host="127.0.0.1",
+                        port=8787, vite_port=5173, per_commit=True,
+                    )
+                    self.assertEqual(cfg.runtime_dir, self.tmp_root / f"{parent.name}-{sha[:12]}")
+                    cmd = launcher.build_backend_command(cfg)
+                    self.assertEqual(cmd[cmd.index("--base-commit") + 1], sha)
+                    with patch.object(launcher.shutil, "which", return_value="/mock/npm"):
+                        summary = launcher.run_self_check(cfg)
+                    self.assertFalse(summary["existingRuntimeDb"])
+                    self.assertEqual(summary["baseCommit"], sha)
+                    self.assertFalse(cfg.runtime_dir.exists())
+        self.assertFalse(parent.exists())
+
+    def test_13_per_commit_never_migrates_and_rejects_a_colliding_short_hash(self) -> None:
+        parent = self.tmp_root / launcher.DEFAULT_RUNTIME_DIRNAME
+        sha = "b" * 40
+        old_db = parent / "workbench.sqlite3"
+        new_db = launcher.runtime_for_commit(parent.parent, sha) / "workbench.sqlite3"
+        for path, commit in ((old_db, "a" * 40), (new_db, sha)):
+            init_database(
+                path, default_enabled=True,
+                binding={"ACTIVE_BASE_COMMIT": commit, "WORKSPACE_MODE": "external"},
+                local_token_mode=True,
+            )
+        original = [path.read_bytes() for path in (old_db, new_db)]
+        with (
+            patch.object(launcher, "resolve_default_runtime_dir", return_value=parent),
+            patch.object(launcher.shutil, "which", return_value="/mock/npm"),
+            patch.object(launcher.subprocess, "Popen") as spawn,
+            patch("sys.stdout", io.StringIO()) as out, patch("sys.stderr", io.StringIO()) as err,
+        ):
+            with patch.object(launcher, "resolve_git_head", return_value=sha):
+                self.assertEqual(launcher.main(["--check"]), 1)
+                self.assertIn("--per-commit", err.getvalue())
+                self.assertEqual(launcher.main(["--per-commit", "--check"]), 0)
+                self.assertIn(str(new_db.parent), out.getvalue())
+            clash = sha[:12] + "c" * 28
+            with patch.object(launcher, "resolve_git_head", return_value=clash):
+                self.assertEqual(launcher.main(["--per-commit", "--check"]), 1)
+                self.assertEqual(launcher.main(["--per-commit"]), 1)
+                self.assertIn(f"{parent.name}-{clash}", err.getvalue())
+            spawn.assert_not_called()
+        self.assertEqual([path.read_bytes() for path in (old_db, new_db)], original)
+
+    def test_14_per_commit_rejects_conflicting_options_and_a_moving_head(self) -> None:
+        with (
+            patch.object(launcher, "resolve_default_runtime_dir", return_value=self.tmp_root / "rt"),
+            patch.object(launcher.subprocess, "Popen") as spawn,
+            patch("sys.stderr", io.StringIO()) as err,
+        ):
+            self.assertEqual(launcher.main(["--per-commit", "--runtime-dir", str(self.tmp_root)]), 2)
+            self.assertIn("--runtime-dir", err.getvalue())
+            for mode in (["--check"], []):
+                with patch.object(launcher, "resolve_git_head", side_effect=["a" * 40, "b" * 40]):
+                    self.assertEqual(launcher.main(["--per-commit", *mode]), 1)
+            self.assertIn("HEAD", err.getvalue())
+            spawn.assert_not_called()
+
+    def test_15_per_commit_health_mismatch_stops_before_vite_and_login(self) -> None:
+        with (
+            patch.object(launcher, "resolve_default_runtime_dir", return_value=self.tmp_root / "rt"),
+            patch.object(launcher, "resolve_git_head", return_value="b" * 40),
+            patch.object(launcher.shutil, "which", return_value="/mock/npm"),
+            patch.object(launcher.subprocess, "Popen") as spawn,
+            patch.object(launcher, "wait_for_backend_health", return_value={"baseCommit": "a" * 40}),
+            patch.object(launcher, "terminate_process_tree") as stop,
+            patch.object(launcher, "print_usage_banner") as show,
+            patch("sys.stdout", io.StringIO()), patch("sys.stderr", io.StringIO()),
+        ):
+            self.assertEqual(launcher.main(["--per-commit"]), 1)
+            spawn.assert_called_once()
+            stop.assert_any_call(spawn.return_value)
+            show.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

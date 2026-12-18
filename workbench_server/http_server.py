@@ -104,6 +104,15 @@ def create_workbench_server(
             morsel = cookie.get(service.config.session_cookie_name)
             return morsel.value if morsel is not None else None
 
+        def _finish_response(self, body: bytes = b"") -> None:
+            try:
+                self.end_headers()
+                if body:
+                    self.wfile.write(body)
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                # A tab may close while a response is being written. Do not send a second 500.
+                self.close_connection = True
+
         def _send_json(
             self,
             status_code: int,
@@ -125,8 +134,7 @@ def create_workbench_server(
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(body)
+            self._finish_response(body)
 
         def _send_bytes(self, status_code: int, data: bytes, content_type: str) -> None:
             self.send_response(status_code)
@@ -141,8 +149,7 @@ def create_workbench_server(
                 self.send_header("Access-Control-Allow-Origin", origin.strip())
                 self.send_header("Access-Control-Allow-Credentials", "true")
                 self.send_header("Vary", "Origin")
-            self.end_headers()
-            self.wfile.write(data)
+            self._finish_response(data)
 
         def _read_json_body(self, *, strict: bool = False) -> dict[str, Any]:
             raw_len = self.headers.get("Content-Length")
@@ -227,7 +234,7 @@ def create_workbench_server(
             self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, Idempotency-Key")
             self.send_header("Content-Length", "0")
             self.send_header("Vary", "Origin")
-            self.end_headers()
+            self._finish_response()
 
         def do_GET(self) -> None:  # noqa: N802
             self._dispatch("GET")

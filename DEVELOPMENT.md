@@ -56,7 +56,7 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 | `scripts/trusted_approvers.pub` | 阶段 03-C 可信审批人 Ed25519 公钥清单（当前 0 条有效公钥） |
 | `scripts/trial_contract.py` / `trial_extract.py` / `trial_score.py` | 阶段 06 离线 AI 资料提取契约、试验提取与五项硬门槛盲测评分台（纯标准库） |
 | `scripts/ai_extract_pipeline.py` | 阶段 08 仓外离线 AI 提取、按页四态分流、规则降级与 `Stage08CandidateBundleV1` 候选包打包/校验流水线（纯标准库） |
-| `scripts/start_local_workbench.py` | 阶段 07 本机回环一键启动器与 256-bit 一次性随机令牌注入脚本（支持 `--check` 只读预检） |
+| `scripts/start_local_workbench.py` | 阶段 07 本机回环一键启动器与 256-bit 一次性随机令牌注入脚本（支持 `--check` 只读预检和 `--per-commit` 独立目录） |
 | `scripts/sync_ciasi.py` | C-IASI 中保研只读核对与人工审核候选输出脚本（基于可信 `report_key` 索引，保留全部既有车型与历史报告不变，新增与冲突全入审核队列） |
 | `scripts/sync_cncap.py` | C-NCAP 2021/2024 版规程只读核对，记录送测车原始字段与动力疑点 |
 | `scripts/sync_overseas.py` | 按映射只读核对 Euro NCAP 与 IIHS 2023–2026 年报告，分车型保留历史归属 |
@@ -657,6 +657,8 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py --check
 # 2. 一键同时拉起本地工作台后端（127.0.0.1:8787）与 Vite 前端（127.0.0.1:5173）
 py -3 -I -B -X utf8 scripts/start_local_workbench.py
 ```
+
+需要按提交隔离新工作时，给上面两条命令都附加 `--per-commit`。它与 `--runtime-dir` 互斥。仓库父目录下使用 `.safecar-atlas-workbench-runtime-<HEAD 前 12 位>`，兼容此前手工指定的同名目录。自检不创建目录。启动时核对数据库绑定的完整提交，向后端传入这个提交并在前端启动前复查后端回复与当前 HEAD。仅前缀相同不能复用运行库。每次提交变化（含纯文档更新）都可能进入另一个目录，不迁移草稿、附件或审核记录。切换提交前先完成手上的工作并停止服务，旧库保留给原基线。
 
 - 启动器默认使用仓外运行目录 `<仓库父目录>/.safecar-atlas-workbench-runtime`（可通过 `--runtime-dir` 指定其他仓外非符号链接目录，拒绝仓内路径与非回环地址），在内存中生成 256-bit 一次性随机令牌并通过后端子进程私有环境变量 `SAFECAR_LOCAL_WORKBENCH_TOKEN` 传递（后端读取后立即从进程环境移除，绝不传入 CLI 参数、不暴露给 Vite、不落盘）。若主干 `HEAD` 更新导致已有运行库绑定基线与当前 `HEAD` 不一致，`--check` 与启动预检均会只读拦截并原样保留旧库，提示改用新基线隔离目录（例如 `--runtime-dir <父目录>/.safecar-atlas-workbench-runtime-<新提交前12位>`）。
 - 在浏览器打开终端输出的 URL（默认 `http://127.0.0.1:5173/workbench`，若指定 `--vite-port 80` 则自动省略 `:80` 为 `http://127.0.0.1/workbench`），在「本机一次性令牌登录」卡片中选择 `local_contributor`（贡献者，起草/上传证据/采纳 AI 候选/提交审核）或 `local_maintainer`（维护者/审核员，复核他人提交/导出仓外候选包/控制写开关），粘贴终端打印的一次性令牌即可登录。本机账号分离在审计日志与导出 `MANUAL_PR_SUMMARY.json` 中明确记为 `local_token_account_separation` 且 `realIdentityTwoPersonVerified=false`（绝不伪装为真人双人认证）。

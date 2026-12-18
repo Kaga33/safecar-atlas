@@ -50,6 +50,7 @@ class LaunchConfig:
     host: str
     port: int
     vite_port: int
+    runtime_base: str | None = None
 
     @property
     def url_host(self) -> str:
@@ -79,6 +80,11 @@ def resolve_default_runtime_dir(repo_root: Path) -> Path:
     return resolved_repo.parent / DEFAULT_RUNTIME_DIRNAME
 
 
+def runtime_for_commit(parent: Path, commit: str) -> Path:
+    # The short suffix is a directory name only. The database binding uses the full SHA.
+    return parent / f"{DEFAULT_RUNTIME_DIRNAME}-{commit[:12]}"
+
+
 def validate_port(port: int, *, label: str) -> int:
     if not isinstance(port, int) or isinstance(port, bool) or port < 1 or port > 65535:
         raise ValueError(f"{label} must be an integer between 1 and 65535")
@@ -92,6 +98,7 @@ def validate_launch_options(
     host: str,
     port: int,
     vite_port: int,
+    per_commit: bool = False,
 ) -> LaunchConfig:
     """Validate all local launch parameters fail-closed without creating any files or directories."""
     if not isinstance(host, str) or host not in LOOPBACK_HOSTS:
@@ -110,7 +117,12 @@ def validate_launch_options(
     if not (resolved_repo / "package.json").is_file():
         raise ValueError(f"Repository missing package.json: {resolved_repo}")
 
+    if not isinstance(per_commit, bool) or (per_commit and runtime_dir is not None):
+        raise ValueError("Use either --per-commit or --runtime-dir, never both")
+    runtime_base = resolve_git_head(resolved_repo) if per_commit else None
     raw_runtime = runtime_dir if runtime_dir is not None else resolve_default_runtime_dir(repo_root)
+    if runtime_base is not None:
+        raw_runtime = runtime_for_commit(raw_runtime.parent, runtime_base)
     resolved_runtime = validate_outside_repo_no_links(raw_runtime, repo_root, label="runtime_dir")
     return LaunchConfig(
         repo_root=resolved_repo,
@@ -118,6 +130,7 @@ def validate_launch_options(
         host=host,
         port=valid_port,
         vite_port=valid_vite_port,
+        runtime_base=runtime_base,
     )
 
 
@@ -158,6 +171,8 @@ def build_backend_command(cfg: LaunchConfig, *, python_executable: str | None = 
         "--enable",
         "--local-token-mode",
     ]
+    if cfg.runtime_base is not None:
+        cmd.extend(["--base-commit", cfg.runtime_base])
     for origin in _extra_allowed_origins(cfg):
         cmd.extend(["--allowed-origin", origin])
     return cmd
@@ -219,6 +234,13 @@ def resolve_git_head(repo_root: Path) -> str:
     return sha
 
 
+def checked_head(cfg: LaunchConfig) -> str:
+    current = resolve_git_head(cfg.repo_root)
+    if cfg.runtime_base is not None and current != cfg.runtime_base:
+        raise RuntimeError("启动过程中仓库 HEAD 已变化，请重新执行 --per-commit --check")
+    return current
+
+
 def check_existing_runtime_db(runtime_dir: Path, expected_base_commit: str) -> dict[str, Any]:
     """Read-only check of an existing <runtime_dir>/workbench.sqlite3 base_commit binding.
     Never mutates, overwrites, deletes, or rebinds an existing runtime database."""
@@ -245,12 +267,17 @@ def check_existing_runtime_db(runtime_dir: Path, expected_base_commit: str) -> d
 
     bound_commit = str(rows.get("ACTIVE_BASE_COMMIT") or "")
     bound_mode = str(rows.get("WORKSPACE_MODE") or "")
-    suggested_dir = runtime_dir.parent / f"{DEFAULT_RUNTIME_DIRNAME}-{expected_base_commit[:12]}"
+    suggested_dir = runtime_for_commit(runtime_dir.parent, expected_base_commit)
+    if suggested_dir == runtime_dir:
+        suggested_dir = runtime_dir.parent / f"{DEFAULT_RUNTIME_DIRNAME}-{expected_base_commit}"
+    suggestion = f'py -3 -I -B -X utf8 scripts/start_local_workbench.py --runtime-dir "{suggested_dir}"'
+    if runtime_dir.name == DEFAULT_RUNTIME_DIRNAME:
+        suggestion += "\n  - 也可使用 --per-commit 按当前提交选择工作区。旧稿件留在原目录。"
 
     if bound_mode and bound_mode != "external":
         raise RuntimeError(
             f"已有运行库模式不匹配（绑定模式: {bound_mode}，路径: {db_path}，原文件已完好保留）。"
-            f"请改用独立仓外目录启动：py -3 -B scripts/start_local_workbench.py --runtime-dir \"{suggested_dir}\""
+            f"请改用独立仓外目录启动，运行 {suggestion}"
         )
 
     if bound_commit != expected_base_commit:
@@ -260,7 +287,7 @@ def check_existing_runtime_db(runtime_dir: Path, expected_base_commit: str) -> d
             f"  - 旧运行库绑定基线提交            : {bound_commit or '<缺失>'}\n"
             f"  - 当前仓库 HEAD 新基线提交        : {expected_base_commit}\n"
             "  - 推荐为新基线使用独立仓外运行目录启动：\n"
-            f"      py -3 -B scripts/start_local_workbench.py --runtime-dir \"{suggested_dir}\""
+            f"      {suggestion}"
         )
 
     return {"exists": True, "baseCommit": bound_commit, "workspaceMode": bound_mode}
@@ -268,7 +295,7 @@ def check_existing_runtime_db(runtime_dir: Path, expected_base_commit: str) -> d
 
 def run_self_check(cfg: LaunchConfig) -> dict[str, Any]:
     """Read-only self-check verifying prerequisites and isolation invariants without starting processes."""
-    base_commit = resolve_git_head(cfg.repo_root)
+    base_commit = checked_head(cfg)
     db_status = check_existing_runtime_db(cfg.runtime_dir, base_commit)
     npm_bin = npm_executable()
     npm_path = shutil.which(npm_bin)
@@ -433,6 +460,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Out-of-repo directory for SQLite/staging/exports (default: <repo_parent>/.safecar-atlas-workbench-runtime).",
     )
     parser.add_argument(
+        "--per-commit",
+        action="store_true",
+        help="Use a separate external workspace for the current Git commit. Does not migrate previous drafts.",
+    )
+    parser.add_argument(
         "--host",
         default=DEFAULT_HOST,
         help="Loopback bind host only: 127.0.0.1, localhost, or ::1 (default: 127.0.0.1).",
@@ -466,8 +498,9 @@ def main(argv: list[str] | None = None) -> int:
             host=args.host,
             port=args.port,
             vite_port=args.vite_port,
+            per_commit=args.per_commit,
         )
-    except (ValueError, WorkbenchError) as exc:
+    except (ValueError, WorkbenchError, OSError, subprocess.SubprocessError) as exc:
         print(f"[start_local_workbench] Configuration rejected: {exc}", file=sys.stderr)
         return 2
 
@@ -486,7 +519,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        base_commit = resolve_git_head(cfg.repo_root)
+        base_commit = checked_head(cfg)
         check_existing_runtime_db(cfg.runtime_dir, base_commit)
     except Exception as exc:
         print(f"[start_local_workbench] 启动前检查未通过:\n{exc}", file=sys.stderr)
@@ -530,6 +563,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[start_local_workbench] 正在启动本地工作台后端 ({cfg.backend_base_url})...", flush=True)
         backend_proc = subprocess.Popen(backend_cmd, env=backend_env, **popen_kwargs)
         health = wait_for_backend_health(cfg.health_url, backend_proc)
+        if cfg.runtime_base is not None and health.get("baseCommit") != checked_head(cfg):
+            raise RuntimeError("后端返回的运行库基线与当前提交不一致，已停止启动")
 
         print(f"[start_local_workbench] 后端已就绪，正在启动 Vite 前端 ({cfg.workbench_url})...", flush=True)
         vite_proc = subprocess.Popen(vite_cmd, env=vite_env, **popen_kwargs)
