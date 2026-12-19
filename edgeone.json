@@ -1,6 +1,6 @@
 {
   "installCommand": "npm install",
-  "buildCommand": "npm run build",
+  "buildCommand": "if [ \"$(git rev-parse --is-shallow-repository)\" = true ]; then git fetch --quiet --unshallow --no-tags origin \"$(git rev-parse HEAD)\"; fi && ATLAS_REQUIRE_DATES=1 npm run build",
   "outputDirectory": "dist",
   "rewrites": [
     {

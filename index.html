@@ -29,9 +29,12 @@
           #catalog-start{min-height:100vh;background:#f4f5f7;color:#111418;font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
           #catalog-start header,#catalog-start section{background:white;border-bottom:1px solid #d8dde4}
           #catalog-start .wrap{box-sizing:border-box;max-width:1360px;margin:auto;padding:0 16px}
-          #catalog-start header .wrap{height:56px;display:flex;align-items:center;gap:8px;font-size:16px;letter-spacing:-.025em}
+          #catalog-start header .wrap{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;font:16px "MiSans","PingFang SC","Noto Sans SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.025em}
+          #catalog-start strong{line-height:56px}
+          #catalog-start .updates{display:flex;flex-wrap:wrap;gap:4px 12px;width:100%;padding-bottom:8px;color:#525b66;font-size:12px;line-height:16px;letter-spacing:normal;white-space:nowrap}
+          #catalog-start time{font-variant-numeric:tabular-nums;color:#4b5563}
           #catalog-start header svg{padding:8px;background:#111418;border-radius:2px;color:white;box-sizing:content-box}
-          #catalog-start small{display:none;color:#525b66;font:600 12px monospace;letter-spacing:.05em}
+          #catalog-start small{display:none;color:#525b66;font:600 12px "JetBrains Mono","DIN Alternate",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.05em}
           #catalog-start section .wrap{padding-block:10px}
           #catalog-start label:not([hidden]){position:relative;display:block}
           #catalog-start label svg{position:absolute;left:12px;top:14px;color:#525b66}
@@ -42,9 +45,16 @@
           @media(min-width:640px){
             #catalog-start .wrap{padding-inline:24px}
             #catalog-start header .wrap{font-size:18px}
+            #catalog-start .updates{column-gap:20px}
             #catalog-start small{display:inline}
             #catalog-start section .wrap{padding-block:12px}
             #catalog-start label{width:calc(100% - 284px)}
+          }
+          @media(min-width:1024px){
+            #catalog-start .updates{width:auto;margin-left:12px;padding:0 0 0 20px;border-left:1px solid #d8dde4}
+          }
+          @media(min-width:1024px) and (max-width:1279px){
+            #catalog-start .updates{align-self:flex-start;margin-top:10px}
           }
         </style>
         <header>
@@ -53,6 +63,10 @@
               <path d="M12 2.5L4 5.5v6.2c0 5.1 3.4 9.5 8 10.8 4.6-1.3 8-5.7 8-10.8V5.5l-8-3zM8.75 12l2.25 2.25 4.5-4.5"/>
             </svg>
             <strong>车安图鉴</strong><small>SAFECAR ATLAS</small>
+            <div class="updates">
+              <span>网站更新 __SITE_UPDATE__</span>
+              <span>车型数据更新 __MODEL_UPDATE__</span>
+            </div>
           </div>
         </header>
         <section>

@@ -1,5 +1,6 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import catalog, { sharedPhotos } from 'virtual:active-catalog';
+import type { PublicDates } from './config/publicDates';
 import type { CarModel, CrashTestRecord, FilterState } from './types/car';
 import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps, isVerifiedCar } from './utils/carFilters';
 import {
@@ -19,6 +20,8 @@ import { CompareDock } from './components/CompareDock';
 import { CompareModal } from './components/CompareModal';
 import { ResetIcon } from './components/Icons';
 import { WORKBENCH_ENABLED, isWorkbenchRoute } from './workbench/workbenchSwitch';
+
+declare const __ATLAS_UPDATE_DATES__: PublicDates;
 
 const VersionBrowser = lazy(() => import('./components/VersionBrowser')
   .then(module => ({ default: module.PublicVersionBrowser })));
@@ -223,7 +226,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
       <HeaderBar
         verifiedCount={totalVerifiedCount}
         totalCount={catalog.cars.length}
-        updatedAt={catalog.updatedAt}
+        dates={__ATLAS_UPDATE_DATES__}
         onOpenWorkbench={WORKBENCH_ENABLED ? handleOpenWorkbench : undefined}
       />
 
@@ -475,7 +478,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 leading-relaxed">
           <p>{catalog.disclaimer}</p>
           <span className="font-mono-num shrink-0">
-            数据版本 v{catalog.version} · {catalog.updatedAt}
+            数据版本 v{catalog.version}
           </span>
         </div>
       </footer>

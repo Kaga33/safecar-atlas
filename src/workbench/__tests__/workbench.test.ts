@@ -230,7 +230,7 @@ describe('workbench default-off switch and route guard', () => {
       createElement(HeaderBar, {
         verifiedCount: 14,
         totalCount: 161,
-        updatedAt: '2026-12-08',
+        dates: { site: '2026-12-09', models: '2026-12-08' },
       }),
     );
     expect(htmlOff).not.toContain('open-workbench-btn');
@@ -240,7 +240,7 @@ describe('workbench default-off switch and route guard', () => {
       createElement(HeaderBar, {
         verifiedCount: 14,
         totalCount: 161,
-        updatedAt: '2026-12-08',
+        dates: { site: '2026-12-09', models: '2026-12-08' },
         onOpenWorkbench: () => {},
       }),
     );

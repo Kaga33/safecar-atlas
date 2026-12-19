@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { SUBMISSION_FORM_URL } from '../config/links';
+import type { PublicDates } from '../config/publicDates';
 import { GRADE_LABELS, type SafetyGrade } from '../types/car';
 import { GradeBadge } from './GradeBadge';
 import { CloseIcon, InfoIcon, PlusSquareIcon, ShieldIcon } from './Icons';
@@ -7,7 +8,7 @@ import { CloseIcon, InfoIcon, PlusSquareIcon, ShieldIcon } from './Icons';
 interface HeaderBarProps {
   verifiedCount: number;
   totalCount: number;
-  updatedAt: string;
+  dates: PublicDates;
   onOpenWorkbench?: () => void;
 }
 
@@ -20,10 +21,19 @@ const LEGEND_ITEMS: { grade: SafetyGrade; note: string }[] = [
   { grade: 'N/A', note: '该规程年份未测试此细分项目' },
 ];
 
+function UpdateDate({ label, date, title }: { label: string; date: string | null; title: string }) {
+  return (
+    <span className="whitespace-nowrap" title={title}>
+      {label}{' '}
+      {date ? <time className="tabular-nums text-[var(--text-secondary)]" dateTime={date}>{date}</time> : '暂无记录'}
+    </span>
+  );
+}
+
 export function HeaderBar({
   verifiedCount,
   totalCount,
-  updatedAt,
+  dates,
   onOpenWorkbench,
 }: HeaderBarProps) {
   const [legendOpen, setLegendOpen] = useState(false);
@@ -49,10 +59,10 @@ export function HeaderBar({
 
   return (
     <header className="bg-[var(--bg-surface)] border-b border-[var(--border-default)]">
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-3">
+      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 sm:gap-x-3 lg:gap-x-5">
         <a
           href="#top"
-          className="flex items-center gap-2 min-w-0 text-[var(--text-primary)] no-underline"
+          className="flex items-center gap-2 min-w-0 w-fit h-14 text-[var(--text-primary)] no-underline"
         >
           <span className="w-8 h-8 rounded-[2px] bg-[#111418] text-white flex items-center justify-center shrink-0">
             <ShieldIcon className="w-4 h-4" />
@@ -67,13 +77,19 @@ export function HeaderBar({
           </span>
         </a>
 
+        <div className="col-span-2 row-start-2 pb-2 text-xs leading-4 text-[var(--text-muted)] lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:pb-0 lg:pl-5 lg:border-l lg:border-[var(--border-default)] lg:flex lg:flex-col lg:gap-1 xl:flex-row xl:justify-between xl:items-center">
+          <div className="flex flex-wrap gap-x-3 gap-y-1 sm:gap-x-5">
+            <UpdateDate label="网站更新" date={dates.site} title="官网功能与界面最近更新日期（北京时间）" />
+            <UpdateDate label="车型数据更新" date={dates.models} title="正式车型与版本资料最近更新日期（北京时间）" />
+          </div>
+          <span className="hidden lg:inline font-mono-num">
+            已核验 <strong className="text-[var(--text-primary)]">{verifiedCount}</strong> 台 · 待核验{' '}
+            {totalCount - verifiedCount} 台 · 共 {totalCount} 台
+          </span>
+        </div>
+
         <div className={'flex items-center gap-1.5 sm:gap-2.5 shrink-0 relative ' +
           (onOpenWorkbench ? 'max-[390px]:[&>button>svg]:hidden max-[390px]:[&>a>svg]:hidden max-[390px]:[&>button]:px-1.5 max-[390px]:[&>button]:min-w-11 max-[390px]:[&>button]:justify-center max-[390px]:[&>a]:px-1.5' : '')} ref={popoverRef}>
-          <span className="hidden lg:inline font-mono-num text-xs text-[var(--text-muted)] mr-1">
-            已核验 <strong className="text-[var(--text-primary)]">{verifiedCount}</strong> 台 · 待核验{' '}
-            {totalCount - verifiedCount} 台 · 共 {totalCount} 台 · 更新 {updatedAt}
-          </span>
-
           <button
             type="button"
             onClick={() => setLegendOpen((v) => !v)}
