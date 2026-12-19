@@ -164,6 +164,73 @@ async function openDesk(
   }
 }
 
+describe('已有测试修正 · 编辑与审核', () => {
+  const source = catalog.find(c => c.crashTests.some(test => test.agency === 'IIHS') && c.crashTests.length > 1)!;
+  const reportIndex = source.crashTests.findIndex(test => test.agency === 'IIHS');
+  const report = source.crashTests[reportIndex];
+  const fields = { agency: report.agency, reportUrl: report.reportUrl, reportIndex, 'fix.testedTrim': '合成配置' };
+
+  it('只保存指定的修正，丢失回执后保留后续编辑，不自动重发', async () => {
+    const { all, button, click, fill, dirty, writes, close } = await openDesk(false, 'lost', 'report', fields, source.id);
+    try {
+      const trim = all('input').find(el => el.value === '合成配置')!;
+      expect(trim).toBeDefined();
+      expect(dirty.current).toBe(false);
+      await fill(trim, '第一次修正');
+      expect(writes).toEqual([]);
+      await click(button('保存修改'));
+      await fill(trim, '回执前的输入');
+      await click(button('核对操作结果'));
+      expect(writes).toHaveLength(1);
+      expect(writes[0].payload?.fields).toEqual({ ...fields, 'fix.testedTrim': '第一次修正' });
+      expect(all('input').some(el => el.value === '回执前的输入')).toBe(true);
+      expect(dirty.current).toBe(true);
+      await click(button('恢复原值 · 送测配置'));
+      expect(button('保存修改').disabled).toBe(true);
+      expect(button('提交审核').disabled).toBe(true);
+      expect(writes).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  });
+
+  it('站长核对原报告和逐项差异，无法代替编辑修改或新增申请', async () => {
+    const { all, button, container, writes, close } = await openDesk(true, undefined, 'report', fields, source.id);
+    try {
+      expect(container.textContent).toContain('原车历史报告');
+      expect(container.textContent).toContain('原资料　' + report.testedTrim);
+      expect(container.textContent).toContain('建议值　合成配置');
+      expect(all('input[type="checkbox"]')).toHaveLength(4);
+      expect(all('button').some(el => /提出修正|修改 · 送测配置|保存修改/.test(el.textContent))).toBe(false);
+      expect(button('接收修正建议').disabled).toBe(true);
+      expect(writes).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('刷新遇到换绑到同车另一份有效报告的异常回复，保留原申请', async () => {
+    let first = true;
+    const fault: AlterReply = ({ item, history }) => {
+      if (first) { first = false; return; }
+      const index = source.crashTests.findIndex((_, i) => i !== reportIndex);
+      const next = source.crashTests[index];
+      item.payload.fields = { ...fields, reportIndex: index, agency: next.agency, reportUrl: next.reportUrl };
+      item.rev = 2;
+      history.unshift({ ...history[0], rev: 2 });
+    };
+    const { all, button, click, container, writes, close } = await openDesk(false, fault, 'report', fields, source.id);
+    try {
+      await click(button('刷新进度'));
+      expect(container.textContent).toContain('未收到完整修订');
+      expect(all('input').some(el => el.value === '合成配置')).toBe(true);
+      expect(writes).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+});
+
 describe('团队审核 · 修订与回执一致性', () => {
   const unusable: [string, AlterReply][] = [
     [

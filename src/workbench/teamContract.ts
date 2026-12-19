@@ -1,6 +1,7 @@
 import data from '../data/cars.json';
 import type { CarCatalogData, ReferenceLink, TestAgency } from '../types/car';
 import { officialReport } from '../utils/fieldEvidence';
+import { validateCorrection } from './teamReportCorrection';
 import { powerNames } from '../utils/versionRelease';
 import { versionSourceIssue } from './versionPreview';
 import {
@@ -277,7 +278,9 @@ export function validatePayload(
     return { title, note, fields: { modelYear, generation, power, trim: config, sourceUrl } };
   }
   if (kind === 'report') {
-    original(kind, target);
+    const base = original(kind, target);
+    if (Object.hasOwn(fields, 'reportIndex'))
+      return { title, note, fields: validateCorrection(base.crashTests, fields) };
     only(fields, ['agency', 'reportUrl']);
     const agency = text(fields.agency, 20, true) as TestAgency;
     const reportUrl = text(fields.reportUrl, 1024, true);

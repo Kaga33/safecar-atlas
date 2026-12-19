@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { CarPicker } from './CarPicker';
+import { correctionDraft, readInputs, ReportCorrection, ReportHistory, reportTitle, reportValue } from '../teamReportEditor';
 import { PriorityBadge, PriorityNote, PriorityOverview } from './ReviewPriority';
 import { reviewPriorities } from '../reviewPriority';
 import { CarDraftEditor } from './CarDraftEditor';
@@ -54,6 +55,7 @@ function activeTopic(item: Card) {
 const specialLabels: Record<string, string> = {
   agency: '测评机构',
   reportUrl: '官方报告链接',
+  reportIndex: '对应原报告',
   sourceUrl: '版本来源链接',
   power: '动力',
   trim: '配置名称',
@@ -108,7 +110,9 @@ function consistentRevision({ item, history }: Detail, previous: Card | Entry) {
     delta < 0 ||
     item.target !== previous.target ||
     item.kind !== previous.kind ||
-    item.author !== previous.author
+    item.author !== previous.author ||
+    (item.kind === 'report' && 'payload' in previous &&
+      item.payload.fields.reportIndex !== previous.payload.fields.reportIndex)
   )
     return false;
   // Member names and access can change independently of a particular revision.
@@ -329,6 +333,7 @@ function Editor({
   pending,
   verify,
   change,
+  correct,
   back,
   refresh,
 }: Desk & {
@@ -339,6 +344,7 @@ function Editor({
   verify: (unchanged: boolean) => void;
   back: () => void;
   refresh: () => void;
+  correct: (index: number) => void;
   change: (action: Action, options?: Options) => void;
 }) {
   const { item, history } = detail;
@@ -356,6 +362,10 @@ function Editor({
   const [note, setNote] = useState(payload.note);
   const [agency, setAgency] = useState(String(payload.fields.agency ?? 'C-IASI'));
   const [reportUrl, setUrl] = useState(String(payload.fields.reportUrl ?? ''));
+  const [proposals, setProposals] = useState(() => readInputs(payload.fields));
+  const reportIndex = report && typeof payload.fields.reportIndex === 'number' ? payload.fields.reportIndex : -1;
+  const test = base.crashTests[reportIndex];
+  const correction = test ? correctionDraft(test, reportIndex, proposals) : undefined;
   const [year, setYear] = useState(
     typeof payload.fields.modelYear === 'number' ? String(payload.fields.modelYear) : '',
   );
@@ -375,8 +385,8 @@ function Editor({
     (!/^\d+$/.test(generation) || !Number.isSafeInteger(Number(generation)) || Number(generation) <= 0)
       ? '代际须为正整数，不确定请留空'
       : '';
-  const inputIssue = version ? yearIssue || generationIssue : carIssue;
-  const unsaved = changed || !!inputIssue || !!reason || checked.length > 0 || !!pending;
+  const inputIssue = correction ? correction.issue : version ? yearIssue || generationIssue : carIssue;
+  const unsaved = changed || (!correction && !!inputIssue) || !!reason || checked.length > 0 || !!pending;
   useLayoutEffect(() => {
     dirty.current = unsaved;
   }, [dirty, unsaved]);
@@ -384,7 +394,7 @@ function Editor({
     setChanged(true);
   }
   const fields: Payload['fields'] = report
-    ? { agency, reportUrl }
+    ? correction?.fields ?? { agency, reportUrl }
     : version
       ? {
           modelYear: yearIssue ? null : year ? Number(year) : 'unknown',
@@ -395,8 +405,12 @@ function Editor({
         }
       : fieldsFor(kind, car);
   const paths = Object.keys(fields);
-  const before = (key: string) =>
-    kind === 'edit_car' ? formatDiffValueZh(valueAt(base, key), key, { side: 'before' }) : '—';
+  const reportRow = (key: string) => correction?.rows.find(row => row.key === key);
+  const before = (key: string) => {
+    const row = reportRow(key);
+    if (row) return reportValue(row, row.original);
+    return kind === 'edit_car' ? formatDiffValueZh(valueAt(base, key), key, { side: 'before' }) : '—';
+  };
   const hardware = paths.filter((key) => key.startsWith('hardware.'));
   const zeroOrNo = (value: unknown) => value === 0 || value === false;
   const originalZeroOrNo = kind === 'edit_car' ? hardware.filter((key) => zeroOrNo(valueAt(base, key))) : [];
@@ -406,12 +420,16 @@ function Editor({
     !paths.includes('hardware.airbags.note')
       ? base.hardware.airbags.note
       : '';
-  const label = (key: string) => specialLabels[key] ?? formatFieldPathZh(key);
+  const label = (key: string) => reportRow(key)?.label ?? specialLabels[key] ?? formatFieldPathZh(key);
   function suggestion(key: string) {
+    if (key === 'fix.reportUrl' && correction) return <SourceAddress url={String(fields[key])} edit={edit} />;
     const url = key === 'reportUrl' ? reportUrl : key === 'sourceUrl' ? sourceUrl : '';
     return url ? <SourceAddress url={url} edit={edit} /> : display(key);
   }
   function display(key: string, value = fields[key]) {
+    if (correction && key === 'reportIndex') return reportTitle(test, reportIndex) + ' · ' + test.testedTrim;
+    const row = reportRow(key);
+    if (row) return reportValue(row, value);
     if (value === null && key.startsWith('hardware.')) return '未核实';
     if (version) {
       if (key === 'power') return powerNames[value as Power];
@@ -493,7 +511,7 @@ function Editor({
       <div className={box + ' space-y-2 break-words'}>
         <div className="flex flex-wrap justify-between gap-2">
           <h2 className="text-lg font-bold">
-            {heading} · {kinds[kind]}
+            {heading}{' '}<span className="whitespace-nowrap">· {correction ? '报告修正' : kinds[kind]}</span>
           </h2>
           <span className="font-semibold text-blue-800">{statusText}</span>
         </div>
@@ -528,10 +546,14 @@ function Editor({
       </div>
 
       <fieldset disabled={busy} className="min-w-0 space-y-3">
+        {(!correction || !edit) && <ReportHistory tests={base.crashTests} blocked={unsaved}
+          open={report && !rev}
+          correct={!admin && edit && (kind === 'edit_car' || report) ? correct : undefined}
+        />}
         {(report || version) && edit && (
           <section className={box + ' grid gap-3 text-sm'}>
             <p>
-              {report
+              {correction ? '只改有依据的项目，保存后再提交审核。接收建议不会改写原报告。' : report
                 ? '仅提交公开报告线索，碰撞成绩由专项维护人员核实。'
                 : '只登记有依据的国内版本建议，不继承原车报告或安全结论。不要用测试年份推断年款。'}
             </p>
@@ -546,7 +568,10 @@ function Editor({
                 }}
               />
             </label>
-            {report ? (
+            {correction ? (
+              <ReportCorrection test={test} index={reportIndex} inputs={proposals} draft={correction}
+                onChange={next => { touch(); setProposals(next); }} />
+            ) : report ? (
               <div className="grid gap-3">
                 <label>
                   测评机构
@@ -667,10 +692,11 @@ function Editor({
               </div>
             )}
             <label>
-              依据摘要
+              依据摘要{correction && '（提交前必填，请注明原报告页码或分项、理由和适用版本）'}
               <textarea
                 value={note}
                 className={field}
+                maxLength={1200}
                 onChange={(e) => {
                   touch();
                   setNote(e.target.value);
@@ -725,21 +751,11 @@ function Editor({
           </p>
           <p className="text-sm text-slate-600">测试年份不能当作年款。原车价格、成绩、安全配置和核验状态均不沿用。</p>
         </section>}
-        {base.crashTests.length > 0 && (
-          <details className={box}>
-            <summary className="cursor-pointer py-2 font-semibold">
-              原车历史报告（{base.crashTests.length}）· 只读
-            </summary>
-            {base.crashTests.map((r, i) => (
-              <p className="py-1 text-sm" key={i}>
-                {r.agency} · {r.testYear} · {r.testedTrim}
-              </p>
-            ))}
-          </details>
-        )}
         <section className={box}>
           <h3 className="font-bold">
-            {report ? '报告线索' : version ? '版本与来源核对' : '变更对照'} · {paths.length} 项{changed ? '（尚未保存）' : ''}
+            {correction ? '修正对照 · ' + correction.count + ' 项修改' :
+              (report ? '报告线索' : version ? '版本与来源核对' : '变更对照') + ' · ' + paths.length + ' 项'}
+            {changed ? '（尚未保存）' : ''}
           </h3>
           {!paths.length && <p className="py-2 text-sm text-slate-600">还没有修改车型资料。</p>}
           {!edit && (originalZeroOrNo.length > 0 || checkSuggestion) && (
@@ -769,7 +785,7 @@ function Editor({
               </div>
               {key === 'referenceLinks' ? (
                 <SourceChanges original={base.referenceLinks} proposed={car.referenceLinks} edit={edit} />
-              ) : version ? (
+              ) : version || (correction && !reportRow(key)) ? (
                 <div className="whitespace-pre-wrap break-all bg-blue-50 p-2 text-blue-900">{suggestion(key)}</div>
               ) : (
                 <div className="grid gap-2 whitespace-pre-wrap break-all sm:grid-cols-2">
@@ -798,7 +814,7 @@ function Editor({
                 disabled={!reason.trim() || checked.length !== paths.length}
                 onClick={() => change('accept', { reason, checked })}
               >
-                {report ? '接收线索' : '确认采纳'}
+                {correction ? '接收修正建议' : report ? '接收线索' : '确认采纳'}
               </button>
               <button className={btn} disabled={!reason.trim()} onClick={() => change('return', { reason })}>
                 退回修改
@@ -809,7 +825,9 @@ function Editor({
             </fieldset>
           </section>
         )}
-        {inputIssue && <p className="text-sm text-red-700">{inputIssue}</p>}
+        {inputIssue && <p className={correction && !Object.keys(correction.issues).length
+          ? 'text-sm text-slate-600' : 'text-sm text-red-700'}>{inputIssue}</p>}
+        {correction && edit && !note.trim() && <p className="text-sm text-amber-900">提交前请填写依据摘要，可先保存草稿。</p>}
         <fieldset disabled={!!pending} className="flex min-w-0 flex-wrap gap-2">
           {admin && !item.authorActive && editable(status) && (
             <button
@@ -839,7 +857,8 @@ function Editor({
               </button>
               {rev > 0 && (
                 <>
-                  <button className={btn} disabled={changed || !!inputIssue} onClick={() => change('submit')}>
+                  <button className={btn} disabled={changed || !!inputIssue || (!!correction && !note.trim())}
+                    onClick={() => change('submit')}>
                     提交审核
                   </button>
                   <button
@@ -946,6 +965,18 @@ export function TeamDesk({ api, me, dirty }: Desk) {
   function pick(kind: 'edit_car' | 'version' | 'report', id: string) {
     if (allowLeave()) show(blank(me, kind, id));
   }
+  function correct(index: number) {
+    if (!detail || admin || loading.current || dirty.current || pending) return;
+    const target = detail.item.target;
+    const car = original('report', target);
+    const test = car.crashTests[index];
+    if (!test) return;
+    const next = blank(me, 'report', target);
+    const title = carTitle(car) + ' · ' + test.agency + ' ' + test.testYear + ' 年报告修正';
+    next.item.title = title;
+    next.item.payload = { title, note: '', fields: { agency: test.agency, reportUrl: test.reportUrl, reportIndex: index } };
+    show(next);
+  }
   function open(id: string) {
     if (allowLeave())
       void run(async () => {
@@ -1036,7 +1067,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
       {detail ? (
         <Editor
           key={instance}
-          {...{ detail, api, me, dirty, busy, change, notice, pending, verify }}
+          {...{ detail, api, me, dirty, busy, change, correct, notice, pending, verify }}
           back={() => list()}
           refresh={() => open(detail.item.id)}
         />
@@ -1049,6 +1080,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 ? '开审后作者不能撤回。采纳前请逐项核对，所有决定仅保留在工作台。'
                 : '团队可查看草稿，只有作者能修改。开审前可撤回。请只填写可公开的资料。'}
             </p>
+            {!admin && <p className="text-sm text-slate-600">修改已有安全测试时，先点「提交碰撞线索」选车，再点原报告旁的「提出修正」。</p>}
             {admin ? <PriorityOverview cars={catalog} priorities={priorities} /> : (
               <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-4">
                 <CarPicker cars={catalog} priorities={priorities} label="选择车型修订" onPick={(id) => pick('edit_car', id)} />
