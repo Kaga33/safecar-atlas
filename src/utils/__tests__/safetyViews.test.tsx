@@ -1,8 +1,8 @@
 import { Children, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import raw from '../../data/cars.json';
-import type { CarCatalogData, CarModel, CrashTestRecord } from '../../types/car';
+import { cars, originalCars } from './catalogCohort';
+import type { CarModel, CrashTestRecord } from '../../types/car';
 import { CarCard, CarSummary } from '../../components/CarCard';
 import { CarDetailDrawer } from '../../components/CarDetailDrawer';
 import { CompareModal } from '../../components/CompareModal';
@@ -12,7 +12,6 @@ import { EvidenceBadge } from '../../components/SafetyMetaBadges';
 import { DEFAULT_FILTERS, energyDisplay, filterAndSortCars, getFilterGaps, getPrimaryCrashTest } from '../carFilters';
 import { euroProtocol } from '../crashReportDisplay';
 
-const { cars } = raw as CarCatalogData;
 const find = (id: string) => cars.find(car => car.id === id)!;
 const euro = (car: CarModel) => car.crashTests.find(t => t.agency === 'Euro-NCAP')!;
 const noop = () => {};
@@ -180,9 +179,9 @@ describe('车型核验、送测版本与筛选', () => {
 });
 
 describe('卡片到抽屉', () => {
-  it('31 台国内主成绩的欧规入口只传临时报告，常规详情仍用首选', () => {
+  it('原 31 台及新增车型的欧规入口只传临时报告，常规详情仍用首选', () => {
     const group = cars.filter(c => euro(c) && euro(c) !== getPrimaryCrashTest(c));
-    expect(group).toHaveLength(31);
+    expect(group.filter(c => originalCars.includes(c))).toHaveLength(31);
     for (const car of group) {
       const open = vi.fn();
       const actions = buttons(CarCard({ ...props, car, onOpenDetail: open }));
@@ -197,7 +196,7 @@ describe('卡片到抽屉', () => {
   });
 
   it('3 台仅欧规卡保留实测版、警示、星级与儿童等四格', () => {
-    const group = cars.filter(car => getPrimaryCrashTest(car)?.agency === 'Euro-NCAP');
+    const group = originalCars.filter(car => getPrimaryCrashTest(car)?.agency === 'Euro-NCAP');
     expect(group).toHaveLength(3);
     for (const car of group) {
       const test = euro(car);
@@ -209,8 +208,10 @@ describe('卡片到抽屉', () => {
     }
   });
 
-  it('2 台新规只展原注一次，无综合或旧分项，切车回到各自主报告', () => {
-    for (const car of [find('xpeng-x9-2024'), find('bmw-x5-2022')]) {
+  it('所有新规只展原注一次，无综合或旧分项，切车回到各自主报告', () => {
+    const modern = cars.filter(c => euro(c) && euroProtocol(euro(c)) === 'new');
+    expect(modern).toEqual(expect.arrayContaining([find('xpeng-x9-2024'), find('bmw-x5-2022')]));
+    for (const car of modern) {
       const report = euro(car);
       const html = drawer(car, report);
       expect(html).toContain('新规四项 · 档案原注');
@@ -218,7 +219,7 @@ describe('卡片到抽屉', () => {
       expect(html).not.toMatch(/综合得分|成人乘员|儿童乘员|弱势道路使用者（VRU）/);
       expect(html.indexOf('海外版成绩')).toBeLessThan(html.indexOf('新规四项'));
       expect(html).toContain('href="' + report.reportUrl + '" target="_blank" rel="noopener noreferrer">查看 Euro NCAP 官方报告');
-      expect(drawer(car)).not.toContain('新规四项 · 档案原注');
+      if (getPrimaryCrashTest(car) !== report) expect(drawer(car)).not.toContain('新规四项 · 档案原注');
       expect(card({ ...car, crashTests: [report] })).toContain('新规分项见报告');
     }
   });
@@ -259,9 +260,12 @@ describe('卡片到抽屉', () => {
 describe('筛选和 PK', () => {
   it('折叠缺项提供独立计数与入口，含多标签 AND', () => {
     const filters = { ...DEFAULT_FILTERS, safetyTags: ['standard-aeb', 'standard-curtain-airbag'] as CarModel['safetyTags'] };
-    const html = render(<FilterBar filters={filters} gaps={getFilterGaps(cars, filters)}
-      resultCount={filterAndSortCars(cars, filters).length} verifiedResultCount={3}
-      totalCount={cars.length} onChange={noop} onReset={noop} onOpenDetail={noop} />);
+    const view = (pool: CarModel[]) => render(<FilterBar filters={filters} gaps={getFilterGaps(pool, filters)}
+      resultCount={filterAndSortCars(pool, filters).length} verifiedResultCount={3}
+      totalCount={pool.length} onChange={noop} onReset={noop} onOpenDetail={noop} />);
+    const html = view(originalCars);
+    expect(view(cars)).toContain('当前符合 ' + filterAndSortCars(cars, filters).length + ' 台｜另有 ' +
+      getFilterGaps(cars, filters).length + ' 台');
     expect(html).toContain('按档案标签筛选');
     expect(html).toContain('当前符合 14 台｜另有 145 台');
     expect(html).toContain('查看资料不足车型');
@@ -283,7 +287,7 @@ describe('筛选和 PK', () => {
 
   it('52 台双零逐台渲染，不触发数量警示或裸布尔判优', () => {
     const group = cars.filter(car => car.hardware.airbags.baseCount === 0);
-    expect(group).toHaveLength(52);
+    expect(group.filter(c => originalCars.includes(c))).toHaveLength(52);
     for (const car of group) {
       expect(text(card(car))).toContain('气囊未知');
       expect(card(car)).not.toMatch(/气囊低配差异|全系 0 气囊/);
