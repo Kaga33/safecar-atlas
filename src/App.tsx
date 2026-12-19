@@ -429,7 +429,9 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
               已核验车型中暂无匹配 · 待核验底表中找到 {unverifiedFiltered.length} 台
             </h2>
             <p className="text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
-              这些车型的配置资料仍需人工复核。展开后可查看已收录的碰撞报告和送测版本。
+              {unverifiedFiltered.every(car => !car.crashTests.length)
+                ? '这些车型来自人工投稿，暂未收录对应碰撞成绩。展开可看配置、资料来源和待核实项。'
+                : '展开可看车型配置和资料来源。已有的碰撞成绩仅适用于报告所列版本。'}
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <button
