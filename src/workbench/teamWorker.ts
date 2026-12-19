@@ -28,6 +28,7 @@ import {
   type Status,
 } from './teamContract';
 import { transferContents } from './teamTransfer';
+import { bodyLimit, entryOrigin, entryPath, mobileCookie, readBytes, routeAllowed, tokenPattern } from './teamTransport';
 
 declare const __TEAM_STYLE_HASH__: string;
 declare const __TEAM_PUBLIC_ASSETS__: string[];
@@ -45,27 +46,13 @@ const filters = {
   review: " AND r.status IN ('submitted','reviewing')",
   accepted: " AND r.status='accepted'",
 };
-const maxBody = 32 * 1024;
-
-async function readBody(req: Request) {
+async function readBody(req: Request, limit = bodyLimit) {
   check(req.headers.get('Content-Type')?.split(';')[0] === 'application/json' && req.body, '仅支持 JSON');
-  check(Number(req.headers.get('Content-Length') ?? 0) <= maxBody, '请求过大', 413);
-  const bytes = new Uint8Array(maxBody);
-  const reader = req.body.getReader();
-  let length = 0;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    if (length + value.length > maxBody) {
-      await reader.cancel();
-      throw new Problem('请求过大', 413);
-    }
-    bytes.set(value, length);
-    length += value.length;
-  }
+  const bytes = await readBytes(req, limit);
+  check(bytes, '请求过大', 413);
   let body: unknown;
   try {
-    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)));
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     throw new Problem('无法读取请求');
   }
@@ -275,6 +262,63 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>) {
   return detail(env, id);
 }
 
+// Fixed, authenticated server-to-server POST. No client-controlled targets, redirect following,
+// forwarding headers or browser session cookies on the outer request.
+async function mobileRequest(req: Request, env: Env) {
+  const denied = '入口不可用';
+  configuration(env, req);
+  const token = req.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+  check(req.method === 'POST' && !new URL(req.url).search && env.TEAM_GATEWAY && token, denied, 403);
+  const settings: unknown = JSON.parse(env.TEAM_GATEWAY);
+  check(record(settings) && typeof settings.origin === 'string' && entryOrigin.test(settings.origin) &&
+    settings.origin !== env.TEAM_ORIGIN && settings.sha256 === await digest(token), denied, 403);
+  const origin = settings.origin;
+  // The envelope includes JSON escaping and the OIDC query. The inner 32 KiB limit stays in force.
+  const data = await readBody(req, bodyLimit * 3);
+  only(data, ['method', 'path', 'origin', 'login', 'session', 'csrf', 'body']);
+  const { method, path, body, csrf, login, session } = data;
+  check(typeof path === 'string' && path.startsWith('/') && typeof method === 'string', denied, 403);
+  const url = new URL(origin + path);
+  check(url.origin === origin && path === url.pathname + url.search && routeAllowed(url, method), denied, 403);
+  const headers = new Headers();
+  if (method === 'POST') {
+    check(data.origin === origin, '请在工作台内操作', 403);
+    headers.set('Origin', origin);
+  }
+  const cookies = [];
+  for (const [name, value] of Object.entries({ login, session })) {
+    if (value === undefined) continue;
+    check(typeof value === 'string' && tokenPattern.test(value), denied);
+    cookies.push(mobileCookie + name + '=' + value);
+  }
+  if (cookies.length) headers.set('Cookie', cookies.join('; '));
+  if (csrf !== undefined) {
+    check(typeof csrf === 'string' && tokenPattern.test(csrf), denied);
+    headers.set('X-CSRF-Token', csrf);
+  }
+  if (body !== undefined) {
+    check(method === 'POST' && typeof body === 'string', denied);
+    headers.set('Content-Type', 'application/json');
+  }
+  const inner = new Request(url, { method, headers, body });
+  const mobile: Env = { ...env, TEAM_ORIGIN: origin, mobile: true };
+  const response = await route(inner, mobile).catch(problemResponse);
+  // Send redirects as metadata. No upstream Authorization or cookie can follow them.
+  const result = JSON.stringify({
+    location: response.headers.get('Location'),
+    cookies: response.headers.getSetCookie(),
+  });
+  return new Response(response.body, {
+    status: response.status === 303 ? 200 : response.status,
+    headers: { 'Content-Type': 'application/json', 'X-Atlas-Result': result },
+  });
+}
+
+function problemResponse(e: unknown) {
+  const problem = e instanceof Problem ? e : new Problem('服务暂不可用，请稍后刷新核对', 503);
+  return Response.json({ error: problem.message }, { status: problem.status });
+}
+
 async function route(req: Request, env: Env) {
   configuration(env, req);
   const url = new URL(req.url);
@@ -319,14 +363,9 @@ async function route(req: Request, env: Env) {
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    let res: Response;
-    try {
-      res = await route(req, env);
-    } catch (e) {
-      const problem = e instanceof Problem ? e : new Problem('服务暂不可用，请稍后刷新核对', 503);
-      res = Response.json({ error: problem.message }, { status: problem.status });
-    }
     const url = new URL(req.url);
+    const handler = url.pathname === entryPath ? mobileRequest : route;
+    const res = await handler(req, env).catch(problemResponse);
     const result = new Response(res.body, res);
     const contentType = (res.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
     const asset =

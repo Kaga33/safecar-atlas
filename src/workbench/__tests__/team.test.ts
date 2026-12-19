@@ -1,6 +1,8 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import worker from '../teamWorker';
+import { gateway } from '../teamGateway';
+import { entryPath, mobileCookie } from '../teamTransport';
 import { digest, identity, configuration, type Env } from '../teamAuth';
 import { migration } from '../teamSchema';
 import {
@@ -223,6 +225,217 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       env,
     );
   }
+  describe('独立手机入口', () => {
+    const mobile = 'https://edit.example.org';
+    const upstream = 'https://test.example.workers.dev';
+    const token = 'b'.repeat(64);
+    const config = () => JSON.stringify({ origin: mobile, upstream, token, issuer: env.AUTH_ISSUER });
+    const relay = (url: string, init: RequestInit) => worker.fetch(new Request(url, init), env);
+    beforeEach(async () => {
+      env.TEAM_ORIGIN = upstream;
+      env.TEAM_GATEWAY = JSON.stringify({ origin: mobile, sha256: await digest(token) });
+    });
+    function enter(path: string, headers: Record<string, string> = {}, data?: object) {
+      return gateway(new Request(mobile + path, {
+        method: data ? 'POST' : 'GET',
+        headers: { Origin: mobile, 'Content-Type': 'application/json', ...headers },
+        body: data && JSON.stringify(data),
+      }), config(), relay);
+    }
+    async function mobileAccount(id: string) {
+      const key = uid(), csrf = uid();
+      db.prepare('INSERT INTO sessions VALUES(?,?,1,?,unixepoch()+300)').run('mobile:' + await digest(key), id, csrf);
+      return { Cookie: mobileCookie + 'session=' + key, 'X-CSRF-Token': csrf };
+    }
+    it('原入口与备用入口分别绑定回调、登录状态、安全 Cookie 和同一身份服务', async () => {
+      const login = await enter('/auth/login', {}, {});
+      const target = new URL(login.headers.get('Location')!);
+      expect(login.status).toBe(303);
+      expect(target.origin + '/').toBe(env.AUTH_ISSUER);
+      expect(target.searchParams.get('redirect_uri')).toBe(mobile + '/auth/callback');
+      expect(target.searchParams.get('code_challenge_method')).toBe('S256');
+      expect(login.headers.get('Cache-Control')).toBe('private, no-store');
+      expect(login.headers.get('X-Atlas-Result')).toBeNull();
+      const cookie = login.headers.get('set-cookie')!;
+      expect(cookie).toMatch(/^__Host-atlas_mobile_login=[\w-]+; Path=\/; Max-Age=300; HttpOnly; SameSite=Lax; Secure$/);
+      const verifier = cookie.split(';')[0].split('=')[1];
+      expect(target.searchParams.get('state')).toBe(await digest(mobile + ':state:' + verifier));
+      const primary = await worker.fetch(new Request(upstream + '/auth/login', {
+        method: 'POST', headers: { Origin: upstream, 'X-Forwarded-Host': new URL(mobile).host },
+      }), env);
+      expect(new URL(primary.headers.get('Location')!).searchParams.get('redirect_uri')).toBe(upstream + '/auth/callback');
+      expect(primary.headers.get('set-cookie')).toMatch(/^__Host-atlas_login=/);
+      expect(env.TEAM_ORIGIN).toBe(upstream);
+      const failed = await enter('/auth/callback?error=access_denied&state=test',
+        { 'Sec-Fetch-Site': 'cross-site', Cookie: cookie.split(';')[0] });
+      expect(failed.status).toBe(303);
+      expect(failed.headers.get('Location')).toBe('/?login=failed');
+      expect(failed.headers.get('set-cookie')).toContain(mobileCookie + 'login=; Path=/; Max-Age=0');
+    });
+    it('首页和清单静态文件固定回源，无查询、会话、代理头或入口令牌', async () => {
+      const sent: string[] = [];
+      const send = async (url: string, init: RequestInit) => {
+        expect(init).toEqual({ method: 'GET', redirect: 'manual', credentials: 'omit' });
+        sent.push(url);
+        return relay(url, init);
+      };
+      for (const path of ['/?login=failed', '/assets/index-aBcDEfg1.js', '/assets/team-hIJkLmN2.css']) {
+        const root = path.startsWith('/?');
+        const type = root ? 'text/html' : path.endsWith('.js') ? 'text/javascript' : 'text/css';
+        env.ASSETS.fetch = async () => new Response('fixture', { headers: { 'Content-Type': type } });
+        const response = await gateway(new Request(mobile + path, {
+          headers: { Cookie: 'ignore=1', Authorization: 'ignore', 'X-Forwarded-Host': 'x' },
+        }), config(), send);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Cache-Control')).toBe(root ? 'private, no-store' : 'private, max-age=31536000, immutable');
+        expect(response.headers.get('Referrer-Policy')).toBe(root ? 'same-origin' : 'no-referrer');
+        expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull();
+        expect(await response.text()).toBe('fixture');
+      }
+      expect(sent).toEqual([upstream + '/', upstream + '/assets/index-aBcDEfg1.js', upstream + '/assets/team-hIJkLmN2.css']);
+    });
+    it('内部表单只携带允许的字段，忽略调用方的认证与转发头', async () => {
+      const other = await mobileAccount(editor);
+      const sent = vi.fn(relay);
+      const req = new Request(mobile + '/api/session', { headers: {
+        'X-Forwarded-Host': 'example.org', Cookie: 'analytics=a; ' + other.Cookie + '; __Host-atlas_session=old',
+        Authorization: 'Bearer browser', 'X-Atlas-Result': 'secret', Referer: mobile + '/?q=1',
+      } });
+      const res = await gateway(req, config(), sent);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('X-Atlas-Result')).toBeNull();
+      expect(sent).toHaveBeenCalledTimes(1);
+      const [url, init] = sent.mock.calls[0];
+      expect(url).toBe(upstream + entryPath);
+      expect(init.headers).toEqual({ Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' });
+      expect(JSON.parse(String(init.body))).toEqual({
+        method: 'GET', path: '/api/session', session: other.Cookie.split('=')[1], origin: null,
+      });
+    });
+    it('空配置、其他域名、非 HTTPS、越界路径、跨站写入与超大内容均在入口拒绝', async () => {
+      const send = vi.fn(relay);
+      const get = (url: string, settings: string | undefined) => gateway(new Request(url), settings, send);
+      for (const invalid of [undefined, '', '{}', 'invalid', JSON.stringify({ ...JSON.parse(config()), upstream: 'https://other.test' })])
+        expect((await get(mobile, invalid)).ok).toBe(false);
+      for (const url of ['http://edit.example.org/', 'https://preview.example.org/', mobile + '//other.test',
+        mobile + '/assets/unlisted', mobile + '/assets/index-aBcDEfg1.js?debug=1',
+        mobile + '/api/review-file', mobile + '/auth/login', mobile + entryPath, mobile + '/api/session?x=1'])
+        expect((await get(url, config())).ok).toBe(false);
+      const post = (extra: Record<string, string>, body = '{}') => gateway(new Request(mobile + '/api/drafts', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Origin: mobile, ...extra }, body,
+      }), config(), send);
+      expect((await post({ Origin: 'null' })).status).toBe(403);
+      expect((await post({ 'Sec-Fetch-Site': 'same-site' })).status).toBe(403);
+      expect((await post({ Host: 'other.example.org' })).status).toBe(403);
+      expect((await post({ 'Content-Type': 'text/plain' })).status).toBe(415);
+      expect((await post({ 'Content-Length': '2' }, '字'.repeat(12000))).status).toBe(413);
+      expect((await post({ Cookie: mobileCookie + 'session=a; ' + mobileCookie + 'session=b' })).status).toBe(503);
+      expect(send).not.toHaveBeenCalled();
+    });
+    it('兼容平台 ArrayBuffer 分块及跨块中文，按实际字节拒绝过大输入', async () => {
+      const who = await mobileAccount(editor);
+      const save = draft();
+      const encoded = new TextEncoder().encode(JSON.stringify(save));
+      const split = encoded.findIndex(n => n > 127) + 1;
+      expect(split).toBeGreaterThan(0);
+      const post = (chunks: ArrayBuffer[]) => {
+        const req = new Request(mobile + '/api/drafts', { method: 'POST',
+          headers: { ...who, Origin: mobile, 'Content-Type': 'application/json' } });
+        Object.defineProperty(req, 'body', { value: new ReadableStream<ArrayBuffer>({
+          start(stream) {
+            for (const chunk of chunks) stream.enqueue(chunk);
+            stream.close();
+          },
+        }) });
+        return gateway(req, config(), relay);
+      };
+      expect((await post([new ArrayBuffer(32768), new ArrayBuffer(1)])).status).toBe(413);
+      const result = await post([encoded.slice(0, split).buffer, encoded.slice(split).buffer]);
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({ item: { payload: save.payload } });
+    });
+    it('回调保留两条独立 Cookie，拒绝非预期重定向、头注入和错误页面', async () => {
+      const clear = mobileCookie + 'login=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure';
+      const created = mobileCookie + 'session=abcd; Path=/; Max-Age=14400; HttpOnly; SameSite=Lax; Secure';
+      const preview = (path: string, location: string, cookies: string[]) => gateway(new Request(mobile + path,
+        path === '/auth/login' ? { method: 'POST', headers: { Origin: mobile } } : {}), config(), async () =>
+        new Response(null, { headers: {
+          'X-Atlas-Result': JSON.stringify({ location, cookies }), 'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public', 'X-Debug': 'test',
+        } }));
+      const callback = '/auth/callback';
+      const ok = await preview(callback, '/', [clear, created]);
+      expect(ok.headers.getSetCookie()).toEqual([clear, created]);
+      expect(ok.headers.get('cache-control')).toBe('private, no-store');
+      expect(ok.headers.get('access-control-allow-origin')).toBeNull();
+      expect(ok.headers.get('X-Debug')).toBeNull();
+      expect((await preview(callback, '//evil.example', [clear])).status).toBe(502);
+      expect((await preview(callback, '/', [clear, created + '; Domain=example.org'])).status).toBe(502);
+      for (const to of ['https://evil.example/authorize', env.AUTH_ISSUER + 'authorize?redirect_uri=' + upstream + callback,
+        env.AUTH_ISSUER + 'authorize?redirect_uri=' + mobile + callback + '&redirect_uri=' + upstream + callback])
+        expect((await preview('/auth/login', to, [clear])).status).toBe(502);
+      for (const url of [mobile, mobile + '/api/session']) {
+        const fetcher = vi.fn(async () => Response.redirect('https://other.example.org/', 302));
+        expect((await gateway(new Request(url), config(), fetcher)).status).toBe(502);
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        const down = await gateway(new Request(url), config(), async () => { throw Error('private'); });
+        expect(down.status).toBe(503);
+        expect(await down.text()).not.toContain('private');
+      }
+    });
+    it('拒绝两边手动改名的 Cookie，不影响同一编辑的现有会话', async () => {
+      const other = await mobileAccount(editor);
+      const primary = (key: string) => worker.fetch(new Request(upstream + '/api/session',
+        { headers: { Cookie: '__Host-atlas_session=' + key } }), env);
+      expect((await primary(other.Cookie.split('=')[1])).status).toBe(401);
+      const first = auth.get(editor)!.key;
+      expect((await enter('/api/session', { Cookie: mobileCookie + 'session=' + first })).status).toBe(401);
+      expect((await enter('/api/session', other)).status).toBe(200);
+      const logout = await enter('/api/logout', other, {});
+      expect(logout.status).toBe(200);
+      expect(logout.headers.get('Set-Cookie')).toContain(mobileCookie + 'session=; Path=/; Max-Age=0');
+      expect((await enter('/api/session', other)).status).toBe(401);
+      expect((await primary(first)).status).toBe(200);
+    });
+    it('两端共享修订，编辑权限、来源、CSRF 校验与停用仍生效', async () => {
+      const who = await mobileAccount(editor);
+      const save = draft();
+      for (const [headers, status] of [[{ Origin: upstream }, 403], [{ 'X-CSRF-Token': 'invalid' }, 419]] as const) {
+        expect((await enter('/api/drafts', { ...who, ...headers }, save)).status).toBe(status);
+      }
+      expect((await enter('/api/members', who)).status).toBe(403);
+      expect((await enter('/api/review-file', who, {})).status).toBe(403);
+      expect((await enter('/api/drafts', who, save)).status).toBe(200);
+      expect((await enter('/api/drafts', who, save)).status).toBe(200);
+      expect(db.prepare('SELECT count(*) AS n FROM revisions').get()?.n).toBe(1);
+      const read = new Request(upstream + '/api/drafts?id=' + save.id, { headers: {
+        Cookie: '__Host-atlas_session=' + auth.get('owner')!.key, 'X-CSRF-Token': auth.get('owner')!.csrf,
+      } });
+      expect((await worker.fetch(read, env)).status).toBe(200);
+      const list = await enter('/api/drafts?filter=mine&offset=0', who);
+      expect(await list.json()).toMatchObject({ items: [{ id: save.id, author: editor }] });
+      const admin = await mobileAccount('owner');
+      expect((await enter('/api/members', admin, { action: 'disable', id: editor, generation: 1 })).status).toBe(200);
+      expect((await enter('/api/session', who)).status).toBe(401);
+    });
+    it('缺少受控配置、令牌不符、伪造来源和内部路径均不触发业务处理', async () => {
+      const call = (payload: object, value = token) => worker.fetch(new Request(upstream + entryPath, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + value, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }), env);
+      const data = { path: '/auth/login', method: 'POST', origin: mobile };
+      expect((await call(data, 'c'.repeat(64))).status).toBe(403);
+      for (const path of ['/', entryPath, '//other.test', '/assets/a.js', '/api/../auth/login', '/auth/login?x']) {
+        expect((await call({ ...data, path })).status).toBe(403);
+      }
+      expect((await call({ ...data, origin: upstream })).status).toBe(403);
+      delete env.TEAM_GATEWAY;
+      expect((await call(data)).status).toBe(403);
+      expect((await enter('/auth/login', {}, {})).status).toBe(502);
+      expect((await worker.fetch(new Request(upstream + '/api/session'), env)).status).toBe(401);
+    });
+  });
   describe('登录首屏和静态资源缓存', () => {
     const js = '/assets/index-aBcDEfg1.js';
     const css = '/assets/team-hIJkLmN2.css';

@@ -1,6 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import * as oauth from 'oauth4webapi';
 import { check, Problem, type Member } from './teamContract';
+import { mobileCookie } from './teamTransport';
 
 export interface Env {
   DB: D1Database;
@@ -10,6 +11,9 @@ export interface Env {
   CLIENT_ID: string;
   CLIENT_SECRET: string;
   OWNER_SUB: string;
+  TEAM_GATEWAY?: string;
+  // Only set on the per-request copy after the Worker authenticates the gateway.
+  mobile?: true;
 }
 export interface Session extends Member {
   hash: string;
@@ -44,7 +48,15 @@ export function identity(env: Env, subject: string) {
   return digest(JSON.stringify([env.AUTH_ISSUER, env.CLIENT_ID, subject]));
 }
 function cookieName(env: Env, name: string) {
+  if (env.mobile === true) return mobileCookie + name;
   return (local.test(env.TEAM_ORIGIN) ? '' : '__Host-') + 'atlas_' + name;
+}
+// Separate database keys even if a cookie is manually copied and renamed.
+function sessionKey(env: Env, token: string) {
+  return digest(token).then((hash) => (env.mobile === true ? 'mobile:' : '') + hash);
+}
+function binding(env: Env, purpose: 'state' | 'nonce', verifier: string) {
+  return digest((env.mobile === true ? env.TEAM_ORIGIN + ':' : '') + purpose + ':' + verifier);
 }
 function cookie(env: Env, name: string, value: string, age: number) {
   return (
@@ -82,10 +94,10 @@ export async function startLogin(env: Env) {
     scope: 'openid',
     prompt: 'login',
     redirect_uri: env.TEAM_ORIGIN + '/auth/callback',
-    state: await digest('state:' + key),
+    state: await binding(env, 'state', key),
     code_challenge_method: 'S256',
     code_challenge: await oauth.calculatePKCECodeChallenge(key),
-    nonce: await digest('nonce:' + key),
+    nonce: await binding(env, 'nonce', key),
   }).toString();
   return redirect(url.href, [cookie(env, 'login', key, 300)]);
 }
@@ -104,7 +116,7 @@ async function authenticate(env: Env, req: Request) {
     [oauth.allowInsecureRequests]: local.test(env.TEAM_ORIGIN),
     signal: () => AbortSignal.timeout(6000),
   };
-  const params = oauth.validateAuthResponse(as, client, new URL(req.url), await digest('state:' + verifier));
+  const params = oauth.validateAuthResponse(as, client, new URL(req.url), await binding(env, 'state', verifier));
   const result = await oauth.authorizationCodeGrantRequest(
     as,
     client,
@@ -116,7 +128,7 @@ async function authenticate(env: Env, req: Request) {
   );
   const token = await oauth.processAuthorizationCodeResponse(as, client, result, {
     requireIdToken: true,
-    expectedNonce: await digest('nonce:' + verifier),
+    expectedNonce: await binding(env, 'nonce', verifier),
   });
   await oauth.validateApplicationLevelSignature(as, result, options);
   const claims = oauth.getValidatedIdTokenClaims(token);
@@ -145,14 +157,14 @@ export async function callback(env: Env, req: Request) {
   const token = oauth.generateRandomState();
   const old = readCookie(env, req, 'session');
   const results = await db.batch([
-    db.prepare('DELETE FROM sessions WHERE expires<=? OR hash=?').bind(now(), old ? await digest(old) : ''),
+    db.prepare('DELETE FROM sessions WHERE expires<=? OR hash=?').bind(now(), old ? await sessionKey(env, old) : ''),
     db
       .prepare(
         `INSERT INTO sessions(hash,member,generation,csrf,expires)
       SELECT ?,id,generation,?,? FROM members WHERE identity=? AND active=1
       AND EXISTS(SELECT 1 FROM members WHERE id='owner' AND identity=?)`,
       )
-      .bind(await digest(token), oauth.generateRandomState(), now() + TTL, subject, owner),
+      .bind(await sessionKey(env, token), oauth.generateRandomState(), now() + TTL, subject, owner),
   ]);
   if (results[1].meta.changes !== 1)
     return redirect('/?login=denied', [clear, cookie(env, 'session', '', 0)]);
@@ -168,7 +180,7 @@ export async function getSession(env: Env, req: Request) {
     WHERE s.hash=? AND s.expires>? AND m.active=1
     AND EXISTS(SELECT 1 FROM members WHERE id='owner' AND identity=?)`,
   )
-    .bind(await digest(raw), now(), await identity(env, env.OWNER_SUB))
+    .bind(await sessionKey(env, raw), now(), await identity(env, env.OWNER_SUB))
     .first<Session>();
   check(row, '会话已过期或账号停用，请重新登录', 401);
   return row;
