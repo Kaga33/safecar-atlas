@@ -517,6 +517,56 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     operation: uid(),
     ...extra,
   });
+  describe('已有碰撞报告的修正申请', () => {
+    const current = catalog.find(c => c.crashTests.length > 1)!;
+    const reportAt = (reportIndex: number) => {
+      const { agency, reportUrl } = current.crashTests[reportIndex];
+      return { ...payload, fields: { agency, reportUrl, reportIndex, 'fix.testedTrim': '合成送测配置' } };
+    };
+    const correction = () => ({ ...draft(), target: current.id, kind: 'report', payload: reportAt(1) });
+
+    it('原报告和线索类型保持绑定，普通车型稿与独立修正可同时存在', async () => {
+      const row = correction();
+      expect((await create({ ...draft(), target: current.id })).status).toBe(200);
+      expect((await create(row)).status).toBe(200);
+      const { agency, reportUrl } = row.payload.fields;
+      for (const changed of [reportAt(0), { ...payload, fields: { agency, reportUrl } }]) {
+        expect((await create(action(row.id, 1, 'save', { payload: changed }))).status).toBe(400);
+      }
+      const lead = { ...draft(), target: current.id, kind: 'report', payload: { ...payload, fields: { agency, reportUrl } } };
+      expect((await create(lead)).ok).toBe(true);
+      expect((await create(action(lead.id, 1, 'save', { payload: row.payload }))).status).toBe(400);
+      expect((await send(peer, '/api/drafts', action(row.id, 1, 'save', { payload: row.payload }))).status).toBe(403);
+      expect(db.prepare('SELECT count(*) n FROM revisions').get()?.n).toBe(3);
+    });
+
+    it('退回修订、审核核对、重试和接收均不会改写原报告或生成可发布复核单', async () => {
+      const original = structuredClone(current);
+      const row = correction();
+      row.payload.note = '';
+      const owner = (rev: number, act: string, extras = {}) => send('owner', '/api/drafts', action(row.id, rev, act, extras));
+      expect((await create(row)).ok).toBe(true);
+      expect((await create(row)).ok).toBe(true);
+      expect((await create(action(row.id, 1, 'submit'))).status).toBe(400);
+      expect((await create(action(row.id, 1, 'save', { payload: reportAt(1) }))).ok).toBe(true);
+      expect((await create(action(row.id, 2, 'submit'))).ok).toBe(true);
+      expect((await owner(3, 'start')).ok).toBe(true);
+      expect((await owner(4, 'return', { reason: '补充依据' })).ok).toBe(true);
+      const changed = reportAt(1);
+      changed.fields['fix.testedTrim'] = '另一个合成配置';
+      expect((await create(action(row.id, 5, 'save', { payload: changed }))).ok).toBe(true);
+      expect((await create(action(row.id, 6, 'submit'))).ok).toBe(true);
+      expect((await owner(7, 'start')).ok).toBe(true);
+      const checked = Object.keys(changed.fields);
+      expect((await owner(8, 'accept', { reason: '核对', checked: checked.slice(0, -1) })).status).toBe(400);
+      const result = await owner(8, 'accept', { reason: '核对', checked });
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({ item: { rev: 9, kind: 'report', payload: changed, status: 'accepted' } });
+      expect((await send('owner', '/api/review-file', { id: row.id, rev: 9, base })).status).toBe(409);
+      expect(current).toEqual(original);
+    });
+  });
+
   describe('采纳后的本机复核单', () => {
     async function accept(target = car.id, fields: Record<string, unknown> = payload.fields, kind = 'edit_car') {
       const row = { ...draft(), target, kind, payload: { ...payload, fields } };

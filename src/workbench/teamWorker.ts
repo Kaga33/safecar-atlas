@@ -208,6 +208,9 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>) {
     );
     check(action === 'save' || body.payload === undefined, '请先单独保存再提交或审核');
     payload = action === 'save' ? validatePayload(kind, target, body.payload, false) : prior.payload;
+    if (action === 'save' && kind === 'report')
+      check(prior.payload.fields.reportIndex === payload.fields.reportIndex,
+        '不能改换原报告或申请类型，请单独提出修正');
     if (action === 'submit' || action === 'accept') validatePayload(kind, target, payload, true);
     if (action === 'accept') {
       const { checked } = body;
