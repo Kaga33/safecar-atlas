@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { RequestTeam } from './teamSession';
+import { releaseCar, releaseText } from './teamPublication';
+import { SurveyViews } from './teamViewer';
 import { labels, type Entry } from './teamContract';
 import { formatBeijingTime, formatDiffValueZh, formatFieldPathZh } from './zhLabels';
 import {
@@ -70,14 +72,16 @@ export function SurveyBadges({ board, id }: { board: SurveyBoard; id: string }) 
 
 export function SurveySummary({ board, busy, select, admin }: Nav & { admin: boolean }) {
   if (!board.cases.length) return null;
-  const open = board.cases.filter(c => !c.final || c.final.stale);
+  const open = board.cases.filter(c => !c.frozen && (!c.final || c.final.stale));
   const pending = open.filter(c => c.suggestions.some(s => !s.stale));
+  const historical = board.cases.filter(c=>c.frozen).length;
   const next = (admin ? pending[0] : open.find(c => !pending.includes(c))) ?? open[0] ?? board.cases[0];
   return <section className={box + ' flex flex-wrap items-center justify-between gap-3 space-y-0 text-sm'}>
     <div className="min-w-0 space-y-1">
       <h2 className="text-lg font-bold">{admin ? '问卷审核' : '问卷初审'}</h2>
       <p>共 {board.cases.length} 份 · {admin ? '已有建议' : '我已建议'} {pending.length} 份 · 待处理 {open.length - pending.length} 份</p>
-      <p className="text-slate-600">{admin ? '核对同车申请，决定采纳项并登记投稿贡献。' : '逐项核对公开依据，给出通过或拒绝建议。'}</p>
+      <p className="text-slate-600">{historical===board.cases.length ? '历史问卷只读，可查看图片、审核记录与收录情况。' :
+        admin ? '核对同车申请，决定采纳项并登记投稿贡献。' : '逐项核对公开依据，给出通过或拒绝建议。'}</p>
     </div>
     <button className={primary} disabled={busy} onClick={() => select(next.number)}>
       {admin ? '进入问卷审核' : '进入问卷初审'} ›
@@ -91,7 +95,7 @@ function Review({ opinion, item, adopt }: {
   return <div className="space-y-2 border-l-2 border-slate-300 pl-3">
     <p><strong>{opinion.name} · {actionLabel[opinion.action]}</strong>　#{opinion.rev} · {date(opinion.updated)}</p>
     {opinion.sameSource && <p className="font-semibold text-amber-900">与投稿同源 · 只作补充说明，仍需独立核对</p>}
-    {opinion.stale && <p className="font-semibold text-red-800">关联资料或审核资格有变化，需重核</p>}
+    {opinion.stale && !item.frozen && <p className="font-semibold text-red-800">关联资料或审核资格有变化，需重核</p>}
     {opinion.basedOn > 0 && <p>采用第 {opinion.basedOn} 次建议</p>}
     {opinion.picks.map((v, i) => <p key={i}>{pickLabel[v]} · {item.brief.points[i].label}</p>)}
     {opinion.note && <p className="whitespace-pre-wrap text-slate-700">{opinion.note}</p>}
@@ -128,6 +132,8 @@ export function SurveyDesk({ board, busy, select, item, admin, api, dirty, back,
   const issue = useRef<HTMLParagraphElement>(null);
   const changed = picks.some(Boolean) || !!note || checked;
   const credit = creditedPoints(item);
+  const archived = board.cases.filter(c=>c.frozen && c.final?.action==='approve' && c.release);
+  const activeCredits = board.cases.filter(c=>creditedPoints(c).length);
   const canChoose = !item.frozen && !item.final;
   const locked = busy || reading;
   useLayoutEffect(() => {
@@ -221,10 +227,14 @@ export function SurveyDesk({ board, busy, select, item, admin, api, dirty, back,
         </button>)}
       </nav>
       {admin && <details>
-        <summary className="min-h-11 cursor-pointer py-3 font-semibold">贡献署名 · 已通过 {board.cases.filter(c => creditedPoints(c).length).length} 份</summary>
+        <summary className="min-h-11 cursor-pointer py-3 font-semibold">贡献署名 · {archived.length>0 && <>历史已通过 {archived.length} 份</>}
+          {(!archived.length || activeCredits.length>0) && <> {archived.length>0?'· 本期':''}已通过 {activeCredits.length} 份</>}</summary>
         <p>只登记有效通过项的投稿贡献。初审单独留痕。同一人对同一项既投稿又编辑，公开时只署一次名。</p>
-        <p className="my-2">清单只含编号、修订号、采纳项名称和生成时间。用本机问卷原件页核对署名意愿，公开署名另行审查。</p>
-        <button className={btn} disabled={locked} onClick={() => request('credits')}>下载贡献核对清单</button>
+        {!!archived.length && <p className="my-2">历史问卷中 {archived.filter(c=>c.release?.outcome==='listed').length} 份已用于建档。逐份查看站长结论和公开版本，历史记录不会重复进入新清单。</p>}
+        {(!archived.length || activeCredits.length>0) && <>
+          <p className="my-2">清单只含编号、修订号、采纳项名称和生成时间。用本机问卷原件页核对署名意愿，公开署名另行审查。</p>
+          <button className={btn} disabled={locked} onClick={() => request('credits')}>下载贡献核对清单</button>
+        </>}
       </details>}
     </section>
     <section className={box}>
@@ -240,14 +250,15 @@ export function SurveyDesk({ board, busy, select, item, admin, api, dirty, back,
           key={link.url} href={link.url} rel="noopener noreferrer" referrerPolicy="no-referrer" target="_blank">
           {link.label} ↗</a>)}
       </div>
-      <p className="text-xs text-slate-600">仅显示脱敏核对项与公开依据。遇到版本不符或无法核实的内容，请标为待补证。</p>
+      <p className="text-xs text-slate-600">遇到版本不符或无法核实的内容，请标为待补证。</p>
+      <SurveyViews key={number} number={number} api={api} />
     </section>
     <section className={box}>
       <h3 className="font-bold">相关申请 · {item.related.length}</h3>
       {item.related.length === 0 && <p>当前未匹配到在办或已采纳的申请。仍需核对别名、年款和配置。</p>}
       {item.related.map(row => <div key={row.id} className="border-l-4 border-amber-500 bg-amber-50 p-3">
         <strong>{row.car} · {relatedLabel(row)}</strong>
-        <p>{labels[row.status]} · 第 {row.rev} 次修订</p>
+        <p>{row.archived ? '历史申请 · 只读' : labels[row.status]} · 第 {row.rev} 次修订</p>
         {row.yearWarning && <p className="font-semibold text-red-900">{row.yearWarning}</p>}
         {row.sameSource && <p>与投稿同源，勿重复计证或署名。</p>}
         {row.relation === 'separate' && <p>另一个版本，不能相互覆盖。</p>}
@@ -270,9 +281,16 @@ export function SurveyDesk({ board, busy, select, item, admin, api, dirty, back,
       {credit.length > 0 && <p className="bg-green-50 p-3 text-green-900">
         已记投稿贡献 · {credit.join('、')}。仅限上述范围，主站尚未发布。署名按原问卷意愿在本机核对。
       </p>}
-      {item.final.stale && <p>旧结论暂停用于发布和署名，请站长退回重核。</p>}
+      {item.final.stale && !item.frozen && <p>旧结论暂停用于发布和署名，请站长退回重核。</p>}
     </section>}
-    {item.frozen && <p role="alert" className="bg-amber-50 p-3">车辆目录已更新，本份问卷只读，须先核对新版目录。</p>}
+    {item.frozen && (item.release && item.final?.action==='approve' && releaseCar(item.release) ?
+      <section className={box}>
+        <h3 className="font-bold">{releaseText(item.release)}</h3>
+        <p>{item.release.outcome==='listed'?'本次建档已登记贡献。':'已保留贡献记录，官网原档未覆盖。'}原审核记录只读。未采纳项不列入贡献。</p>
+        <a className="inline-flex min-h-11 items-center font-semibold text-blue-800 underline" target="_blank"
+          rel="noopener noreferrer" href={'https://www.safecar.dpdns.org/?car='+encodeURIComponent(item.release.carId)}>查看官网车型 ↗</a>
+      </section> :
+      <p role="alert" className="bg-amber-50 p-3">车辆目录已更新，本份问卷只读，须先核对新版目录。</p>)}
     <fieldset className={box + ' min-w-0'} disabled={locked}>
       <h3 className="font-bold">逐项核对 · {canChoose ? picks.filter(Boolean).length + ' / ' : ''}{brief.points.length}</h3>
       {brief.points.map((point,i) => <div className="space-y-2 border-t border-slate-200 pt-3" key={i}>

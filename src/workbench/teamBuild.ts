@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 import { migration } from './teamSchema';
 import { surveyMigration } from './teamSurveySchema';
+import { galleryMigration } from './teamGallerySchema';
 import { teamHtml } from './teamLogin';
 
 // Separate entry points: no localhost API, demo users, evidence files, or secret injection.
@@ -85,6 +86,7 @@ export default defineConfig(({ mode, command }) => {
     mkdirSync(join(target, 'migrations'));
     writeFileSync(join(target, 'migrations/0001_team.sql'), migration, { flag: 'wx' });
     writeFileSync(join(target, 'migrations/0002_survey.sql'), surveyMigration, { flag: 'wx' });
+    writeFileSync(join(target, 'migrations/0003_gallery.sql'), galleryMigration, { flag: 'wx' });
     writeFileSync(
       join(target, 'wrangler.jsonc'),
       JSON.stringify(
