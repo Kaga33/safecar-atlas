@@ -83,13 +83,14 @@ def inspect_request(engine, content):
     old, files, modes = engine.read_base_snapshot()
     policy, _ = g._registration(engine.base_commit)
     require(modes[g.CATALOG] == policy["requiredFileMode"], "目录文件模式异常")
-    g.images_manifest(old, modes, policy["requiredFileMode"])
+    images = g.images_manifest(old, modes, policy["requiredFileMode"])
     request = g.loads_strict(content)
     # Also reject 1e999. The standard JSON loader only calls parse_constant for
     # literal Infinity or NaN. No data from the input is echoed on failure.
     request_hash = g.digest(g.encoded(request))
     document, edits = propose(g, old, files[g.CATALOG], policy, request)
-    files[g.CATALOG] = g.encoded(document)
+    # Model the exact LF serialization separately from the canonical JSON digest.
+    files[g.CATALOG] = (json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
     new = g.snapshot(files, None)
     changes = g.canonical_changes(g.compare(old, new))
     structural = g.structural_business_diffs(old, new, modes, modes)
@@ -102,6 +103,10 @@ def inspect_request(engine, content):
     ok, errors, warnings = engine._run_trusted_validate_cars(files)
     require(ok, f"车型或资源校验未通过，共 {len(errors)} 项")
     blocked = [row for row in changes if row["block"]]
+    exact = request_hash == g.CONFIG_20261219_REVIEW and g.matches_config_20261219(
+        changes, structural, affected, catalog_hashes=(old["rawSha256"], new["rawSha256"]),
+        image_manifest=images, evidence_refs=request["evidenceRefs"])
+    grants = list(policy["approvers"].values())
     return {
         "status": "REVIEW_ONLY",
         "baseCommit": engine.base_commit,
@@ -109,10 +114,16 @@ def inspect_request(engine, content):
         "requestSha256": request_hash,
         "policySha256": g.digest(engine._policy_bytes),
         "blockingDiffSha256": g.digest(g.encoded(blocked)),
+        "previewRawCatalogSha256": new["rawSha256"],
         "candidateCanonicalCatalogSha256": new["jsonSha256"],
         "structuralDiffSha256": g.digest(g.encoded(structural)),
         "scope": g.CORRECTION,
-        "registeredApprovers": sum(g.CORRECTION in scopes for scopes in policy["approvers"].values()),
+        "registeredApprovers": sum(g.CORRECTION in scopes for scopes in grants),
+        "fixedReview": {
+            "scope": g.CONFIG_20261219,
+            "matches": exact,
+            "registeredApprovers": sum(g.CONFIG_20261219 in scopes for scopes in grants),
+        },
         "fields": {cid: sorted(field for car, field in edits if car == cid) for cid in affected},
         "blockingCodeCounts": dict(Counter(row["code"] for row in blocked)),
         "validationWarnings": len(warnings),

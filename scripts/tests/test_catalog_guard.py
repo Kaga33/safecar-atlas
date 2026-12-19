@@ -3252,7 +3252,38 @@ class NumericEquivalenceTests(unittest.TestCase):
         )
 
 
-class CiasiAssistNoteApprovalTests(unittest.TestCase):
+class SyntheticApprovalSigner:
+    def _make_key_and_signer(self, root: Path, principal: str):
+        key_path = root / f"{principal}_ed25519"
+        subprocess.run(
+            [guard.find_ssh_keygen(), "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", str(key_path)],
+            check=True, stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=30, env=guard._minimal_subprocess_env(),
+        )
+        pub_parts = (key_path.with_suffix(".pub")).read_text(encoding="utf-8").strip().split()
+        signer_line = (
+            f'{principal} namespaces="{self.base_policy["signatureNamespace"]}" '
+            f"{pub_parts[0]} {pub_parts[1]}\n"
+        ).encode("utf-8")
+        return key_path, signer_line
+
+    def _sign(self, key_path: Path, payload_bytes: bytes, root: Path, name: str = "payload.json") -> bytes:
+        pfile = root / name
+        pfile.write_bytes(payload_bytes)
+        sig_file = Path(str(pfile) + ".sig")
+        if sig_file.exists():
+            sig_file.unlink()
+        subprocess.run(
+            [guard.find_ssh_keygen(), "-Y", "sign", "-f", str(key_path),
+             "-n", self.base_policy["signatureNamespace"], str(pfile)],
+            check=True, stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=30, env=guard._minimal_subprocess_env(),
+        )
+        sig_bytes = sig_file.read_bytes()
+        return guard.create_approval_bundle(payload_bytes, sig_bytes)
+
+
+class CiasiAssistNoteApprovalTests(SyntheticApprovalSigner, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         repo_root = Path(__file__).resolve().parents[2]
@@ -3288,35 +3319,6 @@ class CiasiAssistNoteApprovalTests(unittest.TestCase):
             policy["approvers"] = {approver: [guard.CIASI_ASSIST_NOTE]}
         return policy
 
-    def _make_key_and_signer(self, root: Path, principal: str):
-        key_path = root / f"{principal}_ed25519"
-        subprocess.run(
-            [guard.find_ssh_keygen(), "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", str(key_path)],
-            check=True, stdin=subprocess.DEVNULL, capture_output=True,
-            timeout=30, env=guard._minimal_subprocess_env(),
-        )
-        pub_parts = (key_path.with_suffix(".pub")).read_text(encoding="utf-8").strip().split()
-        signer_line = (
-            f'{principal} namespaces="{self.base_policy["signatureNamespace"]}" '
-            f"{pub_parts[0]} {pub_parts[1]}\n"
-        ).encode("utf-8")
-        return key_path, signer_line
-
-    def _sign(self, key_path: Path, payload_bytes: bytes, root: Path, name: str = "payload.json") -> bytes:
-        pfile = root / name
-        pfile.write_bytes(payload_bytes)
-        sig_file = Path(str(pfile) + ".sig")
-        if sig_file.exists():
-            sig_file.unlink()
-        subprocess.run(
-            [guard.find_ssh_keygen(), "-Y", "sign", "-f", str(key_path),
-             "-n", self.base_policy["signatureNamespace"], str(pfile)],
-            check=True, stdin=subprocess.DEVNULL, capture_output=True,
-            timeout=30, env=guard._minimal_subprocess_env(),
-        )
-        sig_bytes = sig_file.read_bytes()
-        return guard.create_approval_bundle(payload_bytes, sig_bytes)
-
     def test_policy_validation_and_backwards_compatibility(self):
         # Disk policy must be valid both before and after PR-2 registration.
         parsed_disk = guard.parse_approval_policy(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
@@ -3326,6 +3328,7 @@ class CiasiAssistNoteApprovalTests(unittest.TestCase):
         old_policy = copy.deepcopy(self.base_policy)
         old_policy["scopes"].pop(guard.CIASI_ASSIST_NOTE, None)
         old_policy["scopes"].pop(guard.D19_TRIM, None)
+        old_policy["scopes"].pop(guard.CONFIG_20261219, None)
         old_policy["approvers"] = {}
         parsed_old = guard.parse_approval_policy(guard.encoded(old_policy))
         self.assertEqual(set(parsed_old["scopes"]), guard.REQUIRED_SCOPES)
@@ -3604,3 +3607,138 @@ class CiasiAssistNoteApprovalTests(unittest.TestCase):
             r2 = next(x for x in civic["crashTests"] if x["agency"] == "C-IASI")
             r2["details"]["additionalNotes"] = r2["details"]["additionalNotes"].replace("86%", "95.6%")
         run_check(mut_two_cars, expected_err="APPROVAL_SCOPE_LIMIT_EXCEEDED")
+
+
+class FixedConfigurationApprovalTests(SyntheticApprovalSigner, unittest.TestCase):
+    """Only synthetic car records, test digests and a disposable test signer."""
+
+    def setUp(self):
+        self.scope = guard.CONFIG_20261219
+        self.base_policy = ordinary_fixture_policy()
+        self.base_policy["scopes"][self.scope] = dict(
+            description="Synthetic configuration fixture", maxAffectedCars=3,
+            allowedBlockCodes=["VERIFIED_FIELD"], allowedInfoCodes=[], allowedCatalogMetadata=[],
+            allowedCarFieldPaths=[list(k) for k in sorted(guard.SCOPE_FIELDS[self.scope])],
+            allowCarAdditions=False, allowCarRemovals=False, allowCarReorder=False, allowImageChanges=False)
+        self.base_policy["approvers"] = {"fixture-config": [self.scope]}
+        self.refs = [dict(type="official-source", ref=f"https://example.invalid/{i}", summary="fixture")
+                     for i in range(10)]
+
+    def test_optional_rule_cannot_expand_or_shrink(self):
+        policy = self.base_policy
+        guard.parse_approval_policy(guard.encoded(policy))
+        definition = policy["scopes"][self.scope]
+        paths = definition["allowedCarFieldPaths"]
+        self.assertEqual(len(paths), 8)
+        for field, value in (("maxAffectedCars", True), ("maxAffectedCars", 4), ("maxAffectedCars", 2),
+                             ("allowedBlockCodes", ["VERIFIED_FIELD", "SAFETY_FIELD_REMOVED"]),
+                             ("allowedBlockCodes", ["REPORT_CHANGED"]), ("allowedInfoCodes", ["SAFETY"]),
+                             ("allowedCatalogMetadata", ["updatedAt"]), ("allowImageChanges", True),
+                             ("allowedCarFieldPaths", paths[:-1]), ("allowedCarFieldPaths", paths + [["price"]]),
+                             ("allowedCarFieldPaths", paths + [["groupAdvice", "highlights"]])):
+            edited = copy.deepcopy(policy)
+            edited["scopes"][self.scope][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(guard.ApprovalError):
+                guard.parse_approval_policy(guard.encoded(edited))
+        del policy["scopes"][self.scope]
+        with self.assertRaises(guard.ApprovalError):
+            guard.parse_approval_policy(guard.encoded(policy))
+        policy["approvers"] = {}
+        guard.parse_approval_policy(guard.encoded(policy))
+
+    def _sample(self):
+        belt = dict(type="unknown", dlt="unknown")
+        fixture = dict(
+            verificationStatus="community-verified", price={}, crashTests=[], referenceLinks=[],
+            keywords=[], safetyTags=[], groupAdvice=dict(highlights=[], pitfalls=["old"], oneLiner="old",
+                                                         recommendedTrim="old"),
+            hardware=dict(airbags=dict(baseCount=4, testedCount=6, curtainStandard=False, knee=False,
+                                       center=False, rearSide=False, note="old"),
+                          activeSafety=dict(aebStandard=False, l2Standard=False),
+                          seatbelts=dict(front=belt, rear=belt), batterySafety=None,
+                          bodyStructure=dict(highStrengthSteelRatio=None, hotFormedSteelRatio=None)))
+        # Stay under the separate bulk-change threshold.
+        cars = [dict(copy.deepcopy(fixture), id=f"fixture-{i:02}") for i in range(65)]
+        old = guard.snapshot({guard.CATALOG: guard.encoded({"cars": cars})}, "1" * 40)
+        for car in cars[:3]:
+            car["hardware"]["airbags"]["curtainType"] = "unknown"
+            car["groupAdvice"]["recommendedTrim"] = "new"
+        for car in cars[:2]:
+            car["groupAdvice"].update(oneLiner="new", pitfalls=["new"])
+        cars[0]["hardware"]["airbags"].update(baseCount=6, curtainStandard=True, note="new")
+        cars[1]["hardware"]["activeSafety"]["aebStandard"] = True
+        new = guard.snapshot({guard.CATALOG: guard.encoded({"cars": cars})}, "2" * 40)
+        modes = {guard.CATALOG: "100644"}
+        rows = guard.canonical_changes(guard.compare(old, new))
+        diffs = guard.structural_business_diffs(old, new, modes, modes)
+        self.assertEqual(len(rows), 14)
+        self.assertEqual(len(diffs), 14)
+        pins = {
+            "catalogs": (old["rawSha256"], new["rawSha256"]),
+            "changes": guard.digest(guard.encoded(rows)),
+            "structure": guard.digest(guard.encoded(diffs)),
+            "images": guard.digest(guard.encoded([])),
+            "evidence": guard.digest(guard.encoded(self.refs)),
+        }
+        return old, new, modes, rows, diffs, pins
+
+    def test_no_subset_extra_fields_reassigned_cars_or_alternate_inputs(self):
+        old, new, _, rows, diffs, pins = self._sample()
+        cars = guard.collect_affected_cars(old, new, rows, diffs)
+        args = dict(all_changes=rows, struct_diffs=diffs, affected_cars=cars, catalog_hashes=pins["catalogs"],
+                    image_manifest=[], evidence_refs=self.refs)
+
+        def check(**changes):
+            guard.check_scope_authorization(self.base_policy, self.scope, **{**args, **changes})
+
+        # The fixture must never pass the actual production constraints.
+        with self.assertRaises(guard.ApprovalError):
+            check()
+        with patch.object(guard, "CONFIG_20261219_PINS", pins):
+            check()
+            for change in (
+                dict(all_changes=rows[1:]), dict(all_changes=rows + [rows[0]]),
+                dict(all_changes=[dict(rows[0], after="other"), *rows[1:]]),
+                dict(struct_diffs=[dict(diffs[0], target=cars[1]), *diffs[1:]]),
+                dict(struct_diffs=[dict(diffs[0], after="other"), *diffs[1:]]),
+                dict(struct_diffs=diffs[:-1]), dict(affected_cars=cars + ["other"]),
+                dict(affected_cars=["other", *cars[1:]]), dict(catalog_hashes=None),
+                dict(catalog_hashes=pins["catalogs"][::-1]), dict(image_manifest=None),
+                dict(image_manifest=[["extra"]]), dict(evidence_refs=None),
+                dict(evidence_refs=self.refs[:-1]), dict(evidence_refs=self.refs[::-1]),
+            ):
+                with self.subTest(invalid=list(change)), self.assertRaises(guard.ApprovalError):
+                    check(**change)
+
+    def test_prepare_and_verify_enforce_the_same_pins(self):
+        old, new, modes, rows, _, pins = self._sample()
+        policy = guard.encoded(self.base_policy)
+
+        def prepare(refs):
+            return guard.build_approval_payload(
+                old, new, modes, modes, policy, approver_id="fixture-config", scope_name=self.scope,
+                reason="Synthetic fixture", evidence_refs=refs, ttl_hours=1)[0]
+
+        with tempfile.TemporaryDirectory(prefix="atlas-config-test-") as tmp:
+            root = Path(tmp)
+            key, signer = self._make_key_and_signer(root, "fixture-config")
+
+            def verify(raw):
+                return guard.verify_approval(old, new, modes, modes, rows, policy_bytes=policy,
+                                             pubkeys_bytes=signer, bundle_raw=raw)
+
+            with patch.object(guard, "CONFIG_20261219_PINS", pins):
+                payload = prepare(self.refs)
+                self.assertEqual(payload["blockingCodeCounts"], {"VERIFIED_FIELD": 14})
+                bundle = self._sign(key, guard.encoded(payload), root)
+                self.assertTrue(verify(bundle)["verified"])
+                with self.assertRaises(guard.ApprovalError):
+                    verify(None)
+                with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                    prepare(self.refs[::-1])
+                # Even a correctly signed fixture must fail for substituted evidence.
+                other = self._sign(key, guard.encoded(dict(payload, evidenceRefs=self.refs[::-1])), root)
+                with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                    verify(other)
+            with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                verify(bundle)
