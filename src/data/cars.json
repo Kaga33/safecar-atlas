@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "updatedAt": "2026-12-08",
+  "updatedAt": "2026-12-19",
   "disclaimer": "碰撞评级与硬件参数基于公开测试规程、官方配置表及群友实测/拆车线索整理，选购前请以实际购买年款配置表及官方报告为准。",
   "cars": [
     {
@@ -19957,6 +19957,457 @@
             "澳洲中央气囊差异"
           ],
           "date": "2026-12-08"
+        }
+      ]
+    },
+    {
+      "id": "toyota-corolla-l-18-hev",
+      "brand": "丰田",
+      "model": "卡罗拉 L",
+      "code": "TY-COR-L-HEV",
+      "imageUrl": null,
+      "energyType": "hybrid",
+      "bodyType": "sedan",
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "一汽丰田 1.8L 双擎，轴距 2750 mm。原厂配置表列名为卡罗拉，车友称卡罗拉 L。本档仅含这三款双擎车。",
+      "price": {
+        "msrpMin": 12.68,
+        "msrpMax": 14.68,
+        "note": "1.8L 双擎先锋版、精英版、旗舰版。厂商指导价分别为 12.68、13.68、14.68 万元。"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "卡罗拉L",
+        "全新智混卡罗拉",
+        "卡罗拉双擎",
+        "一汽丰田",
+        "1.8L HEV",
+        "2750 mm"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 0,
+          "curtainStandard": true,
+          "curtainType": "unknown",
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "原厂表列前排正面、前排侧面和左右帘式气囊。入门双擎先锋版的 6 个气囊来自该配置的车型参数页。气帘长度和其他版本的数量仍待核实。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "原厂表列前排预紧限力式三点安全带，未细分预紧机构。"
+          },
+          "rear": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "原厂表列后排预紧限力式三点安全带，中央座位的机构需另查。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "待核实"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "先按动力和轴距辨认版本。1.8L 双擎的配置不能套用到 1.2T 车型，也不沿用旧款碰撞成绩。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "对照 1.8L 双擎先锋、精英、旗舰版的配置表。",
+        "highlights": [
+          "三款双擎均列 PCS 预碰撞、DRCC 动态雷达巡航及 LTA 车道循迹。",
+          "前后排预紧限力式三点安全带均有原厂配置记录。"
+        ],
+        "pitfalls": [
+          "同一张表还列有 2700 mm 轴距的 1.2T 和 2750 mm 轴距的 2.0L 汽油版，均不在本记录范围内。",
+          "辅助驾驶等级、气帘覆盖范围及各座位预紧机构仍待核实。"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "一汽丰田卡罗拉参数配置表 · 1.8L 双擎三款",
+          "url": "https://www.ftms.com.cn/next/car-type/car-detail/94",
+          "type": "official-spec"
+        },
+        {
+          "url": "https://price.pcauto.com.cn/pk/m138409-m136940.html",
+          "label": "太平洋汽车 · 卡罗拉 1.8L 双擎先锋版（左列）",
+          "type": "other"
+        }
+      ],
+      "verificationStatus": "unverified",
+      "verificationSource": "community-submission",
+      "contributors": [
+        {
+          "name": "@耄耋",
+          "items": [
+            "双擎版本与轴距核对",
+            "气囊和前后排安全带配置"
+          ],
+          "date": "2026-12-19"
+        }
+      ]
+    },
+    {
+      "id": "vw-sagitar-s-2026",
+      "brand": "大众",
+      "model": "速腾 S",
+      "code": "VW-SAG-S-26",
+      "imageUrl": null,
+      "energyType": "ice",
+      "bodyType": "sedan",
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "一汽-大众 2026 款速腾 S。配置按 1.5L 时尚版起查，舒享时尚版、精英版和 300TSI 豪华版需分开核对。",
+      "price": {
+        "msrpMin": 9.38,
+        "msrpMax": 11.78,
+        "note": "2026 款 1.5L 三款与 300TSI 豪华版的厂商指导价。"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "一汽大众",
+        "速腾S",
+        "Sagitar S",
+        "1.5L",
+        "300TSI",
+        "2026款"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 8,
+          "testedCount": 0,
+          "curtainStandard": true,
+          "curtainType": "unknown",
+          "knee": false,
+          "center": true,
+          "rearSide": true,
+          "note": "1.5L 时尚版参数页列 8 个气囊。舒享时尚版另有前排中间气囊记录，不能据此认定入门车型也有或推算气囊数量。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "前排预紧器数量和限力方式须按具体配置核对。"
+          },
+          "rear": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "后排两侧与中间座位的预紧限力规格待核对。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "待核实"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "先区分 1.5L 与 300TSI，再查所选版本的气囊位置和主动刹车配置。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "按 1.5L 时尚版、舒享时尚版、精英版和 300TSI 豪华版分别比较。",
+        "highlights": [
+          "1.5L 车型参数页有前后排侧气囊和头部气帘记录。"
+        ],
+        "pitfalls": [
+          "中间气囊、后排侧气囊和侧气帘的位置不同。选车时请按具体配置逐项确认。",
+          "不沿用速腾 L 或其他年款的安全结论。"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "中国汽车工程学会车型库 · 速腾 S 和速腾 L 车型及指导价",
+          "url": "https://autolink.sae-china.org/series/454",
+          "type": "other"
+        },
+        {
+          "label": "太平洋汽车 · 速腾 S 1.5L 时尚版",
+          "url": "https://price.pcauto.com.cn/pk/m139962.html",
+          "type": "other"
+        },
+        {
+          "label": "爱卡汽车 · 速腾 S 1.5L 舒享时尚版",
+          "url": "https://newcar.xcar.com.cn/m86033/config.htm",
+          "type": "other"
+        },
+        {
+          "url": "https://newsroom.vw.com.cn/CarModelList.html",
+          "label": "大众汽车 · 在售车型中的全新速腾 S",
+          "type": "other"
+        }
+      ],
+      "verificationStatus": "unverified",
+      "verificationSource": "community-submission",
+      "contributors": [
+        {
+          "name": "@耄耋",
+          "items": [
+            "速腾 S 建档",
+            "动力版本与气囊配置线索"
+          ],
+          "date": "2026-12-19"
+        }
+      ]
+    },
+    {
+      "id": "vw-sagitar-l-2026",
+      "brand": "大众",
+      "model": "速腾 L",
+      "code": "VW-SAG-L-26",
+      "imageUrl": null,
+      "energyType": "ice",
+      "bodyType": "sedan",
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "一汽-大众 2026 款速腾 L 300TSI，车长 4812 mm。配置核对从时尚版开始。",
+      "price": {
+        "msrpMin": 14.79,
+        "msrpMax": 16.49,
+        "note": "2026 款 300TSI 时尚版、精英版、豪华版的指导价分别为 14.79、15.89、16.49 万元。"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "一汽大众",
+        "速腾L",
+        "Sagitar L",
+        "300TSI",
+        "1.5T",
+        "2026款"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 0,
+          "curtainStandard": true,
+          "curtainType": "unknown",
+          "knee": false,
+          "center": true,
+          "rearSide": true,
+          "note": "时尚版参数列前排正面、前排侧面和前后排头部气帘。品牌页展示中央气囊，时尚版参数未列为标配。后排侧气囊与气帘覆盖范围待逐款核实。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "前排预紧器数量和限力方式待核实。"
+          },
+          "rear": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "后排各座位的预紧限力规格待核实。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": 28,
+          "frontBumperMaterial": "待核实"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "品牌页介绍了中央气囊，选时尚版要单独确认。主动刹车与后排侧气囊也应按所选配置核对。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "对照 300TSI 时尚、精英、豪华版的交车配置单。",
+        "highlights": [
+          "大众汽车公布热成型钢占比为 28%，高强钢占比超过 80%。"
+        ],
+        "pitfalls": [
+          "宣传页展示的装备不能直接当作全系标配。",
+          "速腾 S 和速腾 L 分开建档。"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "大众汽车 · 全新一代速腾 L 300TSI",
+          "url": "https://newsroom.vw.com.cn/BrandCarModel.html?source=Sagitar2025",
+          "type": "official-spec"
+        },
+        {
+          "label": "中国汽车工程学会车型库 · 速腾 L 指导价",
+          "url": "https://autolink.sae-china.org/series/454",
+          "type": "other"
+        },
+        {
+          "label": "58 汽车 · 速腾 L 300TSI 时尚型配置",
+          "url": "https://product.58che.com/286/285091/param.shtml",
+          "type": "other"
+        },
+        {
+          "url": "https://price.pcauto.com.cn/pk/m136378-m138407.html",
+          "label": "太平洋汽车 · 速腾 L 时尚型气囊数量（左列）",
+          "type": "other"
+        }
+      ],
+      "verificationStatus": "unverified",
+      "verificationSource": "community-submission",
+      "contributors": [
+        {
+          "name": "@耄耋",
+          "items": [
+            "速腾 L 建档",
+            "时尚版与其他配置的差异线索"
+          ],
+          "date": "2026-12-19"
+        }
+      ]
+    },
+    {
+      "id": "toyota-rav4-gen6-20",
+      "brand": "丰田",
+      "model": "RAV4 荣放（第六代）",
+      "code": "TY-RAV4-G6",
+      "imageUrl": null,
+      "energyType": "ice",
+      "bodyType": "suv",
+      "dataSourceType": "official-tested",
+      "dataSourceNote": "国内只记录第六代 2.0L 汽油版，海外混动版报告分市场展示。",
+      "price": {
+        "msrpMin": 17.98,
+        "msrpMax": 18.98,
+        "note": "国内 2.0L 汽油豪华版 17.98 万元，四驱豪华版 18.98 万元。双擎版本另计。"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "丰田荣放",
+        "RAV4",
+        "荣放",
+        "一汽丰田",
+        "第六代",
+        "2.0L",
+        "四驱豪华版",
+        "IIHS",
+        "Euro-NCAP"
+      ],
+      "crashTests": [
+        {
+          "agency": "IIHS",
+          "testYear": 2026,
+          "protocolVersion": "IIHS 更新版中等重叠正碰与侧碰",
+          "testedTrim": "美规 2026 RAV4 Hybrid 四驱，驾驶侧小重叠与侧碰为 XLE，中等重叠为 LE",
+          "domesticDiffNote": "IIHS 标注适用于美规 2026–2027 款混动版。国内记录是 2.0L 汽油版，动力与市场均不同，不能据此判定国内车型成绩。",
+          "iihsSummary": {
+            "award": "None",
+            "smallOverlapFront": "G",
+            "moderateOverlapFront": "A",
+            "sideImpact": "G",
+            "crashPrevention": "G",
+            "headlights": "G"
+          },
+          "details": {
+            "additionalNotes": "美规小重叠正碰两侧均为 G，副驾侧假人约束与运动为 A。更新版中等重叠正碰（CEF2629）整体 A，后排头颈、胸部及约束与运动均为 A。更新版侧碰（VTS2610）整体 G，后排骨盆保护 M。车对车 2.0 和行人碰撞预防均为 G。"
+          },
+          "reportUrl": "https://www.iihs.org/ratings/vehicle/toyota/rav4/2026"
+        },
+        {
+          "agency": "Euro-NCAP",
+          "testYear": 2026,
+          "protocolVersion": "2026版欧规五星规程",
+          "testedTrim": "欧规 Toyota RAV4 HEV High，左舵两驱，整备质量 1655 kg",
+          "domesticDiffNote": "欧洲样车为两驱混动版。国内 2.0L 汽油版的动力、驱动形式和约束系统须独立确认，欧洲五星仅适用于报告所列车型。",
+          "ncapScores": {
+            "stars": 5,
+            "occupantRate": 88,
+            "pedestrianRate": 84,
+            "activeSafetyRate": 66
+          },
+          "details": {
+            "additionalNotes": "2026 新四维规程，五星。安全驾驶 66%、碰撞预防 84%、碰撞防护 88%、撞后救援 93%。偏置正碰驾驶员胸部保护一般，全宽正碰驾驶员和后排乘员胸部保护一般。侧面柱碰驾驶员胸部保护一般，中央气囊对前排头部保护良好。儿童遗留检测有配备，未满足计分要求。碰撞后能自动制动。"
+          },
+          "reportUrl": "https://www.euroncap.com/assessments/toyota/rav4/1260/"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 8,
+          "testedCount": 0,
+          "curtainStandard": true,
+          "curtainType": "unknown",
+          "knee": true,
+          "center": true,
+          "rearSide": false,
+          "note": "国内 2.0L 汽油两款均列 8 个气囊。前排正面、侧面和左右气帘各 2 个，驾驶席膝部和前排中央气囊各 1 个。气帘覆盖范围需另查。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "预紧机构和限力形式待核实。"
+          },
+          "rear": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "后排各席的预紧限力规格待核实。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "待核实"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": true
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "国内汽油版列出 8 个气囊。美国四驱混动版和欧洲两驱混动版分别测试，成绩不能直接套在国内汽油版上。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "在 2.0L 汽油豪华版和四驱豪华版之间按驱动需求选择。",
+        "highlights": [
+          "国内汽油版配置表列驾驶席膝部气囊、前排中央气囊和左右气帘。",
+          "两款均列 PCS 预碰撞、DRCC 动态雷达巡航及 LTA 车道循迹。"
+        ],
+        "pitfalls": [
+          "美规中等重叠正碰后排约束与运动评级为 A，更新版侧碰后排骨盆保护为 M。",
+          "前后排安全带规格和辅助驾驶适用范围仍需按交付版本确认。"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "一汽丰田 RAV4 荣放参数配置 · 2.0L 汽油版",
+          "url": "https://www.ftms.com.cn/next/car-type/car-detail/93",
+          "type": "official-spec"
+        },
+        {
+          "label": "IIHS 2026 · 美规 RAV4 混动四驱",
+          "url": "https://www.iihs.org/ratings/vehicle/toyota/rav4/2026",
+          "type": "iihs"
+        },
+        {
+          "label": "Euro NCAP 2026 · 欧规 RAV4 混动两驱",
+          "url": "https://www.euroncap.com/assessments/toyota/rav4/1260/",
+          "type": "euroncap"
+        }
+      ],
+      "verificationStatus": "unverified",
+      "verificationSource": "community-submission",
+      "contributors": [
+        {
+          "name": "@耄耋",
+          "items": [
+            "国内汽油版建档及配置核对",
+            "欧洲和美国混动版碰撞资料"
+          ],
+          "date": "2026-12-19"
         }
       ]
     }
