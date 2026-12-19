@@ -1,0 +1,18 @@
+/* Only the signed-in editor needs the checklist layout. */
+.wb-review-entry {
+  grid-column: 1 / -1;
+  border: 1px solid var(--accent);
+  color: #1e3a8a;
+  background: #eff6ff;
+}
+
+.wb-review-entry:hover,
+.wb-review-entry:focus-visible {
+  background: var(--accent-soft);
+}
+
+.wb-review-topic {
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}

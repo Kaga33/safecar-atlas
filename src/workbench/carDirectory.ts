@@ -30,6 +30,7 @@ export const brandAliases = (brand: string) => Object.hasOwn(aliases, brand) ? a
 const yearSuffix = /[（(](\d{4})款[）)]$/;
 
 export function carTitle({ brand, model }: Pick<DirectoryCar, 'brand' | 'model'>) {
+  if (brand === '吉利银河' && model.startsWith('银河 ')) return brand + model.slice('银河'.length);
   return model === brand || model.startsWith(brand + ' ') ? model : brand + ' ' + model;
 }
 
@@ -43,10 +44,11 @@ export function groupCars<T extends DirectoryCar>(cars: readonly T[], query: str
   for (const car of cars) {
     if (filter !== 'all' && (filter === 'verified') !== (car.verificationStatus === 'community-verified')) continue;
     const names = brandAliases(car.brand);
-    const raw = fold(car.model);
+    const title = carTitle(car);
+    const raw = fold(title);
     const prefix = fold(car.brand);
     const model = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
-    const fields = [carTitle(car), car.id, car.code, ...car.keywords].map(fold);
+    const fields = [title, car.model, car.id, car.code, ...car.keywords].map(fold);
     if (!tokens.every(t => fields.some(f => f.includes(t)) ||
       names.some(a => t === a || (t.startsWith(a) && model.startsWith(t.slice(a.length)))))) continue;
     if (!groups.has(car.brand)) groups.set(car.brand, []);
