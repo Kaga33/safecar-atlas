@@ -593,8 +593,23 @@ describe('getCurtainAirbagStatus', () => {
 
     expect(getCurtainAirbagStatus(elantra!.hardware.airbags)).toBe('short');
     expect(getCurtainAirbagStatus(preface!.hardware.airbags)).toBe('short');
-    // vw-lavida-xr-2023 omits curtainType in cars.json; never infer 'full' from curtainStandard=true alone
-    expect(getCurtainAirbagStatus(lavidaXr!.hardware.airbags)).toBe('unknown');
+    const supplied = lavidaXr!.hardware.airbags;
+    expect(supplied.curtainStandard).toBe(true);
+    // Replay the same equipment before and after a reviewed shape is supplied.
+    const original = { ...supplied };
+    delete original.curtainType;
+    expect(getCurtainAirbagStatus(original)).toBe('unknown');
+    expect(getCurtainAirbagStatus({ ...original, curtainType: 'full' })).toBe('full');
+  });
+
+  it('全目录中未记录形态的标配气帘都不能推定为贯穿式', () => {
+    const unspecified = catalog.cars.filter(({ hardware: { airbags } }) =>
+      airbags.curtainStandard && airbags.curtainType === undefined,
+    );
+    expect(unspecified.length).toBeGreaterThan(0);
+    for (const car of unspecified) {
+      expect(getCurtainAirbagStatus(car.hardware.airbags), car.id).toBe('unknown');
+    }
   });
 });
 

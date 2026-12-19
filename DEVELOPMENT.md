@@ -560,6 +560,19 @@ CI 用隔离、禁写字节码和显式 UTF-8 的 Python（`-I -B -X utf8`）执
 
 上述登记及范围见 [#25](https://github.com/Kaga33/safecar-atlas/pull/25)、[#44](https://github.com/Kaga33/safecar-atlas/pull/44) 和[已完成的 D19 勘误](https://github.com/Kaga33/safecar-atlas/pull/45)。两项通用范围均无登记审批人。正式版本签发无专用登记，保留 `VERSION_RELEASE_PENDING`。禁止将专项登记用于工作台、车型核验、指导价、其他安全配置或版本申请，也不得代替负责人离线签发。
 
+#### 已核验车型的配置更正预查
+
+从已独立核对的可信提交根目录运行 `scripts/review_verified_corrections.py`。参数依次为完整的已核对提交号和仓外核对单绝对路径。工具要求提交号等于当前 HEAD，从该提交读取目录、图片、登记表和校验规则。未提交的车型编辑不会参与。请勿在不可信分支上运行。Windows 示例中的变量分别由维护者指定。
+
+```powershell
+py -3 -I -B -X utf8 scripts/review_verified_corrections.py $trustedCommit $externalReviewFile
+```
+
+- 本机独立普通文件限 1 MiB，UTF-8 JSON。顶层只含 `schema`（固定为 `SafeCarVerifiedReviewV1`）、`baseCatalogSha256`（可信提交中的 cars.json 原始字节摘要）、`evidenceRefs`（沿用审批依据结构）和 `changes`。依据须为可复核、可引用的资料，避免在摘要中粘贴私有原稿。核对单和候选目录均留在仓外。
+- 每项包含 `carId`、点分字段路径 `field`、原值 `before`、建议值 `after` 和对应的 `evidence` 编号数组。编号从 1 开始，每项至少一个，所有依据都须用到。仅在原键缺失时省略 `before`，显式 null 须原样记录。相同字段、父子交叉、未变化项、范围外字段、非有限数及布尔和数字混同均拒绝。
+- 工具对照完整结构差异、配置更正范围、工作台字段类型及车型资源检查，只输出 `REVIEW_ONLY` 摘要。返回成功表示完成预查。仍须逐项核对依据、适用年款和原值。摘要中的候选目录使用规范化 JSON，正式审批另须核对实际 Git 文件字节。任何改动、基线推进或登记变化均须重新比对。
+- 预查不会生成签发材料、写入正式目录或改变权限。采纳稿件不解除阻断。年款冲突、碰撞报告、价格、原始署名和核验状态均不进入配置更正。需要专项更正时，须先明确批准审批范围，单独登记，并由负责人离线签发。
+
 #### 安全边界与投递契约
 - **可信基线**。除历史初始化外，比较器从 BASE_SHA 取得。仅在 BASE 为 3b6b572755dfcaaf26cd096172ad9f2393077a29 时允许本次引导。实际变更集合必须恰好为工作流列出的八个文件，均须存在且为 100644 普通 blob，审核人映射须为空，公钥文件仅含注释与空行。引导执行旧 BASE 比较器，负责人还需独立审查全部八个文件。
 - **正式注册**。引导后，普通比较只使用 BASE 的策略和公钥。任一注册文件变化时，只允许修改 scripts/approval_policy.json 和 scripts/trusted_approvers.pub 中一个或两个文件。BASE 比较器从候选 Git 树读取两份文件作为数据，校验模式、字段和审核人映射。禁止混入任何其他路径。注册内容不能授权本次审批。注册、轮换或撤销应由负责人单独审批，合入后才会成为后续比较的可信基础。
