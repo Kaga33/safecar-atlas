@@ -430,6 +430,7 @@ def validate_car_payload_strict(
             validate_external_reference_url(
                 lk.get("url"),
                 field_name=f"car.referenceLinks[{idx}].url",
+                official_spec=lk.get("type") == "official-spec",
                 allowed_domains=allowed_reference_domains,
             )
 

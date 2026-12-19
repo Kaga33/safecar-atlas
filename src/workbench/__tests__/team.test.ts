@@ -126,6 +126,31 @@ describe('团队建议保留原始资料边界', () => {
     expect(() => materialize('edit_car', c.id, { referenceLinks: [] }, hosts)).toThrow();
     expect(() => links([...car.referenceLinks, { ...ref, url: 'https://example.org/manual' }])).toThrow();
   });
+  it('广汽丰田的车型参数只可用于官方配置表，保留原始地址', () => {
+    const prefix = 'https://www.gac-toyota.com.cn/specs';
+    const add = (url: string, type = 'official-spec') => materialize('edit_car', car.id, {
+      referenceLinks: [...car.referenceLinks, { type, label: '配置表', url }],
+    }, hosts);
+    for (const suffix of ['/4', '?car=威兰达', '?car=%E5%A8%81%E5%85%B0%E8%BE%BE']) {
+      const url = prefix + suffix;
+      expect(add(url).referenceLinks.at(-1)?.url).toBe(url);
+      expect(() => add(url, 'other')).toThrow();
+      expect(() => validatePayload('version', car.id, { ...payload, fields: {
+        modelYear: 2026, generation: 1, power: 'HEV', trim: null, sourceUrl: url,
+      } }, true, hosts)).toThrow();
+    }
+    for (const suffix of [
+      '', '/0', '/4?car=A', '?car=', '?car=A&car=B', '?car=A&token=1', '?car=A#x',
+      '?car=%23', '?car=%26token%3D1', '?car=%2526', '?car=%E5%A8', '?car=%00',
+      '?car=../secret', '?car=小车%0a', '?car=https%3A%2F%2Fexample.org', '?q=A',
+    ]) expect(() => add(prefix + suffix)).toThrow();
+    for (const url of [
+      'https://www.gac-toyota.com.cn.example.org/specs?car=A',
+      'https://www.gac-toyota.com.cn:443/specs?car=A',
+      'https://www.miit.gov.cn/specs?car=A',
+      'https://www.gac-toyota.com.cn/other?car=A',
+    ]) expect(() => add(url)).toThrow();
+  });
   it('版本有依据且不继承原车资料', () => {
     const fields = {
       power: 'HEV',

@@ -1894,6 +1894,30 @@ class WorkbenchE2ETests(unittest.TestCase):
 
     # ── P2-2 & P2-3: Evidence CAS/Idempotency, fieldPath, domain allowlist, timeout, pagination 400 ─
 
+    def test_gac_toyota_reference_is_limited_to_public_model_specifications(self) -> None:
+        from workbench_server.evidence import validate_external_reference_url
+        from workbench_server.errors import WorkbenchError
+
+        prefix = "https://www.gac-toyota.com.cn/specs"
+        for suffix in ("/4", "?car=威兰达", "?car=%E5%A8%81%E5%85%B0%E8%BE%BE"):
+            url = prefix + suffix
+            self.assertEqual(validate_external_reference_url(url, official_spec=True), url)
+            with self.assertRaises(WorkbenchError):
+                validate_external_reference_url(url)
+        for suffix in ("/0", "?car=", "?car=A&car=B", "?car=%23", "?car=%26token%3D1", "?car=A#x",
+                       "?car=A&token=1", "?car=%E5%81", "?car=%2526", "?car=%00", "?car=../B", "?q=A"):
+            with self.assertRaises(WorkbenchError):
+                validate_external_reference_url(prefix + suffix, official_spec=True)
+        contrib = self._client("contrib_a")
+        car = self._get_base_car(contrib, "synth-unverified-suv-2026")
+        car["referenceLinks"].append({"label": "官方配置表", "url": prefix + "?car=威兰达", "type": "official-spec"})
+        status, _, _ = contrib.json(
+            "POST", "/api/workbench/submissions",
+            json_body={"kind": "edit_car", "targetCarId": car["id"], "title": "spec", "summaryNote": "x", "carPayload": car},
+            idempotency_key="gac-spec-table",
+        )
+        self.assertEqual(status, 201)
+
     def test_18_p2_2_and_p2_3_evidence_cas_domain_timeout_and_pagination_400(self) -> None:
         contrib = self._client("contrib_a")
         reviewer = self._client("reviewer_a")
