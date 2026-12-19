@@ -22,7 +22,9 @@ export function reviewPriorities(cars: readonly CarModel[]): ReadonlyMap<string,
   const current = new Map<string, string>();
   for (const car of cars) {
     const topic = topics.get(car.id);
-    if (!topic || car.verificationStatus !== 'unverified' || !isActiveCar(car)) continue;
+    // These specific follow-ups depend on the original report. A new
+    // untested submission may be listed without inheriting such a prompt.
+    if (!topic || car.verificationStatus !== 'unverified' || !car.crashTests.length || !isActiveCar(car)) continue;
     const { airbags, seatbelts } = car.hardware;
     const summary = car.groupAdvice.oneLiner.trim();
     if (!Number.isInteger(airbags.baseCount) || airbags.baseCount <= 0 ||

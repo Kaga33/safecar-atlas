@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import raw from '../../data/cars.json';
-import type { CarCatalogData, CarModel, CrashTestRecord } from '../../types/car';
+import { cars, originalCars } from './catalogCohort';
+import type { CarModel, CrashTestRecord } from '../../types/car';
 import { getCiasiCrashTest, getPrimaryCrashTest, getSortedCrashTests } from '../carFilters';
 import { comparableGradeIds, comparisonReport, euroProtocol, officialReport } from '../crashReportDisplay';
 
-const { cars } = raw as CarCatalogData;
 const all = cars.flatMap(car => car.crashTests);
-const euros = all.filter(t => t.agency === 'Euro-NCAP');
+const original = originalCars.flatMap(car => car.crashTests);
+const euros = original.filter(t => t.agency === 'Euro-NCAP');
 
 describe('E1–E4 机构、规程与报告身份', () => {
   it('原序首条中保研对标与最新主成绩独立，同年稳定，无原地排序', () => {
@@ -41,9 +41,10 @@ describe('E1–E4 机构、规程与报告身份', () => {
     expect(euroProtocol(test)).toBe('unknown');
   });
 
-  it('新四维两份需原注与字段吻合，缺注、冲突、未来版本均降级', () => {
-    const modern = euros.filter(t => euroProtocol(t) === 'new');
-    expect(modern.map(t => officialReport(t)?.key)).toEqual(['Euro-NCAP:1231', 'Euro-NCAP:1268']);
+  it('新四维保留历史两份，全量要求原注与字段吻合，缺注、冲突、未来版本均降级', () => {
+    const modern = all.filter(t => euroProtocol(t) === 'new');
+    expect(modern.filter(t => euros.includes(t)).map(t => officialReport(t)?.key))
+      .toEqual(['Euro-NCAP:1231', 'Euro-NCAP:1268']);
     for (const test of modern) {
       expect(test.ncapScores?.overallRate).toBeUndefined();
       expect(test.ncapScores?.childOccupantRate).toBeUndefined();
@@ -56,10 +57,15 @@ describe('E1–E4 机构、规程与报告身份', () => {
     }
   });
 
-  it('236 个地址保留原始转义，独立身份 235 个，共享欧规 1021', () => {
-    expect(all).toHaveLength(236);
-    for (const test of all) expect(officialReport(test)?.url).toBe(test.reportUrl);
-    expect(new Set(all.map(t => officialReport(t)?.key)).size).toBe(235);
+  it('历史 236 个地址、235 个独立身份，全量保留原始转义且仅共享欧规 1021', () => {
+    expect(original).toHaveLength(236);
+    for (const test of all) {
+      expect(officialReport(test)?.key).toBeTruthy();
+      expect(officialReport(test)?.url).toBe(test.reportUrl);
+      if (test.agency === 'Euro-NCAP') expect(euroProtocol(test)).not.toBe('unknown');
+    }
+    expect(new Set(original.map(t => officialReport(t)?.key)).size).toBe(235);
+    expect(new Set(all.map(t => officialReport(t)?.key)).size).toBe(all.length - 1);
     expect(euros.filter(t => officialReport(t)?.key === 'Euro-NCAP:1021')).toHaveLength(2);
     expect(euros.some(t => officialReport(t)?.url.includes('%23'))).toBe(true);
     expect(euros.some(t => officialReport(t)?.url.includes('+'))).toBe(true);

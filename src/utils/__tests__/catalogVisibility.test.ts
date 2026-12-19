@@ -32,14 +32,27 @@ describe('在售车型与原始档案', () => {
     expect(rows.every(r => !offSale.includes(r.car.id) && r.car.crashTests[r.index] === r.report)).toBe(true);
     expect(new Set(rows.map(r => r.car.id + ':' + r.index)).size).toBe(rows.length);
   });
-  it('公开目录只排除已确认停售和未核验且无报告的记录，保留原顺序、字段和历史报告', () => {
+  it('保留在售人工投稿、实测和已核验档案的原顺序、字段和历史报告', () => {
     const expected = full.cars.filter(car => !offSale.includes(car.id) &&
-      (car.verificationStatus === 'community-verified' || car.crashTests.length !== 0));
+      (car.verificationStatus === 'community-verified' || car.crashTests.length !== 0 ||
+        car.verificationSource === 'community-submission'));
     expect(active).toEqual({ ...full, cars: expected });
     expect(full.cars.filter(isActiveCar)).toEqual(expected);
     for (const id of offSale) {
       expect(full.cars.find(car => car.id === id)?.crashTests.length).toBeGreaterThan(0);
     }
+  });
+
+  it('新车可先收录人工投稿，不给批量记录开例外，不影响停售和核验分组', () => {
+    const pending = { ...full.cars[0], id: 'sample', crashTests: [], verificationStatus: 'unverified' as const,
+      verificationSource: 'community-submission' as const, dataSourceType: 'community-untested' as const };
+    expect(isActiveCar(pending)).toBe(true);
+    expect(isVerifiedCar(pending)).toBe(false);
+    expect(testedConfigurations([pending])).toEqual([]);
+    expect(isActiveCar({ ...pending, id: offSale[0] })).toBe(false);
+    expect(isActiveCar({ ...pending, verificationSource: 'script-sync' })).toBe(false);
+    expect(isActiveCar({ ...pending, verificationSource: undefined })).toBe(false);
+    expect(isActiveCar({ ...pending, verificationStatus: 'community-verified' })).toBe(true);
   });
 
   it('没有凭测评年份、动力或车型简称推断停售，保留纯海外报告和已核验未测车', () => {

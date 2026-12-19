@@ -213,7 +213,7 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
         </>
       ) : (
         <div className="border-l-[3px] border-[var(--untested-bar)] bg-[var(--untested-bg)] text-[var(--untested-fg)] px-3 py-2 text-xs leading-relaxed">
-          <strong>暂无官方碰撞测试 · 基于硬件与公开资料</strong>
+          <strong>{car.verificationSource === 'community-submission' && '人工投稿 · '}暂未收录对应碰撞成绩</strong>
           <p>{car.dataSourceNote}</p>
         </div>
       )}

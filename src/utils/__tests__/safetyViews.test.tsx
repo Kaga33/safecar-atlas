@@ -35,6 +35,18 @@ function buttons(tree: ReactNode): { children: ReactNode; onClick: () => void }[
   });
 }
 
+it('人工投稿无报告时保留来源，卡片、详情和对比均不推断成绩', () => {
+  const car: CarModel = { ...find('buick-gl8-phev-2024'), verificationSource: 'community-submission',
+    dataSourceNote: '限投稿所列配置' };
+  expect(car.crashTests).toHaveLength(0);
+  for (const view of [card(car), drawer(car)]) {
+    expect(text(view)).toContain('人工投稿 · 暂未收录对应碰撞成绩');
+    expect(text(view)).toContain('限投稿所列配置');
+    expect(text(view)).toContain('待核验');
+  }
+  expect(compare(car, cars[0])).toContain('未收录碰撞报告');
+});
+
 describe('车型图片的适用范围', () => {
   it('原档案封面只作参考，无封面时标注通用轮廓，保留原资料来源标识', () => {
     const car = find('honda-civic-2023');
