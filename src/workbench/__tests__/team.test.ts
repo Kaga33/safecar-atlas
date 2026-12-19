@@ -5,6 +5,12 @@ import { gateway } from '../teamGateway';
 import { entryPath, mobileCookie } from '../teamTransport';
 import { digest, identity, configuration, type Env } from '../teamAuth';
 import { migration } from '../teamSchema';
+import { surveyMigration } from '../teamSurveySchema';
+import { iihsYearWarning } from '../teamReportCorrection';
+import {
+  checkBoard, comparePoints, creditedPoints, creditManifest, relationTo, stage, validateBrief,
+  type Brief, type SurveyCase,
+} from '../teamSurvey';
 import {
   catalog,
   fieldsFor,
@@ -517,7 +523,200 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     operation: uid(),
     ...extra,
   });
+  describe('问卷初审与站长决定', () => {
+    const brief: Brief = {
+      car: '合成车', topic: '版本核对', scope: '单一版本', legacy: true, overseas: false,
+      targets: [car.id], separate: ['different'], names: ['合成样车'],
+      points: [
+        { label: '原厂表', summary: '合成价格', scope: 'comparable', fields: ['price.msrpMin'], expected: 1 },
+        { label: '覆盖', summary: '待补原件', scope: 'missing', fields: ['hardware.airbags.curtainType'] },
+      ],
+      links: [{ label: '公开依据', url: 'https://www.iihs.org/fixture/' }],
+    };
+    const board = async (actor: string = editor) => {
+      const response = await send(actor, '/api/drafts?survey=board');
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      checkBoard(data);
+      return data;
+    };
+    const read = async (actor: string = editor) => (await board(actor)).cases[0];
+    const data = ({ number, rev, context }: SurveyCase, more: object = {}) => ({
+      number, rev, context, operation: uid(), action: 'suggest_yes', picks: ['use','hold'], checked: true,
+      basedOn: 0, note: '核对原厂表', ...more,
+    });
+    const submit = (actor: string, survey: object) => send(actor, '/api/drafts', { survey });
+    beforeEach(() => {
+      db.exec(surveyMigration);
+      db.prepare('INSERT INTO survey_briefs VALUES(1,?,?)').run(base,JSON.stringify(brief));
+      db.prepare('INSERT INTO survey_readers VALUES(1,?,1,1)').run(editor);
+    });
+    const grantSecond = () => db.prepare('INSERT INTO survey_readers VALUES(1,?,1,0)').run(peer);
+    it('按编号和账号代际授权，列表不默认传送问卷', async () => {
+      db.prepare('INSERT INTO survey_briefs VALUES(2,?,?)').run(base,JSON.stringify(brief));
+      expect((await board('owner')).cases.length).toBe(2);
+      expect((await board()).cases.length).toBe(1);
+      expect((await board(peer)).cases).toEqual([]);
+      const task = await read();
+      expect((await submit(peer, data(task))).status).toBe(403);
+      expect((await submit(editor, data(task, { number: 2 }))).status).toBe(403);
+      expect(await (await send(editor, '/api/drafts')).json()).not.toHaveProperty('surveys');
+      expect(await (await send(editor, '/api/drafts?surveys=1')).json()).toMatchObject({surveys:{cases:[task]}});
+      db.prepare('UPDATE members SET generation=2 WHERE id=?').run(editor);
+      db.prepare('UPDATE sessions SET generation=2 WHERE member=?').run(editor);
+      expect((await board()).cases).toEqual([]);
+      expect((await submit(editor, data(task))).status).toBe(403);
+      expect((await send(editor, '/api/drafts?survey=board', undefined, { 'X-CSRF-Token': '' })).status).toBe(419);
+    });
+    it('隔离同源标记和其他编辑的记录，只有站长可决定，重复提交不重复计贡献', async () => {
+      grantSecond();
+      const task = await read();
+      const recommendation = data(task);
+      expect((await submit(editor, data(task,{action:'approve'}))).status).toBe(403);
+      expect((await submit('owner', recommendation)).status).toBe(403);
+      expect((await submit(editor, recommendation)).ok).toBe(true);
+      expect((await submit(editor, recommendation)).ok).toBe(true);
+      expect((await submit(editor, {...recommendation,note:'另一份理由'})).status).toBe(409);
+      expect((await submit(peer, data(task))).status).toBe(409);
+      const other = await read(peer);
+      expect(other.rev).toBe(1);
+      expect(other.suggestions).toEqual([]);
+      expect(other.history).toBeUndefined();
+      expect((await read()).suggestions[0]).not.toHaveProperty('sameSource');
+      expect((await submit(peer, data(other, {action:'suggest_no', picks:['skip','hold'], note:'需补证'}))).ok).toBe(true);
+      const review = await read('owner');
+      expect(review.suggestions).toMatchObject([{action:'suggest_no'}, {sameSource:true, action:'suggest_yes'}]);
+      expect(creditedPoints(review)).toEqual([]);
+      expect((await submit('owner', data(review, {action:'approve',basedOn:2}))).status).toBe(409);
+      const decision = data(review,{action:'approve',basedOn:1,note:'站长核对完成'});
+      expect((await submit('owner', decision)).ok).toBe(true);
+      expect(await (await submit('owner', decision)).json()).toMatchObject({
+        receipt: {number:1,rev:3,operation:decision.operation,action:'approve'},
+      });
+      const accepted = await read('owner');
+      expect(accepted.history).toHaveLength(3);
+      expect(accepted.final?.basedOn).toBe(1);
+      const manifest = creditManifest(await board('owner'));
+      expect(manifest.approved).toEqual([{number:1,rev:3,labels:['原厂表']}]);
+      expect(JSON.stringify(manifest)).not.toMatch(/核对|站长|同源|https/);
+      const visible = JSON.stringify(await read(peer));
+      for (const word of [editor, 'sameSource','核对原厂表','站长核对完成']) expect(visible).not.toContain(word);
+      expect((await submit(editor,data(accepted))).status).toBe(409);
+      expect((await submit('owner', data(accepted, {action:'reject', picks:[]}))).status).toBe(409);
+      expect((await submit('owner', data(accepted, {action:'reopen', picks:[]}))).ok).toBe(true);
+      const reopened = await read('owner');
+      expect(reopened.suggestions).toHaveLength(0);
+      expect(creditedPoints(reopened)).toEqual([]);
+      expect((await submit('owner', data(reopened, {action:'reject', picks:[]}))).ok).toBe(true);
+      expect(stage(await read())).toBe('已拒绝');
+      expect((await read('owner')).history).toHaveLength(5);
+      expect(creditManifest(await board('owner')).approved).toEqual([]);
+      expect(db.prepare('SELECT count(*) AS n FROM revisions').get()).toMatchObject({n:0});
+    });
+    it('按同车申请更新比对上下文，过期建议不能复用，过期结论暂停署名', async () => {
+      const task = await read();
+      expect((await submit(editor,data(task))).ok).toBe(true);
+      const row = {...draft(), target:car.id, payload:{...payload,fields:{'price.msrpMin':2}}};
+      expect((await create(row)).ok).toBe(true);
+      const changed = await read('owner');
+      expect(changed.related[0]).toMatchObject({sameSource:true,fields:[{result:'different',value:2}]});
+      expect((await read()).related[0]).not.toHaveProperty('sameSource');
+      expect((await read()).context).toBe(changed.context);
+      expect(changed.suggestions[0].stale).toBe(true);
+      expect((await submit(editor, data(changed,{context:task.context}))).status).toBe(409);
+      expect((await submit('owner',data(changed,{action:'approve',basedOn:1}))).status).toBe(409);
+      expect((await submit('owner',data(changed,{action:'approve'}))).ok).toBe(true);
+      expect(creditedPoints(await read('owner'))).toEqual(['原厂表']);
+      expect((await create(action(row.id,1,'save',{payload}))).ok).toBe(true);
+      const current = await read('owner');
+      expect(creditedPoints(current)).toEqual([]);
+      expect(current.final?.stale).toBe(true);
+      expect((await submit('owner',data(current,{action:'reopen',picks:[]}))).ok).toBe(true);
+    });
+    it('并发建议只追加一次，停用后旧建议保留但不可直接采用', async () => {
+      grantSecond();
+      const task = await read();
+      const results = await Promise.all([submit(editor,data(task)), submit(peer,data(task))]);
+      expect(results.map(r => r.status).sort()).toEqual([200,409]);
+      const actor = results[0].ok ? editor : peer;
+      const current = await read('owner');
+      expect(current.history).toHaveLength(1);
+      db.prepare('UPDATE members SET active=0,generation=generation+1 WHERE id=?').run(actor);
+      expect((await read('owner')).suggestions[0].stale).toBe(true);
+      expect((await submit('owner',data(current,{action:'approve',basedOn:1}))).status).toBe(409);
+      expect((await submit(actor,data(current))).status).toBe(401);
+    });
+    it('打开和刷新申请时重读同车问卷，其他车辆的修订不改变核对范围', async () => {
+      const row = {...draft(),target:car.id};
+      expect((await create(row)).ok).toBe(true);
+      const before = await read();
+      const unrelated = catalog.find(c => c.id !== car.id)!;
+      expect((await create({...draft(), target: unrelated.id})).ok).toBe(true);
+      expect((await read()).context).toBe(before.context);
+      expect((await submit(editor,data(before))).ok).toBe(true);
+      const visible = await (await send('owner','/api/drafts?id='+row.id+'&surveys=1')).json();
+      expect(visible).toMatchObject({surveys:{cases:[{rev:1,related:[{id:row.id,rev:1}]}]}});
+      expect(await (await send(peer,'/api/drafts?id='+row.id+'&surveys=1')).json())
+        .toMatchObject({surveys:{cases:[]}});
+    });
+    it('拒收自由附件、隐私、其他输入、空采纳、不完整选择和目录错配', async () => {
+      const task = await read();
+      for (const change of [{picks:['use']},{picks:['use','use']},{picks:['hold','skip']},{picks:[true,0]},
+        {checked:1},{basedOn:true},{note:' '},{note:'https://example.org/'},{note:'a@example.org'},
+        {note:'12345678901'},{attachments:[]},{nickname:'私人'},{action:'suggest_no'},{action:'save'}]) {
+        expect((await submit(editor,data(task,change))).status).toBe(400);
+      }
+      expect((await send(editor,'/api/drafts',{survey:data(task),payload})).status).toBe(400);
+      db.exec("UPDATE survey_briefs SET base='different'");
+      const frozen = await read();
+      expect(frozen.frozen).toBe(true);
+      expect((await submit(editor,data(frozen))).status).toBe(409);
+      expect((await read()).rev).toBe(0);
+    });
+    it('不向问卷传输非白名单字段或原文，非法链接不影响正常的协作列表', async () => {
+      for (const url of ['https://www.iihs.org@localhost/x', 'https://www.iihs.org/x?name=test',
+        'https://www.iihs.org/x#me', 'file:///private', 'https://www.iihs.org.evil.test/x']) {
+        expect(() => validateBrief({...brief, links:[{url,label:'依据'}]})).toThrow();
+      }
+      for (const value of [
+        {...brief, names: [true]}, {...brief, overseas:true}, {...brief, nickname:'匿名'},
+        {...brief, points:[{...brief.points[0],fields:['hardware.airbags.note']}]},
+        {...brief, points:[{...brief.points[0],expected:Infinity}]},
+      ]) expect(() => validateBrief(value)).toThrow();
+      db.prepare('UPDATE survey_briefs SET brief=?').run(JSON.stringify({...brief,raw:'禁止传输'}));
+      const page = await send(editor, '/api/drafts?surveys=1');
+      expect(await page.json()).toEqual({items:[],more:false,surveys:null});
+      expect((await send(editor,'/api/drafts?survey=board')).ok).toBe(false);
+    });
+    it('同名车只提示，版本分离，海外和未知不判相符，布尔值与数字严格区分', () => {
+      expect(relationTo(brief,'x',{brand:'合成', model:'样车'})).toBe('possible');
+      expect(relationTo(brief,'x',{brand:'其它', model:'样车'})).toBeUndefined();
+      expect(relationTo(brief,'x',{brand:'合成', model:'样车L'})).toBeUndefined();
+      expect(relationTo(brief,'different',{brand:'合成', model:'样车'})).toBe('separate');
+      const values = (v: unknown, mode: 'target'|'possible'|'separate'|'overseas' = 'target') =>
+        comparePoints(brief, mode, {'price.msrpMin':v, 'price.note':'说明'})[0]?.result;
+      expect(values(1)).toBe('matches');
+      expect(values(true)).toBe('different');
+      expect(values(null)).toBe('check');
+      expect(values(Infinity)).toBeUndefined();
+      expect(values(1,'possible')).toBe('check');
+      expect(values(1,'overseas')).toBe('check');
+      expect(values(1,'separate')).toBeUndefined();
+    });
+  });
   describe('已有碰撞报告的修正申请', () => {
+    it('区分 IIHS 链接的车型年与发布年，提示跨年替换但不改原记录', () => {
+      const url = 'https://www.iihs.org/ratings/vehicle/test/fixture/2023/';
+      const fields = { agency: 'IIHS', reportIndex: 0, reportUrl: url, 'fix.testYear': 2022 };
+      expect(iihsYearWarning(fields)).toContain('2023 款');
+      expect(iihsYearWarning(fields)).toContain('2022 年');
+      expect(iihsYearWarning({ ...fields, 'fix.reportUrl':url.replace('2023','2021') })).toContain('2021 款');
+      expect(iihsYearWarning({ ...fields, 'fix.testYear':2023 })).toBe('');
+      expect(iihsYearWarning({ ...fields, 'fix.testYear':true })).toBe('');
+      expect(iihsYearWarning({ ...fields, agency:'C-IASI' })).toBe('');
+      expect(iihsYearWarning({ ...fields, reportUrl:'https://example.org/2022' })).toBe('');
+      expect(fields.reportUrl).toBe(url);
+    });
     const current = catalog.find(c => c.crashTests.length > 1)!;
     const reportAt = (reportIndex: number) => {
       const { agency, reportUrl } = current.crashTests[reportIndex];
