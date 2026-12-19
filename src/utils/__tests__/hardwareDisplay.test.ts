@@ -51,22 +51,30 @@ describe('U1–U3 档案范围与气帘', () => {
     expect(airbagText(car)).toBe('最低配 5 个 · 档案记录 未知');
   });
 
-  it('81 台 false 分成 52 双零、2 短、6 有差及 21 等量', () => {
-    const counts = { short: 0, empty: 0, equal: 0, different: 0 };
-    const pool = cars.filter(c => !c.hardware.airbags.curtainStandard);
+  it('逐项核对未标配和未确认范围的档案，不从气囊差值推断形态', () => {
+    const counts = { short: 0, empty: 0, equal: 0, different: 0, verifiedUnknown: 0 };
+    const pool = cars.filter(c => !c.hardware.airbags.curtainStandard ||
+      (c.verificationStatus === 'community-verified' && !c.safetyTags.includes('standard-curtain-airbag')));
     expect(pool).toHaveLength(81);
     for (const car of pool) {
-      const { curtainType, baseCount, testedCount } = car.hardware.airbags;
+      const { curtainType, curtainStandard, baseCount, testedCount } = car.hardware.airbags;
       const evidence = hardwareEvidence(car, 'curtainStandard');
       if (curtainType === 'short') {
         expect(evidence).toMatchObject({ state: 'present', scope: 'short' });
         counts.short++;
       } else {
-        expect(evidence).toEqual({ state: 'unknown', reason: '覆盖待核实' });
-        counts[!baseCount && !testedCount ? 'empty' : baseCount === testedCount ? 'equal' : 'different']++;
+        // A scoped correction can change a raw flag without proving all trims.
+        expect(evidence).toEqual({ state: 'unknown', reason: curtainStandard
+          ? '侧气帘有记录 · 覆盖待核实' : '覆盖待核实' });
+        if (car.verificationStatus === 'community-verified') {
+          expect(car.safetyTags).not.toContain('standard-curtain-airbag');
+          counts.verifiedUnknown++;
+        } else {
+          counts[!baseCount && !testedCount ? 'empty' : baseCount === testedCount ? 'equal' : 'different']++;
+        }
       }
     }
-    expect(counts).toEqual({ short: 2, empty: 52, equal: 21, different: 6 });
+    expect(counts).toEqual({ short: 2, empty: 52, equal: 21, different: 3, verifiedUnknown: 3 });
   });
 
   it('显式形态优先，解耦标配与形态且结构冲突回退未知', () => {
@@ -237,7 +245,11 @@ describe('F1–F2 原筛选与独立资料不足集合', () => {
     expect(results({ query: 'Euro-NCAP' })).toHaveLength(36);
     expect(results({ query: 'EuroNCAP' })).toHaveLength(0);
     expect(cars.filter(c => c.crashTests.some(t => t.agency === 'Euro-NCAP'))).toHaveLength(34);
-    expect(results({ query: 'AEB' }).filter(c => !c.hardware.activeSafety.aebStandard)).toHaveLength(11);
+    const mentioned = results({ query: 'AEB' }).filter(c => !c.safetyTags.includes('standard-aeb'));
+    expect(mentioned).toHaveLength(67);
+    for (const car of mentioned) {
+      expect(hardwareEvidence(car, 'aebStandard').state, car.id).toBe('unknown');
+    }
     expect(results({ query: 'DLT' }).filter(c => !Object.values(c.hardware.seatbelts).some(s => s.dlt === 'yes'))).toHaveLength(17);
   });
 
