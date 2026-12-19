@@ -30,6 +30,15 @@ describe('工作台车型库', () => {
     expect(groupCars(cars, 'C16', 'pending')).toEqual([]);
     expect(groupCars([], '', 'all')).toEqual([]);
   });
+  it('吉利银河不重复显示银河，保留车型原名和品牌别名搜索', () => {
+    const car = vehicle('吉利银河', '银河 E5', 'e5');
+    expect(carTitle(car)).toBe('吉利银河 E5');
+    for (const q of ['吉利银河E5', '银河 E5', 'galaxyE5', 'jlyhE5']) {
+      expect(groupCars([car], q, 'pending')[0].entries).toEqual([car]);
+    }
+    expect(car.model).toBe('银河 E5');
+    expect(carTitle({ brand: '其他品牌', model: '银河 E5' })).toBe('其他品牌 银河 E5');
+  });
   it('仅按明确标注的年款排序，未知品牌可选，保留版本信息', () => {
     const rows = ['甲', '甲（2022款）', '甲（2024款）'].map((m,i) => vehicle('新品牌', m, 'v' + (2027-i)));
     const group = groupCars(rows, '', 'all')[0];

@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { CarPicker } from './CarPicker';
+import { PriorityBadge, PriorityNote, PriorityOverview } from './ReviewPriority';
+import { reviewPriorities } from '../reviewPriority';
 import { CarDraftEditor } from './CarDraftEditor';
 import { carTitle } from '../carDirectory';
 import { REFERENCE_LINK_TYPE_LABELS, type ReferenceLink } from '../../types/car';
@@ -41,6 +43,14 @@ const field =
   'mt-1 min-w-0 w-full rounded-sm border border-slate-400 px-3 py-2 text-base disabled:bg-slate-50';
 const kinds = { edit_car: '车型修订', new_car: '新增车型', report: '碰撞线索', version: '国内版本申请' };
 const filters = { all: '全部', mine: '我的', review: '待审核', accepted: '已采纳' };
+const priorities = reviewPriorities(catalog);
+
+function activeTopic(item: Card) {
+  if (item.base !== teamBase || item.kind !== 'edit_car' ||
+      !['draft', 'submitted', 'reviewing', 'returned'].includes(item.status)) return;
+  return priorities.get(item.target);
+}
+
 const specialLabels: Record<string, string> = {
   agency: '测评机构',
   reportUrl: '官方报告链接',
@@ -421,6 +431,7 @@ function Editor({
   const reviewing = admin && status === 'reviewing';
   const heading = car.brand && car.model ? carTitle(car) : '新增车型';
   const statusText = statusLabel(item);
+  const topic = activeTopic(item);
   return (
     <div className="space-y-3">
       {notice && !unsaved && (
@@ -493,6 +504,7 @@ function Editor({
             : me.user.name + (pending ? ' · 首次保存待核对' : ' · 尚未保存')}
           {!mine && !admin ? ' · 同事的申请，仅可查看' : ''}
         </p>
+        <PriorityNote topic={topic} readOnly={!edit} />
         {item.reason && (
           <p className="border-l-4 border-amber-500 bg-amber-50 p-3">审核意见　{item.reason}</p>
         )}
@@ -1037,9 +1049,9 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 ? '开审后作者不能撤回。采纳前请逐项核对，所有决定仅保留在工作台。'
                 : '团队可查看草稿，只有作者能修改。开审前可撤回。请只填写可公开的资料。'}
             </p>
-            {!admin && (
+            {admin ? <PriorityOverview cars={catalog} priorities={priorities} /> : (
               <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-4">
-                <CarPicker cars={catalog} label="选择车型修订" onPick={(id) => pick('edit_car', id)} />
+                <CarPicker cars={catalog} priorities={priorities} label="选择车型修订" onPick={(id) => pick('edit_car', id)} />
                 <CarPicker cars={catalog} label="申请国内版本" onPick={(id) => pick('version', id)} />
                 <CarPicker cars={catalog} label="提交碰撞线索" onPick={(id) => pick('report', id)} />
                 <button
@@ -1119,7 +1131,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 onClick={() => open(v.id)}
               >
                 <div className="min-w-0 flex-1 basis-52 break-all">
-                  <strong>{v.title}</strong>
+                  {activeTopic(v) && <><PriorityBadge />{' '}</>}<strong>{v.title}</strong>
                   <p className="mt-1 text-xs text-slate-600">
                     {v.name} · {kinds[v.kind]} · {time(v.updated)}{' '}
                     {v.author !== me.user.id && !admin ? ' · 只读' : ''}

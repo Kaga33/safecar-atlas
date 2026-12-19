@@ -2,6 +2,8 @@ import { DownloadVersion } from './components/VersionExchange';
 import { VersionPanel } from './components/VersionPanel';
 import { ReportPanel, versionLabel } from './components/ReportPanel';
 import { CarPicker } from './components/CarPicker';
+import { PriorityNote } from './components/ReviewPriority';
+import { reviewPriorities } from './reviewPriority';
 import { carTitle, type DirectoryCar } from './carDirectory';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -88,6 +90,9 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const [session, setSession] = useState<WorkbenchSessionState | null>(null);
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof fetchBaseCatalog>> | null>(null);
   const catalogCars = catalog?.cars ?? [];
+  const priorities = useMemo(() => reviewPriorities(
+    catalog?.cars.filter(car => !catalog.versionsByCar?.[car.id]?.some(v => v.market === 'CN')) ?? [],
+  ), [catalog]);
   const [scope, setScope] = useState({ versionId: '', mappingRevision: 0 });
 
   // P2-5: Queue filters & pagination state
@@ -120,6 +125,17 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const [draftNote, setDraftNote] = useState('');
   const [draftChanged, setIsDirty] = useState(false);
   const [editorInstanceKey, setEditorInstanceKey] = useState(0);
+  const editorPanel = useRef<HTMLDivElement>(null);
+  const focusAfterPick = useRef(false);
+  useEffect(() => {
+    if (!focusAfterPick.current) return;
+    focusAfterPick.current = false;
+    const panel = editorPanel.current;
+    if (!panel) return;
+    panel.focus({ preventScroll: true });
+    const top = panel.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight / 2) panel.scrollIntoView({ block: 'start' });
+  }, [editorInstanceKey]);
   const [incompleteEditor, setIncompleteEditor] = useState<number | null>(null);
   const isDirty = draftChanged || incompleteEditor === editorInstanceKey;
   const [checkedDiffGroups, setCheckedDiffGroups] = useState<Record<string, boolean>>({});
@@ -609,6 +625,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     const found = catalogCars.find((c) => c.id === carId);
     if (!found || (suggestion && suggestion.id !== found.id)) return;
     runWithUnsavedGuard(`新建既有车型草稿（${carTitle(found)}）`, () => {
+      // Only move to a confirmed selection. Imports have their own notice above the picker.
+      focusAfterPick.current = !suggestion;
       selectedSubmissionIdRef.current = null;
       setSelectedSubmission(null);
       setActiveTab('workspace');
@@ -1364,7 +1382,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
               </div>
 
               <div className="grid grid-cols-2 items-start gap-2 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-4 [&>details]:col-span-full [&>details]:border-t [&>details]:border-[var(--border-subtle)] lg:[&>details]:col-span-1 lg:[&>details[open]]:col-span-full">
-                <CarPicker cars={catalogCars} onPick={(id) => handleStartEditCar(id)} />
+                <CarPicker cars={catalogCars} priorities={priorities} onPick={(id) => handleStartEditCar(id)} />
                 {catalog?.versionMappings && session?.csrfToken && (
                   <VersionPanel key={sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
                     busy={busy} onLoad={(car) => handleStartEditCar(car.id, car)}
@@ -1422,7 +1440,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                   />
                 </div>
 
-                <div className="lg:col-span-8 space-y-4">
+                <div ref={editorPanel} tabIndex={-1} role="region" aria-label="车型编辑区" className="lg:col-span-8 space-y-4">
                   {draftCar ? (
                     <>
                       <div
@@ -1485,6 +1503,9 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                               submissionId: selectedSubmission.id, versionId: selectedSubmission.versionId,
                               mappingRevision: selectedSubmission.mappingRevision, baseCommit: selectedSubmission.baseCommit }} />
                           ) : null}
+                          {isDraftEditable && editorMode !== 'new_car' && !boundVersion &&
+                            (!selectedSubmission || selectedSubmission.baseCommit === catalog?.baseCommit) &&
+                            <PriorityNote topic={priorities.get(draftCar.id)} />}
                           <CarDraftEditor
                             admin={currentUser.role === 'admin'}
                             key={editorInstanceKey}
