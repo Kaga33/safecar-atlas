@@ -14,7 +14,7 @@ import struct
 import subprocess
 import sys
 import threading
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from .config import DEFAULT_ALLOWED_REFERENCE_DOMAINS
 from .errors import WorkbenchError
@@ -408,10 +408,27 @@ def _host_matches_allowlist(host_lower: str, allowed_domains: tuple[str, ...]) -
     return False
 
 
+def _gac_toyota_spec(url: str) -> bool:
+    """Only OEM trim tables. Do not add this domain to the general host list."""
+    if re.fullmatch(r"https://www\.gac-toyota\.com\.cn/specs/[1-9][0-9]{0,5}", url):
+        return True
+    match = re.fullmatch(r"https://www\.gac-toyota\.com\.cn/specs\?car=([^&#?\s]+)", url)
+    if not match:
+        return False
+    try:
+        model = unquote(match[1], errors="strict")
+    except UnicodeDecodeError:
+        return False
+    return model == model.strip() and bool(
+        re.fullmatch(r"[A-Za-z0-9\u3400-\u9fff][A-Za-z0-9\u3400-\u9fff +.-]{0,39}", model)
+    )
+
+
 def validate_external_reference_url(
     url: object,
     *,
     field_name: str = "referenceLinks[].url",
+    official_spec: bool = False,
     allowed_domains: tuple[str, ...] = DEFAULT_ALLOWED_REFERENCE_DOMAINS,
 ) -> str:
     """Strictly validate external source URL against SSRF rules AND positive HTTPS domain allowlist.
@@ -452,7 +469,10 @@ def validate_external_reference_url(
     if "." not in host_lower or any(not label for label in host_lower.split(".")):
         raise WorkbenchError(400, "INVALID_URL", f"{field_name} hostname must be a valid FQDN")
 
-    if not _host_matches_allowlist(host_lower, allowed_domains):
+    if host_lower == "www.gac-toyota.com.cn" and official_spec:
+        if not _gac_toyota_spec(url):
+            raise WorkbenchError(400, "INVALID_URL", f"{field_name} must point to a GAC Toyota configuration table")
+    elif not _host_matches_allowlist(host_lower, allowed_domains):
         raise WorkbenchError(
             400,
             "UNTRUSTED_DOMAIN",

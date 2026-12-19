@@ -744,6 +744,39 @@ describe('团队车型修订 · 保留原始输入', () => {
     }
   });
 
+  it('编辑追加广汽丰田配置表后可保存，复核时能打开同一车型的链接', async () => {
+    const url = 'https://www.gac-toyota.com.cn/specs?car=%E5%A8%81%E5%85%B0%E8%BE%BE';
+    const edit = await openDesk();
+    const label = '广汽丰田官网';
+    try {
+      const address = edit.get('[aria-label="外链地址"]');
+      await edit.fill(edit.get('[aria-label="链接标题"]'), label);
+      await edit.fill(address, url + '&extra=1');
+      await edit.click(edit.button('追加外链'));
+      expect(edit.container.textContent).toContain('保留 car 车型参数');
+      expect(address.value).toBe(url + '&extra=1');
+      await edit.fill(address, url);
+      await edit.click(edit.button('追加外链'));
+      expect(address.value).toBe('');
+      expect(edit.writes).toHaveLength(0);
+      await edit.click(edit.button('保存修改'));
+      expect(edit.writes[0].payload?.fields.referenceLinks).toEqual([
+        ...car.referenceLinks, { type: 'official-spec', label, url },
+      ]);
+      expect(edit.container.textContent).toContain('草稿已保存');
+    } finally {
+      await edit.close();
+    }
+    const review = await openDesk(true, undefined, 'edit_car', edit.writes[0].payload!.fields);
+    try {
+      expect(review.all('a').map((a) => a.getAttribute('href'))).toEqual([url]);
+      expect(review.container.textContent).toContain(label);
+      expect(review.writes).toHaveLength(0);
+    } finally {
+      await review.close();
+    }
+  });
+
   it('没有追加的来源保护两个操作区，取消离开后仍能追加并保存', async () => {
     const { get, button, click, fill, dirty, writes, close, container } = await openDesk();
     const confirm = vi.fn(() => false);

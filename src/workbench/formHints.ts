@@ -168,6 +168,23 @@ export function materializeDraftToCarModel(draft: CarDraftModel): {
   };
 }
 
+// This manufacturer identifies its configuration table by model. Other URL
+// types (including report and version sources) retain their own restrictions.
+export function gacToyotaSpecIssue(url: string, type: string): string | undefined {
+  if (!url.startsWith('https://www.gac-toyota.com.cn/')) return undefined;
+  if (type !== 'official-spec') return '广汽丰田配置页请选择「官方配置表」。';
+  if (/^https:\/\/www\.gac-toyota\.com\.cn\/specs\/[1-9]\d{0,5}$/.test(url)) return '';
+  const match = /^https:\/\/www\.gac-toyota\.com\.cn\/specs\?car=([^&#?\s]+)$/.exec(url);
+  if (match) {
+    try {
+      const model = decodeURIComponent(match[1]);
+      if (/^[A-Za-z0-9\u3400-\u9fff][A-Za-z0-9\u3400-\u9fff +.-]{0,39}$/.test(model) &&
+          model === model.trim()) return '';
+    } catch { /* Incomplete encoding. Keep the input so it can be corrected. */ }
+  }
+  return '请从广汽丰田官网复制具体车型的配置表链接。保留 car 车型参数，去掉额外参数和井号。';
+}
+
 export function validateReferenceUrlHint(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '链接不能为空';

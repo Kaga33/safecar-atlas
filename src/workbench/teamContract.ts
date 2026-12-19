@@ -8,6 +8,7 @@ import { versionSourceIssue } from './versionPreview';
 import {
   createBlankNewCarDraft,
   hasConflictingStandardCurtainTag,
+  gacToyotaSpecIssue,
   validateReferenceUrlHint,
 } from './formHints';
 import type { CarDraftModel } from './types';
@@ -183,7 +184,7 @@ function validateLinks(before: ReferenceLink[], after: ReferenceLink[], hosts: r
       oneOf('official-spec', 'ciasi', 'cncap', 'iihs', 'euroncap', 'teardown', 'other')(item.type),
       '请选择外链类型',
     );
-    const issue = validateReferenceUrlHint(url) || versionSourceIssue(url, hosts);
+    const issue = validateReferenceUrlHint(url) || (gacToyotaSpecIssue(url, item.type) ?? versionSourceIssue(url, hosts));
     check(!issue, issue);
   }
 }

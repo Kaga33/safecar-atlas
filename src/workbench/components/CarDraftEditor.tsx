@@ -15,6 +15,7 @@ import {
   hasConflictingStandardCurtainTag,
   removeConflictingStandardCurtainTag,
   validateCarDraftHints,
+  gacToyotaSpecIssue,
   validateReferenceUrlHint,
 } from '../formHints';
 import type { CarDraftModel } from '../types';
@@ -178,7 +179,7 @@ export function CarDraftEditor({
   const hasCurtainTagConflict = hasConflictingStandardCurtainTag(car);
 
   const handleAddReferenceLink = () => {
-    const urlErr = validateReferenceUrlHint(newLinkUrl);
+    const urlErr = validateReferenceUrlHint(newLinkUrl) || gacToyotaSpecIssue(newLinkUrl, newLinkType);
     if (urlErr) {
       setNewLinkError(urlErr);
       return;
@@ -783,7 +784,7 @@ export function CarDraftEditor({
             <select
               aria-label="外链类型"
               value={newLinkType}
-              onChange={(e) => setNewLinkType(e.target.value as ReferenceLinkType)}
+              onChange={(e) => { setNewLinkType(e.target.value as ReferenceLinkType); setNewLinkError(null); }}
               className="sm:col-span-2 min-h-[38px] px-2 rounded-[2px] border border-[var(--border-default)] text-xs"
             >
               {REF_TYPES.map((rt) => (
