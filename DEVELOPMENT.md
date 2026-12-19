@@ -1116,3 +1116,10 @@ py -3 -I -B -X utf8 scripts/build_team_direct.py "$env:LOCALAPPDATA\SafeCarTeam-
 - 生成时将同一主机名提交给 [Cloudflare](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/) 和 [Google](https://developers.google.com/speed/public-dns/docs/doh/json) 查 A 记录。只接受两方同时返回且落在 [Cloudflare 公布范围](https://www.cloudflare.com/ips/) 的两个不同 IPv4 地址。任一步失败都不分发。生成包内含团队地址，仅私下提供给受邀成员。
 - `Start.cmd` 和 `Backup.cmd` 先找 Edge，再找 Chrome。每个地址使用独立浏览器配置目录和隐私窗口，保留 HTTPS 域名、证书校验和原登录回调。仅对工作台主机指定连接地址和 [HTTP/3](https://developers.cloudflare.com/speed/optimization/protocol/http3/)。不改系统解析、代理、浏览器日常配置或云端。整个专用进程直接联网，身份服务仍需正常解析。浏览器可能在本机保留配置目录。
 - 关闭专用窗口后分别复测两个文件。核对原首页、匿名会话 401、登录后应返回的原回调地址。真实成员另验登录和回跳。若网络不支持 UDP 443、地址变化或[浏览器启动参数](https://www.chromium.org/developers/how-tos/run-chromium-with-flags/)失效，回到普通入口，换网络或在新目录重新生成后复测。禁止忽略证书告警、修改系统安全策略或放宽回调。手机、微信及不同运营商分开验收。
+
+#### 团队工作台的手机连接测试
+
+1. 分别记录设备、网络和浏览器。先看同一网络上的官网列表，再看团队入口。原首页自带登录按钮，按钮出现前一直空白时，先查首页请求。普通链接和二维码不携带 Windows 浏览器的启动参数。
+2. 临时预览与正式账号隔离。第一段验证手机能否显示预览页，第二段由测试服务向固定工作台首页新发匿名 GET，对照已发布首页的摘要。禁止转发客户端查询参数、Cookie 和请求头，禁止接受用户指定的目标、跟随跳转、返回原网页或接入稿件库。发版更换首页后需重新核对摘要。
+3. [EdgeOne 预览链接](https://pages.edgeone.ai/document/domain-overview)在大陆有时效。用独立浏览器实测平台签发的完整链接，勿公开临时参数或二维码。页面未出现便收到 401 时先核对预览授权与期限。匿名会话接口返回的 401 另行判断。服务端截止后不再访问原站。
+4. 两段通过只说明能经测试服务读取匿名首页。正式备用入口另行评估，需验证精确来源、身份服务回跳、会话隔离和真实协作，保留原入口及恢复方式。
