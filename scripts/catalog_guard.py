@@ -50,8 +50,19 @@ D19_CATALOG_HASHES = (
     "8dec02f209b01ff4330131903e290dbc09095fad617138a8a15e8cddb1adc2f3",
     "81c1693c97e3f53f310861f2ae3180c5398e92c6d75c9e0fdccc6d40d9ec8ff4",
 )
+# Optional, one catalog transition only. These hashes reveal no unpublished text.
+CONFIG_20261219 = "verified-config-20261219"
+CONFIG_20261219_REVIEW = "46d2777cb8903ccb71baae5f962b00641419244d3fe7206c6ecaac730795355e"
+CONFIG_20261219_PINS = {
+    "catalogs": ("2bdd4d2ca1651c48a2e16893f9e76e98afdf5ebe32f9a3774835b57c233dcf09",
+                 "5a0cc2625092c70013fc419d7191b87ddade6d3a8083eb9699919bc12ef98f15"),
+    "changes": "5831a282693dc4818c058877dd18d9be638ace32b3856eb62536ebe482b83551",
+    "structure": "274574667b8004a070b2c2078bb30be674452c804b7529b37eb8fd38846f1779",
+    "images": "bcd2f93dc9fca84edfaf4da6e2e8976c229116004d24c7919201c3025c03f4e3",
+    "evidence": "65f77e8845282ebab865c4892d8276e0e47f17719f59c49536bbccac1a33eaee",
+}
 REQUIRED_SCOPES = frozenset({CORRECTION, MIGRATION})
-ACTIVE_SCOPES = frozenset({CORRECTION, MIGRATION, CIASI_ASSIST_NOTE, D19_TRIM})
+ACTIVE_SCOPES = frozenset({CORRECTION, MIGRATION, CIASI_ASSIST_NOTE, D19_TRIM, CONFIG_20261219})
 CIASI_ASSIST_NOTE_PATH_RE = re.compile(r"\AcrashTests\[C-IASI:[0-9]+\]\.details\.additionalNotes\Z")
 CIASI_ASSIST_RATE_RE = re.compile(r"(辅助安全得分率\s*[：:]?\s*)([0-9]+(?:\.[0-9]+)?)%")
 CIASI_PERCENT_NUM_RE = re.compile(r"\A(?:0|[1-9][0-9]*)(?:\.[0-9]{1,2})?\Z")
@@ -88,6 +99,12 @@ COMMON_FIELDS = {
 }
 SCOPE_FIELDS = {
     MIGRATION: COMMON_FIELDS,
+    CONFIG_20261219: {path: COMMON_FIELDS[path] for path in (
+        ("hardware", "airbags", "baseCount"), ("hardware", "airbags", "curtainStandard"),
+        ("hardware", "airbags", "curtainType"), ("hardware", "airbags", "note"),
+        ("hardware", "activeSafety", "aebStandard"),
+        ("groupAdvice", "oneLiner"), ("groupAdvice", "recommendedTrim"), ("groupAdvice", "pitfalls"),
+    )},
     CORRECTION: {
         **COMMON_FIELDS,
         ("groupAdvice", "consensusLevel"): (str,),
@@ -1176,6 +1193,10 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
                 raise ApprovalError("APPROVAL_POLICY_INVALID", "unsupported field path for scope")
         if len(set(map(tuple, paths))) != len(paths):
             raise ApprovalError("APPROVAL_POLICY_INVALID", "duplicate scope field")
+        if sname == CONFIG_20261219 and (
+                max_cars != 3 or sdef["allowedBlockCodes"] != ["VERIFIED_FIELD"]
+                or sdef["allowedInfoCodes"] or meta or set(map(tuple, paths)) != set(SCOPE_FIELDS[sname])):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", "expected the fixed three-car configuration scope")
     approvers = policy["approvers"]
     if not isinstance(approvers, dict):
         raise ApprovalError("APPROVAL_POLICY_INVALID", "approvers must be an object")
@@ -1534,8 +1555,29 @@ def _check_d19_trim(changes, diffs, cars, catalog_hashes):
         raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "unexpected additional D19 report changes")
 
 
+def matches_config_20261219(changes, diffs, cars, *, catalog_hashes, image_manifest, evidence_refs):
+    """Match the reviewed inputs, independently of registration or signing authority."""
+    if (len(cars) != 3 or len(changes) != 14 or len(diffs) != 14
+            or not isinstance(evidence_refs, list) or len(evidence_refs) != 10
+            or not isinstance(image_manifest, list)
+            or any(row["code"] != "VERIFIED_FIELD" or row["block"] is not True for row in changes)
+            or any(d["kind"] != "car_field" for d in diffs)):
+        return False
+    counts = Counter(d["target"] for d in diffs)
+    if sorted(counts.values()) != [2, 5, 7] or sorted(counts) != cars:
+        return False
+    return {
+        "catalogs": catalog_hashes,
+        "changes": digest(encoded(changes)),
+        "structure": digest(encoded(diffs)),
+        "images": digest(encoded(image_manifest)),
+        "evidence": digest(encoded(evidence_refs)),
+    } == CONFIG_20261219_PINS
+
+
 def check_scope_authorization(policy: dict, scope_name: str, all_changes: list[dict],
-                              struct_diffs: list[dict], affected_cars: list[str], *, catalog_hashes=None):
+                              struct_diffs: list[dict], affected_cars: list[str], *, catalog_hashes=None,
+                              image_manifest=None, evidence_refs=None):
     if scope_name not in ACTIVE_SCOPES or scope_name not in policy["scopes"]:
         raise ApprovalError("APPROVAL_SCOPE_DENIED", "unknown scope")
     scope = policy["scopes"][scope_name]
@@ -1590,6 +1632,11 @@ def check_scope_authorization(policy: dict, scope_name: str, all_changes: list[d
                                     f"car field path {'.'.join(sdiff['path'])!r} not allowed in scope {scope_name}")
         else:
             raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"unknown structural diff kind: {kind!r}")
+
+    if scope_name == CONFIG_20261219 and not matches_config_20261219(
+            all_changes, struct_diffs, affected_cars, catalog_hashes=catalog_hashes,
+            image_manifest=image_manifest, evidence_refs=evidence_refs):
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "expected the reviewed 14 fields and exact evidence")
 
     max_cars = scope["maxAffectedCars"]
     if max_cars is not None and len(affected_cars) > max_cars:
@@ -1705,7 +1752,8 @@ def build_approval_payload(old: dict, new: dict, old_modes: dict[str, str], new_
     struct_diffs = structural_business_diffs(old, new, old_modes, new_modes)
     affected_cars = collect_affected_cars(old, new, all_changes, struct_diffs)
     check_scope_authorization(policy, scope_name, all_changes, struct_diffs, affected_cars,
-                              catalog_hashes=(old["rawSha256"], new["rawSha256"]))
+                              catalog_hashes=(old["rawSha256"], new["rawSha256"]),
+                              image_manifest=img_manifest, evidence_refs=evidence_refs)
 
     items = blocking_items_summary(blocking_changes)
     inline_items = items if len(items) <= policy["inlineItemsLimit"] else None
@@ -2035,7 +2083,8 @@ def verify_approval(old: dict, new: dict, old_modes: dict[str, str], new_modes: 
 
     # Enforce minimal scope authorization across ALL changes (BLOCK + INFO) and full structural diffs.
     check_scope_authorization(policy, scope_name, ordered_all, struct_diffs, affected_cars,
-                              catalog_hashes=(old["rawSha256"], new["rawSha256"]))
+                              catalog_hashes=(old["rawSha256"], new["rawSha256"]),
+                              image_manifest=img_manifest, evidence_refs=payload["evidenceRefs"])
 
     if payload["baseCommit"] != old["commit"]:
         raise ApprovalError("APPROVAL_BASE_MISMATCH", "approval baseCommit does not match trusted BASE_SHA")
