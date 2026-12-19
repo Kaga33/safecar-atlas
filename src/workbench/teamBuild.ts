@@ -12,16 +12,42 @@ import { teamHtml } from './teamLogin';
 export default defineConfig(({ mode, command }) => {
   const root = process.cwd();
   const out = process.env.SAFECAR_TEAM_OUT;
-  if (!out || !isAbsolute(out) || command !== 'build' || !['team-site', 'team-worker'].includes(mode)) {
+  if (!out || !isAbsolute(out) || command !== 'build' || !['team-site', 'team-worker', 'team-entry'].includes(mode)) {
     throw Error('请将 SAFECAR_TEAM_OUT 设为仓外全新目录的绝对路径');
   }
   const site = mode === 'team-site';
-  const target = site ? join(realpathSync(dirname(out)), basename(out)) : realpathSync(out);
+  const entry = mode === 'team-entry';
+  const target = site || entry ? join(realpathSync(dirname(out)), basename(out)) : realpathSync(out);
   const rel = relative(realpathSync(root), target);
   if (!rel || (!isAbsolute(rel) && !rel.startsWith('..' + (process.platform === 'win32' ? '\\' : '/')))) {
     throw Error('团队构建必须在仓外');
   }
   if (existsSync('src/data/versions.json')) throw Error('请先适配正式版本绑定，暂停团队目录更新');
+  if (entry) {
+    mkdirSync(target);
+    const functions = join(target, 'edge-functions');
+    writeFileSync(join(target, 'robots.txt'), 'User-agent: *\nDisallow: /\n', { flag: 'wx' });
+    writeFileSync(join(target, 'package.json'), JSON.stringify({
+      name: 'team-entry', private: true, version: '1.0.0', type: 'module',
+    }), { flag: 'wx' });
+    return {
+      publicDir: false as const,
+      envDir: false as const,
+      build: {
+        outDir: functions,
+        emptyOutDir: false,
+        target: 'es2022',
+        lib: { entry: 'src/workbench/teamGateway.ts', formats: ['es'], fileName: () => 'index.js' },
+      },
+      plugins: [{
+        name: 'team-entry-routes',
+        writeBundle() {
+          // EdgeOne maps the root and nested paths to separate function files.
+          writeFileSync(join(functions, '[[default]].js'), readFileSync(join(functions, 'index.js')), { flag: 'wx' });
+        },
+      }],
+    };
+  }
   const bytes = readFileSync('src/data/cars.json', 'utf8').replaceAll('\r\n', '\n');
   const digest = createHash('sha256').update(bytes).digest('hex');
   const windows = process.platform === 'win32';
@@ -110,20 +136,24 @@ export default defineConfig(({ mode, command }) => {
   // Pin the exact inline style and public, content-addressed assets emitted by this build.
   const html = readFileSync(join(target, 'site/index.html'), 'utf8');
   const styles = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)];
-  const entry = html.match(/<script\b[^>]*src="\/assets\/(index-[\w-]{8,}\.js)"/);
+  const script = html.match(/<script\b[^>]*src="\/assets\/(index-[\w-]{8,}\.js)"/);
   if (
     styles.length !== 1 ||
     !html.includes('action="/auth/login" method="post"') ||
     /<link\b/i.test(html) ||
     html.match(/<script\b/gi)?.length !== 1 ||
-    !entry
+    !script
   )
     throw Error('请核对登录首屏和样式');
   const styleHash = createHash('sha256').update(styles[0][1].replaceAll('\r\n', '\n')).digest('base64');
   const assets = readdirSync(join(target, 'site/assets')).sort();
   if (!assets.length || assets.some((name) => !/^[\w-]+-[\w-]{8,}\.(js|css)$/.test(name)))
     throw Error('出现未识别的团队静态资源');
-  if (readFileSync(join(target, 'site/assets', entry[1])).length > 12 * 1024)
+  if (!assets.some(file => /^team-catalog-[\w-]{8,}\.js$/.test(file)) ||
+    !assets.some(file => /^team-(?!catalog-)[\w-]{8,}\.js$/.test(file)) ||
+    !assets.some(file => file.endsWith('.css')))
+    throw Error('工作台缺少编辑器、目录或样式，请检查登录后按需加载的模块');
+  if (readFileSync(join(target, 'site/assets', script[1])).length > 12 * 1024)
     throw Error('登录入口脚本超过 12 KiB，请核对是否提前引入了编辑器或车型目录');
   return {
     ...common,

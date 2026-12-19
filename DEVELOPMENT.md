@@ -1123,3 +1123,13 @@ py -3 -I -B -X utf8 scripts/build_team_direct.py "$env:LOCALAPPDATA\SafeCarTeam-
 2. 临时预览与正式账号隔离。第一段验证手机能否显示预览页，第二段由测试服务向固定工作台首页新发匿名 GET，对照已发布首页的摘要。禁止转发客户端查询参数、Cookie 和请求头，禁止接受用户指定的目标、跟随跳转、返回原网页或接入稿件库。发版更换首页后需重新核对摘要。
 3. [EdgeOne 预览链接](https://pages.edgeone.ai/document/domain-overview)在大陆有时效。用独立浏览器实测平台签发的完整链接，勿公开临时参数或二维码。页面未出现便收到 401 时先核对预览授权与期限。匿名会话接口返回的 401 另行判断。服务端截止后不再访问原站。
 4. 两段通过只说明能经测试服务读取匿名首页。正式备用入口另行评估，需验证精确来源、身份服务回跳、会话隔离和真实协作，保留原入口及恢复方式。
+
+#### 团队工作台的独立手机入口
+
+仅用于同一团队的第二个 HTTPS 入口。原团队服务仍管理身份、应用密钥、角色、目录和唯一一份协作库。备用线路的托管服务会处理本次会话、登录回调及稿件流量。运行日志不得记录请求正文、认证头、Cookie、完整回调地址或内部响应头。仅向获邀成员提供入口。
+
+1. **构建与隔离**。先按上文运行 `npm.cmd run build:team`。将 `SAFECAR_TEAM_OUT` 改为另一个全新仓外绝对路径，运行 `npm.cmd run build:team-entry`。[独立构建](src/workbench/teamBuild.ts)仅生成两个 [EdgeOne 函数](https://pages.edgeone.ai/document/edge-functions)、包说明和 robots 文件。不要上传父目录、仓库、私有配置或团队服务包。核对免费工作区、独立上传项目和生产环境，官网项目及预览环境不得设置生产入口凭据。
+2. **开通顺序**。核对原 Worker 版本、D1 绑定和现有 [Auth0 Web 应用](https://auth0.com/docs/get-started/applications/application-settings)。只给新子域配置平台实际分配的 [CNAME](https://pages.edgeone.ai/document/how-to-configure-a-dns-cname-record)，不要沿用官网目标。DigitalPlat 的目标需保留末尾英文句点，防止面板自动再拼一次主域。分别从权威服务器和公共解析核对结果。先用无账号的准备页核验新域名及[免费证书](https://pages.edgeone.ai/document/apply-for-free-certificate)。只向原应用追加新 HTTPS 源的精确 `/auth/callback`，保留原回调。禁止通配、放开跨域或改动成员权限。
+3. **受控配置**。在服务端生成一次 32 字节安全随机数，编码成 64 个小写十六进制字符。独立项目仅在生产运行时设置 `TEAM_ENTRY`，JSON 字段为 `origin`（新 HTTPS 源）、`upstream`（原 Worker HTTPS 源）、`issuer`（原身份服务地址）和 `token`（上述字符串）。两个源均不带末尾斜杠，身份服务地址带末尾斜杠。原 Worker 的[受控配置](https://developers.cloudflare.com/workers/configuration/secrets/)另增 `TEAM_GATEWAY`，其 JSON 仅含相同的 `origin` 和 `sha256`（对 token 字符串的 UTF-8 字节取 SHA-256，转小写十六进制）。保持 `TEAM_ORIGIN` 与五项原配置、静态资源绑定和数据库不变。禁止在命令行参数、前端变量、预览包或主站构建中传值。先验 Worker 版本与原入口，再开通备用入口。
+4. **请求约束**。[入口](src/workbench/teamGateway.ts)仅接受精确主机。首页及带摘要的脚本、样式从原发布包匿名读取，保留首页 CSP 及同源表单来源。认证和协作请求只接受[现有方法和路径](src/workbench/teamTransport.ts)，由服务器向原 Worker 的固定内部路径发送一次经认证的 POST，禁止跟随上游跳转或自动重发。两端校验写入来源，原服务校验 CSRF 和权限。仅允许指定身份服务的授权页及本地回跳。登录状态、Cookie 与会话摘要按入口分开，保留原会话。禁止公共缓存、客户端指定上游或透传任意请求头。
+5. **验证与停用**。平台实测请求流可能给出 `ArrayBuffer`，需与 `Uint8Array` 一并按字节计数。先用模拟响应验中文分块、32 KiB 上限、跨站拒绝和两条独立 Set-Cookie。正式环境复查两端资源摘要、未登录 401、登录 303、精确回调及真实成员回跳。站长与编辑分别验权限和已有稿件，真实修订由本人据实保存送审。若备用入口异常，先停用该入口或恢复静态准备页，撤下新增回调和受控配置，复核原入口。必要时切回已确认的旧 Worker 版本，不回滚 D1。若撤销托管绑定，先处理相应的 DNS 记录以免悬空。

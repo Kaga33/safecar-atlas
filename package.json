@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:team": "tsc --noEmit && vite build --config src/workbench/teamBuild.ts --mode team-site && vite build --config src/workbench/teamBuild.ts --mode team-worker",
+    "build:team-entry": "tsc --noEmit && vite build --config src/workbench/teamBuild.ts --mode team-entry",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
