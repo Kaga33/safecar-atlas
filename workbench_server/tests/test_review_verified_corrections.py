@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.append(str(Path(__file__).resolve().parents[1]))
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
 import catalog_guard as guard
 import review_verified_corrections as review
 from workbench_server.tests.fixtures import create_synthetic_repo
