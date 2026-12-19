@@ -2,7 +2,16 @@
 
 更新于 2026-12-19。先读 [AGENTS.md](../AGENTS.md)，工程细则与数据保护见 [DEVELOPMENT.md](../DEVELOPMENT.md)，主站 UI 规范见 [DESIGN.md](../DESIGN.md)。本文件面向任意接手模型（Codex / Claude / Antigravity / Gemini / ChatGPT）与人工维护者。
 
-## 当前交接 · 新增车型总数校验
+## 当前交接 · 人工投稿已上线，资料图与站长编辑待部署
+
+- [#84](https://github.com/Kaga33/safecar-atlas/pull/84) 先修复目录统计测试。随后纯数据 [#83](https://github.com/Kaga33/safecar-atlas/pull/83) 合入 `10710e2`，两次主线 CI 和 398 文件隔离恢复通过。原有 161 个档案逐字节一致，完整目录 165 台，238 条报告。官网展示 155 台，其中已核验 14 台、待核验 141 台，展示 226 条报告。原有停售和无成绩的批量底表过滤条件保留。
+- [卡罗拉 L](https://www.safecar.dpdns.org/?car=toyota-corolla-l-18-hev)、[速腾 S](https://www.safecar.dpdns.org/?car=vw-sagitar-s-2026)、[速腾 L](https://www.safecar.dpdns.org/?car=vw-sagitar-l-2026) 按人工投稿建档，暂无对应报告。[第六代荣放](https://www.safecar.dpdns.org/?car=toyota-rav4-gen6-20) 国内 2.0L 汽油版和美欧混动送测版本分别说明。四车均待核验，每车已按原意愿登记一次公开贡献。Chrome 320、WebKit 390、Edge 1366、Firefox 768 线上逐车检查检索、链接、署名、无成绩或海外报告边界和原有图集，首页与直达页引用同一目录，数据文件和本机正式构建一致。
+- 人工完成整车复核可按保护流程转为已核验。新建档须从待核验开始。已核验车的更正需独立审批，通用审批尚未启用。分清 [Sentra 2025](https://www.iihs.org/ratings/vehicle/nissan/sentra-4-door-sedan/2025) 与 [Sentra 2026](https://www.iihs.org/ratings/vehicle/nissan/sentra-4-door-sedan/2026) 的不同记录，原有数据未覆盖。
+- 本次工作台改动含站长编辑体验与正式编辑、已有资料图查看和图文修改、私有预览图、问卷核对图、历史回执和仓外复核工具。见[操作说明](../README.md)及[开发约定](../DEVELOPMENT.md#团队图片与发布回执)。采纳不触发官网上线。问卷图片不属于公开资料图。
+- 本机两种开关各 370 项前端测试、类型检查、各端构建均通过。脚本 393 项、后端 144 项通过。八组隔离演练覆盖双入口、编辑与独立审核、原报告修正、问卷、编辑体验、图文审核、核对图逐张校验和历史记录。模拟账号不代表真实登录。主站 208 项、手机转发 4 项，公开产物未混入私有材料。
+- 合并前正式团队仍为第 12 版。部署前须核对主线检查、隔离恢复、公开目录和成员授权，留存可恢复点。仅追加第三次迁移、明确授权的图片及回执。激活后验证双入口、受控接口、原有稿件和历史审核完整性。不修改域名、认证设置、平台权限或审批策略。
+
+## 前次交接 · 新增车型总数校验
 
 - [#82](https://github.com/Kaga33/safecar-atlas/pull/82) 已合入 `c927c98`。主分支检查和 398 文件隔离恢复通过。
 - 纯数据 [#83](https://github.com/Kaga33/safecar-atlas/pull/83) 的首次 CI 在 Python 目录总数断言处失败。校验测试现固定原 161 项编号摘要，独立检查全量编号唯一、总计与两种核验状态分计。本地分别用现行目录和四条新增档案运行该模块，各 14 项通过。目录、基线、审批策略、测试下限不变。

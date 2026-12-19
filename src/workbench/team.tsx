@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { editorMode, type Mode } from './teamEditorMode';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { TeamDesk } from './components/TeamDesk';
@@ -14,7 +15,19 @@ function Team({ initial, onExit }: { initial: Identity; onExit: (message: string
   const [error, setError] = useState('');
   const dirty = useRef(false);
   const leave = () => !dirty.current || confirm('尚有未保存的内容，确定要离开吗？');
-  const api: RequestTeam = createRequest(me, onExit);
+  const api: RequestTeam = useMemo(() => createRequest(me, onExit),[me,onExit]);
+  const [mode,setMode] = useState<Mode>('admin');
+  const admin = me.user.role === 'admin';
+  const view = useMemo(() => admin && mode!=='admin' ? editorMode(me,api,mode==='preview') : {me,api},
+    [admin,me,api,mode]);
+  function switchMode(next: Mode) {
+    if (!leave()) return;
+    if (next==='edit' && !confirm('进入正式编辑？体验中的内容会清空。之后保存和上传将写入团队库，你不能审核自己提交的稿件。')) return;
+    dirty.current=false;
+    setManage(false);
+    setMode(next);
+    window.scrollTo(0,0);
+  }
   useEffect(() => {
     const verify = () => {
       if (!document.hidden)
@@ -54,7 +67,6 @@ function Team({ initial, onExit }: { initial: Identity; onExit: (message: string
       window.removeEventListener('beforeunload', warn);
     };
   }, [me]);
-  const admin = me.user.role === 'admin';
   return (
     <div className="workbench min-h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <header className="border-b border-slate-300 bg-white">
@@ -65,9 +77,12 @@ function Team({ initial, onExit }: { initial: Identity; onExit: (message: string
           </h1>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="max-w-40 truncate">
-              {me.user.name} · {admin ? '管理员' : '编辑'}
+              {me.user.name} · {mode==='preview' ? '编辑体验' : admin && mode==='admin' ? '管理员' : '编辑'}
             </span>
-            {admin && (
+            {admin && !manage && <button className={button} onClick={() => switchMode(mode==='admin'?'preview':'admin')}>
+              {mode==='admin' ? '切换到编辑视角' : '返回站长视角'}
+            </button>}
+            {admin && mode==='admin' && (
               <button
                 className={button}
                 onClick={() => {
@@ -101,7 +116,18 @@ function Team({ initial, onExit }: { initial: Identity; onExit: (message: string
       </header>
       <main className="mx-auto max-w-5xl p-3 sm:p-5">
         {error && <p role="alert">{error}</p>}
-        {manage && admin ? <Members api={api} dirty={dirty} /> : <TeamDesk api={api} me={me} dirty={dirty} />}
+        {admin && mode!=='admin' && <aside className={'mb-3 space-y-2 border-l-4 p-3 text-sm '+
+          (mode==='preview'?'border-blue-700 bg-blue-50':'border-amber-600 bg-amber-50')}>
+          {mode==='preview' ? <>
+            <p><strong>体验编辑 · 仅本页演练</strong>　可以选车、看图、填表、保存和模拟提交。不会改团队稿件。切换视角、刷新或退出会清空演练内容。</p>
+            <button className={button} onClick={() => switchMode('edit')}>进入正式编辑</button>
+          </> : <>
+            <p><strong>正式编辑 · 写入团队库</strong>　你只能编辑自己的稿件，不能自行审核。目前只有一名站长，自提稿件将等待独立审核，可在开审前撤回。问卷终审请返回站长视角。</p>
+            <button className={button} onClick={() => switchMode('preview')}>返回体验编辑</button>
+          </>}
+        </aside>}
+        {manage && admin ? <Members api={api} dirty={dirty} /> :
+          <TeamDesk key={mode} api={view.api} me={view.me} dirty={dirty} />}
       </main>
     </div>
   );

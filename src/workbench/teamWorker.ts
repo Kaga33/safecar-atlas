@@ -28,7 +28,10 @@ import {
   type Status,
 } from './teamContract';
 import { transferContents } from './teamTransfer';
+import { annotateDrafts } from './teamPublication';
 import { surveyBoard, surveyDecision } from './teamSurveyStore';
+import { allowedGallery, getGalleryFile, surveyViews, uploadPart, verifyAttachments } from './teamGalleryStore';
+import { galleryKey } from './teamGallery';
 import { bodyLimit, entryOrigin, entryPath, mobileCookie, readBytes, routeAllowed, tokenPattern } from './teamTransport';
 
 declare const __TEAM_STYLE_HASH__: string;
@@ -133,16 +136,21 @@ async function lookup(env: Env, id: string) {
     .first<Omit<Entry, 'payload'> & { payload: string }>();
   return row ? { ...row, payload: JSON.parse(row.payload) as Payload } : null;
 }
-async function detail(env: Env, id: string, surveyReader?: Session) {
+async function detail(env: Env, id: string, user: Session, withSurveys = false) {
   const item = await lookup(env, id);
   check(item, '未找到该条记录', 404);
+  await annotateDrafts(env,[item]);
+  if (item.payload.images && !await allowedGallery(env,user)) {
+    delete item.payload.images;
+    Object.assign(item,{ imagesRestricted:true });
+  }
   const history = await env.DB.prepare(
     `SELECT r.rev,r.action,m.name,r.reason,r.updated FROM revisions r
     JOIN members m ON m.id=r.actor WHERE r.id=? AND r.rev<=? ORDER BY r.rev DESC LIMIT 80`,
   )
     .bind(id, item.rev)
     .all();
-  const surveys = surveyReader ? await surveyBoard(env, surveyReader).catch(() => null) : undefined;
+  const surveys = withSurveys ? await surveyBoard(env, user).catch(() => null) : undefined;
   return Response.json({ item, history: history.results, surveys });
 }
 
@@ -158,7 +166,7 @@ async function reviewFile(env: Env, user: Session, req: Request) {
   return Response.json({ contents, sha256: await digest(contents) });
 }
 
-async function revise(env: Env, user: Session, body: Record<string, unknown>) {
+async function revise(env: Env, user: Session, body: Record<string, unknown>, ownerEdit = false) {
   only(body, ['id', 'rev', 'base', 'operation', 'action', 'kind', 'target', 'payload', 'reason', 'checked']);
   const { id, rev, operation, base } = body;
   check(isId(id) && isId(operation) && Number.isSafeInteger(rev) && Number(rev) >= 0, '申请或修订号不正确');
@@ -173,7 +181,7 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>) {
     if (old) check(old.fingerprint === fingerprint, '请求编号已用于其他内容', 409);
     return !!old;
   }
-  if (await replay()) return detail(env, id);
+  if (await replay()) return detail(env, id, user);
   const prior = await lookup(env, id);
   check((prior?.rev ?? 0) === rev && (!prior || prior.base === base), conflict, 409);
   const action = text(body.action, 12, true) as Action;
@@ -184,7 +192,7 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>) {
   check(action === 'accept' || body.checked === undefined, '此操作无需勾选记录');
   check(review || body.reason === undefined, '此操作无需审核意见');
   if (!prior) {
-    check(user.role === 'contributor' && action === 'save', '仅编辑可创建草稿', 403);
+    check((user.role === 'contributor' || ownerEdit) && action === 'save', '仅编辑可创建草稿', 403);
     check(
       body.kind === 'new_car' ||
         body.kind === 'edit_car' ||
@@ -205,7 +213,7 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>) {
       prior.status,
       action,
       author === user.id,
-      user.role === 'admin',
+      user.role === 'admin' && !ownerEdit,
       !!prior.authorActive,
     );
     check(action === 'save' || body.payload === undefined, '请先单独保存再提交或审核');
@@ -216,7 +224,7 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>) {
     if (action === 'submit' || action === 'accept') validatePayload(kind, target, payload, true);
     if (action === 'accept') {
       const { checked } = body;
-      const keys = Object.keys(payload.fields);
+      const keys = [...Object.keys(payload.fields), ...(payload.images ?? []).map((_,i) => galleryKey(i))];
       check(
         Array.isArray(checked) && checked.length === keys.length && keys.every((k) => checked.includes(k)),
         '请逐项核对本次变更',
@@ -224,6 +232,10 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>) {
     }
   }
 
+  if ((payload.images || prior?.payload.images) && (action === 'save' || action === 'submit' || action === 'accept')) {
+    check(await allowedGallery(env,user),'未获图片编辑权限',403);
+    await verifyAttachments(env,author,id,kind,target,payload);
+  }
   // Competing transitions append the same next revision. Only one can win, including withdraw vs start.
   // Concurrent editors of an existing car share a single active request, never each other's write access.
   const reserve = !prior && (kind === 'edit_car' || kind === 'version');
@@ -264,7 +276,7 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>) {
   if (insert.meta.changes !== 1 && !(await replay())) {
     throw new Problem(reserve ? '此车型已有进行中的申请，请在协作列表中查看' : conflict, 409);
   }
-  return detail(env, id);
+  return detail(env, id, user);
 }
 
 // Fixed, authenticated server-to-server POST. No client-controlled targets, redirect following,
@@ -346,17 +358,35 @@ async function route(req: Request, env: Env) {
   if (path === '/api/drafts') {
     if (!get) {
       const body = await readBody(req);
+      const ownerEdit = Object.hasOwn(body,'ownerEdit');
+      if (ownerEdit) {
+        check(session.role==='admin' && session.id==='owner' && body.ownerEdit===true &&
+          (Object.hasOwn(body,'upload') || ['save','submit','cancel','withdraw'].includes(String(body.action))),
+          '仅站长可切换编辑视角，不能以编辑身份审核',403);
+        delete body.ownerEdit;
+      }
+      if (Object.hasOwn(body, 'upload')) {
+        only(body, ['upload']);
+        check(record(body.upload) && isId(body.upload.draft), '申请编号不正确');
+        check(ownerEdit || session.role === 'contributor','请先切换到正式编辑',403);
+        return uploadPart(env, session, await lookup(env,body.upload.draft), body.upload);
+      }
       if (Object.hasOwn(body, 'survey')) {
         only(body, ['survey']);
         return surveyDecision(env, session, body.survey);
       }
-      return revise(env, session, body);
+      return revise(env, session, body, ownerEdit);
     }
     if (url.search === '?survey=board') return Response.json(await surveyBoard(env, session));
+    if (url.search === '?gallery=access') return Response.json({ allowed: await allowedGallery(env,session) });
+    if (url.searchParams.has('views'))
+      return surveyViews(env, session, url.searchParams.get('views')!, url.searchParams.get('position'), url.searchParams.get('from'));
+    if (url.searchParams.has('photo'))
+      return getGalleryFile(env, session, url.searchParams.get('photo')!, url.searchParams.get('draft'));
     const key = url.searchParams.get('id');
     if (key !== null) {
       check(isId(key), '无效的申请编号');
-      return detail(env, key, url.searchParams.get('surveys') === '1' ? session : undefined);
+      return detail(env, key, session, url.searchParams.get('surveys') === '1');
     }
     const offset = Number(url.searchParams.get('offset') ?? 0);
     check(Number.isSafeInteger(offset) && offset >= 0, '无效页码');
@@ -369,6 +399,7 @@ async function route(req: Request, env: Env) {
     )
       .bind(...(filter === 'mine' ? [id] : []), offset)
       .all();
+    await annotateDrafts(env, rows.results as import('./teamContract').Card[]);
     const surveys = url.searchParams.get('surveys') === '1'
       ? await surveyBoard(env, session).catch(() => null) : undefined;
     return Response.json({ items: rows.results.slice(0, 40), more: rows.results.length > 40, surveys });
@@ -401,6 +432,7 @@ export default {
     result.headers.set(
       'Content-Security-Policy',
       "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; " +
+        "img-src 'self' blob: https://www.safecar.dpdns.org/images/evidence/; " +
         (url.pathname === '/' && typeof __TEAM_STYLE_HASH__ !== 'undefined'
           ? "style-src 'self' 'sha256-" + __TEAM_STYLE_HASH__ + "'; "
           : '') +

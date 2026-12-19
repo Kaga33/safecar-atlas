@@ -2,6 +2,7 @@ import data from '../data/cars.json';
 import type { CarCatalogData, ReferenceLink, TestAgency } from '../types/car';
 import { officialReport } from '../utils/fieldEvidence';
 import { validateCorrection } from './teamReportCorrection';
+import { publicImages, validateImages, type GalleryProposal } from './teamGallery';
 import { powerNames } from '../utils/versionRelease';
 import { versionSourceIssue } from './versionPreview';
 import {
@@ -37,8 +38,9 @@ export const labels: Record<Status, string> = {
   rejected: '未采纳',
   cancelled: '已撤销',
 };
-export type Payload = { title: string; note: string; fields: Record<string, unknown> };
+export type Payload = { title: string; note: string; fields: Record<string, unknown>; images?: GalleryProposal[] };
 export type Card = {
+  release?: import('./teamPublication').Release;
   id: string;
   rev: number;
   base: string;
@@ -50,7 +52,7 @@ export type Card = {
   status: Status;
   updated: number;
 };
-export type Entry = Card & { payload: Payload; reason: string; authorActive: number };
+export type Entry = Card & { payload: Payload; reason: string; authorActive: number; imagesRestricted?: boolean };
 export type Revision = { rev: number; action: Action; name: string; reason: string; updated: number };
 
 export function only(value: unknown, names: string[]): asserts value is Record<string, unknown> {
@@ -244,7 +246,10 @@ export function validatePayload(
   submit: boolean,
   hosts: readonly string[] = __TEAM_HOSTS__,
 ): Payload {
-  only(raw, ['title', 'note', 'fields']);
+  only(raw, ['title', 'note', 'fields', 'images']);
+  const photos = raw.images === undefined ? undefined : validateImages(raw.images,
+    publicImages(original(kind,target)), kind === 'edit_car' || kind === 'new_car');
+  const extra = photos ? { images: photos } : {};
   const title = text(raw.title, 100, true).trim();
   const note = text(raw.note, 1200, submit).trim();
   const fields = raw.fields;
@@ -275,17 +280,17 @@ export function validatePayload(
       !submit || modelYear !== 'unknown' || generation !== 'unknown' || power !== 'unknown' || config,
       '请至少填写一项有依据的版本资料',
     );
-    return { title, note, fields: { modelYear, generation, power, trim: config, sourceUrl } };
+    return { title, note, fields: { modelYear, generation, power, trim: config, sourceUrl }, ...extra };
   }
   if (kind === 'report') {
     const base = original(kind, target);
     if (Object.hasOwn(fields, 'reportIndex'))
-      return { title, note, fields: validateCorrection(base.crashTests, fields) };
+      return { title, note, fields: validateCorrection(base.crashTests, fields), ...extra };
     only(fields, ['agency', 'reportUrl']);
     const agency = text(fields.agency, 20, true) as TestAgency;
     const reportUrl = text(fields.reportUrl, 1024, true);
     check(officialReport({ agency, reportUrl }), '请选择对应机构并填写该机构的官方报告详情链接');
-    return { title, note, fields: { agency, reportUrl } };
+    return { title, note, fields: { agency, reportUrl }, ...extra };
   }
   const car = materialize(kind, target, fields, hosts);
   if (kind === 'new_car') {
@@ -295,6 +300,6 @@ export function validatePayload(
     );
   }
   const safe = fieldsFor(kind, car);
-  check(!submit || Object.keys(safe).length > 0, '未修改车型资料，请补充后再提交');
-  return { title, note, fields: safe };
+  check(!submit || Object.keys(safe).length > 0 || !!photos, '未修改车型资料，请补充后再提交');
+  return { title, note, fields: safe, ...extra };
 }

@@ -23,6 +23,11 @@ export function publicationGuide(item: Entry) {
     return '核对国内在售版本、同名旧车与报告归属。补齐建档资料后，单独审查数据变更，再由站长安排上线。';
   if (item.kind === 'report') return '请核对原报告、年款和适用范围，按专项流程处理，不能由线索直接生成成绩。';
   if (!catalog.some(c => c.id === item.target && isActiveCar(c))) return '已退出公开目录，保留原申请供查阅。';
+  if (item.payload.images?.length) return item.kind==='version'
+    ? '本单含版本核对图，无法直接下载普通复核单。请保留原单，逐项核对版本、图证和依据后人工登记。'
+    : item.payload.images.some(i=>i.usage==='gallery')
+      ? '在本页「车型资料图」下载资料图复核包。请连同原申请核对版本、来源和公开授权，受保护字段须另行审批。'
+      : '在本页核对图片和原申请，按实际变更另行审查。仅供核对的图片不会随资料下载。';
   if (item.kind === 'version') return '载入本机工作台「团队复核单」，补充依据后独立复核。登记仅在本机生效。';
   if (transferIssue(item))
     return '保留整单，核对同车问卷和国内配置依据。受保护字段须另行审批，重复采纳不会开放下载。';
@@ -33,6 +38,7 @@ export function transferIssue(item: Entry): string {
   if (item.status !== 'accepted' || !teamBase || item.base !== teamBase) return '请先核对采纳状态与原目录。';
   if (item.kind === 'new_car') return '新增车型须单独核对在售情况、碰撞报告和公开编号。';
   if (item.kind === 'report') return '请交由碰撞资料维护者核实机构原件和送测版本。';
+  if (item.payload.images?.length) return '含图片的申请需保留整单核对。仅供核对的图片不能进入公开图集。';
   const car = catalog.find((row) => row.id === item.target);
   if (!car || !isActiveCar(car)) return '该车已退出公开目录，请保留历史记录。';
   if (item.kind === 'version')

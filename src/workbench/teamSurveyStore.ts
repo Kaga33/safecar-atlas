@@ -1,3 +1,4 @@
+import { releases } from './teamPublication';
 import { digest, type Env, type Session } from './teamAuth';
 import { iihsYearWarning } from './teamReportCorrection';
 import { catalog, check, isId, only, teamBase, type Kind, type Status } from './teamContract';
@@ -7,7 +8,7 @@ import {
 } from './teamSurvey';
 
 type Source = { number: number; base: string; brief: string };
-type Draft = { id: string; rev: number; author: string; kind: Kind; target: string; status: Status; payload: string };
+type Draft = { base:string; id: string; rev: number; author: string; kind: Kind; target: string; status: Status; payload: string };
 type Audit = {
   number: number; rev: number; actor: string; context: string; name: string; current: number;
   action: Opinion['action']; picks: string; note: string; based_on: number; updated: number;
@@ -31,10 +32,12 @@ async function snapshot(env: Env, user: Session) {
   ).bind(...credentials(user)).all<Source>();
   const board: SurveyBoard = { cases: [] };
   if (!sources.length) return { board, sources, clock: 0 };
+  const recorded = sources.some(s=>s.base!==teamBase)
+    ? await releases(env,'survey').catch(()=>undefined) : undefined;
   const clock = await db.prepare('SELECT coalesce(max(rowid),0) AS n FROM revisions').first<{ n: number }>();
   const { results: drafts } = await db.prepare(
-    `SELECT r.id,r.rev,r.kind,r.target,r.author,r.status,r.payload FROM revisions r
-     WHERE r.base=? AND r.status NOT IN ('cancelled','rejected')
+    `SELECT r.base,r.id,r.rev,r.kind,r.target,r.author,r.status,r.payload FROM revisions r
+     WHERE (r.base=? OR r.base IN (SELECT base FROM survey_briefs)) AND r.status NOT IN ('cancelled','rejected')
      AND NOT EXISTS (SELECT 1 FROM revisions x WHERE x.id=r.id AND x.rev>r.rev)
      ORDER BY r.id`,
   ).bind(teamBase).all<Draft>();
@@ -58,11 +61,15 @@ async function snapshot(env: Env, user: Session) {
     const same = (id: string) => shared.some(s => s.member === id && s.number === number);
     const related: RelatedDraft[] = [];
     for (const {row, fields} of cars) {
+      // Keep the original submissions alongside a frozen survey. Current drafts
+      // can still be compared, unrelated catalog revisions must stay out.
+      if (row.base!==source.base && row.base!==teamBase) continue;
       const relation = relationTo(brief, row.target, fields);
       if (!relation) continue;
       const car = catalog.find(c => c.id === row.target) ?? fields;
       related.push({
         id: row.id, rev: row.rev, kind: row.kind, status: row.status,
+        ...(row.base!==teamBase ? {archived:true} : {}),
         car: [car.brand, car.model].filter(Boolean).join(' ') || brief.car,
         relation, fields: comparePoints(brief, relation, fields),
         yearWarning: iihsYearWarning(fields) || undefined,
@@ -99,6 +106,8 @@ async function snapshot(env: Env, user: Session) {
       else item.final = opinion;
     }
     item.suggestions = Array.from(suggestions.values()).sort((a,b) => b.rev - a.rev);
+    if (item.frozen && item.final?.action==='approve' && item.final.rev===item.rev)
+      item.release=recorded?.get([source.base,number,item.rev].join(':'));
     board.cases.push(item);
   }
   checkBoard(board);

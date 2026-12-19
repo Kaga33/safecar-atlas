@@ -5,6 +5,9 @@ import { gateway } from '../teamGateway';
 import { entryPath, mobileCookie } from '../teamTransport';
 import { digest, identity, configuration, type Env } from '../teamAuth';
 import { migration } from '../teamSchema';
+import { galleryMigration } from '../teamGallerySchema';
+import { galleryPackage, validateImages } from '../teamGallery';
+import { confirmedJpeg, fromBase64, imageHash, jpeg, toBase64 } from '../teamImage';
 import { surveyMigration } from '../teamSurveySchema';
 import { iihsYearWarning } from '../teamReportCorrection';
 import {
@@ -523,6 +526,174 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     operation: uid(),
     ...extra,
   });
+  describe('团队图片、站长编辑与旧目录回执', () => {
+    // A 32 x 16 solid colour, baseline JPEG with APP0 removed.
+    const chunk = [
+      '/9j/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC',
+      '4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgy',
+      'IRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMj',
+      'IyMjIyMjIyMjL/wAARCAAQACADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAA',
+      'AAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAA',
+      'AAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEA',
+      'PwCoAuIIAD//2Q==',
+    ].join('');
+    const proposal = (photo: string) => ({
+      usage: 'gallery' as const, photo, category: 'other' as const, source: '合成图', caption: '图注',
+    });
+    const post = (actor: string, body: object) => send(actor, '/api/drafts', body);
+    const file = (actor: string, draft: string, photo: string) =>
+      send(actor, '/api/drafts?photo='+photo+'&draft='+draft);
+    const prepare = async (draft: string) => ({
+      draft, rev: 1, base, photo: uid(), part: 0, count: 1, checked: true, chunk,
+      sha: await imageHash(fromBase64(chunk)),
+    });
+    beforeEach(() => {
+      db.exec(surveyMigration);
+      db.exec(galleryMigration);
+      db.prepare('INSERT INTO gallery_readers VALUES (?,1)').run(editor);
+    });
+    it('站长须单独启用编辑身份，不能自审，同事也不能代开', async () => {
+      const row = draft();
+      expect((await post('owner',row)).status).toBe(403);
+      expect((await create({...row, ownerEdit:true})).status).toBe(403);
+      expect((await post('owner',{...row, ownerEdit:false})).status).toBe(403);
+      expect((await post('owner',{...row, ownerEdit:true})).status).toBe(200);
+      expect((await post('owner',action(row.id,1,'submit'))).status).toBe(403);
+      const upload=await prepare(row.id);
+      expect((await post('owner',{upload})).status).toBe(403);
+      expect((await post('owner',{ownerEdit:true,upload})).status).toBe(200);
+      expect((await post('owner',action(row.id,1,'submit',{ownerEdit:true}))).status).toBe(200);
+      for (const more of [{},{ownerEdit:true}])
+        expect((await post('owner',action(row.id,2,'start',more))).status).toBe(403);
+      expect((await post('owner',action(row.id,2,'withdraw',{ownerEdit:true}))).status).toBe(200);
+      expect((await post('owner',action(row.id,3,'cancel',{ownerEdit:true}))).status).toBe(200);
+      expect((await file('owner',row.id,upload.photo)).status).toBe(404);
+    });
+    it('只收规范预览图，清除元数据并校验尺寸、摘要与文件尾', async () => {
+      const bytes=fromBase64(chunk);
+      const extra=new Uint8Array([255,216,255,225,0,4,1,2,...bytes.slice(2)]);
+      expect(()=>jpeg(extra)).toThrow();
+      expect(toBase64(jpeg(extra,true).bytes)).toBe(chunk);
+      expect(()=>jpeg(new Uint8Array([...bytes,0]))).toThrow();
+      const img={photo:uid(),sha:await imageHash(bytes),width:32,height:16,content:chunk};
+      expect(await confirmedJpeg(img)).toEqual(bytes);
+      await expect(confirmedJpeg({...img,width:16})).rejects.toThrow();
+      await expect(confirmedJpeg({...img,sha:'0'.repeat(64)})).rejects.toThrow();
+    });
+    it('允许只改图注，保留原链接和来源，核对图及内部编号不进入资料图复核包', async () => {
+      const originals=[{url:'/images/evidence/example/demo.webp',caption:'原注',source:'原来源',category:'other' as const}];
+      const change={usage:'gallery' as const,index:0,caption:'新注',source:'原来源',category:'other' as const};
+      const item=proposal(uid());
+      const proof={...item,usage:'proof' as const,photo:uid(),caption:'仅用于查证'};
+      const img={photo:item.photo,sha:await imageHash(fromBase64(chunk)),width:32,height:16,content:chunk};
+      const out=galleryPackage('edit_car',car.id,[change,item,proof],originals,[img]);
+      expect(out.proposals).toHaveLength(2);
+      expect(out.proposals[0]).toMatchObject({original:originals[0].url,source:'原来源',caption:'新注'});
+      expect(out.proposals[1]).toMatchObject({jpeg:chunk,sha256:img.sha});
+      for(const text of [item.photo,proof.photo,proof.caption]) expect(JSON.stringify(out)).not.toContain(text);
+      expect(()=>galleryPackage('edit_car',car.id,[proof],originals,[])).toThrow();
+      expect(()=>validateImages([item],[],false)).toThrow();
+      expect(validateImages([proof],[],false)).toEqual([proof]);
+      for (const rows of [
+        [change,change], [item,item], [change,{...change,caption:'重复'}], [{...change,caption:'原注'}],
+        [{...change,index:true}], [{...change,source:'其他来源'}], [{...change,photo:item.photo}],
+        [{...item,href:'external'}], [{...item,category:'constructor'}], [{...item,caption:'含@符号'}],
+        [{...item,source:'https://example.org'}], [{...item,source:'123 4567 8901'}],
+        Array.from({length:13},()=>proposal(uid())),
+      ]) expect(()=>validateImages(rows,originals,true)).toThrow();
+    });
+    it('图片逐段校验权限、明确确认、当前版本和完整性，重试返回同一张图', async () => {
+      const row=draft();
+      expect((await create(row)).status).toBe(200);
+      const upload=await prepare(row.id);
+      expect((await post(peer,{upload})).status).toBe(403);
+      for(const change of [{checked:false},{count:17},{part:false},{chunk:'aaaa'},{count:2},{sha:'0'.repeat(64)}])
+        expect((await create({upload:{...upload,photo:uid(),...change}})).status).toBeGreaterThanOrEqual(400);
+      expect((await create({upload:{...upload,rev:2}})).status).toBe(409);
+      for(const photo of [upload.photo,uid()]) {
+        const response=await create({upload:{...upload,photo}});
+        expect(await response.json()).toMatchObject({ready:{photo:upload.photo,sha:upload.sha,width:32,height:16}});
+      }
+      expect(db.prepare('SELECT count(*) AS n FROM gallery_files').get()).toEqual({n:1});
+      expect((await file(editor,row.id,upload.photo)).status).toBe(200);
+      expect((await file('owner',row.id,upload.photo)).status).toBe(404);
+      expect((await file(editor,uid(),upload.photo)).status).toBe(404);
+    });
+    it('图片绑定到本稿。只补图片也须逐张核对，匿名、跨稿及授权失效均不可取图', async () => {
+      const row=draft();
+      await create(row);
+      const upload=await prepare(row.id);
+      await create({upload});
+      const body={...payload,fields:{},images:[proposal(upload.photo)]};
+      const second={...draft(),target:catalog.find(c=>c.id!==car.id)!.id,payload:body};
+      expect((await create(second)).status).toBe(409);
+      expect((await create(action(row.id,1,'save',{payload:body}))).status).toBe(200);
+      expect((await file(uid(),row.id,upload.photo)).status).toBe(401);
+      expect((await file(peer,row.id,upload.photo)).status).toBe(404);
+      const visible=await (await send(peer,'/api/drafts?id='+row.id)).json();
+      expect(visible).toMatchObject({item:{imagesRestricted:true}});
+      expect(JSON.stringify(visible)).not.toContain(upload.photo);
+      expect((await file('owner',row.id,upload.photo)).status).toBe(200);
+      db.prepare('UPDATE members SET generation=2 WHERE id=?').run(editor);
+      db.prepare('UPDATE sessions SET generation=2 WHERE member=?').run(editor);
+      expect((await file(editor,row.id,upload.photo)).status).toBe(404);
+      expect((await create(action(row.id,2,'save',{payload}))).status).toBe(403);
+      db.prepare('UPDATE gallery_readers SET generation=2 WHERE member=?').run(editor);
+      expect((await create(action(row.id,2,'submit'))).status).toBe(200);
+      expect((await post('owner',action(row.id,3,'start'))).status).toBe(200);
+      for(const checked of [[],['image.1'],['image.0','image.0'],['image.0']]){
+        const response=await post('owner',action(row.id,4,'accept',{reason:'已查对',checked}));
+        expect(response.status).toBe(checked.length===1 && checked[0]==='image.0'?200:400);
+      }
+      expect((await create({upload})).status).toBe(403);
+    });
+    it('问卷缩略图和分段原尺寸图按对应编号授权，独立于团队图片权限', async () => {
+      db.prepare("INSERT INTO survey_briefs VALUES (1,?,'{}')").run(base);
+      db.prepare('INSERT INTO survey_readers VALUES (1,?,1,0)').run(peer);
+      db.prepare("INSERT INTO survey_views VALUES (1,1,'核对图',?,27,32,16,?)").run(base,chunk);
+      for (let i=0;i<9;i++) db.prepare("INSERT INTO survey_view_parts VALUES (1,1,?,'aGVs')").run(i);
+      const view=(actor:string,query='')=>send(actor,'/api/drafts?views=1'+query);
+      expect(await (await view(editor)).json()).toEqual({number:1,images:[]});
+      expect((await view(editor,'&position=1')).status).toBe(404);
+      for(const id of ['owner',peer]){
+        expect(await (await view(id)).json()).toMatchObject({images:[{preview:chunk}]});
+        const query='&position=1';
+        expect(await (await view(id,query)).json()).toMatchObject({next:7,content:'aGVs'.repeat(7)});
+        expect(await (await view(id,query+'&from=7')).json()).toMatchObject({next:null,content:'aGVsaGVs'});
+        expect((await view(id,query+'&from=-1')).status).toBe(400);
+      }
+      db.prepare('UPDATE survey_readers SET generation=2 WHERE member=?').run(peer);
+      expect((await view(peer,'&position=1')).status).toBe(404);
+    });
+    it('仅在已采纳原稿和当前目录回执完全对应时标注，历史上传图可读、旧稿不可改',async()=>{
+      const row=draft();
+      await create(row);
+      const upload=await prepare(row.id);
+      await create({upload});
+      const body={...payload,images:[proposal(upload.photo)]};
+      await create(action(row.id,1,'save',{payload:body}));
+      const old='f'.repeat(64);
+      db.prepare("UPDATE revisions SET base=?,status='accepted' WHERE id=?").run(old,row.id);
+      db.prepare('UPDATE gallery_files SET base=? WHERE draft=?').run(old,row.id);
+      const detail=async()=> (await send(editor,'/api/drafts?id='+row.id)).json();
+      const record=(snapshot:string,source:string,ref:string,rev:number,carId:string)=>
+        db.prepare("INSERT INTO team_publications VALUES (?,'draft',?,?,?,?,'listed')").run(snapshot,source,ref,rev,carId);
+      record(old,old,row.id,2,car.id);
+      record(base,base,row.id,2,car.id);
+      record(base,old,row.id,1,car.id);
+      record(base,old,uid(),2,car.id);
+      expect(await detail()).not.toHaveProperty('item.release');
+      record(base,old,row.id,2,car.id);
+      const release={outcome:'listed',carId:car.id};
+      expect(await detail()).toMatchObject({item:{release}});
+      expect(await (await send(editor,'/api/drafts?filter=accepted')).json()).toMatchObject({items:[{release}]});
+      expect((await file(editor,row.id,upload.photo)).status).toBe(200);
+      expect((await file(peer,row.id,upload.photo)).status).toBe(404);
+      expect((await create(action(row.id,2,'save',{payload}))).status).toBe(409);
+      db.prepare("UPDATE team_publications SET car_id='absent'").run();
+      expect(await detail()).not.toHaveProperty('item.release');
+    });
+  });
   describe('问卷初审与站长决定', () => {
     const brief: Brief = {
       car: '合成车', topic: '版本核对', scope: '单一版本', legacy: true, overseas: false,
@@ -658,6 +829,33 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect(visible).toMatchObject({surveys:{cases:[{rev:1,related:[{id:row.id,rev:1}]}]}});
       expect(await (await send(peer,'/api/drafts?id='+row.id+'&surveys=1')).json())
         .toMatchObject({surveys:{cases:[]}});
+    });
+    it('冻结后原关联与署名决定可读，只按原单号、版本和线上回执标注，不重复记入新清单', async () => {
+      db.exec(galleryMigration);
+      const row = {...draft(),payload:{...payload,fields:{'price.msrpMin':2}}};
+      expect((await create(row)).ok).toBe(true);
+      expect((await submit('owner',data(await read('owner'),{action:'approve'}))).ok).toBe(true);
+      expect(creditManifest(await board('owner')).approved).toHaveLength(1);
+      const source='f'.repeat(64);
+      db.prepare('UPDATE survey_briefs SET base=?').run(source);
+      db.prepare('UPDATE revisions SET base=? WHERE id=?').run(source,row.id);
+      const receipt=db.prepare("INSERT INTO team_publications VALUES (?,'survey',?,'1',?,?,'listed')");
+      receipt.run(base,source,2,car.id);
+      const unmatched=await read();
+      expect(unmatched.frozen).toBe(true);
+      expect(unmatched.release).toBeUndefined();
+      expect(unmatched.related[0]).toMatchObject({id:row.id,archived:true});
+      expect(unmatched.related[0]).not.toHaveProperty('sameSource');
+      expect((await read('owner')).related[0]).toMatchObject({sameSource:true});
+      receipt.run(base,source,1,car.id);
+      const item=await read('owner');
+      expect(item.release).toEqual({outcome:'listed',carId:car.id});
+      expect(stage(item)).toBe('已收录 · 历史问卷');
+      expect(item.final?.picks).toEqual(['use','hold']);
+      expect(creditManifest(await board('owner')).approved).toEqual([]);
+      expect((await submit('owner',data(item,{action:'reopen',picks:[]}))).status).toBe(409);
+      for(const override of [{frozen:false},{rev:2},{release:{outcome:'other',carId:car.id}}])
+        expect(()=>checkBoard({cases:[{...item,...override}]})).toThrow();
     });
     it('拒收自由附件、隐私、其他输入、空采纳、不完整选择和目录错配', async () => {
       const task = await read();

@@ -37,6 +37,10 @@ import { publicationGuide, publicationStep, transferContents, transferIssue } fr
 import { checkBoard, type SurveyBoard } from '../teamSurvey';
 import { SurveyBadges, SurveyDesk, SurveyLinks, SurveySummary } from '../teamSurveyDesk';
 import { iihsYearWarning } from '../teamReportCorrection';
+import { releaseCar, releaseText } from '../teamPublication';
+import { Archive } from '../teamArchive';
+import { GalleryDesk } from '../teamGalleryDesk';
+import { galleryKey, galleryTitle, publicImages } from '../teamGallery';
 
 const btn =
   'min-h-11 cursor-pointer rounded-sm border border-slate-300 bg-white px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50';
@@ -134,7 +138,7 @@ function consistentRevision({ item, history }: Detail, previous: Card | Entry) {
   );
 }
 
-function checkDetail(value: Detail, id: string, previous?: Card | Entry) {
+function checkDetail(value: Detail, id: string, previous?: Card | Entry, archive = false) {
   const item = value?.item;
   const invalid = new Problem('未收到完整修订，请稍后核对进度', 0);
   if (
@@ -164,7 +168,12 @@ function checkDetail(value: Detail, id: string, previous?: Card | Entry) {
     (previous && !consistentRevision(value, previous))
   )
     throw invalid;
-  if (item.base !== teamBase) throw new Problem('原目录已更新，旧申请暂停编辑和审核', 409);
+  if (item.base !== teamBase) {
+    if (archive && /^[a-f0-9]{64}$/.test(item.base) && (!previous || previous.base===item.base) &&
+        typeof item.payload.note==='string' && (item.payload.images===undefined ||
+        (Array.isArray(item.payload.images) && item.payload.images.every(img=>typeof img?.caption==='string')))) return;
+    throw new Problem('原目录已更新，旧申请暂停编辑和审核', 409);
+  }
   // Validate before unmounting a dirty editor. Malformed fields must never reach materialize during render.
   try {
     const submitted = item.status !== 'draft' && item.status !== 'cancelled';
@@ -366,7 +375,7 @@ function Editor({
   const base = original(kind, target);
   const admin = me.user.role === 'admin';
   const mine = me.user.id === item.author;
-  const edit = mine && editable(status);
+  const edit = mine && !admin && !item.imagesRestricted && editable(status);
   const [car, setCar] = useState(() =>
     !report && !version ? materialize(kind, target, payload.fields) : base,
   );
@@ -391,14 +400,19 @@ function Editor({
   const [checked, setChecked] = useState<string[]>([]);
   const [changed, setChanged] = useState(kind === 'new_car' && rev === 0);
   const [carIssue, setCarIssue] = useState('');
+  const [imageBusy,setImageBusy]=useState(false);
+  const [imageDirty,setImageDirty]=useState(false);
+  const [images,setImages]=useState(()=>payload.images ?? []);
+  const originals=publicImages(base);
   const yearIssue = year && !/^[1-9]\d{3}$/.test(year) ? '年款须为四位年份，不确定请留空' : '';
   const generationIssue =
     generation &&
     (!/^\d+$/.test(generation) || !Number.isSafeInteger(Number(generation)) || Number(generation) <= 0)
       ? '代际须为正整数，不确定请留空'
       : '';
-  const inputIssue = correction ? correction.issue : version ? yearIssue || generationIssue : carIssue;
-  const unsaved = changed || (!correction && !!inputIssue) || !!reason || checked.length > 0 || !!pending;
+  const inputIssue = imageDirty ? '请先应用本页的图片修改或取消图片编辑。' :
+    correction ? correction.issue : version ? yearIssue || generationIssue : carIssue;
+  const unsaved = imageBusy || imageDirty || changed || (!correction && !!inputIssue) || !!reason || checked.length > 0 || !!pending;
   useLayoutEffect(() => {
     dirty.current = unsaved;
   }, [dirty, unsaved]);
@@ -454,12 +468,12 @@ function Editor({
     }
     return formatDiffValueZh(value, key);
   }
-  const draft: Payload = { title, note, fields };
+  const draft: Payload = { title, note, fields, ...(images.length ? {images} : {}) };
   const save = () => {
     if (!inputIssue) change('save', { payload: draft });
   };
   const latest = pending?.latest;
-  const reviewing = admin && status === 'reviewing';
+  const reviewing = admin && !mine && status === 'reviewing';
   const heading = car.brand && car.model ? carTitle(car) : '新增车型';
   const statusText = statusLabel(item);
   const topic = activeTopic(item);
@@ -491,6 +505,7 @@ function Editor({
                   ))}
                 </div>
               </details>
+              {!!latest.payload.images?.length && <p>另有 {latest.payload.images.length} 项图片，请载入后核对。</p>}
               <button className={btn} onClick={refresh} disabled={busy}>
                 载入最新修订
               </button>
@@ -512,11 +527,11 @@ function Editor({
         </section>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button className={btn} onClick={back} disabled={busy}>
+        <button className={btn} onClick={back} disabled={busy || imageBusy}>
           ← 协作列表
         </button>
         {rev > 0 && !pending && (
-          <button className={btn} onClick={refresh} disabled={busy}>
+          <button className={btn} onClick={refresh} disabled={busy || imageBusy}>
             刷新进度
           </button>
         )}
@@ -543,7 +558,8 @@ function Editor({
         {item.reason && (
           <p className="border-l-4 border-amber-500 bg-amber-50 p-3">审核意见　{item.reason}</p>
         )}
-        {mine && status === 'submitted' && (
+        {mine && admin && <p className="bg-amber-50 p-3 text-sm">这是你以编辑身份创建的申请。请切换至正式编辑查看或撤回，不能自己审核。</p>}
+        {mine && !admin && status === 'submitted' && (
           <p className="text-sm">站长开审前可以撤回修改，开审后将锁定本次提交。</p>
         )}
         {status === 'accepted' && (
@@ -562,7 +578,11 @@ function Editor({
         )}
       </div>
 
-      <fieldset disabled={busy} className="min-w-0 space-y-3">
+      <fieldset disabled={busy || imageBusy} className="min-w-0 space-y-3">
+        {item.imagesRestricted && <p className="bg-amber-50 p-3 text-sm">本稿附图需要查看权限，请联系站长。原稿和图片已保留。</p>}
+        {!pending && <GalleryDesk item={item} admin={admin} edit={edit} api={api} originals={originals}
+          changes={images} markBusy={setImageBusy} markDirty={setImageDirty}
+          change={v=>{setImages(v);touch();}}/>}
         {(!correction || !edit) && <ReportHistory tests={base.crashTests} blocked={unsaved}
           open={report && !rev}
           correct={!admin && edit && (kind === 'edit_car' || report) ? correct : undefined}
@@ -725,7 +745,7 @@ function Editor({
         {!report && !version && edit && (
           <CarDraftEditor
             team={{
-              needsCheck: !!pending,
+              needsCheck: !!pending || imageDirty,
               originalLinkCount: base.referenceLinks.length,
               airbagLimit: teamAirbagLimit,
               priceLimit: teamPriceLimit,
@@ -754,7 +774,7 @@ function Editor({
               setNote(v);
             }}
             onSaveDraft={save}
-            onSubmitForReview={() => change('submit')}
+            onSubmitForReview={() => { if (!imageDirty) change('submit'); }}
           />
         )}
         {version && <section className={box + ' space-y-2 break-words'}>
@@ -774,7 +794,8 @@ function Editor({
               (report ? '报告线索' : version ? '版本与来源核对' : '变更对照') + ' · ' + paths.length + ' 项'}
             {changed ? '（尚未保存）' : ''}
           </h3>
-          {!paths.length && <p className="py-2 text-sm text-slate-600">还没有修改车型资料。</p>}
+          {!!images.length && <p className="py-2 text-sm">另有 {images.length} 项图片，请对照上方图集逐张核对。</p>}
+          {!paths.length && !images.length && <p className="py-2 text-sm text-slate-600">还没有修改车型资料。</p>}
           {!edit && (originalZeroOrNo.length > 0 || checkSuggestion) && (
             <div className="mt-3 space-y-1 break-all bg-amber-50 p-3 text-sm text-amber-900">
               {originalZeroOrNo.length > 0 && <p>原资料中的 0 或「否」可能是占位值，不能据此认定未配备。</p>}
@@ -813,6 +834,14 @@ function Editor({
             </div>
           ))}
         </section>
+        {reviewing && !!images.length && <section className={box}>
+          <h3 className="font-bold">核对图片与用途</h3>
+          {images.map((img,i)=><label key={galleryKey(i)} className="flex min-h-11 items-center gap-2 break-all text-sm">
+            <input type="checkbox" className="size-5 shrink-0" checked={checked.includes(galleryKey(i))}
+              onChange={e=>setChecked(e.target.checked?[...checked,galleryKey(i)]:checked.filter(v=>v!==galleryKey(i)))}/>
+            已核对图片 {i+1} · {galleryTitle(img)} · {img.caption}
+          </label>)}
+        </section>}
         {reviewing && (
           <section className={box + ' space-y-3'}>
             <p className="text-sm">请逐项核对来源与适用范围。仅整份采纳，有不确定项请退回修改。</p>
@@ -828,7 +857,7 @@ function Editor({
             <fieldset disabled={!!pending} className="flex flex-wrap gap-2">
               <button
                 className={primary}
-                disabled={!reason.trim() || checked.length !== paths.length}
+                disabled={!reason.trim() || checked.length !== paths.length + images.length}
                 onClick={() => change('accept', { reason, checked })}
               >
                 {correction ? '接收修正建议' : report ? '接收线索' : '确认采纳'}
@@ -857,12 +886,12 @@ function Editor({
               关闭已停用成员的草稿
             </button>
           )}
-          {admin && status === 'submitted' && (
+          {admin && !mine && status === 'submitted' && (
             <button className={primary} onClick={() => change('start')}>
               开始审核
             </button>
           )}
-          {mine && status === 'submitted' && (
+          {!admin && mine && status === 'submitted' && (
             <button className={btn} onClick={() => change('withdraw')}>
               撤回修改
             </button>
@@ -1027,7 +1056,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
     if (allowLeave())
       void run(async () => {
         const value = await api<Detail>('drafts?id=' + id + '&surveys=1');
-        checkDetail(value, id, detail?.item ?? page.items.find((card) => card.id === id));
+        checkDetail(value, id, detail?.item ?? page.items.find((card) => card.id === id), true);
         if (value.surveys !== undefined) {
           try { checkBoard(value.surveys); } catch { value.surveys = null; }
           setPage(old => ({ ...old, surveys: value.surveys }));
@@ -1122,7 +1151,10 @@ export function TeamDesk({ api, me, dirty }: Desk) {
         <SurveyDesk key={instance} board={page.surveys} item={survey} select={selectSurvey}
           {...{ admin, busy, api, dirty, open }} back={() => list(offset)}
           apply={(board, msg) => showSurvey(board, survey.number, msg)} />
-      </> : detail ? (
+      </> : detail && detail.item.base!==teamBase ? (
+        <Archive api={api} key={instance} item={detail.item} history={detail.history} actions={actions} kind={kinds[detail.item.kind]}
+          back={()=>list(offset)} />
+      ) : detail ? (
         <Editor
           key={instance}
           surveys={page.surveys}
@@ -1217,8 +1249,8 @@ export function TeamDesk({ api, me, dirty }: Desk) {
               ))}
             </div>
             {admin && filter === 'accepted' && <div className="mt-3 space-y-1 border-l-4 border-blue-700 bg-blue-50 p-3 text-sm">
-              <strong>发布准备 · 采纳后官网还未更新</strong>
-              <p>点开申请看「后续处理」。有「下载复核单」时可在本机载入。新车和受保护资料需单独复核。</p>
+              <strong>发布进度 · 采纳后另行发布</strong>
+              <p>历史申请可点开查看收录情况。新申请请查看「后续处理」，有「下载复核单」时可在本机载入。</p>
               <p>先核对相关问卷和贡献署名，再由站长决定发布范围。主站数据需另行审查、合并和部署。</p>
             </div>}
             {page.items.map((v) => (
@@ -1234,12 +1266,14 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                     {v.name} · {kinds[v.kind]} · {time(v.updated)}{' '}
                     {v.author !== me.user.id && !admin ? ' · 只读' : ''}
                   </p>
-                  {admin && v.status === 'accepted' && <p className="mt-1 text-sm font-semibold">{publicationStep(v)}</p>}
+                  {v.status === 'accepted' && v.release && releaseCar(v.release)
+                    ? <p className={'mt-1 text-sm font-semibold '+(v.release.outcome==='listed'?'text-green-800':'text-amber-900')}>{releaseText(v.release)}</p>
+                    : admin && v.status === 'accepted' && <p className="mt-1 text-sm font-semibold">{publicationStep(v)}</p>}
                   {page.surveys && <SurveyBadges board={page.surveys} id={v.id} />}
                 </div>
                 <span className="text-sm font-bold text-blue-800">
                   {v.base !== teamBase
-                    ? '基线已更新'
+                    ? '历史申请 · 只读'
                     : v.kind === 'report' && v.status === 'accepted'
                       ? '已接收'
                       : labels[v.status]}{' '}

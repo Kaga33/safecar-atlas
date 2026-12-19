@@ -24,6 +24,7 @@ export type Brief = {
   links: { label: string; url: string }[];
 };
 export type RelatedDraft = {
+  archived?: boolean;
   id: string;
   rev: number;
   kind: Kind;
@@ -57,6 +58,7 @@ export type SurveyCase = {
   returned?: Opinion;
   history?: Opinion[];
   frozen: boolean;
+  release?: import('./teamPublication').Release;
 };
 export type SurveyBoard = { cases: SurveyCase[] };
 export type SurveyReceipt = { number: number; rev: number; operation: string; action: SurveyAction };
@@ -171,6 +173,8 @@ export function relatedLabel(row: RelatedDraft): string {
 }
 
 export function stage(item: SurveyCase) {
+  if (item.frozen && item.final?.action==='approve' && item.release)
+    return item.release.outcome==='listed' ? '已收录 · 历史问卷' : '已通过 · 待专项复核';
   if (item.frozen) return '目录已变化';
   if (item.final) return item.final.stale ? '资料变化需重核' :
     item.final.action === 'approve' ? '已通过 · 未发布' : '已拒绝';
@@ -222,6 +226,9 @@ export function checkBoard(raw: unknown): asserts raw is SurveyBoard {
       }
     }
     if (c.final) check(['approve','reject'].includes(c.final.action), invalid);
+    if (c.release !== undefined) check(c.frozen && c.final?.action === 'approve' && c.final.rev === c.rev &&
+      record(c.release) && ['listed','protected','year'].includes(c.release.outcome) &&
+      typeof c.release.carId === 'string' && /^[a-z0-9_-]{1,90}$/.test(c.release.carId),invalid);
     if (c.returned) check(c.returned.action === 'reopen', invalid);
     check(!c.history || Array.isArray(c.history), invalid);
     for (const s of c.suggestions) check(s && ['suggest_yes','suggest_no'].includes(s.action), invalid);

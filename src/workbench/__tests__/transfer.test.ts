@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { digest } from '../teamAuth';
 import { catalog, teamBase, type Entry } from '../teamContract';
-import { transferContents, transferIssue } from '../teamTransfer';
+import { publicationGuide, transferContents, transferIssue } from '../teamTransfer';
 import { readTeamReview } from '../components/TeamImport';
 import type { ReportTarget } from '../api';
 
@@ -49,6 +49,16 @@ describe('团队复核单与本机草稿隔离', () => {
       dataSourceNote: fields.dataSourceNote, referenceLinks: fields.referenceLinks });
     expect(draft.crashTests).not.toBe(car.crashTests);
     expect(car).toEqual(before);
+  });
+  it('有附图时整单留在团队核对，资料图和仅供核对的图片分开提示', () => {
+    const picture = { category:'other' as const, usage:'proof' as const, photo:crypto.randomUUID(),
+      caption:'核对图', source:'资料说明' };
+    const proof:Entry={ ...item, payload:{...item.payload,images:[picture]} };
+    const suggestion:Entry={ ...item, payload:{...item.payload,images:[{...picture,usage:'gallery'}]} };
+    expect(publicationGuide(proof)).toContain('仅供核对');
+    expect(publicationGuide({...proof,kind:'version'})).toContain('人工登记');
+    expect(publicationGuide(suggestion)).toContain('资料图复核包');
+    for (const entry of [proof,suggestion]) expect(()=>transferContents(entry)).toThrow();
   });
   it('旧修订、未采纳、受保护内容和专项线索不能走普通传递', () => {
     for (const patch of [{ base: 'another' }, { status: 'reviewing' }, { kind: 'new_car' },
