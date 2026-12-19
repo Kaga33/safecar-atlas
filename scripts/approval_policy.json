@@ -172,12 +172,34 @@
       "allowCarRemovals": false,
       "allowCarReorder": false,
       "allowImageChanges": false
+    },
+    "verified-config-20261219": {
+      "description": "Only the exact three-car transition and ten evidence references pinned for 2026-12-19. All 14 corrections must match.",
+      "maxAffectedCars": 3,
+      "allowedBlockCodes": ["VERIFIED_FIELD"],
+      "allowedInfoCodes": [],
+      "allowedCatalogMetadata": [],
+      "allowedCarFieldPaths": [
+        ["hardware", "airbags", "baseCount"],
+        ["hardware", "airbags", "curtainStandard"],
+        ["hardware", "airbags", "curtainType"],
+        ["hardware", "airbags", "note"],
+        ["hardware", "activeSafety", "aebStandard"],
+        ["groupAdvice", "oneLiner"],
+        ["groupAdvice", "recommendedTrim"],
+        ["groupAdvice", "pitfalls"]
+      ],
+      "allowCarAdditions": false,
+      "allowCarRemovals": false,
+      "allowCarReorder": false,
+      "allowImageChanges": false
     }
   },
   "approvers": {
     "maintainer-k1": [
       "ciasi-assist-note-correction",
-      "ciasi-d19-1016-model-correction"
+      "ciasi-d19-1016-model-correction",
+      "verified-config-20261219"
     ]
   }
 }
