@@ -13,10 +13,13 @@ const offSaleInChina = new Set([
   'exeed-sterra-et-2024',  // Original ET. ET5, ES and EX7 are separate products.
 ]);
 
-type Listing = Pick<CarModel, 'id' | 'verificationStatus' | 'crashTests'>;
+type Listing = Pick<CarModel, 'id' | 'verificationStatus' | 'verificationSource' | 'crashTests'>;
 
 /** The public list and new workbench selections share one rule. Keep archived records intact. */
 export function isActiveCar(car: Listing): boolean {
   if (offSaleInChina.has(car.id)) return false;
-  return car.verificationStatus !== 'unverified' || car.crashTests.length > 0;
+  // A reviewed community submission may precede the first test. Its origin
+  // does not imply either a rating or a completed whole-car verification.
+  return car.verificationStatus === 'community-verified' || car.crashTests.length > 0 ||
+    car.verificationSource === 'community-submission';
 }

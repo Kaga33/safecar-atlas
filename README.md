@@ -113,6 +113,10 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py --per-commit --open-browser
 - 多车 PK 矩阵直达：`?compare=<id1>,<id2>,<id3>`（例如 https://www.safecar.dpdns.org/?compare=li-auto-l6-2024,volvo-xc60-2024,leapmotor-c16-2024 ）
 - 详情抽屉与 PK 弹窗底栏均提供一键复制分享链接按钮。
 
+### 人工投稿的新车
+
+人工提交的在售车型可先收录。暂时没有对应碰撞报告时，详情只列资料来源和适用版本，不借用同名车成绩。人工复核完成并按保护流程登记后，可进入已核验组。采纳一份稿件或一项配置不自动改变整车核验结果。
+
 ## 静态部署
 
 - **EdgeOne Pages（当前生产环境）**：已关联 GitHub `main` 分支自动构建发布（国际站 Global 免备案区），绑定域名 https://www.safecar.dpdns.org ；已内置 [edgeone.json](./edgeone.json) 构建、SPA 回退与缓存配置，每次推送 `main` 自动更新上线。

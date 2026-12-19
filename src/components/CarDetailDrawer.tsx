@@ -532,11 +532,11 @@ export function CarDetailDrawer({
               }}
             >
               <div className="text-sm font-bold">
-                暂无官方碰撞测试 · 仅基于硬件与拆车资料
+                {car.verificationSource === 'community-submission' && '人工投稿 · '}暂未收录对应碰撞成绩
               </div>
               <p className="text-[var(--text-secondary)]">
                 {car.dataSourceNote ??
-                  '该车型暂未收录权威机构完整碰撞测试报告，以下展示均源自车企公开白车身参数、拆车实录及配置表核验。'}
+                  '下方配置仅限所列版本，不代表碰撞保护表现。'}
               </p>
             </section>
           )}
