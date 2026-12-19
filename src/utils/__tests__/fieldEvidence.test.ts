@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import raw from '../../data/cars.json';
-import type { CarCatalogData, CarModel, SafetyProfileV1 } from '../../types/car';
+import { createHash } from 'node:crypto';
+import { cars, originalCars } from './catalogCohort';
+import type { CarModel, SafetyProfileV1 } from '../../types/car';
 import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps } from '../carFilters';
 import { effectiveSafetyTags, resolveFieldEvidence, resolveReportEvidence } from '../fieldEvidence';
 import { hardwareEvidence, visibleCounts } from '../hardwareDisplay';
 
-const { cars } = raw as CarCatalogData;
 const center = 'hardware.airbags.center';
 const checked = { status: 'checked', checkedAt: '2024-02-29' } as const;
 
@@ -67,8 +67,15 @@ function setup() {
 }
 
 describe('独立版本和字段证据', () => {
-  it('旧 161 台无扩展，标记和目标不变', () => {
-    expect(cars).toHaveLength(161);
+  it('保留原 161 个公开编号，新建档不得替换或重复旧车', () => {
+    expect(originalCars).toHaveLength(161);
+    const ids = originalCars.map(car => car.id).sort().join('\n');
+    expect(createHash('sha256').update(ids).digest('hex'))
+      .toBe('cdc0ee2457151ce389e2a9ef81cbdb0f7264b4581972df6292fe4ab7daa06e47');
+    expect(new Set(cars.map(car => car.id)).size).toBe(cars.length);
+  });
+
+  it('全目录无扩展，标记和目标不变', () => {
     for (const car of cars) {
       expect(resolveFieldEvidence(car, center)).toBeNull();
       expect(effectiveSafetyTags(car)).toEqual(car.safetyTags);

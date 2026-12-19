@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import raw from '../../data/cars.json';
-import type { CarCatalogData, CarModel, FilterState, SafetyClaimScope, SafetyProfileV1 } from '../../types/car';
+import { cars as catalog, originalCars as cars } from './catalogCohort';
+import type { CarModel, FilterState, SafetyClaimScope, SafetyProfileV1 } from '../../types/car';
 import {
   DEFAULT_FILTERS, filterAndSortCars, formatMsrp, getBestNumberIds, getBestSeatbeltIds, getFilterGaps,
 } from '../carFilters';
@@ -8,7 +8,6 @@ import {
   airbagText, batteryEvidence, dltEvidence, hardwareEvidence, otdText, percentage, priceLabel,
 } from '../hardwareDisplay';
 
-const { cars } = raw as CarCatalogData;
 const sample = () => structuredClone(cars[0]);
 
 describe('U1–U3 档案范围与气帘', () => {
@@ -211,6 +210,17 @@ describe('U4–U6 / P1 数值、适用性和整行判优', () => {
 });
 
 describe('F1–F2 原筛选与独立资料不足集合', () => {
+  it('全量车型的命中和资料不足互斥，未核验车无标配断言', () => {
+    const f: FilterState = { ...DEFAULT_FILTERS, safetyTags: ['standard-aeb', 'standard-curtain-airbag'] };
+    const matches = new Set(filterAndSortCars(catalog, f).map(car => car.id));
+    const gaps = getFilterGaps(catalog, f);
+    expect(gaps.every(g => !matches.has(g.car.id) && g.car.hardware.airbags.curtainType !== 'short')).toBe(true);
+    for (const car of catalog.filter(c => c.verificationStatus === 'unverified')) {
+      for (const key of ['curtainStandard', 'center', 'aebStandard'] as const)
+        expect(hardwareEvidence(car, key)).not.toMatchObject({ state: 'present', scope: 'standard' });
+    }
+  });
+
   it('标签、按档案标配、关键词与报告身份分开统计', () => {
     const results = (filters: Partial<FilterState>) => filterAndSortCars(cars, { ...DEFAULT_FILTERS, ...filters });
     expect(results({ safetyTags: ['standard-curtain-airbag'] })).toHaveLength(24);
