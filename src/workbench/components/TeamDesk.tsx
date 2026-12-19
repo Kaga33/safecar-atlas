@@ -33,7 +33,10 @@ import {
   type Revision,
 } from '../teamContract';
 import type { RequestTeam } from '../team';
-import { transferContents, transferIssue } from '../teamTransfer';
+import { publicationGuide, publicationStep, transferContents, transferIssue } from '../teamTransfer';
+import { checkBoard, type SurveyBoard } from '../teamSurvey';
+import { SurveyBadges, SurveyDesk, SurveyLinks, SurveySummary } from '../teamSurveyDesk';
+import { iihsYearWarning } from '../teamReportCorrection';
 
 const btn =
   'min-h-11 cursor-pointer rounded-sm border border-slate-300 bg-white px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50';
@@ -74,8 +77,8 @@ const actions: Record<Action, { label: string; status: Entry['status'] }> = {
   archive: { label: '关闭已停用成员的草稿', status: 'cancelled' },
 };
 const time = (t: number) => formatBeijingTime(new Date(t * 1000).toISOString(), { includeLabel: false });
-type Detail = { item: Entry; history: Revision[] };
-type Page = { items: Card[]; more: boolean };
+type Detail = { item: Entry; history: Revision[]; surveys?: SurveyBoard | null };
+type Page = { items: Card[]; more: boolean; surveys?: SurveyBoard | null };
 type Desk = { me: Identity; api: RequestTeam; dirty: MutableRefObject<boolean> };
 type Options = { payload?: Payload; reason?: string; checked?: string[] };
 type Pending = { action: Action; payload?: Payload; latest?: Entry };
@@ -277,7 +280,11 @@ function ReviewFile({ item, api, busy }: { item: Entry; api: RequestTeam; busy: 
     return () => { mounted.current = false; };
   }, []);
   const issue = transferIssue(item);
-  if (issue) return <p className="bg-amber-50 p-3 text-sm">后续处理　{issue}</p>;
+  if (issue) return <div className="space-y-1 bg-amber-50 p-3 text-sm">
+    <strong>后续处理 · {publicationStep(item)}</strong>
+    <p>{issue}</p>
+    <p>{publicationGuide(item)}</p>
+  </div>;
 
   async function download() {
     setReading(true);
@@ -306,6 +313,7 @@ function ReviewFile({ item, api, busy }: { item: Entry; api: RequestTeam; busy: 
   return (
     <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
       <strong>{item.kind === 'version' ? '国内版本登记前复核' : '主站发布前复核'}</strong>
+      <p>{publicationGuide(item)}</p>
       <p>{item.kind === 'version'
         ? '仅带出车型编号、目录摘要、代际、年款、动力、配置和来源。车系与依据说明须在本机复核。核准后只在本机登记。'
         : '仅带出车型编号、目录摘要和建议字段。下载后仍需本机复核和人工发布。'}
@@ -336,7 +344,11 @@ function Editor({
   correct,
   back,
   refresh,
+  surveys,
+  selectSurvey,
 }: Desk & {
+  surveys?: SurveyBoard | null;
+  selectSurvey: (number: number) => void;
   detail: Detail;
   busy: boolean;
   notice: string;
@@ -405,6 +417,7 @@ function Editor({
         }
       : fieldsFor(kind, car);
   const paths = Object.keys(fields);
+  const yearWarning = report && iihsYearWarning(fields);
   const reportRow = (key: string) => correction?.rows.find(row => row.key === key);
   const before = (key: string) => {
     const row = reportRow(key);
@@ -523,6 +536,10 @@ function Editor({
           {!mine && !admin ? ' · 同事的申请，仅可查看' : ''}
         </p>
         <PriorityNote topic={topic} readOnly={!edit} />
+        {yearWarning && <p role="status" className="border-l-4 border-red-600 bg-red-50 p-3 text-sm text-red-900">
+          <strong>报告年份需核对　</strong>{yearWarning}
+        </p>}
+        {surveys && !pending && <SurveyLinks board={surveys} item={item} fields={fields} editing={edit} busy={busy} select={selectSurvey} />}
         {item.reason && (
           <p className="border-l-4 border-amber-500 bg-amber-50 p-3">审核意见　{item.reason}</p>
         )}
@@ -893,6 +910,8 @@ function Editor({
 
 export function TeamDesk({ api, me, dirty }: Desk) {
   const [page, setPage] = useState<Page>({ items: [], more: false });
+  const [surveyNumber, setSurveyNumber] = useState<number>();
+  const survey = page.surveys?.cases.find(c => c.number === surveyNumber);
   const [offset, setOffset] = useState(0);
   const [detail, setDetail] = useState<Detail>();
   const [instance, setInstance] = useState(0);
@@ -909,8 +928,8 @@ export function TeamDesk({ api, me, dirty }: Desk) {
   const allowLeave = () => !dirty.current || confirm('放弃未保存的输入？');
   useLayoutEffect(() => {
     // The editor takes over the same leave guard when a request is open.
-    if (!detail) dirty.current = !!(newCar?.energyType || newCar?.bodyType);
-  }, [detail, dirty, newCar]);
+    if (!detail && !survey) dirty.current = !!(newCar?.energyType || newCar?.bodyType);
+  }, [detail, dirty, newCar, survey]);
   const loading = useRef(false);
   async function run(fn: () => Promise<void>) {
     if (loading.current) return;
@@ -931,12 +950,16 @@ export function TeamDesk({ api, me, dirty }: Desk) {
   }
   function list(start = 0, selected = filter) {
     // Filtering or refreshing the list keeps the new-car selection on screen.
-    if (detail && !allowLeave()) return;
+    if ((detail || survey) && !allowLeave()) return;
     void run(async () => {
-      const rows = await api<Page>('drafts?offset=' + start + '&filter=' + selected);
+      const rows = await api<Page>('drafts?offset=' + start + '&filter=' + selected + '&surveys=1');
       if (!Array.isArray(rows?.items) || !rows.items.every(validCard) || typeof rows.more !== 'boolean') {
         throw new Problem('未收到完整列表，请重新读取。', 0);
       }
+      if (rows.surveys != null) {
+        try { checkBoard(rows.surveys); } catch { rows.surveys = null; }
+      }
+      setSurveyNumber(undefined);
       setFilter(selected);
       setPage(rows);
       setOffset(start);
@@ -952,6 +975,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
   }, []);
   function show(next: Detail, msg = '') {
     setInstance((key) => key + 1);
+    setSurveyNumber(undefined);
     dirty.current = false;
     setDetail(next);
     setPending(undefined);
@@ -961,6 +985,28 @@ export function TeamDesk({ api, me, dirty }: Desk) {
     setError('');
     setNotice(msg);
     window.scrollTo(0, 0);
+  }
+  function showSurvey(board: SurveyBoard, number: number, message = '') {
+    const found = board.cases.some(c => c.number === number);
+    setSurveyNumber(found ? number : undefined);
+    setInstance(key => key + 1);
+    setPage(old => ({ ...old, surveys: board }));
+    setDetail(undefined);
+    setNewCar(undefined);
+    setPending(undefined);
+    delayed.current = undefined;
+    last.current = { data: '', operation: '' };
+    dirty.current = false;
+    setNotice(message);
+    setError(found ? '' : '此问卷已不可用，请刷新协作列表。');
+    window.scrollTo(0, 0);
+  }
+  function selectSurvey(number: number) {
+    if (!pending && allowLeave()) void run(async () => {
+      const board = await api<SurveyBoard>('drafts?survey=board');
+      checkBoard(board);
+      showSurvey(board, number);
+    });
   }
   function pick(kind: 'edit_car' | 'version' | 'report', id: string) {
     if (allowLeave()) show(blank(me, kind, id));
@@ -980,8 +1026,12 @@ export function TeamDesk({ api, me, dirty }: Desk) {
   function open(id: string) {
     if (allowLeave())
       void run(async () => {
-        const value = await api<Detail>('drafts?id=' + id);
+        const value = await api<Detail>('drafts?id=' + id + '&surveys=1');
         checkDetail(value, id, detail?.item ?? page.items.find((card) => card.id === id));
+        if (value.surveys !== undefined) {
+          try { checkBoard(value.surveys); } catch { value.surveys = null; }
+          setPage(old => ({ ...old, surveys: value.surveys }));
+        }
         show(value);
       });
   }
@@ -1064,9 +1114,19 @@ export function TeamDesk({ api, me, dirty }: Desk) {
           {error}
         </p>
       )}
-      {detail ? (
+      {page.surveys === null && <p role="alert" className="bg-amber-50 p-3 text-sm">
+        问卷比对暂不可用，不能据此排除冲突。请返回协作列表刷新后再核对。
+      </p>}
+      {survey && page.surveys ? <>
+        {notice && <p className="bg-green-50 p-3 text-green-900" role="status">{notice}</p>}
+        <SurveyDesk key={instance} board={page.surveys} item={survey} select={selectSurvey}
+          {...{ admin, busy, api, dirty, open }} back={() => list(offset)}
+          apply={(board, msg) => showSurvey(board, survey.number, msg)} />
+      </> : detail ? (
         <Editor
           key={instance}
+          surveys={page.surveys}
+          selectSurvey={selectSurvey}
           {...{ detail, api, me, dirty, busy, change, correct, notice, pending, verify }}
           back={() => list()}
           refresh={() => open(detail.item.id)}
@@ -1135,6 +1195,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
               </fieldset>
             )}
           </section>
+          {page.surveys && <SurveySummary board={page.surveys} admin={admin} select={selectSurvey} busy={busy} />}
           <section className={box}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-bold">协作列表</h2>
@@ -1155,6 +1216,11 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 </button>
               ))}
             </div>
+            {admin && filter === 'accepted' && <div className="mt-3 space-y-1 border-l-4 border-blue-700 bg-blue-50 p-3 text-sm">
+              <strong>发布准备 · 采纳后官网还未更新</strong>
+              <p>点开申请看「后续处理」。有「下载复核单」时可在本机载入。新车和受保护资料需单独复核。</p>
+              <p>先核对相关问卷和贡献署名，再由站长决定发布范围。主站数据需另行审查、合并和部署。</p>
+            </div>}
             {page.items.map((v) => (
               <button
                 key={v.id}
@@ -1168,6 +1234,8 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                     {v.name} · {kinds[v.kind]} · {time(v.updated)}{' '}
                     {v.author !== me.user.id && !admin ? ' · 只读' : ''}
                   </p>
+                  {admin && v.status === 'accepted' && <p className="mt-1 text-sm font-semibold">{publicationStep(v)}</p>}
+                  {page.surveys && <SurveyBadges board={page.surveys} id={v.id} />}
                 </div>
                 <span className="text-sm font-bold text-blue-800">
                   {v.base !== teamBase

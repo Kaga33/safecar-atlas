@@ -16,6 +16,24 @@ const grades = ['G', 'A', 'M', 'P', 'N/A'];
 const ciasiGrades = ['G+', ...grades];
 const award = ['TSP+', 'TSP', 'None'];
 
+// IIHS URLs contain a vehicle model year. The release year can legitimately
+// differ, so highlight the comparison without changing either field.
+export function iihsYearWarning(fields: Record<string, unknown>): string {
+  if (fields.agency !== 'IIHS' || !Object.hasOwn(fields, 'reportIndex')) return '';
+  const year = (value: unknown) => typeof value === 'string'
+    ? /^https:\/\/www\.iihs\.org\/ratings\/vehicle\/[\w.~-]+\/[\w.~-]+\/(\d{4})\/?$/.exec(value)?.[1]
+    : undefined;
+  const previous = year(fields.reportUrl);
+  const current = year(fields['fix.reportUrl'] ?? fields.reportUrl);
+  const proposed = fields['fix.testYear'];
+  if (!previous || !current) return '';
+  if (previous !== current)
+    return 'IIHS 报告从 ' + previous + ' 款指向 ' + current + ' 款。先核对代际与适用年份，不同报告应分别保留。';
+  if (typeof proposed !== 'number' || !Number.isInteger(proposed) || proposed === Number(current)) return '';
+  return 'IIHS 链接指向 ' + current + ' 款，建议发布年份为 ' + proposed +
+    ' 年。年款和发布年份可能不同，请核对送测车、代际和各分项，避免用另一年款的成绩覆盖原报告。';
+}
+
 export function reportFields(test: CrashTestRecord): ReportField[] {
   const rows: ReportField[] = [];
   function add(key: string, label: string, input: Input, original: ReportField['original'],

@@ -28,6 +28,7 @@ import {
   type Status,
 } from './teamContract';
 import { transferContents } from './teamTransfer';
+import { surveyBoard, surveyDecision } from './teamSurveyStore';
 import { bodyLimit, entryOrigin, entryPath, mobileCookie, readBytes, routeAllowed, tokenPattern } from './teamTransport';
 
 declare const __TEAM_STYLE_HASH__: string;
@@ -132,7 +133,7 @@ async function lookup(env: Env, id: string) {
     .first<Omit<Entry, 'payload'> & { payload: string }>();
   return row ? { ...row, payload: JSON.parse(row.payload) as Payload } : null;
 }
-async function detail(env: Env, id: string) {
+async function detail(env: Env, id: string, surveyReader?: Session) {
   const item = await lookup(env, id);
   check(item, '未找到该条记录', 404);
   const history = await env.DB.prepare(
@@ -141,7 +142,8 @@ async function detail(env: Env, id: string) {
   )
     .bind(id, item.rev)
     .all();
-  return Response.json({ item, history: history.results });
+  const surveys = surveyReader ? await surveyBoard(env, surveyReader).catch(() => null) : undefined;
+  return Response.json({ item, history: history.results, surveys });
 }
 
 async function reviewFile(env: Env, user: Session, req: Request) {
@@ -342,11 +344,19 @@ async function route(req: Request, env: Env) {
   if (path === '/api/members') return members(env, session, req);
   if (path === '/api/review-file' && !get) return reviewFile(env, session, req);
   if (path === '/api/drafts') {
-    if (!get) return revise(env, session, await readBody(req));
+    if (!get) {
+      const body = await readBody(req);
+      if (Object.hasOwn(body, 'survey')) {
+        only(body, ['survey']);
+        return surveyDecision(env, session, body.survey);
+      }
+      return revise(env, session, body);
+    }
+    if (url.search === '?survey=board') return Response.json(await surveyBoard(env, session));
     const key = url.searchParams.get('id');
     if (key !== null) {
       check(isId(key), '无效的申请编号');
-      return detail(env, key);
+      return detail(env, key, url.searchParams.get('surveys') === '1' ? session : undefined);
     }
     const offset = Number(url.searchParams.get('offset') ?? 0);
     check(Number.isSafeInteger(offset) && offset >= 0, '无效页码');
@@ -359,7 +369,9 @@ async function route(req: Request, env: Env) {
     )
       .bind(...(filter === 'mine' ? [id] : []), offset)
       .all();
-    return Response.json({ items: rows.results.slice(0, 40), more: rows.results.length > 40 });
+    const surveys = url.searchParams.get('surveys') === '1'
+      ? await surveyBoard(env, session).catch(() => null) : undefined;
+    return Response.json({ items: rows.results.slice(0, 40), more: rows.results.length > 40, surveys });
   }
   throw new Problem('没有此功能', 404);
 }
