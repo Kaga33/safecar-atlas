@@ -37,13 +37,21 @@ export default defineConfig(({ mode, command }) => {
         outDir: functions,
         emptyOutDir: false,
         target: 'es2022',
-        lib: { entry: 'src/workbench/teamGateway.ts', formats: ['es'], fileName: () => 'index.js' },
+        minify: false,
+        // The edge router scans for an explicit handler declaration. A minified
+        // "export { x as onRequest }" can deploy successfully with no routes.
+        lib: { entry: 'src/workbench/teamGateway.ts', name: 'TeamEntry', formats: ['iife'], fileName: () => 'index.js' },
+        rollupOptions: {
+          output: { footer: 'export async function onRequest(context) { return TeamEntry.onRequest(context); }' },
+        },
       },
       plugins: [{
         name: 'team-entry-routes',
         writeBundle() {
+          const code = readFileSync(join(functions, 'index.js'), 'utf8');
+          if (!/^export async function onRequest\(/m.test(code)) throw Error('手机入口缺少可识别的 onRequest 声明');
           // EdgeOne maps the root and nested paths to separate function files.
-          writeFileSync(join(functions, '[[default]].js'), readFileSync(join(functions, 'index.js')), { flag: 'wx' });
+          writeFileSync(join(functions, '[[default]].js'), code, { flag: 'wx' });
         },
       }],
     };
