@@ -177,7 +177,7 @@ export function stage(item: SurveyCase) {
     return item.release.outcome==='listed' ? '已收录 · 历史问卷' : '已通过 · 待专项复核';
   if (item.frozen) return '目录已变化';
   if (item.final) return item.final.stale ? '资料变化需重核' :
-    item.final.action === 'approve' ? '已通过 · 未发布' : '已拒绝';
+    item.final.action === 'approve' ? '已通过 · 收录待核对' : '已拒绝';
   const usable = item.suggestions.filter(s => !s.stale);
   if (usable.length) return '待站长决定';
   if (item.suggestions.length) return '需重新初审';

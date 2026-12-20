@@ -6,6 +6,9 @@ import { isTeamVersion } from './versionPreview';
 const ordinary = new Set([
   'price.msrpMin', 'price.msrpMax', 'price.note', 'keywords', 'dataSourceNote', 'referenceLinks',
 ]);
+export function isOrdinaryField(key: string) {
+  return ordinary.has(key);
+}
 
 export function publicationStep(item: Card) {
   if (item.base !== teamBase) return '先核对新版目录';
@@ -45,7 +48,7 @@ export function transferIssue(item: Entry): string {
     return isTeamVersion(item.payload.fields) ? '' : '请核对国内版本的四项资料与公开来源。';
   if (item.kind !== 'edit_car') return '该申请不支持交接。';
   if (car.verificationStatus !== 'unverified') return '已核验车型受保护，请走专项更正流程。';
-  if (Object.keys(item.payload.fields).some((key) => !ordinary.has(key)))
+  if (!Object.keys(item.payload.fields).every(isOrdinaryField))
     return '含安全配置或购车建议，需要专项复核。请保留整份申请，勿拆分交接。';
   return '';
 }

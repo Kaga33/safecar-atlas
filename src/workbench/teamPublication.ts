@@ -1,5 +1,5 @@
 import type { Env } from './teamAuth';
-import { catalog, teamBase } from './teamContract';
+import { catalog, teamBase, type Card } from './teamContract';
 import { isActiveCar } from '../utils/catalogVisibility';
 
 export type Release = { outcome: 'listed' | 'protected' | 'year'; carId: string };
@@ -8,8 +8,8 @@ type Receipt = Release & { source: string; ref: string; rev: number };
 // These are manually recorded after checking the public site. An acceptance,
 // a title match or a local preview must never produce a publication badge.
 export function releaseText(release: Release) {
-  return release.outcome === 'listed' ? '官网已收录 · 以公开版本为准' :
-    release.outcome === 'year' ? '未发布 · 需分开核对年款' : '未发布 · 已核验车专项更正';
+  return release.outcome === 'listed' ? '官网有收录 · 以核对明细为准' :
+    release.outcome === 'year' ? '登记时未收录 · 需分开核对年款' : '登记时未收录 · 已核验车专项更正';
 }
 
 export function releaseCar(value?: Release) {
@@ -28,7 +28,14 @@ export async function releases(env: Env, kind: 'draft' | 'survey') {
   return records;
 }
 
-export async function annotateDrafts<T extends {id:string;status:string;base:string;rev:number;release?:Release}>(
+// A pre-existing edit must link back to the exact car. Newly created cars
+// historically received a different public ID after an independent review.
+export function matchesRelease(item: Card, release = item.release) {
+  return !!release && item.base !== teamBase && item.status === 'accepted' &&
+    (item.kind === 'new_car' || item.target === release.carId) && !!releaseCar(release);
+}
+
+export async function annotateDrafts<T extends Card>(
   env:Env, items:T[],
 ) {
   const archived=items.filter(item=>item.status==='accepted' && item.base!==teamBase);
@@ -36,6 +43,6 @@ export async function annotateDrafts<T extends {id:string;status:string;base:str
   const found=await releases(env,'draft').catch(()=>undefined);
   for (const item of archived) {
     const result=found?.get([item.base,item.id,item.rev].join(':'));
-    if (result) item.release=result;
+    if (result && matchesRelease(item, result)) item.release=result;
   }
 }

@@ -5,7 +5,7 @@ import { gateway } from '../teamGateway';
 import { entryPath, mobileCookie } from '../teamTransport';
 import { digest, identity, configuration, type Env } from '../teamAuth';
 import { migration } from '../teamSchema';
-import { galleryMigration } from '../teamGallerySchema';
+import { galleryMigration, reviewMigration } from '../teamGallerySchema';
 import { galleryPackage, validateImages } from '../teamGallery';
 import { confirmedJpeg, fromBase64, imageHash, jpeg, toBase64 } from '../teamImage';
 import { surveyMigration } from '../teamSurveySchema';
@@ -187,7 +187,7 @@ describe('团队建议保留原始资料边界', () => {
 });
 
 // Exercise the Worker's actual SQL in memory. HTTP/OIDC and D1 runtime tests run separately.
-function dbAdapter(db: DatabaseSync) {
+function dbAdapter(db: DatabaseSync, beforeAppend?: () => void) {
   return {
     prepare(sql: string) {
       const statement = db.prepare(sql);
@@ -198,6 +198,8 @@ function dbAdapter(db: DatabaseSync) {
           return this;
         },
         async run() {
+          if (sql.startsWith('INSERT INTO revisions') || sql.startsWith('INSERT INTO team_publications'))
+            beforeAppend?.();
           return { meta: statement.run(...params) };
         },
         async all() {
@@ -452,6 +454,21 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect((await enter('/api/members', admin, { action: 'disable', id: editor, generation: 1 })).status).toBe(200);
       expect((await enter('/api/session', who)).status).toBe(401);
     });
+    it('手机入口沿用服务端交叉审核范围，编辑可拒绝但不能下载', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(peer);
+      const author = await mobileAccount(editor), reviewer = await mobileAccount(peer);
+      const row = draft();
+      expect((await enter('/api/drafts', author, row)).ok).toBe(true);
+      expect((await enter('/api/drafts', author, action(row.id, 1, 'submit'))).ok).toBe(true);
+      const claim = action(row.id, 2, 'start');
+      expect((await enter('/api/drafts', author, claim)).status).toBe(403);
+      const started = await enter('/api/drafts', reviewer, claim);
+      expect(await started.json()).toMatchObject({ item: { rev: 3, peerReview: true } });
+      const rejected = await enter('/api/drafts', reviewer, action(row.id, 3, 'reject', { reason: '依据不足' }));
+      expect(await rejected.json()).toMatchObject({ item: { rev: 4, status: 'rejected' } });
+      expect((await enter('/api/review-file', reviewer, { id: row.id, rev: 4, base })).status).toBe(403);
+    });
     it('缺少受控配置、令牌不符、伪造来源和内部路径均不触发业务处理', async () => {
       const call = (payload: object, value = token) => worker.fetch(new Request(upstream + entryPath, {
         method: 'POST',
@@ -550,6 +567,257 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     base,
     operation: uid(),
     ...extra,
+  });
+  function grantReview(...ids: string[]) {
+    env.TEAM_PEER_REVIEW = JSON.stringify({ enabled: true, reviewers: ids.map(id => ({ id, generation: 1 })) });
+  }
+  describe('编辑交叉审核', () => {
+    const by = (actor: string, id: string, rev: number, op: string, extra: object = {}) =>
+      send(actor, '/api/drafts', action(id, rev, op, extra));
+    const detail = async (id: string, actor: string = peer) => {
+      const response = await send(actor, '/api/drafts?id=' + id);
+      expect(response.status).toBe(200);
+      return (await response.json()).item;
+    };
+    const decision = { reason: '合成核对意见', checked: ['price.note'] };
+    async function submitted(overrides: object = {}, author: string = editor) {
+      const extra = author === 'owner' ? { ownerEdit: true } : {};
+      const row = { ...draft(), ...overrides, ...extra };
+      expect((await send(author, '/api/drafts', row)).status).toBe(200);
+      expect((await by(author, row.id, 1, 'submit', extra)).status).toBe(200);
+      return row.id;
+    }
+    it('缺少问卷核对表时不开放，仍可读稿和由站长开审', async () => {
+      grantReview(peer);
+      const id = await submitted();
+      expect(await detail(id)).not.toHaveProperty('peerReview');
+      expect((await by(peer, id, 2, 'start')).status).toBe(403);
+      expect((await by('owner', id, 2, 'start')).status).toBe(200);
+    });
+    it('默认关闭，配置须整表有效，客户端不能指定身份或扩大范围', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      const id = await submitted();
+      const grant = { id: peer, generation: 1 };
+      const config = { enabled: true, reviewers: [grant] };
+      for (const raw of [
+        undefined, '{', JSON.stringify({ ...config, enabled: 'true' }), JSON.stringify({ ...config, extra: true }),
+        ...[[], [{ ...grant, id: editor }], [{ ...grant, generation: 2 }], [{ ...grant, generation: true }],
+          [grant, grant], [grant, { id: 'owner', generation: 1 }], [{ ...grant, scope: 'all' }],
+        ].map(reviewers => JSON.stringify({ enabled: true, reviewers })),
+      ]) {
+        env.TEAM_PEER_REVIEW = raw;
+        expect(await detail(id)).not.toHaveProperty('peerReview');
+        expect((await by(peer, id, 2, 'start')).status).toBe(403);
+      }
+      for (const extra of [{ peerReview: true }, { reviewers: [grant] }, { scope: 'ordinary_and_hardware' }])
+        expect((await by(peer, id, 2, 'start', extra)).status).toBe(400);
+      grantReview(peer, editor);
+      expect((await by(peer, id, 2, 'start', { ownerEdit: true })).status).toBe(403);
+      expect((await by(editor, id, 2, 'start')).status).toBe(403);
+      expect((await by(peer, id, 2, 'accept', decision)).status).toBe(403);
+      expect((await by(peer, id, 2, 'withdraw')).status).toBe(403);
+      for (const actor of [editor, 'owner']) expect(await detail(id, actor)).not.toHaveProperty('peerReview');
+      for (const path of ['/api/session', '/api/drafts?filter=review']) {
+        const raw = await (await send(peer, path)).text();
+        expect(raw).not.toMatch(/peerReview|reviewers|TEAM_PEER_REVIEW/);
+      }
+      const item = await detail(id);
+      expect(item.peerReview).toBe(true);
+      expect(JSON.stringify(item)).not.toContain(peer);
+      expect((await send(peer, '/api/members')).status).toBe(403);
+    });
+    it('按项核对、必填意见与重试沿用原规则，采纳保留作者且仅站长可取普通复核单', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(peer, editor);
+      const id = await submitted();
+      const start = action(id, 2, 'start');
+      for (let i = 0; i < 2; i++) {
+        const response = await send(peer, '/api/drafts', start);
+        expect(await response.json()).toMatchObject({ item: { rev: 3, status: 'reviewing', peerReview: true } });
+      }
+      expect((await by(editor, id, 3, 'withdraw')).status).toBe(403);
+      expect((await by(editor, id, 3, 'accept', decision)).status).toBe(403);
+      for (const op of ['return', 'reject', 'accept'])
+        expect((await by(peer, id, 3, op, { reason: ' ' })).status).toBe(400);
+      for (const checked of [[], ['wrong'], ['price.note', 'price.note']])
+        expect((await by(peer, id, 3, 'accept', { ...decision, checked })).status).toBe(400);
+      const accept = action(id, 3, 'accept', decision);
+      const result = await (await send(peer, '/api/drafts', accept)).json();
+      expect(result.item).toMatchObject({ status: 'accepted', rev: 4, author: editor });
+      expect(result.item).not.toHaveProperty('peerReview');
+      expect(result.history[0]).toMatchObject({ name: peer, action: 'accept', reason: decision.reason });
+      expect(await (await send(peer, '/api/drafts', accept)).json()).toEqual(result);
+      expect((await send(peer, '/api/drafts', { ...accept, reason: '另一份意见' })).status).toBe(409);
+      expect(db.prepare('SELECT count(*) n FROM revisions').get()?.n).toBe(4);
+      const request = { id, base, rev: 4 };
+      expect((await send(peer, '/api/review-file', request)).status).toBe(403);
+      expect((await send('owner', '/api/review-file', request)).status).toBe(200);
+    });
+    it('站长投稿不能自审，两位编辑仅一人开审，退回重修后须按新一轮核对', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(editor, peer);
+      const id = await submitted({}, 'owner');
+      expect((await by('owner', id, 2, 'start')).status).toBe(403);
+      const results = await Promise.all([editor, peer].map(actor => by(actor, id, 2, 'start')));
+      expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+      const [first, other] = results[0].ok ? [editor, peer] : [peer, editor];
+      expect(await detail(id, first)).toHaveProperty('peerReview', true);
+      for (const actor of ['owner', other]) {
+        expect(await detail(id, actor)).not.toHaveProperty('peerReview');
+        expect((await by(actor, id, 3, 'accept', decision)).status).toBe(403);
+      }
+      expect((await by(first, id, 3, 'return', { reason: '补资料' })).ok).toBe(true);
+      expect(await detail(id, first)).not.toHaveProperty('peerReview');
+      const revised = { ...payload, fields: { 'price.note': '重修', keywords: ['合成词'] } };
+      expect((await by('owner', id, 4, 'save', { ownerEdit: true, payload: revised })).ok).toBe(true);
+      expect((await by('owner', id, 5, 'submit', { ownerEdit: true })).ok).toBe(true);
+      expect((await by(other, id, 6, 'start')).ok).toBe(true);
+      expect((await by(first, id, 3, 'accept', decision)).status).toBe(409);
+      expect((await by(first, id, 7, 'accept', decision)).status).toBe(403);
+      expect((await by(other, id, 7, 'accept', decision)).status).toBe(400);
+      expect((await by(other, id, 7, 'accept', { ...decision, checked: Object.keys(revised.fields) })).ok).toBe(true);
+      expect((await send('owner', '/api/review-file', { id, rev: 8, base })).status).toBe(409);
+    });
+    it('撤回和开审互斥，站长开审后他人不能接手', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(peer);
+      const id = await submitted();
+      const race = await Promise.all([by(editor, id, 2, 'withdraw'), by(peer, id, 2, 'start')]);
+      expect(race.map(r => r.status).sort()).toEqual([200, 409]);
+      if (race[1].ok) expect((await by(peer, id, 3, 'return', { reason: '重核' })).ok).toBe(true);
+      const rev = race[1].ok ? 4 : 3;
+      expect(await detail(id)).not.toHaveProperty('peerReview');
+      expect((await by(editor, id, rev, 'submit')).ok).toBe(true);
+      expect((await by('owner', id, rev + 1, 'start')).ok).toBe(true);
+      expect(await detail(id)).not.toHaveProperty('peerReview');
+      expect((await by(peer, id, rev + 2, 'reject', { reason: '抢审' })).status).toBe(403);
+    });
+    it('开审后仍复核账号代际，停用和恢复不继承授权，站长可直接处理他人稿件', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(peer);
+      const id = await submitted();
+      expect((await by(peer, id, 2, 'start')).ok).toBe(true);
+      for (const [op, generation] of [['disable', 1], ['enable', 2]]) {
+        expect((await send('owner', '/api/members', { action: op, id: peer, generation })).ok).toBe(true);
+        expect((await by(peer, id, 3, 'accept', decision)).status).toBe(401);
+      }
+      const key = uid(), csrf = uid();
+      auth.set(peer, { key, csrf });
+      db.prepare('INSERT INTO sessions VALUES(?,?,3,?,unixepoch()+300)').run(await digest(key), peer, csrf);
+      expect(await detail(id)).not.toHaveProperty('peerReview');
+      expect((await by(peer, id, 3, 'accept', decision)).status).toBe(403);
+      const result = await by('owner', id, 3, 'reject', { reason: '站长复核' });
+      expect(await result.json()).toMatchObject({ item: { rev: 4, status: 'rejected' } });
+    });
+    it('新代际即使重新获权也不能直接结束旧轮次，接手会增加一条记录', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(peer);
+      const id = await submitted({}, 'owner');
+      expect((await by(peer,id,2,'start')).ok).toBe(true);
+      db.prepare('UPDATE members SET generation=3 WHERE id=?').run(peer);
+      db.prepare('UPDATE sessions SET generation=3 WHERE member=?').run(peer);
+      env.TEAM_PEER_REVIEW = JSON.stringify({ enabled: true, reviewers: [{ id: peer, generation: 3 }] });
+      expect((await by(peer,id,3,'accept',decision)).status).toBe(403);
+      expect(await detail(id)).toHaveProperty('peerTakeover',true);
+      expect((await by(peer,id,3,'takeover')).ok).toBe(true);
+      const result = await (await by(peer,id,4,'accept',decision)).json();
+      expect(result.history.slice(0,3).map((r: { action: string }) => r.action)).toEqual(['accept','takeover','start']);
+      expect(result.item).toMatchObject({ author: 'owner', rev: 5, status: 'accepted' });
+      expect((await send('owner','/api/review-file',{ id, rev: 5, base })).status).toBe(409);
+    });
+    it('站长自投时原审核人停用，须由另一编辑重新开审，授权恢复竞态不能抢审', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(peer,editor);
+      const id = await submitted({}, 'owner');
+      expect((await by(peer,id,2,'start')).ok).toBe(true);
+      expect((await by(editor,id,3,'takeover')).status).toBe(403);
+      expect((await by('owner',id,3,'takeover')).status).toBe(403);
+      expect((await by('owner',id,3,'accept',decision)).status).toBe(403);
+      db.prepare('UPDATE members SET active=0 WHERE id=?').run(peer);
+      const next = await detail(id,editor);
+      expect(next.peerTakeover).toBe(true);
+      expect(next.peerReview).toBeUndefined();
+      expect((await by(editor,id,3,'return',{ reason:'不能直接给意见' })).status).toBe(403);
+      env.DB = dbAdapter(db, () => db.prepare('UPDATE members SET active=1 WHERE id=?').run(peer));
+      expect((await by(editor,id,3,'takeover')).status).toBe(409);
+      expect(await detail(id,editor)).not.toHaveProperty('peerTakeover');
+      grantReview(editor);
+      expect((await by(editor,id,3,'takeover')).ok).toBe(true);
+      grantReview(peer,editor);
+      expect((await by(peer,id,4,'accept',decision)).status).toBe(403);
+      expect((await by(editor,id,4,'accept',decision)).ok).toBe(true);
+    });
+    it('旧结构不能开交叉审，原有站长审批可用', async () => {
+      db.exec(surveyMigration + galleryMigration);
+      grantReview(peer);
+      const id = await submitted();
+      expect((await by(peer,id,2,'start')).status).toBe(403);
+      expect((await by('owner',id,2,'start')).ok).toBe(true);
+      expect((await by('owner',id,3,'accept',decision)).ok).toBe(true);
+    });
+    it('作者状态在写入前变化时停止，不能代站长归档停用成员的稿件', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(peer);
+      const id = await submitted();
+      const second = { ...draft(), kind: 'version', payload: { ...payload, fields: {
+        generation: 1, modelYear: 'unknown', power: 'BEV', trim: null, sourceUrl: 'https://www.miit.gov.cn/test',
+      } } };
+      expect((await create(second)).ok).toBe(true);
+      env.DB = dbAdapter(db, () =>
+        db.prepare('UPDATE members SET active=0, generation=generation+1 WHERE id=?').run(editor));
+      expect((await by(peer, id, 2, 'start')).status).toBe(409);
+      expect(await detail(id)).not.toHaveProperty('peerReview');
+      expect((await by(peer, id, 2, 'start')).status).toBe(403);
+      expect((await by(peer, second.id, 1, 'archive', { reason: '归档' })).status).toBe(403);
+    });
+    it('新车、碰撞、版本、已核验、退出公开目录、旧目录及购车建议均不能交叉审', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      env.TEAM_PEER_REVIEW = JSON.stringify({
+        enabled: true, reviewers: [{ id: peer, generation: 1, scope: 'ordinary_and_hardware' }],
+      });
+      const newId = uid();
+      for (const row of [
+        { id: newId, kind: 'new_car', target: 'car-' + newId.replaceAll('-', ''), payload: { ...payload,
+          fields: { brand: '合成', model: '样车', bodyType: 'mpv', energyType: 'hybrid' } } },
+        { kind: 'report', payload: { ...payload,
+          fields: { agency: 'C-IASI', reportUrl: 'https://www.ciasi.org.cn/products/show-906.html' } } },
+        { kind: 'version', payload: { ...payload, fields: {
+          generation: 1, modelYear: 'unknown', power: 'BEV', trim: null, sourceUrl: 'https://www.miit.gov.cn/test',
+        } } },
+        { target: catalog.find(c => c.verificationStatus !== 'unverified')!.id },
+        { target: 'exeed-sterra-et-2024' },
+        { payload: { ...payload, fields: { ...payload.fields, 'groupAdvice.oneLiner': '合成建议' } } },
+      ]) {
+        const id = await submitted(row);
+        expect(await detail(id)).not.toHaveProperty('peerReview');
+        expect((await by(peer, id, 2, 'start')).status).toBe(403);
+      }
+      db.prepare('UPDATE revisions SET base=?').run('b'.repeat(64));
+      const id = await submitted();
+      db.prepare('UPDATE revisions SET base=? WHERE id=?').run('b'.repeat(64), id);
+      expect(await detail(id)).not.toHaveProperty('peerReview');
+      expect((await by(peer, id, 2, 'start')).status).toBe(409);
+    });
+    it('硬件建议需要本人额外范围，撤销后不能继续，交叉采纳仍整单禁止普通下载', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(editor, peer);
+      const fields = { ...payload.fields, 'hardware.airbags.note': '合成说明',
+        'hardware.bodyStructure.frontBumperMaterial': '合成的前梁核对说明' };
+      const id = await submitted({ payload: { ...payload, fields } });
+      const expanded = JSON.stringify({ enabled: true, reviewers: [
+        { id: editor, generation: 1 }, { id: peer, generation: 1, scope: 'ordinary_and_hardware' },
+      ] });
+      expect(await detail(id)).not.toHaveProperty('peerReview');
+      expect((await by(peer, id, 2, 'start')).status).toBe(403);
+      env.TEAM_PEER_REVIEW = expanded;
+      expect((await by(peer, id, 2, 'start')).ok).toBe(true);
+      grantReview(peer);
+      expect(await detail(id)).not.toHaveProperty('peerReview');
+      expect((await by(peer, id, 3, 'return', { reason: '核对' })).status).toBe(403);
+      env.TEAM_PEER_REVIEW = expanded;
+      expect((await by(peer, id, 3, 'accept', { ...decision, checked: Object.keys(fields) })).ok).toBe(true);
+      expect((await send('owner', '/api/review-file', { id, rev: 4, base })).status).toBe(409);
+    });
   });
   describe('团队图片、站长编辑与旧目录回执', () => {
     // A 32 x 16 solid colour, baseline JPEG with APP0 removed.
@@ -672,6 +940,23 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       }
       expect((await create({upload})).status).toBe(403);
     });
+    it('图文稿在隐藏图片和获许查看两种情况下均不能交叉审', async () => {
+      grantReview(peer);
+      const row = draft();
+      expect((await create(row)).ok).toBe(true);
+      const upload = await prepare(row.id);
+      expect((await create({ upload })).ok).toBe(true);
+      const body = { ...payload, images: [proposal(upload.photo)] };
+      expect((await create(action(row.id, 1, 'save', { payload: body }))).ok).toBe(true);
+      expect((await create(action(row.id, 2, 'submit'))).ok).toBe(true);
+      for (const allowed of [false, true]) {
+        if (allowed) db.prepare('INSERT INTO gallery_readers VALUES (?,1)').run(peer);
+        const { item } = await (await send(peer, '/api/drafts?id=' + row.id)).json();
+        expect(!!item.imagesRestricted).toBe(!allowed);
+        expect(item).not.toHaveProperty('peerReview');
+        expect((await post(peer, action(row.id, 3, 'start'))).status).toBe(403);
+      }
+    });
     it('问卷缩略图和分段原尺寸图按对应编号授权，独立于团队图片权限', async () => {
       db.prepare("INSERT INTO survey_briefs VALUES (1,?,'{}')").run(base);
       db.prepare('INSERT INTO survey_readers VALUES (1,?,1,0)').run(peer);
@@ -689,6 +974,193 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       }
       db.prepare('UPDATE survey_readers SET generation=2 WHERE member=?').run(peer);
       expect((await view(peer,'&position=1')).status).toBe(404);
+    });
+    describe('站长逐项登记收录明细', () => {
+      const source = 'f'.repeat(64);
+      const detail = async (id: string, actor = 'owner') => {
+        const response = await send(actor, '/api/drafts?id=' + id);
+        expect(response.status).toBe(200);
+        return (await response.json()).item;
+      };
+      const record = (receipt: object, actor = 'owner') => post(actor, { receipt });
+      const records = () => db.prepare('SELECT * FROM team_publications').all();
+      async function historical(image?: 'proof' | 'gallery') {
+        const target = image === 'gallery' ? 'toyota-rav4-gen6-20' : car.id;
+        const fields = { 'price.msrpMin': 1, 'price.note': '合成历史说明' };
+        const row = { ...draft(), target, payload: { ...payload, fields } };
+        const id = row.id;
+        expect((await create(row)).ok).toBe(true);
+        let rev = 1;
+        if (image) {
+          const upload = await prepare(id);
+          expect((await create({ upload })).ok).toBe(true);
+          const published = catalog.find(c => c.id === target)!.evidenceImages?.[0];
+          const picture = image === 'gallery' ? {
+            usage: image, photo: upload.photo, category: published!.category,
+            caption: published!.caption, source: published!.source,
+          } : { ...proposal(upload.photo), usage: image };
+          const body = { ...row.payload, images: [picture] };
+          expect((await create(action(id, rev++, 'save', { payload: body }))).ok).toBe(true);
+        }
+        expect((await create(action(id, rev++, 'submit'))).ok).toBe(true);
+        expect((await post('owner', action(id, rev++, 'start'))).ok).toBe(true);
+        const checked = [...Object.keys(fields), ...(image ? ['image.0'] : [])];
+        expect((await post('owner', action(id, rev++, 'accept', { reason: '合成意见', checked }))).ok).toBe(true);
+        // Stand in for a previous deployment without writing a second catalog.
+        db.prepare('UPDATE revisions SET base=? WHERE id=?').run(source, id);
+        db.prepare('UPDATE gallery_files SET base=? WHERE draft=?').run(source, id);
+        const marks = [
+          { key: 'price.msrpMin', decision: 'held' }, { key: 'price.note', decision: 'edited' },
+          ...(image === 'proof' ? [{ key: 'image.0', decision: 'proof' }] : []),
+          ...(image === 'gallery' ? [{ key: 'image.0', decision: 'same', publishedIndex: 0 }] : []),
+        ];
+        return { id, rev, source, snapshot: base, carId: target, confirmed: true, marks };
+      }
+      it('旧库可读且不可写，升级后不补造或替换旧回执', async () => {
+        env.TEAM_RECEIPT_SNAPSHOT = base;
+        const request = await historical();
+        expect(await detail(request.id)).not.toHaveProperty('canRecord');
+        expect((await record(request)).status).toBe(409);
+        db.prepare("INSERT INTO team_publications VALUES (?,'draft',?,?,?,?,'listed')")
+          .run(base, source, request.id, request.rev, request.carId);
+        expect(await detail(request.id)).toHaveProperty('release.outcome', 'listed');
+        db.exec(reviewMigration);
+        const item = await detail(request.id);
+        expect(item).not.toHaveProperty('canRecord');
+        expect(item).not.toHaveProperty('receipt');
+        expect((await record(request)).status).toBe(409);
+        expect(records()).toMatchObject([{ details: null }]);
+      });
+      it('仅精确启用当前摘要的站长可新增，保留所有修订，关闭后已有明细仍可读', async () => {
+        db.exec(reviewMigration);
+        const request = await historical();
+        const revisions = () => db.prepare('SELECT * FROM revisions ORDER BY rev').all();
+        const before = revisions();
+        for (const snapshot of [undefined, '', source, base + ' ']) {
+          env.TEAM_RECEIPT_SNAPSHOT = snapshot;
+          expect(await detail(request.id)).not.toHaveProperty('canRecord');
+          expect((await record(request)).status).toBe(403);
+        }
+        env.TEAM_RECEIPT_SNAPSHOT = base;
+        grantReview(editor, peer);
+        for (const actor of [editor, peer]) {
+          expect(await detail(request.id, actor)).not.toHaveProperty('canRecord');
+          expect((await record(request, actor)).status).toBe(403);
+        }
+        expect((await send('owner', '/api/drafts', { receipt: request }, { 'X-CSRF-Token': '' })).status).toBe(419);
+        expect(await detail(request.id)).toHaveProperty('canRecord', true);
+        const response = await record(request);
+        expect(response.status).toBe(200);
+        const { item } = await response.json();
+        expect(item).not.toHaveProperty('canRecord');
+        expect(item.release).toMatchObject({ outcome: 'listed', carId: request.carId });
+        expect(item.receipt).toEqual({ marks: request.marks, recordedAt: expect.any(Number) });
+        expect(Number.isSafeInteger(item.receipt.recordedAt)).toBe(true);
+        expect(records()).toEqual([{ snapshot: base, kind: 'draft', source, ref: request.id,
+          rev: request.rev, car_id: request.carId, outcome: 'listed', details: JSON.stringify(item.receipt) }]);
+        expect(revisions()).toEqual(before);
+        expect((await record(request)).status).toBe(409);
+        expect(await (await send('owner', '/api/drafts?filter=accepted')).text()).not.toMatch(/canRecord|receipt|marks/);
+        delete env.TEAM_RECEIPT_SNAPSHOT;
+        expect((await detail(request.id, peer)).receipt).toEqual(item.receipt);
+        expect((await create(action(request.id, request.rev, 'save', { payload }))).status).toBe(409);
+      });
+      it('拒绝混合请求、错车、原稿错位、漏项、错序、全保留和不符的公开值', async () => {
+        db.exec(reviewMigration);
+        env.TEAM_RECEIPT_SNAPSHOT = base;
+        const request = await historical();
+        const [price, note] = request.marks;
+        const other = catalog.find(c => c.id !== car.id)!;
+        expect((await post('owner', { receipt: request, action: 'accept' })).status).toBe(400);
+        for (const extra of [
+          { confirmed: 1 }, { confirmed: false }, { rev: true }, { actor: editor }, { outcome: 'listed' },
+          { marks: [price] }, { marks: [note, price] }, { marks: [price, price] },
+          { marks: [price, { ...note, decision: 'held' }] }, { marks: [{ ...price, decision: 'same' }, note] },
+          { marks: [price, { ...note, actor: editor }] }, { marks: [price, { ...note, publishedIndex: 0 }] },
+        ]) expect((await record({ ...request, ...extra })).status).toBe(400);
+        for (const extra of [
+          { id: uid() }, { rev: request.rev - 1 }, { snapshot: source }, { source: base },
+          { source: 'e'.repeat(64) }, { source: '非摘要' }, { carId: other.id },
+        ]) expect((await record({ ...request, ...extra })).status).toBe(409);
+        expect(records()).toEqual([]);
+      });
+      it('只认独立采纳的最后修订，禁止站长本人投稿登记', async () => {
+        db.exec(reviewMigration);
+        env.TEAM_RECEIPT_SNAPSHOT = base;
+        const request = await historical();
+        for (const [status, op, actor, author, expected] of [
+          ['accepted', 'save', 'owner', editor, 409], ['reviewing', 'accept', 'owner', editor, 409],
+          ['accepted', 'accept', editor, editor, 409], ['accepted', 'accept', editor, 'owner', 403],
+        ] as const) {
+          db.prepare('UPDATE revisions SET status=?,action=?,actor=?,author=? WHERE rev=?')
+            .run(status, op, actor, author, request.rev);
+          expect(await detail(request.id)).not.toHaveProperty('canRecord');
+          expect((await record(request)).status).toBe(expected);
+        }
+        expect(records()).toEqual([]);
+      });
+      it('两个窗口只能新增一次，损坏的明细不能展示或覆盖', async () => {
+        db.exec(reviewMigration);
+        env.TEAM_RECEIPT_SNAPSHOT = base;
+        const request = await historical();
+        const alternate = { ...request, marks: [request.marks[0], { ...request.marks[1], decision: 'scope' }] };
+        const results = await Promise.all([record(request), record(alternate)]);
+        expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+        const winner = results[0].ok ? request : alternate;
+        const { receipt } = await detail(request.id);
+        expect(receipt.marks).toEqual(winner.marks);
+        expect(records()).toHaveLength(1);
+        for (const bad of [
+          { ...receipt, actor: peer }, { ...receipt, recordedAt: false }, { ...receipt, marks: [] },
+        ]) {
+          db.prepare('UPDATE team_publications SET details=?').run(JSON.stringify(bad));
+          const item = await detail(request.id);
+          expect(item).not.toHaveProperty('receipt');
+          expect(item).not.toHaveProperty('canRecord');
+          expect((await record(request)).status).toBe(409);
+        }
+      });
+      it('资料图须逐张核对公开位置和来源，明细同原稿图权一起失效', async () => {
+        db.exec(reviewMigration);
+        env.TEAM_RECEIPT_SNAPSHOT = base;
+        const request = await historical('gallery');
+        const [price, note, image] = request.marks;
+        for (const publishedIndex of [undefined, true, -1, 1]) {
+          const marks = [price, note, { ...image, publishedIndex }];
+          expect((await record({ ...request, marks })).status).toBe(400);
+        }
+        expect((await record(request)).ok).toBe(true);
+        expect((await detail(request.id, editor)).receipt.marks).toEqual(request.marks);
+        db.prepare('UPDATE gallery_readers SET generation=2 WHERE member=?').run(editor);
+        for (const actor of [peer, editor]) {
+          const item = await detail(request.id, actor);
+          expect(item.imagesRestricted).toBe(true);
+          expect(item).not.toHaveProperty('receipt');
+          expect(item.payload).not.toHaveProperty('images');
+          expect(JSON.stringify(item)).not.toContain('publishedIndex');
+        }
+      });
+      it('核对图不能标成公开图，写入前图片归属改变时拒绝登记', async () => {
+        db.exec(reviewMigration);
+        env.TEAM_RECEIPT_SNAPSHOT = base;
+        const request = await historical('proof');
+        const marks = [...request.marks.slice(0, 2), { key: 'image.0', decision: 'same', publishedIndex: 0 }];
+        expect((await record({ ...request, marks })).status).toBe(400);
+        expect(await detail(request.id)).toHaveProperty('canRecord', true);
+        env.DB = dbAdapter(db, () => db.prepare('UPDATE gallery_files SET base=?').run(base));
+        expect((await record(request)).status).toBe(409);
+        expect(await detail(request.id)).not.toHaveProperty('canRecord');
+        expect(records()).toEqual([]);
+      });
+      it('写入前站长会话失效时原子拒绝', async () => {
+        db.exec(reviewMigration);
+        env.TEAM_RECEIPT_SNAPSHOT = base;
+        const request = await historical();
+        env.DB = dbAdapter(db, () => db.prepare("UPDATE sessions SET expires=0 WHERE member='owner'").run());
+        expect((await record(request)).status).toBe(409);
+        expect((await record(request)).status).toBe(401);
+        expect(records()).toEqual([]);
+      });
     });
     it('仅在已采纳原稿和当前目录回执完全对应时标注，历史上传图可读、旧稿不可改',async()=>{
       const row=draft();
@@ -748,6 +1220,61 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       db.prepare('INSERT INTO survey_readers VALUES(1,?,1,1)').run(editor);
     });
     const grantSecond = () => db.prepare('INSERT INTO survey_readers VALUES(1,?,1,0)').run(peer);
+    it('交叉审排除双方历史同源、车型别名和无从定位的线索，不向编辑返回冲突详情', async () => {
+      db.exec(galleryMigration + reviewMigration);
+      grantReview(peer);
+      const row = draft();
+      expect((await create(row)).ok).toBe(true);
+      expect((await create(action(row.id, 1, 'submit'))).ok).toBe(true);
+      const readDraft = async () => (await send(peer, '/api/drafts?id=' + row.id)).json();
+      const blocked = async () => {
+        const result = await readDraft();
+        expect(result.item).not.toHaveProperty('peerReview');
+        expect(JSON.stringify(result)).not.toMatch(/sameSource|same_source|合成车|reviewers/);
+        expect((await send(peer, '/api/drafts', action(row.id, 2, 'start'))).status).toBe(403);
+      };
+      await blocked();
+      db.prepare('UPDATE survey_briefs SET base=?').run('b'.repeat(64));
+      db.prepare('UPDATE survey_readers SET member=?,generation=7').run(peer);
+      const setBrief = (value: object) => db.prepare('UPDATE survey_briefs SET brief=?').run(JSON.stringify(value));
+      for (const source of [
+        brief, { ...brief, targets: [], names: ['零跑·Ｃ１６'] },
+        { ...brief, targets: ['elsewhere'], separate: [car.id] }, { ...brief, targets: [], names: [] }, {},
+      ]) {
+        setBrief(source);
+        await blocked();
+      }
+      setBrief({ ...brief, targets: ['elsewhere'] });
+      expect((await readDraft()).item.peerReview).toBe(true);
+      expect((await send(peer, '/api/drafts', action(row.id, 2, 'start'))).ok).toBe(true);
+    });
+    it('审核人参与过同车问卷初审时不能再作为独立编辑开审', async () => {
+      db.exec(galleryMigration + reviewMigration);
+      grantReview(peer);
+      grantSecond();
+      db.prepare('UPDATE survey_readers SET same_source=0').run();
+      const row = draft();
+      expect((await create(row)).ok).toBe(true);
+      expect((await create(action(row.id, 1, 'submit'))).ok).toBe(true);
+      expect((await submit(peer, data(await read(peer)))).ok).toBe(true);
+      expect((await send(peer, '/api/drafts', action(row.id, 2, 'start'))).status).toBe(403);
+    });
+    it('采纳写入前新增同源标记时停止，保留原开审记录', async () => {
+      db.exec(galleryMigration + reviewMigration);
+      grantReview(peer);
+      db.prepare('UPDATE survey_readers SET same_source=0').run();
+      const row = draft();
+      expect((await create(row)).ok).toBe(true);
+      expect((await create(action(row.id, 1, 'submit'))).ok).toBe(true);
+      expect((await send(peer, '/api/drafts', action(row.id, 2, 'start'))).ok).toBe(true);
+      env.DB = dbAdapter(db, () => db.prepare('UPDATE survey_readers SET same_source=1').run());
+      const decide = action(row.id, 3, 'accept', { reason: '已复核', checked: ['price.note'] });
+      expect((await send(peer, '/api/drafts', decide)).status).toBe(409);
+      expect((await send(peer, '/api/drafts', decide)).status).toBe(403);
+      const { item } = await (await send(peer, '/api/drafts?id=' + row.id)).json();
+      expect(item).toMatchObject({ rev: 3, status: 'reviewing' });
+      expect(item).not.toHaveProperty('peerReview');
+    });
     it('按编号和账号代际授权，列表不默认传送问卷', async () => {
       db.prepare('INSERT INTO survey_briefs VALUES(2,?,?)').run(base,JSON.stringify(brief));
       expect((await board('owner')).cases.length).toBe(2);

@@ -37,7 +37,9 @@ import { publicationGuide, publicationStep, transferContents, transferIssue } fr
 import { checkBoard, type SurveyBoard } from '../teamSurvey';
 import { SurveyBadges, SurveyDesk, SurveyLinks, SurveySummary } from '../teamSurveyDesk';
 import { iihsYearWarning } from '../teamReportCorrection';
-import { releaseCar, releaseText } from '../teamPublication';
+import { matchesRelease, releaseText } from '../teamPublication';
+import { type Roundup, validRoundup } from '../teamRoundup';
+import { BatchLine, Counts, ReceiptForm } from './PublicationDesk';
 import { Archive } from '../teamArchive';
 import { GalleryDesk } from '../teamGalleryDesk';
 import { galleryKey, galleryTitle, publicImages } from '../teamGallery';
@@ -75,6 +77,7 @@ const actions: Record<Action, { label: string; status: Entry['status'] }> = {
   withdraw: { label: '撤回修改', status: 'draft' },
   cancel: { label: '撤销草稿', status: 'cancelled' },
   start: { label: '开始审核', status: 'reviewing' },
+  takeover: { label: '接手审核', status: 'reviewing' },
   return: { label: '退回修改', status: 'returned' },
   accept: { label: '确认采纳', status: 'accepted' },
   reject: { label: '不采纳', status: 'rejected' },
@@ -82,7 +85,7 @@ const actions: Record<Action, { label: string; status: Entry['status'] }> = {
 };
 const time = (t: number) => formatBeijingTime(new Date(t * 1000).toISOString(), { includeLabel: false });
 type Detail = { item: Entry; history: Revision[]; surveys?: SurveyBoard | null };
-type Page = { items: Card[]; more: boolean; surveys?: SurveyBoard | null };
+type Page = { items: Card[]; more: boolean; roundup?: Roundup | null; surveys?: SurveyBoard | null };
 type Desk = { me: Identity; api: RequestTeam; dirty: MutableRefObject<boolean> };
 type Options = { payload?: Payload; reason?: string; checked?: string[] };
 type Pending = { action: Action; payload?: Payload; latest?: Entry };
@@ -410,8 +413,10 @@ function Editor({
     (!/^\d+$/.test(generation) || !Number.isSafeInteger(Number(generation)) || Number(generation) <= 0)
       ? '代际须为正整数，不确定请留空'
       : '';
-  const inputIssue = imageDirty ? '请先应用本页的图片修改或取消图片编辑。' :
-    correction ? correction.issue : version ? yearIssue || generationIssue : carIssue;
+  const beamIssue = edit && !report && !version && !car.hardware.bodyStructure.frontBumperMaterial.trim()
+    ? '请填写前防撞梁材质，缺少依据时请保留原值或写待核实。' : '';
+  const inputIssue = beamIssue || (imageDirty ? '请先应用本页的图片修改或取消图片编辑。' :
+    correction ? correction.issue : version ? yearIssue || generationIssue : carIssue);
   const unsaved = imageBusy || imageDirty || changed || (!correction && !!inputIssue) || !!reason || checked.length > 0 || !!pending;
   useLayoutEffect(() => {
     dirty.current = unsaved;
@@ -473,7 +478,10 @@ function Editor({
     if (!inputIssue) change('save', { payload: draft });
   };
   const latest = pending?.latest;
-  const reviewing = admin && !mine && status === 'reviewing';
+  const peer = !admin && !mine && me.user.id !== 'preview' && item.peerReview === true;
+  const takeover = !admin && !mine && me.user.id !== 'preview' && item.peerTakeover === true;
+  const canReview = !mine && (admin || peer);
+  const reviewing = canReview && status === 'reviewing';
   const heading = car.brand && car.model ? carTitle(car) : '新增车型';
   const statusText = statusLabel(item);
   const topic = activeTopic(item);
@@ -548,9 +556,15 @@ function Editor({
           {rev
             ? item.name + ' · 第 ' + rev + ' 次修订 · ' + time(item.updated)
             : me.user.name + (pending ? ' · 首次保存待核对' : ' · 尚未保存')}
-          {!mine && !admin ? ' · 同事的申请，仅可查看' : ''}
+          {peer || takeover ? <span className="inline-block">　交叉审核</span> : !mine && !admin ? ' · 同事的申请，仅可查看' : ''}
         </p>
         <PriorityNote topic={topic} readOnly={!edit} />
+        {takeover && <p className="border-l-4 border-blue-700 bg-blue-50 p-3 text-sm">
+          原审核人已不能继续本轮。接手后请从头核实，本人提供过相关资料时请交给其他人。
+        </p>}
+        {peer && <p className="border-l-4 border-blue-700 bg-blue-50 p-3 text-sm">
+          你可以独立审核本稿。请逐项核实，相关资料来自本人时请交给其他人。采纳后由负责人决定是否发布。
+        </p>}
         {yearWarning && <p role="status" className="border-l-4 border-red-600 bg-red-50 p-3 text-sm text-red-900">
           <strong>报告年份需核对　</strong>{yearWarning}
         </p>}
@@ -558,9 +572,14 @@ function Editor({
         {item.reason && (
           <p className="border-l-4 border-amber-500 bg-amber-50 p-3">审核意见　{item.reason}</p>
         )}
-        {mine && admin && <p className="bg-amber-50 p-3 text-sm">这是你以编辑身份创建的申请。请切换至正式编辑查看或撤回，不能自己审核。</p>}
+        {mine && admin && <p className="bg-amber-50 p-3 text-sm">
+          {status === 'accepted' ? '这是你的投稿。请交由其他成员独立核对，不能下载自己的复核单或登记收录。' :
+            status === 'submitted' ? '这是你的投稿。不能自审，开审前可切换至正式编辑撤回。' :
+            status === 'reviewing' ? '这是你的投稿。请由独立审核人处理，不能自审或撤回。' :
+            '这是你的投稿。请切换至正式编辑查看，不能自审。'}
+        </p>}
         {mine && !admin && status === 'submitted' && (
-          <p className="text-sm">站长开审前可以撤回修改，开审后将锁定本次提交。</p>
+          <p className="text-sm">开审前可以撤回修改，开审后将锁定本次提交。</p>
         )}
         {status === 'accepted' && (
           <p className="text-sm">
@@ -569,7 +588,7 @@ function Editor({
               : '采纳记录归属 ' + item.name + '。本次仅记录建议，不更改主站或公开署名。'}
           </p>
         )}
-        {admin && status === 'accepted' && !pending && <ReviewFile item={item} api={api} busy={busy} />}
+        {admin && !mine && status === 'accepted' && !pending && <ReviewFile item={item} api={api} busy={busy} />}
         {!edit && (
           <div className="space-y-1 border-t border-slate-200 pt-2">
             <strong>{title}</strong>
@@ -578,7 +597,7 @@ function Editor({
         )}
       </div>
 
-      <fieldset disabled={busy || imageBusy} className="min-w-0 space-y-3">
+      <fieldset disabled={busy || imageBusy} className="min-w-0 space-y-3 [&_input]:scroll-mb-24 [&_select]:scroll-mb-24 [&_textarea]:scroll-mb-24">
         {item.imagesRestricted && <p className="bg-amber-50 p-3 text-sm">本稿附图需要查看权限，请联系站长。原稿和图片已保留。</p>}
         {!pending && <GalleryDesk item={item} admin={admin} edit={edit} api={api} originals={originals}
           changes={images} markBusy={setImageBusy} markDirty={setImageDirty}
@@ -873,8 +892,9 @@ function Editor({
         )}
         {inputIssue && <p className={correction && !Object.keys(correction.issues).length
           ? 'text-sm text-slate-600' : 'text-sm text-red-700'}>{inputIssue}</p>}
-        {correction && edit && !note.trim() && <p className="text-sm text-amber-900">提交前请填写依据摘要，可先保存草稿。</p>}
-        <fieldset disabled={!!pending} className="flex min-w-0 flex-wrap gap-2">
+        {edit && !note.trim() && <p className="text-sm text-amber-900">提交前请填写依据摘要，可先保存草稿。</p>}
+        <fieldset disabled={!!pending} className={'flex min-w-0 flex-wrap gap-2 ' +
+          (edit ? 'sticky bottom-0 z-10 border-t border-slate-300 bg-white py-2 pb-[max(.5rem,env(safe-area-inset-bottom))]' : '')}>
           {admin && !item.authorActive && editable(status) && (
             <button
               className={btn}
@@ -886,7 +906,8 @@ function Editor({
               关闭已停用成员的草稿
             </button>
           )}
-          {admin && !mine && status === 'submitted' && (
+          {takeover && <button className={primary} onClick={() => change('takeover')}>接手审核</button>}
+          {canReview && status === 'submitted' && (
             <button className={primary} onClick={() => change('start')}>
               开始审核
             </button>
@@ -898,12 +919,12 @@ function Editor({
           )}
           {edit && (
             <>
-              <button className={primary} onClick={save} disabled={!!inputIssue || (!!rev && !changed)}>
+              <button className={primary} onClick={save} disabled={!!pending || busy || imageBusy || !!inputIssue || (!!rev && !changed)}>
                 {rev ? '保存修改' : '保存为草稿'}
               </button>
               {rev > 0 && (
                 <>
-                  <button className={btn} disabled={changed || !!inputIssue || (!!correction && !note.trim())}
+                  <button className={btn} disabled={!!pending || busy || imageBusy || changed || !!inputIssue || !note.trim()}
                     onClick={() => change('submit')}>
                     提交审核
                   </button>
@@ -981,9 +1002,15 @@ export function TeamDesk({ api, me, dirty }: Desk) {
     // Filtering or refreshing the list keeps the new-car selection on screen.
     if ((detail || survey) && !allowLeave()) return;
     void run(async () => {
-      const rows = await api<Page>('drafts?offset=' + start + '&filter=' + selected + '&surveys=1');
+      const rows = await api<Page>('drafts?offset=' + start + '&filter=' + selected + '&surveys=1&roundup=1');
       if (!Array.isArray(rows?.items) || !rows.items.every(validCard) || typeof rows.more !== 'boolean') {
         throw new Problem('未收到完整列表，请重新读取。', 0);
+      }
+      if (rows.roundup !== undefined && !validRoundup(rows.roundup)) rows.roundup = null;
+      for (const row of rows.items) {
+        if (row.release && !matchesRelease(row)) delete row.release;
+        if (row.batch && (!Array.isArray(row.batch.keys) || !row.batch.keys.every(k => typeof k === 'string') ||
+          typeof row.batch.independent !== 'boolean')) delete row.batch;
       }
       if (rows.surveys != null) {
         try { checkBoard(rows.surveys); } catch { rows.surveys = null; }
@@ -1051,6 +1078,13 @@ export function TeamDesk({ api, me, dirty }: Desk) {
     next.item.title = title;
     next.item.payload = { title, note: '', fields: { agency: test.agency, reportUrl: test.reportUrl, reportIndex: index } };
     show(next);
+  }
+  async function readBatch(row: Card) {
+    const value = await api<Detail>('drafts?id=' + row.id);
+    checkDetail(value, row.id, row, true);
+    if (value.item.rev !== row.rev || value.item.status !== 'accepted' || value.item.base !== row.base ||
+      JSON.stringify(value.item.release) !== JSON.stringify(row.release)) throw new Problem('申请有变化',409);
+    return value.item;
   }
   function open(id: string) {
     if (allowLeave())
@@ -1153,7 +1187,9 @@ export function TeamDesk({ api, me, dirty }: Desk) {
           apply={(board, msg) => showSurvey(board, survey.number, msg)} />
       </> : detail && detail.item.base!==teamBase ? (
         <Archive api={api} key={instance} item={detail.item} history={detail.history} actions={actions} kind={kinds[detail.item.kind]}
-          back={()=>list(offset)} />
+          back={()=>list(offset)}
+          receipt={<ReceiptForm item={detail.item} admin={admin} leaving={busy} api={api} dirty={dirty}
+            verify={next => checkDetail(next, detail.item.id, detail.item, true)} />} />
       ) : detail ? (
         <Editor
           key={instance}
@@ -1166,13 +1202,13 @@ export function TeamDesk({ api, me, dirty }: Desk) {
       ) : (
         <>
           <section className={box + ' space-y-3'}>
-            <h2 className="text-xl font-bold">{admin ? '审核工作台' : '提交资料'}</h2>
-            <p className="text-sm text-slate-600">
-              {admin
+            <h2 className="text-xl font-bold">{admin ? '稿件进度' : '提交资料'}</h2>
+            {admin && page.roundup !== undefined ?
+              <Counts data={page.roundup} busy={busy} filter={filter} select={f => list(0,f)} /> :
+              <p className="text-sm text-slate-600">{admin
                 ? '开审后作者不能撤回。采纳前请逐项核对，所有决定仅保留在工作台。'
-                : '团队可查看草稿，只有作者能修改。开审前可撤回。请只填写可公开的资料。'}
-            </p>
-            {!admin && <p className="text-sm text-slate-600">修改已有安全测试时，先点「提交碰撞线索」选车，再点原报告旁的「提出修正」。</p>}
+                : '只需填写有依据的变更。仅作者可编辑，开审前可撤回。'}</p>}
+
             {admin ? <PriorityOverview cars={catalog} priorities={priorities} /> : (
               <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-4">
                 <CarPicker cars={catalog} priorities={priorities} label="选择车型修订" onPick={(id) => pick('edit_car', id)} />
@@ -1189,6 +1225,11 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 </button>
               </fieldset>
             )}
+            {!admin && <details className="text-sm text-slate-600">
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold">修改已有报告或补充版本差异</summary>
+              <p>修改已有安全测试时，点「提交碰撞线索」选车，再点原报告旁的「提出修正」。</p>
+              <p>说明高低配差异，直接选「选择车型修订」，写清适用范围。无需为每款配置分别建档。</p>
+            </details>}
             {newCar && (
               <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
                 <select
@@ -1230,13 +1271,15 @@ export function TeamDesk({ api, me, dirty }: Desk) {
           {page.surveys && <SurveySummary board={page.surveys} admin={admin} select={selectSurvey} busy={busy} />}
           <section className={box}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-bold">协作列表</h2>
+              <h2 className="text-lg font-bold">{filter === 'accepted' && admin ? '发布核对' :
+                filter === 'frozen' ? '旧目录 · 只读稿件' : filter === 'writing' ? '草稿与待修改' :
+                filter === 'review' ? '待审核稿件' : '协作列表'}</h2>
               <button className={btn} disabled={busy} onClick={() => list()}>
                 刷新列表
               </button>
             </div>
             <div className="flex flex-wrap gap-x-4 border-b border-slate-300">
-              {Object.entries(filters).map(([f, label]) => (
+              {Object.entries(filters).filter(([key]) => !admin || !page.roundup || key === 'all' || key === 'mine').map(([f, label]) => (
                 <button
                   key={f}
                   className="min-h-11 min-w-11 cursor-pointer border-b-2 border-transparent text-sm aria-pressed:border-blue-700 aria-pressed:font-bold aria-pressed:text-blue-800"
@@ -1248,42 +1291,49 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 </button>
               ))}
             </div>
-            {admin && filter === 'accepted' && <div className="mt-3 space-y-1 border-l-4 border-blue-700 bg-blue-50 p-3 text-sm">
-              <strong>发布进度 · 采纳后另行发布</strong>
-              <p>历史申请可点开查看收录情况。新申请请查看「后续处理」，有「下载复核单」时可在本机载入。</p>
-              <p>先核对相关问卷和贡献署名，再由站长决定发布范围。主站数据需另行审查、合并和部署。</p>
+            {filter === 'accepted' && <div className="mt-3 space-y-1 border-l-4 border-blue-700 bg-blue-50 p-3 text-sm">
+              {admin && <>
+                <strong>本页 {page.items.length} 份　已登记收录 {page.items.filter(i => matchesRelease(i) && i.release?.outcome === 'listed').length} 份</strong>
+                <p>核对原文、依据、改写和署名。在官网查到实际内容后，再打开原稿登记。</p>
+              </>}
+              <p>采纳限于本稿。未登记的内容也可能已上线。</p>
             </div>}
             {page.items.map((v) => (
+              <div key={[v.id,v.rev,v.base,v.release?.outcome,v.release?.carId].join(':')} className="min-w-0 border-b border-slate-200 last:border-0">
               <button
-                key={v.id}
-                className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 border-b border-slate-200 py-4 text-left hover:bg-blue-50"
+                className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-x-2 gap-y-1 py-3 text-left hover:bg-blue-50"
                 disabled={busy}
                 onClick={() => open(v.id)}
               >
-                <div className="min-w-0 flex-1 basis-52 break-all">
+                <div className="min-w-0 basis-full break-words sm:flex-1 sm:basis-52">
                   {activeTopic(v) && <><PriorityBadge />{' '}</>}<strong>{v.title}</strong>
                   <p className="mt-1 text-xs text-slate-600">
-                    {v.name} · {kinds[v.kind]} · {time(v.updated)}{' '}
-                    {v.author !== me.user.id && !admin ? ' · 只读' : ''}
+                    {v.name} · {kinds[v.kind]} · <span className="whitespace-nowrap">{time(v.updated)}</span>{' '}
+                    {v.author !== me.user.id && !admin && !['submitted','reviewing'].includes(v.status) ? ' · 只读' : ''}
                   </p>
-                  {v.status === 'accepted' && v.release && releaseCar(v.release)
+                  {v.status === 'accepted' && v.release && matchesRelease(v)
                     ? <p className={'mt-1 text-sm font-semibold '+(v.release.outcome==='listed'?'text-green-800':'text-amber-900')}>{releaseText(v.release)}</p>
-                    : admin && v.status === 'accepted' && <p className="mt-1 text-sm font-semibold">{publicationStep(v)}</p>}
+                    : admin && v.status === 'accepted' && v.base === teamBase &&
+                    <p className="mt-1 text-sm font-semibold">{v.author === me.user.id ? '本人投稿 · 交由他人核对' : publicationStep(v)}</p>}
                   {page.surveys && <SurveyBadges board={page.surveys} id={v.id} />}
                 </div>
                 <span className="text-sm font-bold text-blue-800">
                   {v.base !== teamBase
-                    ? '历史申请 · 只读'
+                    ? v.status === 'accepted' && !matchesRelease(v) ? '历史稿 · 收录待核对' : '历史申请 · 只读'
                     : v.kind === 'report' && v.status === 'accepted'
                       ? '已接收'
                       : labels[v.status]}{' '}
                   ›
                 </span>
               </button>
+              {admin && filter === 'accepted' && v.status === 'accepted' &&
+                <BatchLine item={v} load={() => readBatch(v)} />}
+              </div>
             ))}
             {!page.items.length && (
               <p className="py-8 text-center text-sm text-slate-600">
-                {busy ? '正在读取…' : '本页暂无符合条件的申请'}
+                {busy ? '正在读取…' : filter === 'review' && !offset && page.roundup &&
+                  page.roundup.submitted + page.roundup.reviewing === 0 ? '当前没有待审核稿件。' : '本页暂无符合条件的申请'}
               </p>
             )}
             {(offset > 0 || page.more) && (

@@ -42,8 +42,8 @@ export function PriorityOverview({ cars, priorities }: {
   const groups = groupCars(cars.filter(car => priorities.has(car.id)), '', 'pending');
   return (
     <details>
-      <summary className={entry}><PriorityBadge />　{priorities.size} 台 · 查看复核要点</summary>
-      <p className="py-2 text-sm">基础项已填，仍待人工核验。编辑可从「优先复核」选择车型。</p>
+      <summary className={entry}>车型补充建议 · {priorities.size} 台</summary>
+      <p className="py-2 text-sm">这是车型资料的补充建议，不计入待审核稿件。编辑可从「优先复核」选车。</p>
       <ul className="text-sm">
         {groups.flatMap(g => g.entries).map(car => (
           <li key={car.id} className="border-b border-[var(--border-subtle)] py-2">

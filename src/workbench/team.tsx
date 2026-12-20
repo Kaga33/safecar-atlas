@@ -70,15 +70,15 @@ function Team({ initial, onExit }: { initial: Identity; onExit: (message: string
   return (
     <div className="workbench min-h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <header className="border-b border-slate-300 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2">
           <h1 className="flex items-center gap-2 font-bold">
             <span className="border-l-4 border-[var(--accent)] pl-2">车安图鉴</span>
             <span className="text-sm font-normal text-slate-600">团队工作台</span>
           </h1>
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="max-w-40 truncate">
-              {me.user.name} · {mode==='preview' ? '编辑体验' : admin && mode==='admin' ? '管理员' : '编辑'}
-            </span>
+          <span className="max-w-44 truncate text-sm text-slate-600 sm:mr-auto">
+            {me.user.name} · {mode==='preview' ? '编辑体验' : admin && mode==='admin' ? '管理员' : '编辑'}
+          </span>
+          <div className="flex w-full flex-wrap items-center gap-2 text-sm sm:w-auto">
             {admin && !manage && <button className={button} onClick={() => switchMode(mode==='admin'?'preview':'admin')}>
               {mode==='admin' ? '切换到编辑视角' : '返回站长视角'}
             </button>}
@@ -122,7 +122,7 @@ function Team({ initial, onExit }: { initial: Identity; onExit: (message: string
             <p><strong>体验编辑 · 仅本页演练</strong>　可以选车、看图、填表、保存和模拟提交。不会改团队稿件。切换视角、刷新或退出会清空演练内容。</p>
             <button className={button} onClick={() => switchMode('edit')}>进入正式编辑</button>
           </> : <>
-            <p><strong>正式编辑 · 写入团队库</strong>　你只能编辑自己的稿件，不能自行审核。目前只有一名站长，自提稿件将等待独立审核，可在开审前撤回。问卷终审请返回站长视角。</p>
+            <p><strong>正式编辑 · 写入团队库</strong>　你只能编辑自己的稿件，不能自行审核。自己的稿件须由其他有权限的成员审核，开审前可撤回。问卷终审请返回站长视角。</p>
             <button className={button} onClick={() => switchMode('preview')}>返回体验编辑</button>
           </>}
         </aside>}

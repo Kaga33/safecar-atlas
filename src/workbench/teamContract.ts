@@ -29,18 +29,19 @@ export const catalog = (data as CarCatalogData).cars;
 export type Kind = 'edit_car' | 'new_car' | 'report' | 'version';
 export type Status = 'draft' | 'submitted' | 'reviewing' | 'returned' | 'accepted' | 'rejected' | 'cancelled';
 export type Action =
-  'save' | 'submit' | 'withdraw' | 'start' | 'return' | 'accept' | 'reject' | 'cancel' | 'archive';
+  'save' | 'submit' | 'withdraw' | 'start' | 'takeover' | 'return' | 'accept' | 'reject' | 'cancel' | 'archive';
 export const labels: Record<Status, string> = {
   draft: '草稿',
   submitted: '待开审',
   reviewing: '审核中',
   returned: '待修改',
-  accepted: '已采纳 · 未发布',
+  accepted: '已采纳 · 收录待核对',
   rejected: '未采纳',
   cancelled: '已撤销',
 };
 export type Payload = { title: string; note: string; fields: Record<string, unknown>; images?: GalleryProposal[] };
 export type Card = {
+  batch?: import('./teamRoundup').BatchHint;
   release?: import('./teamPublication').Release;
   id: string;
   rev: number;
@@ -53,7 +54,16 @@ export type Card = {
   status: Status;
   updated: number;
 };
-export type Entry = Card & { payload: Payload; reason: string; authorActive: number; imagesRestricted?: boolean };
+export type Entry = Card & {
+  payload: Payload;
+  reason: string;
+  authorActive: number;
+  imagesRestricted?: boolean;
+  peerReview?: true;
+  peerTakeover?: true;
+  canRecord?: true;
+  receipt?: import('./teamReleaseCheck').ReceiptNotes;
+};
 export type Revision = { rev: number; action: Action; name: string; reason: string; updated: number };
 
 export function only(value: unknown, names: string[]): asserts value is Record<string, unknown> {
@@ -81,6 +91,7 @@ export function nextStatus(
   own: boolean,
   admin: boolean,
   authorActive = true,
+  takeover = false,
 ): Status {
   if (own && !admin) {
     if (editable(status)) {
@@ -94,6 +105,7 @@ export function nextStatus(
     if (!authorActive && editable(status) && action === 'archive') return 'cancelled';
     if (status === 'submitted' && action === 'start') return 'reviewing';
     if (status === 'reviewing') {
+      if (action === 'takeover' && takeover) return 'reviewing';
       if (action === 'return') return 'returned';
       if (action === 'accept') return 'accepted';
       if (action === 'reject') return 'rejected';
@@ -133,6 +145,7 @@ const common: Record<string, Rule> = {
   'hardware.airbags.note': short,
   'hardware.seatbelts.front.type': belt,
   'hardware.seatbelts.rear.type': belt,
+  'hardware.bodyStructure.frontBumperMaterial': (v) => short(v) && typeof v === 'string' && !!v.trim(),
   'hardware.activeSafety.aebStandard': tri,
   'hardware.activeSafety.l2Standard': tri,
   'groupAdvice.oneLiner': short,
@@ -146,6 +159,9 @@ const identity: Record<string, Rule> = {
   energyType: oneOf('ice', 'hybrid', 'ev'),
   bodyType: oneOf('sedan', 'suv', 'mpv'),
 };
+export function validEditValue(path: string, value: unknown) {
+  return Object.hasOwn(common, path) && common[path](value);
+}
 function rules(kind: Kind) {
   return kind === 'new_car' ? { ...identity, ...common } : common;
 }
