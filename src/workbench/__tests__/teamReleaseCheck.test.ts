@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
 import { catalog, teamBase, type Entry } from '../teamContract';
 import { comparisonRows, validMarks, type ReceiptMark } from '../teamReleaseCheck';
 import { matchesRelease } from '../teamPublication';
@@ -9,7 +9,30 @@ vi.hoisted(() => {
   vi.stubGlobal('__TEAM_HOSTS__', ['www.miit.gov.cn']);
 });
 
-const car = catalog.find(c => c.id === 'toyota-rav4-gen6-20')!;
+// The live desk can still use a catalog from before the website correction.
+// Give this suite its own in-memory published state, including two source links.
+const car = structuredClone(catalog.find(c => c.id === 'leapmotor-c16-2024')!);
+car.id = 'receipt-test-car';
+car.hardware.airbags.curtainType = 'full';
+// An equal placeholder on both sides must still fail as an adopted value.
+car.hardware.airbags.testedCount = 0;
+car.hardware.airbags.rearSide = false;
+car.hardware.bodyStructure.frontBumperMaterial = '待核实';
+car.hardware.seatbelts.rear = { type:'火药预紧限力', dlt:'unknown', note:'合成样例，仅后排左右外侧' };
+car.referenceLinks = ['a', 'b'].map(k => ({
+  type:'official-spec', label:'合成依据 ' + k, url:'https://www.miit.gov.cn/' + k,
+}));
+car.evidenceImages = [{
+  url:'/images/evidence/receipt-test-car/example.webp', category:'other', caption:'合成图注', source:'合成署名',
+}];
+beforeAll(() => {
+  expect(catalog.some(c => c.id === car.id)).toBe(false);
+  catalog.push(car);
+});
+afterAll(() => {
+  const at = catalog.indexOf(car);
+  if (at >= 0) catalog.splice(at, 1);
+});
 const row = (fields: Entry['payload']['fields']): Entry => ({
   kind:'edit_car', id:crypto.randomUUID(), base:'b'.repeat(64), rev:8, author:'member', name:'合成甲',
   authorActive:1, target:car.id, updated:1, status:'accepted', title:'合成演练', reason:'已核对',
@@ -85,6 +108,22 @@ describe('已采纳稿的逐项对照', () => {
     expect(comparisonRows(partial)[0].choices).toEqual(['scope','held']);
     expect(validMarks(partial,[{ key:'referenceLinks',decision:'scope' }])).toBe(true);
     expect(validMarks(partial,[{ key:'referenceLinks',decision:'same' }])).toBe(false);
+  });
+
+  it('目录尚无对应气帘信息或资料图时，不能提前认定收录', () => {
+    const position = catalog.indexOf(car);
+    const old = structuredClone(car);
+    old.hardware.airbags.curtainType = 'unknown';
+    old.evidenceImages = [];
+    try {
+      catalog[position] = old;
+      expect(validMarks(row({ [curtain]:'full' }), [same])).toBe(false);
+      const item = row({});
+      const image = car.evidenceImages![0];
+      item.payload.images = [{ usage:'gallery', photo:crypto.randomUUID(),
+        caption:image.caption, category:image.category!, source:image.source! }];
+      expect(validMarks(item,[{ key:'image.0', decision:'same', publishedIndex:0 }])).toBe(false);
+    } finally { catalog[position] = car; }
   });
 
   it('图号从零开始仍可选择，必须一图一项，原署名和用途不可替换', () => {

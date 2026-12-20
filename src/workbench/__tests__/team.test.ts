@@ -985,7 +985,7 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       const record = (receipt: object, actor = 'owner') => post(actor, { receipt });
       const records = () => db.prepare('SELECT * FROM team_publications').all();
       async function historical(image?: 'proof' | 'gallery') {
-        const target = image === 'gallery' ? 'toyota-rav4-gen6-20' : car.id;
+        const target = image === 'gallery' ? 'gallery-receipt-fixture' : car.id;
         const fields = { 'price.msrpMin': 1, 'price.note': '合成历史说明' };
         const row = { ...draft(), target, payload: { ...payload, fields } };
         const id = row.id;
@@ -1120,7 +1120,21 @@ describe('团队工作台 · 账号权限和修订记录', () => {
           expect((await record(request)).status).toBe(409);
         }
       });
-      it('资料图须逐张核对公开位置和来源，明细同原稿图权一起失效', async () => {
+      it('资料图须逐张核对公开位置和来源，明细同原稿图权一起失效', async ({ onTestFinished }) => {
+        // Exercise both a valid index and a real but mismatched second photo
+        // without depending on the deployment date of any production photo.
+        const sample = structuredClone(car);
+        sample.id = 'gallery-receipt-fixture';
+        sample.evidenceImages = ['a', 'b'].map(k => ({
+          url: '/images/evidence/' + sample.id + '/' + k + '.webp',
+          category: 'other', caption: '合成图注 ' + k, source: '合成署名 ' + k,
+        }));
+        expect(catalog.some(c => c.id === sample.id)).toBe(false);
+        catalog.push(sample);
+        onTestFinished(() => {
+          const at = catalog.indexOf(sample);
+          if (at >= 0) catalog.splice(at, 1);
+        });
         db.exec(reviewMigration);
         env.TEAM_RECEIPT_SNAPSHOT = base;
         const request = await historical('gallery');
