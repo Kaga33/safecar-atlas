@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "updatedAt": "2026-12-19",
+  "updatedAt": "2026-12-20",
   "disclaimer": "碰撞评级与硬件参数基于公开测试规程、官方配置表及群友实测/拆车线索整理，选购前请以实际购买年款配置表及官方报告为准。",
   "cars": [
     {
@@ -20287,7 +20287,9 @@
         "msrpMax": 18.98,
         "note": "国内 2.0L 汽油豪华版 17.98 万元，四驱豪华版 18.98 万元。双擎版本另计。"
       },
-      "safetyTags": [],
+      "safetyTags": [
+        "rear-pretensioner"
+      ],
       "keywords": [
         "丰田荣放",
         "RAV4",
@@ -20342,22 +20344,22 @@
           "baseCount": 8,
           "testedCount": 0,
           "curtainStandard": true,
-          "curtainType": "unknown",
+          "curtainType": "full",
           "knee": true,
           "center": true,
           "rearSide": false,
-          "note": "国内 2.0L 汽油两款均列 8 个气囊。前排正面、侧面和左右气帘各 2 个，驾驶席膝部和前排中央气囊各 1 个。气帘覆盖范围需另查。"
+          "note": "国内 2.0L 汽油两款均列 8 个气囊。前排正面、侧面和左右气帘各 2 个，驾驶席膝部和前排中央气囊各 1 个。"
         },
         "seatbelts": {
           "front": {
-            "type": "待核实",
+            "type": "火药双预紧限力",
             "dlt": "unknown",
-            "note": "预紧机构和限力形式待核实。"
+            "note": "国内 2.0L 汽油豪华版和四驱豪华版的前排均为双预紧限力式。动态锁舌待核实。"
           },
           "rear": {
-            "type": "待核实",
+            "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "后排各席的预紧限力规格待核实。"
+            "note": "两款均指后排左右外侧座位。后排中间位的预紧和限力规格待核实。"
           }
         },
         "bodyStructure": {
@@ -20372,7 +20374,7 @@
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "国内汽油版列出 8 个气囊。美国四驱混动版和欧洲两驱混动版分别测试，成绩不能直接套在国内汽油版上。",
+        "oneLiner": "国内 2.0L 汽油两款均有 8 个气囊，侧气帘贯穿前后排。前排安全带为双预紧限力式，后排左右外侧为预紧限力式。美国四驱混动版和欧洲两驱混动版的碰撞成绩不能直接套用到国内汽油版。",
         "consensusLevel": "pending-review",
         "recommendedTrim": "在 2.0L 汽油豪华版和四驱豪华版之间按驱动需求选择。",
         "highlights": [
@@ -20381,7 +20383,7 @@
         ],
         "pitfalls": [
           "美规中等重叠正碰后排约束与运动评级为 A，更新版侧碰后排骨盆保护为 M。",
-          "前后排安全带规格和辅助驾驶适用范围仍需按交付版本确认。"
+          "后排中间位安全带规格和辅助驾驶适用范围仍需按交付版本确认。"
         ]
       },
       "referenceLinks": [
@@ -20411,6 +20413,32 @@
             "欧洲和美国混动版碰撞资料"
           ],
           "date": "2026-12-19"
+        }
+      ],
+      "evidenceImages": [
+        {
+          "url": "/images/evidence/toyota-rav4-gen6-20/review-07227bf3540606405aaf3ebe.webp",
+          "caption": "第六代与第五代 RAV4 的地板梁布局对照，左为第六代，右为第五代。",
+          "category": "other",
+          "source": "工厂员工实拍"
+        },
+        {
+          "url": "/images/evidence/toyota-rav4-gen6-20/review-6820f0636a97fafc1c7a7e8f.webp",
+          "caption": "第六代 RAV4 前排安全带下部连接处实拍。",
+          "category": "seatbelt",
+          "source": "一汽丰田4s实拍"
+        },
+        {
+          "url": "/images/evidence/toyota-rav4-gen6-20/review-8b777bbbf37c2320b385306d.webp",
+          "caption": "第六代与第五代 RAV4 车门结构展示，左为第六代，右为第五代。",
+          "category": "other",
+          "source": "厂家员工实拍展示"
+        },
+        {
+          "url": "/images/evidence/toyota-rav4-gen6-20/review-cb4969d3855e6cbf43b3f982.webp",
+          "caption": "第六代 RAV4 维修手册材料示意，前防撞梁标为 1500 MPa 超高强度钢。",
+          "category": "body-structure",
+          "source": "维修手册"
         }
       ]
     }
