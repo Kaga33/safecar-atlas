@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
 import { catalog, teamBase, type Entry } from '../teamContract';
 import { comparisonRows, validMarks, type ReceiptMark } from '../teamReleaseCheck';
 import { matchesRelease } from '../teamPublication';
-import { confirmedReceipt } from '../components/PublicationDesk';
+import { confirmedReceipt } from '../teamPublicationDesk';
 
 vi.hoisted(() => {
   vi.stubGlobal('__TEAM_BASE__', 'a'.repeat(64));

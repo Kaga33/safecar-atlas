@@ -80,6 +80,7 @@ function priceError(raw: string, limit?: number) {
 
 interface CarDraftEditorProps {
   team?: {
+    classes: { noteField: string; editHint: string; beamSection: string; beamInput: string };
     needsCheck?: boolean;
     originalLinkCount: number;
     airbagLimit: number;
@@ -318,13 +319,13 @@ export function CarDraftEditor({
             value={summaryNote}
             onChange={(e) => onChangeSummaryNote(e.target.value)}
             placeholder="说明核对来源、适用年款与配置版本"
-            className={team ? 'mt-1 block min-h-20 max-h-80 w-full [field-sizing:content] rounded-sm border border-slate-300 bg-white p-2 text-base leading-6' : 'mt-1 w-full min-h-[40px] px-3 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]'}
+            className={team ? team.classes.noteField : 'mt-1 w-full min-h-[40px] px-3 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]'}
           />
         </label>
       </div>
 
       {team && kind === 'edit_car' ?
-        <p className="border-t border-slate-200 pt-3 text-sm">
+        <p className={team.classes.editHint}>
           <strong>{carTitle(car)}</strong> · {ENERGY_LABELS[car.energyType]} · {BODY_LABELS[car.bodyType]} ·
           {' '}{formatVerificationStatus(car.verificationStatus)}{car.verifiedAt && ' ' + car.verifiedAt}
         </p> :
@@ -636,12 +637,12 @@ export function CarDraftEditor({
           ))}
         </div>
 
-        {team && <details className="border-y border-slate-200 text-sm">
+        {team && <details className={team.classes.beamSection}>
           <summary className="min-h-11 cursor-pointer py-3 font-semibold">前防撞梁材质（选填）</summary>
           <label className="block pb-3">
             <span className="text-[var(--text-secondary)]">有资料再改。图注已写过的依据不用重复填。</span>
             <input aria-label="前防撞梁材质" maxLength={500} disabled={readOnly}
-              className="mt-2 min-h-11 w-full rounded-sm border border-slate-400 px-3 text-base"
+              className={team.classes.beamInput}
               value={car.hardware.bodyStructure.frontBumperMaterial}
               onChange={e => onChangeCar({
                 ...car, hardware: { ...car.hardware,
@@ -748,7 +749,7 @@ export function CarDraftEditor({
                 })
               }
               placeholder="例如：待核验车型，安全配置及碰撞成绩待补齐实证"
-              className={team ? 'mt-1 block min-h-20 max-h-80 w-full [field-sizing:content] rounded-sm border border-slate-300 bg-white p-2 text-base leading-6' : 'mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]'}
+              className={team ? team.classes.noteField : 'mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]'}
             />
           </label>
           <label className="block text-xs">
@@ -767,7 +768,7 @@ export function CarDraftEditor({
                 })
               }
               placeholder="例如：待核实（需结合配置表确认）"
-              className={team ? 'mt-1 block min-h-20 max-h-80 w-full [field-sizing:content] rounded-sm border border-slate-300 bg-white p-2 text-base leading-6' : 'mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]'}
+              className={team ? team.classes.noteField : 'mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]'}
             />
           </label>
         </div>

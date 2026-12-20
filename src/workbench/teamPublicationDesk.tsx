@@ -1,14 +1,14 @@
 import { useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import { type Card, type Entry, teamBase, valueAt, type Revision } from '../teamContract';
-import type { RequestTeam } from '../teamSession';
-import { galleryTitle, publicImages } from '../teamGallery';
-import { matchesRelease, releaseText } from '../teamPublication';
-import { formatBeijingTime, formatDiffValueZh, formatFieldPathZh } from '../zhLabels';
-import { publicationGuide } from '../teamTransfer';
-import type { Roundup } from '../teamRoundup';
+import { type Card, type Entry, teamBase, valueAt, type Revision } from './teamContract';
+import type { RequestTeam } from './teamSession';
+import { galleryTitle, publicImages } from './teamGallery';
+import { matchesRelease, releaseText } from './teamPublication';
+import { formatBeijingTime, formatDiffValueZh, formatFieldPathZh } from './zhLabels';
+import { publicationGuide } from './teamTransfer';
+import type { Roundup } from './teamRoundup';
 import {
   comparisonRows, decisionText, targetCar, validMarks, type Decision, type ReceiptMark,
-} from '../teamReleaseCheck';
+} from './teamReleaseCheck';
 
 const btn = 'min-h-11 rounded-sm border border-slate-300 bg-white px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60';
 const control = 'mt-1 w-full min-w-0 rounded-sm border border-slate-400 bg-white px-2 text-base min-h-11';

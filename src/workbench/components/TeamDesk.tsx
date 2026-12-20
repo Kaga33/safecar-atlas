@@ -39,10 +39,18 @@ import { SurveyBadges, SurveyDesk, SurveyLinks, SurveySummary } from '../teamSur
 import { iihsYearWarning } from '../teamReportCorrection';
 import { matchesRelease, releaseText } from '../teamPublication';
 import { type Roundup, validRoundup } from '../teamRoundup';
-import { BatchLine, Counts, ReceiptForm } from './PublicationDesk';
+import { BatchLine, Counts, ReceiptForm } from '../teamPublicationDesk';
 import { Archive } from '../teamArchive';
 import { GalleryDesk } from '../teamGalleryDesk';
 import { galleryKey, galleryTitle, publicImages } from '../teamGallery';
+
+// Keep the shared local editor independent of the team modules and their CSS.
+const editorClasses = {
+  noteField: 'mt-1 block min-h-20 max-h-80 w-full [field-sizing:content] rounded-sm border border-slate-300 bg-white p-2 text-base leading-6',
+  editHint: 'border-t border-slate-200 pt-3 text-sm',
+  beamSection: 'border-y border-slate-200 text-sm',
+  beamInput: 'mt-2 min-h-11 w-full rounded-sm border border-slate-400 px-3 text-base',
+};
 
 const btn =
   'min-h-11 cursor-pointer rounded-sm border border-slate-300 bg-white px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50';
@@ -764,6 +772,7 @@ function Editor({
         {!report && !version && edit && (
           <CarDraftEditor
             team={{
+              classes: editorClasses,
               needsCheck: !!pending || imageDirty,
               originalLinkCount: base.referenceLinks.length,
               airbagLimit: teamAirbagLimit,
