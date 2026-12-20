@@ -1,58 +1,28 @@
 import { dltEvidence, type Evidence } from '../utils/hardwareDisplay';
 import {
-  CONSENSUS_LABELS,
   DATA_SOURCE_LABELS,
-  type ConsensusLevel,
+  VERIFICATION_LABELS,
+  type CarModel,
   type DataSourceType,
   type DltStatus,
 } from '../types/car';
 
-export const CONSENSUS_META: Record<
-  ConsensusLevel,
-  {
-    label: string;
-    barColor: string;
-    bgColor: string;
-    textColor: string;
-    pillBg: string;
-  }
-> = {
-  benchmark: {
-    label: CONSENSUS_LABELS.benchmark,
-    barColor: 'var(--consensus-benchmark-bar)',
-    bgColor: 'var(--consensus-benchmark-bg)',
-    textColor: 'var(--consensus-benchmark-fg)',
-    pillBg: 'var(--consensus-benchmark-pill-bg)',
-  },
-  reliable: {
-    label: CONSENSUS_LABELS.reliable,
-    barColor: 'var(--consensus-reliable-bar)',
-    bgColor: 'var(--consensus-reliable-bg)',
-    textColor: 'var(--consensus-reliable-fg)',
-    pillBg: 'var(--consensus-reliable-pill-bg)',
-  },
-  'caution-low-trim': {
-    label: CONSENSUS_LABELS['caution-low-trim'],
-    barColor: 'var(--consensus-caution-bar)',
-    bgColor: 'var(--consensus-caution-bg)',
-    textColor: 'var(--consensus-caution-fg)',
-    pillBg: 'var(--consensus-caution-pill-bg)',
-  },
-  warning: {
-    label: CONSENSUS_LABELS.warning,
-    barColor: 'var(--consensus-warning-bar)',
-    bgColor: 'var(--consensus-warning-bg)',
-    textColor: 'var(--consensus-warning-fg)',
-    pillBg: 'var(--consensus-warning-pill-bg)',
-  },
-  'pending-review': {
-    label: CONSENSUS_LABELS['pending-review'],
-    barColor: 'var(--consensus-pending-bar)',
-    bgColor: 'var(--consensus-pending-bg)',
-    textColor: 'var(--consensus-pending-fg)',
-    pillBg: 'var(--consensus-pending-pill-bg)',
-  },
-};
+/** 核验只描述车型资料，与碰撞评级、报价时间和历史推荐分级分开。 */
+export function VerificationBadge({ car }: { car: CarModel }) {
+  const verified = car.verificationStatus === 'community-verified';
+  return (
+    <span className={`inline-flex max-w-full items-center flex-wrap gap-x-1.5 rounded-[2px] px-1.5 py-0.5 text-xs font-semibold ${
+      verified ? 'bg-[var(--accent-soft)] text-[#1E3A8A]' : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+    }`}>
+      <span>{VERIFICATION_LABELS[car.verificationStatus]}</span>
+      {verified && car.verifiedAt && (
+        <time className="font-mono-num font-medium" dateTime={car.verifiedAt}>
+          {car.verifiedAt.slice(0, 7).replace('-', '.')}
+        </time>
+      )}
+    </span>
+  );
+}
 
 export const DATA_SOURCE_META: Record<
   DataSourceType,
@@ -86,34 +56,6 @@ export const DATA_SOURCE_META: Record<
     dot: '#6D28D9',
   },
 };
-
-export function ConsensusBadge({
-  level,
-  compact = false,
-}: {
-  level: ConsensusLevel;
-  compact?: boolean;
-}) {
-  const meta = CONSENSUS_META[level] ?? CONSENSUS_META['pending-review'];
-  return (
-    <span
-      className={`inline-flex max-w-full items-center gap-1 rounded-[2px] font-semibold ${
-        compact ? 'px-1.5 py-0.5 text-xs' : 'px-2 py-0.5 text-xs'
-      }`}
-      style={{
-        backgroundColor: meta.pillBg,
-        color: meta.textColor,
-      }}
-    >
-      <span
-        className="w-1.5 h-1.5 rounded-[1px] shrink-0"
-        style={{ backgroundColor: meta.barColor }}
-        aria-hidden="true"
-      />
-      <span>{meta.label}</span>
-    </span>
-  );
-}
 
 export function DataSourceBadge({
   type,
@@ -165,6 +107,9 @@ export function EvidenceBadge({ value }: { value: Evidence }) {
 }
 
 export function DltBadge({ status }: { status: DltStatus }) {
+  if (status === 'unknown') {
+    return <span className="text-xs text-[var(--text-secondary)]">动态锁舌（DLT）待核实</span>;
+  }
   return <EvidenceBadge value={dltEvidence(status)} />;
 }
 

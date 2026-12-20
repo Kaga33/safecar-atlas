@@ -5,6 +5,7 @@ import {
 import { useDialogFocus } from '../utils/useDialogFocus';
 import { activeFields, airbagFields, airbagText, otdText, percentage, priceLabel, reviewed } from '../utils/hardwareDisplay';
 import { agencyName, euroProtocol } from '../utils/crashReportDisplay';
+import { beamText, drivingFeatures, hasMaterial, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
 import { HardwareFields, BatteryDetails } from './HardwareDetails';
 import { OverseasNotice, OfficialLink, NcapBreakdown, Stars } from './OverseasNotice';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -21,7 +22,6 @@ import {
 import {
   energyDisplay,
   formatMsrp,
-  formatVerifiedAt,
   getSortedCrashTests,
   isOverseasAgency,
 } from '../utils/carFilters';
@@ -40,8 +40,7 @@ import {
   ShieldIcon,
 } from './Icons';
 import {
-  CONSENSUS_META,
-  ConsensusBadge,
+  VerificationBadge,
   DataSourceBadge,
   DltBadge,
 } from './SafetyMetaBadges';
@@ -109,7 +108,7 @@ export function renderActiveTestOverview(test: CrashTestRecord) {
             className="px-2 py-0.5 rounded-[2px] font-mono-num text-xs font-bold"
             style={{ backgroundColor: awardBg.bg, color: awardBg.fg }}
           >
-            {test.iihsSummary.award} · {awardBg.text}
+            {test.iihsSummary.award !== 'None' && test.iihsSummary.award + ' · '}{awardBg.text}
           </span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -232,8 +231,8 @@ export function CarDetailDrawer({
   const extraNotes = activeTest?.agency !== 'Euro-NCAP' || euroProtocol(activeTest) === 'traditional'
     ? activeTest?.details?.additionalNotes : undefined;
   const { hardware, groupAdvice } = car;
+  const functions = drivingFeatures(car);
   const power = energyDisplay(car);
-  const consensus = CONSENSUS_META[groupAdvice.consensusLevel] ?? CONSENSUS_META['pending-review'];
   const compareDisabled = !isCompared && compareFull;
   const quotes = car.price.quotes ?? [];
   const msrp = formatMsrp(car.price);
@@ -255,7 +254,7 @@ export function CarDetailDrawer({
   const seatbeltRows = [
     { key: 'front', rowLabel: '前排', spec: hardware.seatbelts.front },
     { key: 'rear', rowLabel: '后排', spec: hardware.seatbelts.rear },
-  ];
+  ] as const;
 
   return (
     <div
@@ -277,28 +276,22 @@ export function CarDetailDrawer({
                 {car.code}
               </span>
               <span className="text-xs">报告来源 <DataSourceBadge type={car.dataSourceType} /></span>
-              <ConsensusBadge level={groupAdvice.consensusLevel} />
               <span className="text-xs text-[var(--text-muted)]">
                 {power.label} · {BODY_LABELS[car.bodyType]}
               </span>
             </div>
-            <h2
-              id="detail-drawer-title"
-              className="text-lg sm:text-xl font-bold text-[var(--text-primary)] mt-1.5"
-            >
-              {car.model}
-            </h2>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5">
+              <h2 id="detail-drawer-title" className="text-lg sm:text-xl font-bold text-[var(--text-primary)]">
+                {car.model}
+              </h2>
+              <VerificationBadge car={car} />
+            </div>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono-num text-xs text-[var(--text-secondary)] mt-0.5">
               <span>
                 {priceLabel(car.price)} {msrp.rangeText}
                 {msrp.hasUnit ? ' 万' : ''}
               </span>
               <span>{otdText(car.price)}</span>
-              <span className="text-[var(--text-muted)]">
-                车型{car.verificationStatus === 'community-verified'
-                  ? formatVerifiedAt(car.verifiedAt)
-                  : '待核验'}
-              </span>
             </div>
           </div>
           <button
@@ -325,7 +318,7 @@ export function CarDetailDrawer({
             >
               <div className="font-bold flex items-center gap-1.5">
                 <AlertIcon className="w-4 h-4 shrink-0" />
-                <span>待核验底表车型 · 尚未经群友复核</span>
+                <span>请核对国内在售版本与配置</span>
               </div>
               {power.note && <p className="font-semibold">{power.note}</p>}
               <p className="text-[var(--text-primary)]">
@@ -334,7 +327,7 @@ export function CarDetailDrawer({
             </div>
           )}
 
-          {/* 1. 客观标签 + 价格核验与群内行情线索 */}
+          {/* 1. 客观标签与行情线索 */}
           <section className="space-y-2.5">
             {tags.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
@@ -344,6 +337,7 @@ export function CarDetailDrawer({
                     className="px-2 py-0.5 rounded-[2px] bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium"
                   >
                     {!reviewed(car) && '待复核 · '}{SAFETY_TAG_LABELS[tag]}
+                    {tag === 'rear-pretensioner' && hardware.seatbelts.rear.note && ' · 见座位说明'}
                   </span>
                 ))}
               </div>
@@ -352,12 +346,7 @@ export function CarDetailDrawer({
             {(car.price.note || quotes.length > 0) && (
               <div className="bg-[var(--bg-canvas)] rounded-[2px] p-3 space-y-2 text-xs">
                 {car.price.note && (
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-[var(--text-secondary)] leading-relaxed">
-                    <span>{car.price.note}</span>
-                    <span className="font-mono-num text-[var(--text-muted)] shrink-0">
-                      {formatVerifiedAt(car.verifiedAt)}
-                    </span>
-                  </div>
+                  <p className="text-[var(--text-secondary)] leading-relaxed">{car.price.note}</p>
                 )}
 
                 {quotes.length > 0 && (
@@ -556,25 +545,17 @@ export function CarDetailDrawer({
             </div>
           )}
 
-          {/* 3. 群内共识与避坑指南 */}
-          <section
-            className="border-l-[3px] px-3.5 py-3 space-y-2.5"
-            style={{
-              borderLeftColor: consensus.barColor,
-              backgroundColor: consensus.bgColor,
-            }}
-          >
+          {/* 3. 保留原文与版本建议，不以旧推荐等级区分颜色。 */}
+          <section className="border-l-[3px] border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-3 space-y-2.5">
             <div className="flex items-center gap-2">
-              <ShieldIcon className="w-4 h-4" style={{ color: consensus.barColor }} />
-              <h3 className="text-sm font-bold" style={{ color: consensus.textColor }}>
-                群内实话与避坑指南（{consensus.label}）
-              </h3>
+              <ShieldIcon className="w-4 h-4 text-[var(--accent)]" />
+              <h3 className="text-sm font-bold">选购建议与注意事项</h3>
             </div>
             <p className="text-sm leading-relaxed">
               {!reviewed(car) && '待复核线索 · '}{groupAdvice.oneLiner}
             </p>
             <div className="text-xs leading-relaxed bg-white/85 px-3 py-2 rounded-[2px]">
-              <span className="font-bold text-[var(--text-primary)]">推荐起买版本：</span>
+              <span className="block font-bold text-[var(--text-primary)] mb-0.5">版本怎么选</span>
               <span className="text-[var(--text-secondary)]">
                 {!reviewed(car) && '待复核线索 · '}{groupAdvice.recommendedTrim || '待群友补充'}
               </span>
@@ -589,7 +570,7 @@ export function CarDetailDrawer({
                 </ul>
               </div>
               <div>
-                <div className="font-bold text-[#991B1B] mb-1">避坑留意</div>
+                <div className="font-bold text-[#991B1B] mb-1">买前留意</div>
                 <ul className="space-y-1 text-[var(--text-secondary)] list-disc pl-4">
                   {groupAdvice.pitfalls.map((item) => (
                     <li key={item}>{item}</li>
@@ -617,12 +598,7 @@ export function CarDetailDrawer({
               </div>
               <FieldEvidenceDetails car={car} label="最低配气囊数"
                 evidence={resolveFieldEvidence(car, 'hardware.airbags.baseCount')} />
-              <HardwareFields car={car} fields={airbagFields} />
-              {hardware.airbags.note && (
-                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                  {!reviewed(car) && '待复核原注 · '}{hardware.airbags.note}
-                </p>
-              )}
+              <HardwareFields car={car} fields={airbagFields} note={hardware.airbags.note} />
             </div>
 
             {/* 约束安全带配置（与气囊平级，严格按前排/后排两行分开展示） */}
@@ -645,10 +621,10 @@ export function CarDetailDrawer({
                           {rowLabel}
                         </span>
                         <span className="font-bold text-[var(--text-primary)]">
-                          {spec.type}
+                          {seatbeltLabel(spec, key)}
                         </span>
                       </div>
-                      <DltBadge status={spec.dlt} />
+                      {seatbeltNeedsDltLabel(spec) && <DltBadge status={spec.dlt} />}
                     </div>
                     {spec.trimWarning && (
                       <p className="text-[#B91C1C] font-semibold flex items-start gap-1.5 leading-relaxed">
@@ -656,7 +632,7 @@ export function CarDetailDrawer({
                         <span>安全带低配差异：{spec.trimWarning}</span>
                       </p>
                     )}
-                    {spec.note && (
+                    {hasMaterial(spec.note) && (
                       <p className="text-[var(--text-secondary)] leading-relaxed">
                         {spec.note}
                       </p>
@@ -685,16 +661,20 @@ export function CarDetailDrawer({
               <div>
                 <span className="font-semibold text-[var(--text-primary)]">前防撞梁：</span>
                 <span className="text-[var(--text-secondary)]">
-                  {hardware.bodyStructure.frontBumperMaterial || '未知（待群友补充）'}
+                  {beamText(hardware.bodyStructure.frontBumperMaterial)}
                 </span>
               </div>
               {hardware.bodyStructure.rearBumperMaterial && (
                 <div>
                   <span className="font-semibold text-[var(--text-primary)]">后防撞梁：</span>
                   <span className="text-[var(--text-secondary)]">
-                    {hardware.bodyStructure.rearBumperMaterial}
+                    {beamText(hardware.bodyStructure.rearBumperMaterial)}
                   </span>
                 </div>
+              )}
+              <h4 className="pt-2 font-bold">主动安全与驾驶辅助</h4>
+              {functions && (
+                <p className="leading-relaxed text-[var(--text-secondary)]">{functions}</p>
               )}
               <HardwareFields car={car} fields={activeFields} />
             </div>

@@ -34,6 +34,119 @@ function buttons(tree: ReactNode): { children: ReactNode; onClick: () => void }[
   });
 }
 
+describe('核验与选购建议分开', () => {
+  it('未评级、无报告的已核验车型正常进入列表，后排无预紧标签也保留适用座位', async () => {
+    const sample = structuredClone(find('haval-big-dog-2026'));
+    expect(sample.crashTests).toHaveLength(0);
+    expect(sample.safetyTags).not.toContain('rear-pretensioner');
+    const rear = sample.hardware.seatbelts.rear;
+    expect(rear.note).toContain('后排中座');
+    const content = text(card(sample));
+    expect(content).toContain('后排安全带 · ' + rear.type);
+    expect(content.split(rear.note!)).toHaveLength(2);
+    sample.id = 'sample-maintainer';
+    sample.model = '合成无报告车型';
+    sample.verificationSource = 'maintainer-verified';
+    sample.groupAdvice.consensusLevel = 'unrated';
+    const pending = find('toyota-corolla-l-18-hev');
+    vi.doMock('virtual:active-catalog', () => ({
+      default: { cars: [pending, sample], version: 'test', disclaimer: '' }, sharedPhotos: new Set(),
+    }));
+    try {
+      const { App } = await import('../../App');
+      const home = render(<App />);
+      expect(home).toContain('toggle-compare-' + sample.id);
+      expect(home).not.toContain('toggle-compare-' + pending.id);
+      expect(text(home)).toContain('资料已核验');
+      expect(text(home)).toContain('已核验车型共 1 台 · 另有 1 台待核验车型已折叠');
+      expect(text(home)).not.toMatch(/群友核验|未评级/);
+      expect(text(render(<App initialQuery="资料待核验" />))).toContain('展开待核验车型（1 台）');
+      expect(text(card(pending))).toContain('待复核原注 · ' + pending.hardware.seatbelts.rear.note);
+    } finally {
+      vi.doUnmock('virtual:active-catalog');
+    }
+  });
+
+  it('后排适用座位有备注时就近解释不判优，范围明确时保留安全带和 DLT 各自的比较', () => {
+    const left = structuredClone(find('haval-big-dog-2026'));
+    const right = structuredClone(left);
+    right.id = 'sample-peer';
+    left.hardware.seatbelts.rear = { type: '火药预紧限力', dlt: 'yes', note: '仅左右外侧座位' };
+    right.hardware.seatbelts.rear = { type: '普通锁止式', dlt: 'no' };
+    const row = (html: string, label: string) => html.split(label + '</th>')[1].split('</tr>')[0];
+    const scoped = compare(left, right);
+    expect(text(scoped)).toContain('后排预紧通常指左右外侧，中间座看各车说明。');
+    expect(text(scoped)).toContain('安全带和动态锁舌（DLT）暂不判优。后排安全带');
+    delete left.hardware.seatbelts.rear.note;
+    const clear = compare(left, right);
+    expect(text(clear)).not.toContain('座位范围可能不同');
+    for (const label of ['后排安全带', '后排 DLT']) {
+      expect(row(scoped, label)).not.toContain('>优<');
+      expect(row(clear, label)).toContain('>优<');
+    }
+  });
+
+  it('历史推荐等级和未评级共用相同界面，保留原建议、价格条件与警示', () => {
+    const sample = structuredClone(cars.find(c => c.verificationStatus === 'community-verified' &&
+      c.groupAdvice.pitfalls.length && c.price.quotes?.length)!);
+    const peer = find('vw-lavida-pro-2026');
+    sample.id = 'sample-advice';
+    const renderViews = () => [card(sample), drawer(sample), compare(sample, peer)];
+    const original = renderViews();
+    for (const level of ['warning', 'benchmark', 'caution-low-trim', 'reliable', 'unrated'] as const) {
+      sample.groupAdvice.consensusLevel = level;
+      expect(renderViews()).toEqual(original);
+    }
+    for (const [i, view] of original.entries()) {
+      const content = text(view);
+      expect(content).not.toMatch(/安全标杆|稳妥推荐|慎选低配|避坑预警|群内共识|未评级/);
+      expect(content.match(/资料已核验/g)).toHaveLength(i === 2 ? 2 : 1);
+      expect(view).toContain(sample.verifiedAt);
+      if (i !== 2) expect(content).toContain(sample.groupAdvice.oneLiner);
+      expect(content).toContain(sample.groupAdvice.recommendedTrim);
+      if (i !== 0) {
+        for (const detail of sample.groupAdvice.pitfalls) expect(content).toContain(detail);
+      }
+    }
+    // 服务端首屏只渲染最新报价与明细入口，其他报价条件在浏览器展开后核对。
+    expect(text(original[1])).toContain(sample.price.quotes![0].priceText);
+    expect(original[1]).toContain('data-testid="toggle-price-quotes"');
+    expect(text(original[1])).toContain('展开明细');
+  });
+
+  it('模拟整车通过后仍区分国内与海外、后排外侧和中间位，送测零值与布尔占位均不外推', () => {
+    const sample = structuredClone(find('toyota-rav4-gen6-20'));
+    sample.id = 'sample-domestic-two-trims';
+    sample.model = '合成车型';
+    sample.verificationStatus = 'community-verified';
+    sample.verifiedAt = '2026-01-02';
+    sample.groupAdvice.consensusLevel = 'unrated';
+    sample.hardware.airbags.testedCount = 0;
+    sample.hardware.airbags.rearSide = false;
+    sample.hardware.seatbelts.rear.note = '仅后排左右外侧。中间位规格待核实。';
+    const peer = structuredClone(sample);
+    peer.id = 'sample-peer';
+    peer.hardware.seatbelts.rear = { type: '普通锁止式', dlt: 'no' };
+    const pk = compare(sample, peer);
+    for (const view of [card(sample), drawer(sample), pk]) {
+      expect(text(view)).toContain('资料已核验');
+      expect(text(view)).toContain(sample.hardware.seatbelts.rear.note);
+      expect(text(view)).not.toContain('确认未配备（见原注）');
+      expect(text(view)).toMatch(/海外|美规/);
+      expect(text(view)).toContain('未知');
+      expect(text(view)).not.toMatch(/档案记录(气囊)?\s*0 个/);
+    }
+    for (const html of [drawer(sample), pk]) {
+      expect(text(html)).toContain('后排座椅侧气囊暂无资料');
+      expect(text(html)).not.toMatch(/后排座椅侧气囊(?:⊖|确认未配备|✓|已标配)/);
+    }
+    const rearRow = pk.split('后排安全带</th>')[1].split('</tr>')[0];
+    expect(rearRow).toContain(sample.hardware.seatbelts.rear.note);
+    expect(rearRow).not.toContain('>优<');
+    expect(text(pk)).toContain('档案记录气囊未知未知');
+  });
+});
+
 it('人工投稿无报告时保留来源，卡片、详情和对比均不推断成绩', () => {
   const car: CarModel = { ...find('buick-gl8-phev-2024'), verificationSource: 'community-submission',
     dataSourceNote: '限投稿所列配置' };
@@ -293,7 +406,10 @@ describe('筛选和 PK', () => {
       expect(card(car)).not.toMatch(/气囊低配差异|全系 0 气囊/);
       const html = compare(cars[0], car);
       expect(html).not.toMatch(/>优<|非全系标配|部分配置提供/);
-      expect(html).toContain('待核实（未记录）');
+      expect(html).toContain('暂无资料');
+      const bsm = html.split('盲区预警</th>')[1].split('</tr>')[0];
+      expect(bsm).toContain('暂无资料');
+      expect(bsm).not.toMatch(/已标配|确认未配备|>优</);
     }
   });
 
@@ -356,6 +472,7 @@ it('卡片、抽屉和 PK 同步降级，原文只读，禁止私有 URL 和 HTM
   expect(text(drawer(car))).toContain('中国大陆 · 2026 款 · 全系');
   for (const html of [card(car), drawer(car), compare(car, cars[1])]) {
     expect(text(html)).not.toContain('全系标配AEB');
+    expect(text(html)).not.toContain('标配 AEB（限本档）');
     expect(text(html)).toContain('待核实');
   }
   car.safetyProfile.sources['s-a'].locator.excerpt = '<script>private-secret</script>';

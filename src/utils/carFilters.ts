@@ -2,8 +2,6 @@ import { effectiveSafetyTags, officialReport, resolveFieldEvidence } from './fie
 import { hardwareEvidence, positive, reviewed, visibleCounts } from './hardwareDisplay';
 import {
   BODY_LABELS,
-  CONSENSUS_LABELS,
-  CONSENSUS_WEIGHT,
   DATA_SOURCE_LABELS,
   DLT_LABELS,
   ENERGY_LABELS,
@@ -112,17 +110,9 @@ export function getCiasiCrashTest(car: CarModel): CrashTestRecord | null {
   return car.crashTests.find((t) => t.agency === 'C-IASI') ?? null;
 }
 
-/** 判断是否已通过群友/人工核验 */
+/** 判断车型资料是否已通过人工核验 */
 export function isVerifiedCar(car: CarModel): boolean {
   return car.verificationStatus === 'community-verified';
-}
-
-/** 格式化核验日期，如 2026-12-06 -> 2026.12 核验；未核验返回 待核验 */
-export function formatVerifiedAt(isoDate?: string): string {
-  if (!isoDate) return '待核验';
-  const match = isoDate.match(/^(\d{4})-(\d{2})/);
-  if (!match) return `${isoDate} 核验`;
-  return `${match[1]}.${match[2]} 核验`;
 }
 
 function toFiniteNumber(val: unknown): number {
@@ -204,7 +194,6 @@ function getSearchHaystack(car: CarModel): string {
     car.code,
     energyDisplay(car).label,
     BODY_LABELS[car.bodyType],
-    CONSENSUS_LABELS[car.groupAdvice.consensusLevel],
     DATA_SOURCE_LABELS[car.dataSourceType],
     VERIFICATION_LABELS[car.verificationStatus],
     car.dataSourceNote ?? '',
@@ -282,10 +271,6 @@ function getVerifiedEvidenceTier(car: CarModel): number {
   return 1;
 }
 
-function getWarningDemotionTier(car: CarModel): number {
-  return car.groupAdvice.consensusLevel === 'warning' ? 0 : 1;
-}
-
 function getCrashTestPerformanceScore(car: CarModel): number {
   if (!isVerifiedCar(car) || car.crashTests.length === 0) return 0;
   const primary = getPrimaryCrashTest(car);
@@ -347,12 +332,9 @@ export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarMo
       case 'default':
         return (
           getDefaultVerificationTier(b) - getDefaultVerificationTier(a) ||
-          (b.pinPriority ?? 0) - (a.pinPriority ?? 0) ||
+          toFiniteNumber(b.pinPriority) - toFiniteNumber(a.pinPriority) ||
           getVerifiedEvidenceTier(b) - getVerifiedEvidenceTier(a) ||
-          getWarningDemotionTier(b) - getWarningDemotionTier(a) ||
           getCrashTestPerformanceScore(b) - getCrashTestPerformanceScore(a) ||
-          CONSENSUS_WEIGHT[b.groupAdvice.consensusLevel] -
-            CONSENSUS_WEIGHT[a.groupAdvice.consensusLevel] ||
           (b.verifiedAt ?? '').localeCompare(a.verifiedAt ?? '') ||
           idxA - idxB
         );

@@ -83,6 +83,19 @@ function queryCars(cars: CarModel[], query: string): string[] {
 }
 
 describe('carFilters search & synonym matching', () => {
+  it('检索资料核验状态不推断核验人，保留原文中的实际署名', () => {
+    const verified = makeCar({ id: 'verified', verificationSource: 'maintainer-verified' });
+    const pending = makeCar({ id: 'pending', verificationStatus: 'unverified',
+      groupAdvice: { ...verified.groupAdvice, consensusLevel: 'pending-review' } });
+    delete pending.verifiedAt;
+    const sample = [pending, verified];
+    expect(queryCars(sample, '资料已核验')).toEqual([verified.id]);
+    expect(queryCars(sample, '资料待核验')).toEqual([pending.id]);
+    expect(queryCars(sample, '群友核验')).toEqual([]);
+    const prose = makeCar({ groupAdvice: { ...verified.groupAdvice, oneLiner: '此项由群友核验' } });
+    expect(queryCars([prose], '群友核验')).toEqual([prose.id]);
+  });
+
   it('matches AEB / 主动刹车 / 自动紧急制动 only when aebStandard is true', () => {
     const withAeb = makeCar({
       id: 'with-aeb',
@@ -342,7 +355,7 @@ describe('carFilters default sort weight for verified cars', () => {
     ]);
   });
 
-  it('ranks C-IASI core-all-G > C-NCAP 5★ > C-IASI P/G/A/A > warning consensus within tested cars', () => {
+  it('uses the primary results, preserving input order for equal scores regardless of legacy grades', () => {
     const ciasiAllG = makeCar({
       id: 'ciasi-core-g',
       crashTests: [
@@ -422,7 +435,45 @@ describe('carFilters default sort weight for verified cars', () => {
       DEFAULT_FILTERS,
     ).map((c) => c.id);
 
-    expect(sorted).toEqual(['ciasi-core-g', 'cncap-5star', 'ciasi-mid', 'warning-tested']);
+    expect(sorted).toEqual(['warning-tested', 'ciasi-core-g', 'cncap-5star', 'ciasi-mid']);
+  });
+
+  it('ignores all recommendation grades in search and every sort without hiding original prose', () => {
+    const levels = ['warning', 'unrated', 'caution-low-trim', 'reliable', 'benchmark'] as const;
+    const cars = levels.map((level, i) => makeCar({
+      id: 'sample-' + i,
+      groupAdvice: { ...makeCar().groupAdvice, consensusLevel: level },
+    }));
+    for (const term of ['安全标杆', '稳妥推荐', '慎选低配', '避坑预警', '未评级', 'unrated']) {
+      expect(queryCars(cars, term)).toEqual([]);
+    }
+    for (const sortBy of ['default', 'price-asc', 'price-desc', 'verified-desc'] as const) {
+      expect(filterAndSortCars(cars, { ...DEFAULT_FILTERS, sortBy })).toEqual(cars);
+    }
+    const prose = makeCar({ groupAdvice: { ...cars[0].groupAdvice, oneLiner: '慎选低配，缺少低速制动' } });
+    expect(queryCars([prose], '慎选低配')).toEqual([prose.id]);
+  });
+
+  it('keeps reviewed contributions before pinned cars, then pin weight, date and original order', () => {
+    const first = makeCar({ id: 'original' });
+    const cars = [
+      first,
+      makeCar({ id: 'tie' }),
+      makeCar({ id: 'recent', verifiedAt: '2026-12-02',
+        groupAdvice: { ...first.groupAdvice, consensusLevel: 'unrated' } }),
+      makeCar({ id: 'pinned', pinPriority: 0.5 }),
+      makeCar({ id: 'source', verificationSource: 'community-submission' }),
+      makeCar({ id: 'credit', contributors: [{ name: '合成示例', items: ['配置'] }] }),
+      makeCar({ id: 'pending', verificationStatus: 'unverified', pinPriority: 10,
+        groupAdvice: { ...first.groupAdvice, consensusLevel: 'pending-review' } }),
+    ];
+    delete cars[6].verifiedAt;
+    expect(filterAndSortCars(cars, DEFAULT_FILTERS).map(car => car.id))
+      .toEqual(['source', 'credit', 'pinned', 'recent', 'original', 'tie', 'pending']);
+    for (const pin of [true, false, '2', NaN, Infinity, -Infinity]) {
+      const neutral = [first, makeCar({ id: 'invalid', pinPriority: pin as number }), cars[1]];
+      expect(filterAndSortCars(neutral, DEFAULT_FILTERS)).toEqual(neutral);
+    }
   });
 });
 
@@ -449,7 +500,7 @@ describe('catalog default sort invariant on real cars.json', () => {
     }
   });
 
-  it('orders 5-star C-NCAP Camry and Hongqi H5 ahead of warning-consensus Elantra', () => {
+  it('orders 5-star C-NCAP Camry and Hongqi H5 ahead of Elantra without a recommendation penalty', () => {
     const sortedIds = filterAndSortCars(catalog.cars, DEFAULT_FILTERS).map((c) => c.id);
     const camryIdx = sortedIds.indexOf('toyota-camry-2024');
     const h5Idx = sortedIds.indexOf('hongqi-h5-2022');

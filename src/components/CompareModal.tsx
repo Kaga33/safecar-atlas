@@ -1,25 +1,26 @@
+import { beamText, configurationRows, drivingFeatures, hasMaterial, seatbeltLabel } from '../utils/configurationDisplay';
 import { reportUncertain } from '../utils/fieldEvidence';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BODY_LABELS, type CarModel, type CrashTestRecord, type SafetyGrade,
 } from '../types/car';
 import {
-  energyDisplay, formatMsrp, formatVerifiedAt, getBestNumberIds, getBestSeatbeltIds,
+  energyDisplay, formatMsrp, getBestNumberIds, getBestSeatbeltIds,
   getPrimaryCrashTest, getSortedCrashTests, isOverseasAgency,
 } from '../utils/carFilters';
 import {
   agencyName, comparableGradeIds, comparisonReport, euroFields, euroProtocol, officialReport,
 } from '../utils/crashReportDisplay';
 import {
-  activeFields, airbagCount, airbagFields, baseAirbagCount, hardwareEvidence, otdText, percentage, positive,
+  activeFields, airbagCount, airbagFields, baseAirbagCount, otdText, percentage, positive,
   priceLabel, reviewed, visibleCounts, type HardwareField,
 } from '../utils/hardwareDisplay';
 import { useDialogFocus } from '../utils/useDialogFocus';
 import { buildShareUrl, copyToClipboard } from '../utils/urlState';
 import { GradeBadge } from './GradeBadge';
 import { ArrowRightIcon, CheckIcon, CloseIcon, ShareIcon } from './Icons';
-import { ConsensusBadge, DataSourceBadge, DltBadge, EvidenceBadge } from './SafetyMetaBadges';
-import { BatteryDetails, PriceNote } from './HardwareDetails';
+import { DataSourceBadge, DltBadge, VerificationBadge } from './SafetyMetaBadges';
+import { BatteryDetails, FactValue, PriceNote } from './HardwareDetails';
 import { NcapBreakdown, OfficialLink, OverseasNotice, Stars } from './OverseasNotice';
 
 interface CompareModalProps {
@@ -34,6 +35,7 @@ interface CompareRow {
   group?: ReactNode;
   label: string;
   bestIds?: Set<string>;
+  span?: (car: CarModel) => number;
   render: (car: CarModel) => ReactNode;
 }
 
@@ -187,11 +189,26 @@ function euroRows(
 }
 
 function hardwareRows(cars: CarModel[]): CompareRow[] {
-  const hardware = (fields: Partial<Record<HardwareField, string>>): CompareRow[] =>
-    Object.entries(fields).map(([field, label]) => ({
-      key: field, label,
-      render: car => <EvidenceBadge value={hardwareEvidence(car, field as HardwareField)} />,
-    }));
+  // Only share contiguous rows inside a single car's column. Other cars
+  // keep their own boundaries and no equipment quotation earns a PK winner.
+  function hardware(fields: Partial<Record<HardwareField, string>>): CompareRow[] {
+    const columns = new Map(cars.map(car => [car, configurationRows(car, fields, true)]));
+    return Object.entries(fields).map(([field, label]) => {
+      const group = (car: CarModel) => columns.get(car)!.find(r => r.keys.includes(field as HardwareField))!;
+      return {
+        key: field, label,
+        span: car => group(car).keys[0] === field ? group(car).keys.length : 0,
+        render: car => <FactValue car={car} view={group(car).view} />,
+      };
+    });
+  }
+  function extraNote(car: CarModel) {
+    const note = car.hardware.airbags.note;
+    if (!note) return;
+    const shown = configurationRows(car, airbagFields)
+      .some(({ view }) => view.kind === 'excerpt' && view.quotes.includes(note));
+    return shown ? undefined : note;
+  }
   const rows: CompareRow[] = [
     {
       key: 'baseAirbags', label: '最低配气囊', group: '安全硬件 · 待核验与推演仅供参考',
@@ -203,50 +220,68 @@ function hardwareRows(cars: CarModel[]): CompareRow[] {
     },
     { key: 'testedAirbags', label: '档案记录气囊', render: car => airbagCount(visibleCounts(car).testedCount) },
     ...hardware(airbagFields),
-    {
-      key: 'note', label: '气囊原注',
-      render: car => car.hardware.airbags.note
-        ? <>{!reviewed(car) && '待复核原注 · '}{car.hardware.airbags.note}</> : '未记录',
-    },
+    ...(cars.some(extraNote) ? [{
+      key: 'note', label: '补充原注',
+      render: (car: CarModel) => {
+        const note = extraNote(car);
+        return note ? <>{!reviewed(car) && '待复核原注 · '}{note}</> : '—';
+      },
+    }] : []),
   ];
   for (const seat of ['front', 'rear'] as const) {
     const label = seat === 'front' ? '前排' : '后排';
     const get = (car: CarModel) => car.hardware.seatbelts[seat];
+    // 后排原注可能限定座位或排数。没有结构化的同范围证据时，保留原文并仅并列展示。
+    const rearScopeUncertain = seat === 'rear' && cars.some(car => get(car).note);
     rows.push({
       key: seat, label: label + '安全带',
-      bestIds: getBestSeatbeltIds(cars, get),
+      group: rearScopeUncertain
+        ? <span className="font-normal">后排预紧通常指左右外侧，中间座看各车说明。座位范围可能不同，安全带和动态锁舌（DLT）暂不判优。</span>
+        : undefined,
+      bestIds: rearScopeUncertain ? undefined : getBestSeatbeltIds(cars, get),
       render: car => {
         const spec = get(car);
         return <>
-          <strong>{spec.type}</strong>
+          <strong>{seatbeltLabel(spec, seat)}</strong>
           {spec.trimWarning && <p className="text-[var(--overseas-warn-fg)]">{spec.trimWarning}</p>}
+          {hasMaterial(spec.note) && <p className="mt-1 text-[var(--text-secondary)]">{spec.note}</p>}
         </>;
       },
     }, {
       key: seat + '-dlt', label: label + ' DLT',
       bestIds: getBestNumberIds(cars, car => {
         const spec = get(car);
-        if (!reviewed(car) || spec.trimWarning) return null;
+        if (rearScopeUncertain || !reviewed(car) || spec.trimWarning) return null;
         return spec.dlt === 'yes' ? 1 : spec.dlt === 'no' ? 0 : null;
       }),
-      render: car => <>
-        <DltBadge status={get(car).dlt} />
-        <p className="mt-1 text-[var(--text-secondary)]">{get(car).note}</p>
-      </>,
+      render: car => <DltBadge status={get(car).dlt} />,
     });
   }
   return [
     ...rows,
+    ...(cars.some(drivingFeatures) ? [{
+      key: 'driverFunctions', label: '原档列明的辅助功能',
+      render: (car: CarModel) => drivingFeatures(car) || '未单列',
+    }] : []),
     ...hardware(activeFields),
     // v2 未记录钢材比例统计口径，仅并列展示。
     { key: 'steel', label: '高强钢铝', render: car => percentage(car.hardware.bodyStructure.highStrengthSteelRatio) },
     { key: 'hot', label: '热成型钢', render: car => percentage(car.hardware.bodyStructure.hotFormedSteelRatio) },
-    { key: 'frontBeam', label: '前防撞梁', render: car => car.hardware.bodyStructure.frontBumperMaterial || '待核实' },
-    { key: 'rearBeam', label: '后防撞梁', render: car => car.hardware.bodyStructure.rearBumperMaterial || '待核实' },
+    { key: 'frontBeam', label: '前防撞梁', render: car => beamText(car.hardware.bodyStructure.frontBumperMaterial) },
+    { key: 'rearBeam', label: '后防撞梁', render: car => beamText(car.hardware.bodyStructure.rearBumperMaterial) },
     { key: 'battery', label: '动力电池', render: car => <BatteryDetails car={car} /> },
     {
-      key: 'advice', label: '建议版本', group: '群内意见',
-      render: car => <>{!reviewed(car) && '待复核线索 · '}{car.groupAdvice.recommendedTrim}</>,
+      key: 'advice', label: '版本怎么选', group: '选购建议',
+      render: car => <>{!reviewed(car) && '待复核线索 · '}{car.groupAdvice.recommendedTrim || '待群友补充'}</>,
+    },
+    {
+      key: 'pitfalls', label: '买前留意',
+      render: car => car.groupAdvice.pitfalls.length ? <>
+        {!reviewed(car) && <strong>待复核线索</strong>}
+        <ul className="space-y-1 list-disc pl-4">
+          {car.groupAdvice.pitfalls.map((item, i) => <li key={i}>{item}</li>)}
+        </ul>
+      </> : '未记录',
     },
   ];
 }
@@ -298,7 +333,7 @@ export function CompareModal({
   const expanded = euroOpen ?? primary.some(t => t?.agency === 'Euro-NCAP');
   const rows: CompareRow[] = [
     {
-      key: 'msrp', group: '基础与群内共识', label: '指导价',
+      key: 'msrp', group: '价格与车型资料', label: '指导价',
       bestIds: getBestNumberIds(cars, car => {
         const { msrpMin, msrpMax } = car.price;
         return reviewed(car) && positive(msrpMin) && positive(msrpMax) && msrpMin < msrpMax
@@ -315,12 +350,10 @@ export function CompareModal({
       },
     },
     {
-      key: 'verification', label: '车型核验',
-      render: car => car.verificationStatus === 'community-verified'
-        ? formatVerifiedAt(car.verifiedAt) : '待核验',
+      key: 'verification', label: '核验状态',
+      render: car => <VerificationBadge car={car} />,
     },
     { key: 'source', label: '报告来源', render: car => <DataSourceBadge type={car.dataSourceType} compact /> },
-    { key: 'consensus', label: '群内共识', render: car => <ConsensusBadge level={car.groupAdvice.consensusLevel} compact /> },
     {
       key: 'type', label: '能源 / 车身',
       render: car => {
@@ -343,7 +376,7 @@ export function CompareModal({
             <NcapBreakdown test={test} compact />
           </div>}
           {test.agency === 'IIHS' && test.iihsSummary &&
-            <strong>年度奖项 · {test.iihsSummary.award === 'None' ? '未获奖（None）' : test.iihsSummary.award}</strong>}
+            <strong>年度奖项 · {test.iihsSummary.award === 'None' ? '未获奖' : test.iihsSummary.award}</strong>}
           {test.agency === 'C-IASI' && test.summary && (
             <div className="flex flex-wrap gap-1 mt-1">
               {(['crashworthinessAndRepair', 'occupantSafety', 'pedestrianSafety', 'safetyAssist'] as const)
@@ -504,10 +537,13 @@ export function CompareModal({
                       {row.label}
                     </th>
                     {cars.map((car) => {
+                      const span = row.span?.(car) ?? 1;
+                      if (!span) return null;
                       const isBest = row.bestIds?.has(car.id);
                       return (
                         <td
                           key={car.id}
+                          rowSpan={span > 1 ? span : undefined}
                           className={`px-2 sm:px-3.5 py-2.5 align-top border-r last:border-r-0 border-[var(--border-subtle)] break-words ${
                             isBest ? 'bg-[#ECFDF5]' : 'bg-[var(--bg-surface)]'
                           }`}
