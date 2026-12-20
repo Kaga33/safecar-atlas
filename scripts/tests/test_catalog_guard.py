@@ -3742,3 +3742,129 @@ class FixedConfigurationApprovalTests(SyntheticApprovalSigner, unittest.TestCase
                     verify(other)
             with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
                 verify(bundle)
+
+
+class CamryConfigurationApprovalTests(SyntheticApprovalSigner, unittest.TestCase):
+    """Synthetic values and keys only. Neither historic grants nor the candidate grant are assumed."""
+
+    def setUp(self):
+        self.scope = guard.CAMRY_20261220
+        self.principal = "fixture-camry"
+        self.base_policy = ordinary_fixture_policy()
+        self.paths = [["hardware", "airbags", "curtainType"], ["hardware", "airbags", "note"],
+                      ["groupAdvice", "oneLiner"]]
+        self.base_policy["scopes"][self.scope] = dict(
+            description="Synthetic one-car scope", maxAffectedCars=1, allowedBlockCodes=["VERIFIED_FIELD"],
+            allowedInfoCodes=[], allowedCatalogMetadata=[], allowedCarFieldPaths=self.paths,
+            allowCarAdditions=False, allowCarRemovals=False, allowCarReorder=False, allowImageChanges=False)
+        self.base_policy["approvers"] = {self.principal: [self.scope]}
+        self.refs = [dict(type="official-source", ref=f"https://example.invalid/fixture/{n}", summary="fixture")
+                     for n in range(4)]
+
+    def test_exact_policy_and_separate_registration(self):
+        guard.parse_approval_policy(guard.encoded(self.base_policy))
+        for field, value in (
+            ("maxAffectedCars", True), ("maxAffectedCars", 2), ("maxAffectedCars", None),
+            ("allowedInfoCodes", ["SAFETY"]), ("allowedCatalogMetadata", ["updatedAt"]),
+            ("allowedBlockCodes", ["VERIFIED_FIELD", "SAFETY_TYPE_CHANGED"]),
+            ("allowedCarFieldPaths", self.paths[:-1]), ("allowedCarFieldPaths", self.paths * 2),
+            ("allowedCarFieldPaths", self.paths + [["hardware", "airbags", "baseCount"]]),
+            ("allowedCarFieldPaths", [*self.paths[1:], ["price", "msrpMin"]]),
+            ("allowImageChanges", True), ("allowCarAdditions", True), ("allowCarReorder", True),
+        ):
+            policy = copy.deepcopy(self.base_policy)
+            policy["scopes"][self.scope][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(guard.ApprovalError):
+                guard.parse_approval_policy(guard.encoded(policy))
+        del self.base_policy["scopes"][self.scope]
+        with self.assertRaises(guard.ApprovalError):
+            guard.parse_approval_policy(guard.encoded(self.base_policy))
+        self.base_policy["approvers"] = {}
+        guard.parse_approval_policy(guard.encoded(self.base_policy))
+
+    def _sample(self):
+        belt = dict(type="unknown", dlt="unknown")
+        sample = dict(
+            verificationStatus="community-verified", price={}, crashTests=[], referenceLinks=[],
+            keywords=[], safetyTags=[], groupAdvice=dict(highlights=[], pitfalls=[], oneLiner="old"),
+            hardware=dict(airbags=dict(baseCount=6, testedCount=6, curtainStandard=True, knee=False,
+                                       center=False, rearSide=False, note="old"),
+                          activeSafety=dict(aebStandard=False, l2Standard=False),
+                          seatbelts=dict(front=belt, rear=belt), batterySafety=None,
+                          bodyStructure=dict(highStrengthSteelRatio=None, hotFormedSteelRatio=None)))
+        cars = [dict(copy.deepcopy(sample), id=f"example-{i:02}") for i in range(24)]
+        cars[0]["id"] = "toyota-camry-2024"
+        old = guard.snapshot({guard.CATALOG: guard.encoded({"cars": cars})}, "1" * 40)
+        cars[0]["hardware"]["airbags"].update(curtainType="full", note="fixture-note")
+        cars[0]["groupAdvice"]["oneLiner"] = "fixture-advice"
+        new = guard.snapshot({guard.CATALOG: guard.encoded({"cars": cars})}, "2" * 40)
+        modes = {guard.CATALOG: "100644"}
+        rows = guard.canonical_changes(guard.compare(old, new))
+        diffs = guard.structural_business_diffs(old, new, modes, modes)
+        pins = dict(catalogs=(old["rawSha256"], new["rawSha256"]), images=guard.digest(guard.encoded([])),
+                    changes=guard.digest(guard.encoded(rows)), structure=guard.digest(guard.encoded(diffs)),
+                    evidence=guard.digest(guard.encoded(self.refs)))
+        return old, new, modes, rows, diffs, pins
+
+    def test_review_rejects_other_car_scope_order_values_and_resources(self):
+        old, new, _, rows, diffs, pins = self._sample()
+        cars = guard.collect_affected_cars(old, new, rows, diffs)
+        args = dict(all_changes=rows, struct_diffs=diffs, affected_cars=cars, catalog_hashes=pins["catalogs"],
+                    image_manifest=[], evidence_refs=self.refs)
+
+        def check(**updates):
+            guard.check_scope_authorization(self.base_policy, self.scope, **{**args, **updates})
+
+        with self.assertRaises(guard.ApprovalError):
+            check()
+        with patch.object(guard, "CAMRY_20261220_PINS", pins):
+            check()
+            for update in (
+                dict(all_changes=rows[1:]), dict(all_changes=rows + [rows[0]]), dict(all_changes=rows[::-1]),
+                dict(all_changes=[dict(rows[0], block=False), *rows[1:]]),
+                dict(all_changes=[dict(rows[0], after="other"), *rows[1:]]),
+                dict(struct_diffs=diffs[:-1]), dict(struct_diffs=[dict(diffs[0], target="other"), *diffs[1:]]),
+                dict(struct_diffs=[dict(diffs[0], after="other"), *diffs[1:]]),
+                dict(affected_cars=["other"]), dict(affected_cars=cars + ["other"]),
+                dict(catalog_hashes=None), dict(catalog_hashes=pins["catalogs"][::-1]),
+                dict(image_manifest=None), dict(image_manifest=[["extra"]]), dict(evidence_refs=None),
+                dict(evidence_refs=self.refs[1:]), dict(evidence_refs=self.refs[::-1]),
+                dict(evidence_refs=[dict(self.refs[0], summary="changed"), *self.refs[1:]]),
+            ):
+                with self.subTest(invalid=list(update)), self.assertRaises(guard.ApprovalError):
+                    check(**update)
+
+    def test_signing_and_verification_are_both_bound_to_the_single_transition(self):
+        old, new, modes, rows, _, pins = self._sample()
+        policy = guard.encoded(self.base_policy)
+
+        def prepare(source=policy, refs=None):
+            return guard.build_approval_payload(
+                old, new, modes, modes, source, approver_id=self.principal, scope_name=self.scope,
+                reason="Fixture only", evidence_refs=self.refs if refs is None else refs, ttl_hours=1)[0]
+
+        with tempfile.TemporaryDirectory(prefix="atlas-one-car-") as tmp:
+            root = Path(tmp)
+            key, public = self._make_key_and_signer(root, self.principal)
+
+            def verify(blob):
+                return guard.verify_approval(old, new, modes, modes, rows, policy_bytes=policy,
+                                             pubkeys_bytes=public, bundle_raw=blob)
+
+            with patch.object(guard, "CAMRY_20261220_PINS", pins):
+                unregistered = dict(self.base_policy, approvers={})
+                with self.assertRaises(guard.ApprovalError):
+                    prepare(guard.encoded(unregistered))
+                with self.assertRaises(guard.ApprovalError):
+                    prepare(refs=self.refs[::-1])
+                payload = prepare()
+                self.assertEqual(payload["blockingCodeCounts"], {"VERIFIED_FIELD": 3})
+                blob = self._sign(key, guard.encoded(payload), root)
+                self.assertTrue(verify(blob)["verified"])
+                with self.assertRaises(guard.ApprovalError):
+                    verify(None)
+                replaced = self._sign(key, guard.encoded(dict(payload, evidenceRefs=self.refs[::-1])), root)
+                with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                    verify(replaced)
+            with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                verify(blob)

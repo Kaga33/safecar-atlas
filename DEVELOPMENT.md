@@ -582,6 +582,14 @@ py -3 -I -B -X utf8 scripts/review_verified_corrections.py $trustedCommit $exter
 - 单批范围限定为三个已核验档案的 7、5、2 处更正。策略只允许 `VERIFIED_FIELD`，限定八种字段路径，无额外信息项或目录元数据。制作材料及验签阶段均核对原目录与新目录的原始字节摘要、全部变动、独立结构差异、未变的图片清单与十条依据的完整有序内容。任何增减、跨车套用、价格或报告变化都不能使用本批范围。基线的目录内容一旦改变，须重新比对，不得自动刷新固定摘要。
 - 本批已取得针对具体范围和现有公钥的登记授权。登记变更须单独提交，不能同时授权该次变更中的车型内容。后续签发绑定届时的基线提交、策略、候选字节及有效期。仅负责人在本机离线操作私钥。真实核对单、逐项对照、签名材料及可识别参与者的资料均留在仓外。
 
+#### 第九代凯美瑞单车更正规则
+
+`verified-camry-20261220` 只定义一次更正可以匹配的内容。新增规则不登记审批人，不授权签名，不改写在售档案。应从当次可信提交运行[只读预查](#已核验车型的配置更正预查)，核对 `camryReview.matches` 和 `camryReview.registeredApprovers`。前者要求逐项核对单（含依据分配）与正式差异预演均匹配，后者单独计数本范围的登记。原有 `fixedReview` 仍仅指此前三车批次，两个通用范围仍未登记审批人。
+
+- 仅限 `toyota-camry-2024` 的 `hardware.airbags.curtainType`、`hardware.airbags.note` 和 `groupAdvice.oneLiner` 三项，三项一起复核。仅允许三条 `VERIFIED_FIELD`，不得出现附加字段、目录日期、顺序、图片或其他变更。制作和验签均核对前后车型文件的完整字节、规范差异、独立结构差异、图片清单和四条有序依据。目录或依据变化就停止，重新复核。
+- 依据以[广汽丰田气囊布局](https://gcloudfile.gac-toyota.com.cn/library/CarComp/camry9.pdf#page=23)和[配置表](https://gcloudfile.gac-toyota.com.cn/library/CarComp/camry9.pdf#page=25)核对气帘。按[中汽测评](https://www.c-ncap.org.cn/evaluation/f5c3d0c569a3ff5ab10a741b4794e8bb)的 2024 年双擎 2.0HG 尊贵版记录，正面 50% MPDB 试验中前排假人「胸腹部」得 1.496/4 分。与[美国 IIHS 测评](https://www.iihs.org/ratings/vehicle/toyota/camry-4-door-sedan/2026)分开表述，不由钢材强度推定设计动机或柱碰结果。历史报告不变。
+- 登记数为零时不能签发。登记须负责人单独批准，另走独立登记 PR。签发时只用届时的可信主线和候选提交，负责人本人离线保管和操作私钥。核对单、签名材料和身份留在仓外。不得自动提交、合并或登记回执。
+
 #### 安全边界与投递契约
 - **可信基线**。除历史初始化外，比较器从 BASE_SHA 取得。仅在 BASE 为 3b6b572755dfcaaf26cd096172ad9f2393077a29 时允许本次引导。实际变更集合必须恰好为工作流列出的八个文件，均须存在且为 100644 普通 blob，审核人映射须为空，公钥文件仅含注释与空行。引导执行旧 BASE 比较器，负责人还需独立审查全部八个文件。
 - **正式注册**。引导后，普通比较只使用 BASE 的策略和公钥。任一注册文件变化时，只允许修改 scripts/approval_policy.json 和 scripts/trusted_approvers.pub 中一个或两个文件。BASE 比较器从候选 Git 树读取两份文件作为数据，校验模式、字段和审核人映射。禁止混入任何其他路径。注册内容不能授权本次审批。注册、轮换或撤销应由负责人单独审批，合入后才会成为后续比较的可信基础。
