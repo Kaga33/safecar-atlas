@@ -279,7 +279,7 @@ export function SurveyDesk({ board, busy, select, item, admin, api, dirty, back,
       <h3 className="font-bold">站长结论</h3>
       <Review opinion={item.final} item={item} />
       {credit.length > 0 && <p className="bg-green-50 p-3 text-green-900">
-        已记投稿贡献 · {credit.join('、')}。仅限上述范围，主站尚未发布。署名按原问卷意愿在本机核对。
+        已记投稿贡献 · {credit.join('、')}。仅限上述范围。官网收录情况另行核对，署名以原问卷意愿为准。
       </p>}
       {item.final.stale && !item.frozen && <p>旧结论暂停用于发布和署名，请站长退回重核。</p>}
     </section>}

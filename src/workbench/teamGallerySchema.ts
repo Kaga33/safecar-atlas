@@ -62,3 +62,12 @@ CREATE TABLE survey_view_parts (
   FOREIGN KEY(number,position) REFERENCES survey_views(number,position)
 );
 `;
+
+// Keep old revisions and receipts intact. A null generation is never a peer
+// assignment. Neither column confers access without the corresponding switch.
+export const reviewMigration = `
+ALTER TABLE revisions ADD COLUMN review_generation INTEGER
+  CHECK (review_generation IS NULL OR (typeof(review_generation)='integer' AND review_generation>0));
+ALTER TABLE team_publications ADD COLUMN details TEXT
+  CHECK (details IS NULL OR (json_valid(details) AND length(details) <= 8192));
+`;

@@ -80,6 +80,7 @@ function priceError(raw: string, limit?: number) {
 
 interface CarDraftEditorProps {
   team?: {
+    classes: { noteField: string; editHint: string; beamSection: string; beamInput: string };
     needsCheck?: boolean;
     originalLinkCount: number;
     airbagLimit: number;
@@ -132,6 +133,7 @@ export function CarDraftEditor({
   // Keep incomplete text outside the draft. Only an explicit empty input means unknown.
   const [pending, setPending] = useState<PendingInputs>({});
   const { linkLabel: newLinkLabel = '', linkUrl: newLinkUrl = '' } = pending;
+  const NoteField = team ? 'textarea' : 'input';
   const countHint = team ? `请填 0 至 ${team.airbagLimit} 的整数，未核实请留空` : '请填非负整数，未核实请留空';
   function inputIssue(value: PendingInputs) {
     for (const [key, label] of priceFields) {
@@ -214,7 +216,7 @@ export function CarDraftEditor({
           该车型的字段级证据档案仅支持只读保留。改动关联图文、测试报告、安全硬件或标签将暂缓低风险导出。
         </p>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
+      {!team && <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
         <div>
           <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
             {kind === 'new_car' ? (car.model.trim() ? '新增车型 · ' + carTitle(car) : '新增待核验车型提案') : '车型资料编辑 · ' + carTitle(car)}
@@ -227,7 +229,7 @@ export function CarDraftEditor({
           {!readOnly && (
             <button
               type="button"
-              disabled={busy || team?.needsCheck || !!issue}
+              disabled={busy || !!issue}
               data-testid="wb-save-draft-btn"
               onClick={onSaveDraft}
               className="min-h-[40px] px-3.5 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
@@ -238,7 +240,7 @@ export function CarDraftEditor({
           {!readOnly && canSubmit && (
             <button
               type="button"
-              disabled={busy || team?.needsCheck || isDirty || !!issue}
+              disabled={busy || isDirty || !!issue}
               data-testid="wb-submit-draft-btn"
               onClick={onSubmitForReview}
               className="min-h-[40px] px-4 rounded-[2px] bg-[var(--accent)] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
@@ -247,7 +249,7 @@ export function CarDraftEditor({
             </button>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* P2-4: Explicit dirty draft warning preventing silent overwrite or submitting stale saved copy */}
       {!readOnly && issue && (
@@ -258,7 +260,8 @@ export function CarDraftEditor({
           data-testid="wb-dirty-draft-banner"
           className="p-2.5 rounded-[2px] bg-[#FFFBEB] border border-[#FCD34D] text-xs text-[#78350F] font-medium"
         >
-          当前修改尚未保存。请先点击「{isNewDraft ? '创建并保存草稿' : '保存草稿更新'}」，再{team ? '提交审核' : <>上传或移除证据图{isNewDraft ? '、导入 AI 候选包' : ''}或提交审核</>}。
+          {team ? '修改尚未保存，请先保存再提交审核。' :
+            <>当前修改尚未保存。请先点击「{isNewDraft ? '创建并保存草稿' : '保存草稿更新'}」，再上传或移除证据图{isNewDraft ? '、导入 AI 候选包' : ''}或提交审核。</>}
         </div>
       )}
       {!team && !readOnly && isNewDraft && !isDirty && (
@@ -279,7 +282,7 @@ export function CarDraftEditor({
         }`}
       >
         {team ? (
-          <strong>只提交资料建议。请在依据摘要中写清来源、年款和配置，未知项留空。碰撞报告、核验状态和正式目录保持不变。</strong>
+          <strong>填写有依据的变更，注明来源、年款和配置。不会直接修改官网、核验状态或署名。</strong>
         ) : kind === 'new_car' ? (
           <strong>
             请按官方或实拍资料填写安全配置，资料不清楚时请勿猜测。新增车型须人工复核，暂缓导出发布。
@@ -309,20 +312,25 @@ export function CarDraftEditor({
           />
         </label>
         <label className="block text-xs">
-          <span className="font-semibold text-[var(--text-primary)]">修改说明与依据摘要</span>
-          <input
-            type="text"
+          <span className="font-semibold text-[var(--text-primary)]">修改说明与依据摘要{team && '（送审前必填）'}</span>
+          <NoteField
+            {...(team ? { rows: 2, maxLength: 1200 } : { type: 'text' })}
             disabled={readOnly}
             value={summaryNote}
             onChange={(e) => onChangeSummaryNote(e.target.value)}
             placeholder="说明核对来源、适用年款与配置版本"
-            className="mt-1 w-full min-h-[40px] px-3 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]"
+            className={team ? team.classes.noteField : 'mt-1 w-full min-h-[40px] px-3 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] disabled:bg-[var(--bg-subtle)]'}
           />
         </label>
       </div>
 
+      {team && kind === 'edit_car' ?
+        <p className={team.classes.editHint}>
+          <strong>{carTitle(car)}</strong> · {ENERGY_LABELS[car.energyType]} · {BODY_LABELS[car.bodyType]} ·
+          {' '}{formatVerificationStatus(car.verificationStatus)}{car.verifiedAt && ' ' + car.verifiedAt}
+        </p> :
       <div className="pt-3 border-t border-[var(--border-subtle)]">
-        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">1. 车型资料</h3>
+        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">{!team && '1. '}车型资料</h3>
         {!team && kind === 'new_car' && <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
           已有车系补充年款、动力或配置，请从「新增版本或纠错」进入。新车型由系统自动编号。
         </p>}
@@ -395,12 +403,12 @@ export function CarDraftEditor({
             />
           </label>
         </div>
-      </div>
+      </div>}
 
       {/* Price & non-safety fields */}
       <div className="pt-3 border-t border-[var(--border-subtle)]">
-        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">2. 价格、搜索关键词与资料说明</h3>
-        <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">待核验车常规可改字段</p>
+        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">{!team && '2. '}价格、搜索关键词与资料说明</h3>
+        {!team && <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">待核验车常规可改字段</p>}
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           {priceFields.map(([key, label]) => {
             const raw = pending[key];
@@ -482,7 +490,7 @@ export function CarDraftEditor({
 
       {/* P1-7: Safety hardware section with explicit nullable/unfilled inputs for new cars */}
       <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
-        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">3. 主被动安全硬件</h3>
+        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">{team ? '安全配置' : '3. 主被动安全硬件'}</h3>
         <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
           {team
             ? kind === 'edit_car'
@@ -629,6 +637,20 @@ export function CarDraftEditor({
           ))}
         </div>
 
+        {team && <details className={team.classes.beamSection}>
+          <summary className="min-h-11 cursor-pointer py-3 font-semibold">前防撞梁材质（选填）</summary>
+          <label className="block pb-3">
+            <span className="text-[var(--text-secondary)]">有资料再改。图注已写过的依据不用重复填。</span>
+            <input aria-label="前防撞梁材质" maxLength={500} disabled={readOnly}
+              className={team.classes.beamInput}
+              value={car.hardware.bodyStructure.frontBumperMaterial}
+              onChange={e => onChangeCar({
+                ...car, hardware: { ...car.hardware,
+                  bodyStructure: { ...car.hardware.bodyStructure, frontBumperMaterial: e.target.value } },
+              })} />
+          </label>
+        </details>}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="block text-xs">
             <span className="text-[var(--text-secondary)]">
@@ -705,15 +727,18 @@ export function CarDraftEditor({
 
       {/* P1-R2-02: Required groupAdvice controls (no fabricated defaults) */}
       <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
-        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">4. 群内共识与起买建议</h3>
-        <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">必填项；请据实填写，修改既有车该区将暂缓自动发布</p>
+        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">{team ? '版本差异与选购建议' : '4. 群内共识与起买建议'}</h3>
+        <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+          {team ? '只改有依据的部分。写清低配少了什么、从哪款补齐。证据不足时保留原文或注明待核实。'
+            : '必填项，请据实填写。修改既有车该区将暂缓自动发布。'}
+        </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="block text-xs">
             <span className="font-semibold text-[var(--text-primary)]">
-              一句话总结 / 避坑提示 *
+              一句话总结 / 避坑提示{!team && ' *'}
             </span>
-            <input
-              type="text"
+            <NoteField
+              {...(team ? { rows: 6, maxLength: 500 } : { type: 'text' })}
               data-testid="wb-advice-oneliner-input"
               disabled={readOnly}
               value={car.groupAdvice.oneLiner}
@@ -724,15 +749,15 @@ export function CarDraftEditor({
                 })
               }
               placeholder="例如：待核验车型，安全配置及碰撞成绩待补齐实证"
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]"
+              className={team ? team.classes.noteField : 'mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]'}
             />
           </label>
           <label className="block text-xs">
             <span className="font-semibold text-[var(--text-primary)]">
-              推荐起买配置版本 *
+              {team ? '版本怎么选' : '推荐起买配置版本 *'}
             </span>
-            <input
-              type="text"
+            <NoteField
+              {...(team ? { rows: 4, maxLength: 500 } : { type: 'text' })}
               data-testid="wb-advice-recommended-trim-input"
               disabled={readOnly}
               value={car.groupAdvice.recommendedTrim}
@@ -743,7 +768,7 @@ export function CarDraftEditor({
                 })
               }
               placeholder="例如：待核实（需结合配置表确认）"
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]"
+              className={team ? team.classes.noteField : 'mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]'}
             />
           </label>
         </div>
@@ -751,7 +776,7 @@ export function CarDraftEditor({
 
       {/* Reference links */}
       <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
-        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">5. 外链溯源资料</h3>
+        <h3 className="border-l-[3px] border-[var(--accent)] pl-2 text-base font-bold">{team ? '公开来源' : '5. 外链溯源资料'}</h3>
         <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">仅支持已备案的官方与权威测评网站链接，禁止删除既有来源</p>
         {car.referenceLinks.length > 0 ? (
           <ul className="space-y-1.5">

@@ -56,7 +56,7 @@ export function CarPicker(props: PickerProps) {
           </span>
           <span className="shrink-0 space-y-1 text-right text-xs text-[var(--text-secondary)]">
             {topic && !priorityOnly && <PriorityBadge />}
-            <span className="block">{car.verificationStatus === 'community-verified' ? '已核验 · 高风险' : '待核验'} ›</span>
+            <span className="block">{car.verificationStatus === 'community-verified' ? '已核验 · 更正需审批' : '待核验'} ›</span>
           </span>
         </span>
         {priorityOnly && <span className="wb-review-topic mt-1 block text-sm text-[var(--text-secondary)]">{topic}</span>}

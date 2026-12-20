@@ -12,6 +12,8 @@ export interface Env {
   CLIENT_SECRET: string;
   OWNER_SUB: string;
   TEAM_GATEWAY?: string;
+  TEAM_PEER_REVIEW?: string;
+  TEAM_RECEIPT_SNAPSHOT?: string;
   // Only set on the per-request copy after the Worker authenticates the gateway.
   mobile?: true;
 }

@@ -45,6 +45,14 @@ export function editorMode(me: Identity, api: RequestTeam, preview: boolean) {
       if (preview && id && saved.has(id)) return structuredClone(saved.get(id)) as T;
       const v = structuredClone(await api<T>(path));
       if (!record(v)) return v;
+      // A simulated queue must never be mistaken for a live inventory.
+      if (preview) delete v.roundup;
+      if (record(v.item)) {
+        delete v.item.canRecord;
+        delete v.item.peerReview;
+        delete v.item.peerTakeover;
+      }
+      if (Array.isArray(v.items)) for (const row of v.items) if (record(row)) delete row.batch;
       if (qs.has('survey')) editorBoard(v as unknown as SurveyBoard, votes);
       if (v.surveys) editorBoard(v.surveys as SurveyBoard, votes);
       if (preview && Array.isArray(v.items)) {

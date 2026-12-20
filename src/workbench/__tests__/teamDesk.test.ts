@@ -605,6 +605,23 @@ describe('团队审核 · 逐条核对来源', () => {
 });
 
 describe('团队车型修订 · 保留原始输入', () => {
+  it('团队单一操作栏保留送审保护，长建议可以直接多行填写', async () => {
+    const { container, get, button, click, fill, writes, close } = await openDesk();
+    try {
+      expect(container.querySelectorAll('[data-testid="wb-save-draft-btn"],[data-testid="wb-submit-draft-btn"]')).toHaveLength(0);
+      expect(container.textContent).not.toMatch(/群内共识|提交人工审核|保存草稿更新/);
+      expect(container.textContent).toContain('版本差异与选购建议');
+      const field = get('[data-testid="wb-advice-recommended-trim-input"]');
+      expect(field.tagName).toBe('TEXTAREA');
+      const suggestion = '仅限两款演练资料。\n待核实。';
+      await fill(field, suggestion);
+      expect(button('提交审核').disabled).toBe(true);
+      await click(button('保存修改'));
+      expect(writes).toHaveLength(1);
+      expect(writes[0].payload?.fields['groupAdvice.recommendedTrim']).toBe(suggestion);
+    } finally { await close(); }
+  });
+
   it('协作列表的筛选按钮预留至少 44 像素的宽度和高度', async () => {
     const { button, click, close } = await openDesk();
     try {
@@ -628,7 +645,7 @@ describe('团队车型修订 · 保留原始输入', () => {
         expect(lower.value).toBe(raw);
         expect(lower.getAttribute('aria-invalid')).toBe('true');
         expect(dirty.current).toBe(true);
-        for (const text of ['保存修改', '保存草稿更新', '提交审核', '提交人工审核']) {
+        for (const text of ['保存修改', '提交审核']) {
           expect(button(text).disabled).toBe(true);
         }
       }
@@ -720,7 +737,7 @@ describe('团队车型修订 · 保留原始输入', () => {
         expect(base.value).toBe(raw);
         expect(base.getAttribute('aria-invalid')).toBe('true');
         expect(dirty.current).toBe(true);
-        for (const text of ['保存修改', '保存草稿更新', '提交审核', '提交人工审核']) {
+        for (const text of ['保存修改', '提交审核']) {
           expect(button(text).disabled).toBe(true);
           await click(button(text));
         }
@@ -786,7 +803,7 @@ describe('团队车型修订 · 保留原始输入', () => {
       const url = get('[aria-label="外链地址"]');
       await fill(name, '合成来源');
       expect(dirty.current).toBe(true);
-      expect(button('提交人工审核').disabled).toBe(true);
+      expect(container.querySelector('[data-testid="wb-submit-draft-btn"]')).toBeNull();
       expect(button('提交审核').disabled).toBe(true);
       await click(button('← 协作列表'));
       expect(confirm).toHaveBeenCalledOnce();
@@ -796,7 +813,7 @@ describe('团队车型修订 · 保留原始输入', () => {
       expect(container.textContent).toContain('来源域名暂未收录');
       expect(url.value).toBe('https://example.org/synthetic');
       await fill(get('[data-testid="wb-keywords-input"]'), '演练修改');
-      expect(button('保存草稿更新').disabled).toBe(true);
+      expect(container.querySelector('[data-testid="wb-save-draft-btn"]')).toBeNull();
       expect(button('保存修改').disabled).toBe(true);
       await fill(url, 'https://www.miit.gov.cn/synthetic');
       await click(button('追加外链'));
@@ -844,7 +861,7 @@ describe('团队车型修订 · 保留原始输入', () => {
         await fill(get('[data-testid="wb-keywords-input"]'), '断网演练');
         await click(button('保存修改'));
         expect(dirty.current).toBe(true);
-        expect(button('保存草稿更新').disabled).toBe(true);
+        expect(button('保存修改').disabled).toBe(true);
         await click(button('核对操作结果'));
         expect(writes).toHaveLength(1);
         expect(container.textContent).toContain('尚未查到本次更新');
@@ -918,7 +935,7 @@ describe('团队车型修订 · 保留原始输入', () => {
         await click(button('载入最新修订'));
         expect(confirm).toHaveBeenCalledOnce();
         expect(get('[data-testid="wb-keywords-input"]').value).toBe('本页的修订');
-        expect(button('保存草稿更新').disabled).toBe(true);
+        expect(button('保存修改').disabled).toBe(true);
         expect(writes).toHaveLength(1);
         expect(dirty.current).toBe(true);
       } finally {

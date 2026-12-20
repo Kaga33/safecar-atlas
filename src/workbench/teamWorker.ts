@@ -28,7 +28,10 @@ import {
   type Status,
 } from './teamContract';
 import { transferContents } from './teamTransfer';
+import { peerReviewAccess } from './teamPeer';
+import { annotateReceipt, recordReceipt } from './teamReceipt';
 import { annotateDrafts } from './teamPublication';
+import { getRoundup, summarize } from './teamRoundup';
 import { surveyBoard, surveyDecision } from './teamSurveyStore';
 import { allowedGallery, getGalleryFile, surveyViews, uploadPart, verifyAttachments } from './teamGalleryStore';
 import { galleryKey } from './teamGallery';
@@ -47,7 +50,9 @@ const latest = 'NOT EXISTS (SELECT 1 FROM revisions v WHERE v.id=r.id AND v.rev>
 const filters = {
   all: '',
   mine: ' AND r.author=?',
-  review: " AND r.status IN ('submitted','reviewing')",
+  review: " AND r.base=? AND r.status IN ('submitted','reviewing')",
+  writing: " AND r.base=? AND r.status IN ('draft','returned')",
+  frozen: " AND r.base<>? AND r.status IN ('draft','returned','submitted','reviewing')",
   accepted: " AND r.status='accepted'",
 };
 async function readBody(req: Request, limit = bodyLimit) {
@@ -144,6 +149,10 @@ async function detail(env: Env, id: string, user: Session, withSurveys = false) 
     delete item.payload.images;
     Object.assign(item,{ imagesRestricted:true });
   }
+  const peer = await peerReviewAccess(env, user, item);
+  if (peer?.takeover) item.peerTakeover = true;
+  else if (peer) item.peerReview = true;
+  await annotateReceipt(env, user, item);
   const history = await env.DB.prepare(
     `SELECT r.rev,r.action,m.name,r.reason,r.updated FROM revisions r
     JOIN members m ON m.id=r.actor WHERE r.id=? AND r.rev<=? ORDER BY r.rev DESC LIMIT 80`,
@@ -191,6 +200,8 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>, ow
   const reason = review ? text(body.reason, 500, true).trim() : '';
   check(action === 'accept' || body.checked === undefined, '此操作无需勾选记录');
   check(review || body.reason === undefined, '此操作无需审核意见');
+  const peer = prior && !ownerEdit && ['start', 'takeover', 'return', 'accept', 'reject'].includes(action)
+    ? await peerReviewAccess(env, user, prior) : undefined;
   if (!prior) {
     check((user.role === 'contributor' || ownerEdit) && action === 'save', '仅编辑可创建草稿', 403);
     check(
@@ -209,12 +220,14 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>, ow
     check(body.kind === undefined && body.target === undefined, '不能更换车型或申请类型');
     kind = prior.kind;
     target = prior.target;
+    check(!peer?.takeover || action === 'takeover', '请先接手并独立核对本次申请', 403);
     status = nextStatus(
       prior.status,
       action,
       author === user.id,
-      user.role === 'admin' && !ownerEdit,
+      (user.role === 'admin' && !ownerEdit) || !!peer,
       !!prior.authorActive,
+      !!peer?.takeover,
     );
     check(action === 'save' || body.payload === undefined, '请先单独保存再提交或审核');
     payload = action === 'save' ? validatePayload(kind, target, body.payload, false) : prior.payload;
@@ -242,8 +255,9 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>, ow
   const insert = await db
     .prepare(
       `INSERT INTO revisions
-    (id,rev,base,target,kind,author,actor,action,status,payload,reason,operation,fingerprint,updated)
-    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${activeSession}
+    (id,rev,base,target,kind,author,actor,action,status,payload,reason,operation,fingerprint,updated${peer ? ',review_generation' : ''})
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?${peer ? ',?' : ''} WHERE ${activeSession}
+    ${peer?.sql ?? ''}
     ${action === 'archive' ? 'AND EXISTS (SELECT 1 FROM members WHERE id=? AND active=0)' : ''}
     ${
       reserve
@@ -268,7 +282,9 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>, ow
       operation,
       fingerprint,
       now(),
+      ...(peer ? [user.generation] : []),
       user.hash,
+      ...(peer?.args ?? []),
       ...(action === 'archive' ? [author] : []),
       ...(reserve ? [target, kind, base] : []),
     )
@@ -375,6 +391,11 @@ async function route(req: Request, env: Env) {
         only(body, ['survey']);
         return surveyDecision(env, session, body.survey);
       }
+      if (Object.hasOwn(body, 'receipt')) {
+        only(body, ['receipt']);
+        const id = await recordReceipt(env, session, body.receipt, key => lookup(env, key));
+        return detail(env, id, session);
+      }
       return revise(env, session, body, ownerEdit);
     }
     if (url.search === '?survey=board') return Response.json(await surveyBoard(env, session));
@@ -393,16 +414,27 @@ async function route(req: Request, env: Env) {
     const filter = url.searchParams.get('filter') ?? 'all';
     check(Object.hasOwn(filters, filter), '无效筛选条件');
     const clause = filters[filter as keyof typeof filters];
+    const wantCounts = url.searchParams.get('roundup') === '1';
+    const forBatch = wantCounts && filter === 'accepted' && session.role === 'admin';
+    const hints = forBatch ? `,
+      (SELECT json_group_array(k.key) FROM json_each(r.payload,'$.fields') k) AS draftKeys,
+      (r.action='accept' AND r.actor<>r.author) AS independent` : '';
     const rows = await env.DB.prepare(
-      `SELECT ${summary} FROM revisions r JOIN members m ON m.id=r.author
+      `SELECT ${summary}${hints} FROM revisions r JOIN members m ON m.id=r.author
       WHERE ${latest}${clause} ORDER BY r.rowid DESC LIMIT 41 OFFSET ?`,
     )
-      .bind(...(filter === 'mine' ? [id] : []), offset)
-      .all();
-    await annotateDrafts(env, rows.results as import('./teamContract').Card[]);
+      .bind(...(filter === 'mine' ? [id] : ['review', 'writing', 'frozen'].includes(filter) ? [teamBase] : []), offset)
+      .all<import('./teamContract').Card & { draftKeys?: string; independent?: number }>();
+    const items = rows.results.slice(0, 40).map(row => {
+      const { draftKeys, independent, ...card } = row;
+      if (forBatch) card.batch = summarize({ ...card, draftKeys, independent });
+      return card;
+    });
+    await annotateDrafts(env, items);
+    const roundup = wantCounts ? await getRoundup(env, role === 'admin').catch(() => null) : undefined;
     const surveys = url.searchParams.get('surveys') === '1'
       ? await surveyBoard(env, session).catch(() => null) : undefined;
-    return Response.json({ items: rows.results.slice(0, 40), more: rows.results.length > 40, surveys });
+    return Response.json({ items, more: rows.results.length > 40, surveys, roundup });
   }
   throw new Problem('没有此功能', 404);
 }
