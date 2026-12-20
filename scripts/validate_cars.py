@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import datetime
 import hashlib
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -23,14 +24,8 @@ VALID_BODY = {"sedan", "suv", "mpv"}
 VALID_DATA_SOURCE = {"official-tested", "trim-inferred", "community-untested"}
 VALID_VERIFICATION_STATUS = {"community-verified", "unverified"}
 VALID_VERIFICATION_SOURCE = {"community-submission", "maintainer-verified", "script-sync"}
-VALID_CONSENSUS = {"benchmark", "reliable", "caution-low-trim", "warning", "pending-review"}
-VALID_CONSENSUS_WEIGHT = {
-    "benchmark": 4,
-    "reliable": 3,
-    "caution-low-trim": 2,
-    "warning": 1,
-    "pending-review": 0,
-}
+# Keep historical values intact. A reviewed car may have no recommendation grade.
+VALID_CONSENSUS = {"benchmark", "reliable", "caution-low-trim", "warning", "unrated", "pending-review"}
 VALID_SAFETY_TAGS = {
     "ciasi-core-all-g",
     "ciasi-all-g-plus",
@@ -113,7 +108,7 @@ AGENCY_PRIORITY = {
 
 
 def sort_like_frontend(cars: list[dict]) -> list[dict]:
-    # Sort descending by (tier, pin, evidence_tier, crash_score, consensus_weight, verifiedAt), then ascending by orig_idx
+    # Mirror carFilters.ts: (tier, pin, evidence_tier, crash_score, verifiedAt), then ascending by orig_idx.
     from functools import cmp_to_key
 
     def tier_of(c: dict) -> int:
@@ -122,6 +117,10 @@ def sort_like_frontend(cars: list[dict]) -> list[dict]:
         if c.get("verificationSource") == "community-submission" or len(c.get("contributors") or []) > 0:
             return 3
         return 2
+
+    def pin_of(c: dict) -> float:
+        value = c.get("pinPriority")
+        return value if _is_num(value) and math.isfinite(value) else 0
 
     def evidence_tier_of(c: dict) -> int:
         if c.get("verificationStatus") != "community-verified":
@@ -177,22 +176,14 @@ def sort_like_frontend(cars: list[dict]) -> list[dict]:
             return award_score + detail_weight * 20
         return 0.0
 
-    def warning_tier_of(c: dict) -> int:
-        return 0 if (c.get("groupAdvice") or {}).get("consensusLevel") == "warning" else 1
-
     def cmp(a_pair: tuple[int, dict], b_pair: tuple[int, dict]) -> int:
         idx_a, a = a_pair
         idx_b, b = b_pair
         for va, vb in (
             (tier_of(b), tier_of(a)),
-            (int(b.get("pinPriority") or 0), int(a.get("pinPriority") or 0)),
+            (pin_of(b), pin_of(a)),
             (evidence_tier_of(b), evidence_tier_of(a)),
-            (warning_tier_of(b), warning_tier_of(a)),
             (crash_score_of(b), crash_score_of(a)),
-            (
-                VALID_CONSENSUS_WEIGHT.get(b.get("groupAdvice", {}).get("consensusLevel", ""), 0),
-                VALID_CONSENSUS_WEIGHT.get(a.get("groupAdvice", {}).get("consensusLevel", ""), 0),
-            ),
         ):
             if va != vb:
                 return -1 if va < vb else 1
@@ -715,7 +706,7 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
 
         advice = c.get("groupAdvice") or {}
         consensus = advice.get("consensusLevel")
-        if consensus not in VALID_CONSENSUS:
+        if not isinstance(consensus, str) or consensus not in VALID_CONSENSUS:
             errors.append(f"[Group1] {cid}: invalid consensusLevel {consensus}")
         for akey in ("oneLiner", "recommendedTrim"):
             if not isinstance(advice.get(akey), str) or not advice[akey].strip():
@@ -881,11 +872,15 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
             unverified_count += 1
             if consensus != "pending-review":
                 errors.append(f"[Group2] {cid}: unverified car must have consensusLevel='pending-review', got {consensus}")
-            if verified_at:
+            if "verifiedAt" in c:
                 errors.append(f"[Group2] {cid}: unverified car must not have verifiedAt ({verified_at})")
         elif vstatus == "community-verified":
             verified_count += 1
-            if not isinstance(verified_at, str) or not re.match(r"^\d{4}-\d{2}-\d{2}$", verified_at):
+            try:
+                if not isinstance(verified_at, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", verified_at):
+                    raise ValueError
+                datetime.strptime(verified_at, "%Y-%m-%d")
+            except ValueError:
                 errors.append(f"[Group2] {cid}: community-verified car missing valid YYYY-MM-DD verifiedAt ({verified_at})")
             if consensus == "pending-review":
                 errors.append(f"[Group2] {cid}: community-verified car cannot have consensusLevel='pending-review'")

@@ -25,7 +25,7 @@ export const activeFields = {
 } as const;
 export type HardwareField = keyof typeof airbagFields | keyof typeof activeFields;
 
-const standardTags: Partial<Record<HardwareField, SafetyTagId>> = {
+export const standardTags: Partial<Record<HardwareField, SafetyTagId>> = {
   curtainStandard: 'standard-curtain-airbag',
   center: 'standard-center-airbag',
   aebStandard: 'standard-aeb',
@@ -126,7 +126,7 @@ function legacyEvidence(car: CarModel, field: HardwareField): Evidence {
   if (value === undefined) return unknown('未记录');
   if (!value) return unknown(tagged ? '标配标签与记录冲突，见原注' : '见原注');
   if (reviewed(car) && tagged) {
-    return { state: 'present', scope: 'standard', reason: '按档案标配 · 已核验档案与标配标签' };
+    return { state: 'present', scope: 'standard', reason: '限本档所列版本' };
   }
   return unknown(field === 'curtainStandard'
     ? '侧气帘有记录 · 覆盖待核实' : '有记录 · 范围待核实');

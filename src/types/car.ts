@@ -19,18 +19,19 @@ export type SilhouetteVariant =
 /** 权威碰撞测试机构 */
 export type TestAgency = 'C-IASI' | 'C-NCAP' | 'IIHS' | 'Euro-NCAP';
 
-/** 群内共识分级 */
+/** 历史推荐分级仅供原档复核。已核验但未评级用 unrated，待核验用 pending-review。 */
 export type ConsensusLevel =
   | 'benchmark'
   | 'reliable'
   | 'caution-low-trim'
   | 'warning'
+  | 'unrated'
   | 'pending-review';
 
 /** 数据来源印记 */
 export type DataSourceType = 'official-tested' | 'trim-inferred' | 'community-untested';
 
-/** 群友核验状态 */
+/** 车型资料核验状态 */
 export type VerificationStatus = 'community-verified' | 'unverified';
 
 /** 核验来源渠道 */
@@ -295,11 +296,11 @@ export interface SafetyHardware {
   batterySafety: BatterySafetySpec | null;
 }
 
-/** 群内共识与避坑指南 */
+/** 选购建议与避坑指南 */
 export interface GroupAdvice {
   /** 卡片底部一句话总结/避坑提示 */
   oneLiner: string;
-  /** 群内共识分级 */
+  /** 保留历史值，与整车核验状态分开。 */
   consensusLevel: ConsensusLevel;
   /** 推荐起买配置版本 */
   recommendedTrim: string;
@@ -333,15 +334,15 @@ export interface CarModel {
   dataSourceType: DataSourceType;
   /** 同系推演或暂无实测时的资料来源/配置差异说明 */
   dataSourceNote?: string;
-  /** 群友核验状态（未核验默认折叠在底表） */
+  /** 车型资料核验状态（待核验车型默认折叠） */
   verificationStatus: VerificationStatus;
   /** 核验来源渠道（群友提交核验 / 站长核验 / 脚本同步） */
   verificationSource?: VerificationSource;
-  /** 手动置顶权重（越大在默认推荐序越靠前，默认 0） */
+  /** 手动置顶权重（越大在默认排序越靠前，默认 0） */
   pinPriority?: number;
   /** 脚本最后同步日期（YYYY-MM-DD） */
   syncedAt?: string;
-  /** 价格与参数核验日期（YYYY-MM-DD，仅已核验车型填写） */
+  /** 车型资料核验日期（YYYY-MM-DD，仅已核验车型填写） */
   verifiedAt?: string;
   /** 价格信息 */
   price: PriceInfo;
@@ -399,20 +400,13 @@ export const CONSENSUS_LABELS: Record<ConsensusLevel, string> = {
   reliable: '稳妥推荐',
   'caution-low-trim': '慎选低配',
   warning: '避坑预警',
+  unrated: '未评级',
   'pending-review': '待核验',
 };
 
-export const CONSENSUS_WEIGHT: Record<ConsensusLevel, number> = {
-  benchmark: 4,
-  reliable: 3,
-  'caution-low-trim': 2,
-  warning: 1,
-  'pending-review': 0,
-};
-
 export const VERIFICATION_LABELS: Record<VerificationStatus, string> = {
-  'community-verified': '群友核验',
-  unverified: '待核验底表',
+  'community-verified': '资料已核验',
+  unverified: '资料待核验',
 };
 
 export const DATA_SOURCE_LABELS: Record<DataSourceType, string> = {
@@ -429,7 +423,7 @@ export const SAFETY_TAG_LABELS: Record<SafetyTagId, string> = {
   'high-strength-steel-80': '高强钢铝>80%',
   'standard-curtain-airbag': '标配侧气帘',
   'standard-center-airbag': '标配中置气囊',
-  'standard-aeb': '全系标配AEB',
+  'standard-aeb': '标配 AEB（限本档）',
 };
 
 export const REFERENCE_LINK_TYPE_LABELS: Record<ReferenceLinkType, string> = {

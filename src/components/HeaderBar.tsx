@@ -97,8 +97,8 @@ export function HeaderBar({
             className="min-h-[44px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-xs sm:text-sm font-medium text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap"
           >
             <InfoIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
-            <span className="sm:hidden">评级</span>
-            <span className="hidden sm:inline">评级说明</span>
+            <span className="sm:hidden">{onOpenWorkbench ? '评级' : '碰撞评级'}</span>
+            <span className="hidden sm:inline">碰撞评级说明</span>
           </button>
 
           {onOpenWorkbench && (
@@ -165,7 +165,7 @@ export function HeaderBar({
                 </div>
                 <div>
                   <strong className="text-[var(--text-primary)]">车型核验</strong>
-                  <p>已核验表示群友已复核车型资料。待核验的车型也可能有碰撞成绩，请看具体送测版本。</p>
+                  <p>“已核验”表示车型资料经过人工复核。待核验车型也可能有碰撞成绩，请核对送测版本。</p>
                   <p>绿标为权威实测，蓝标为同系配置推演，紫标为暂无官方实测的群友硬件共创。</p>
                 </div>
               </div>
