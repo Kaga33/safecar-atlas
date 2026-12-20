@@ -193,13 +193,30 @@
       "allowCarRemovals": false,
       "allowCarReorder": false,
       "allowImageChanges": false
+    },
+    "verified-camry-20261220": {
+      "description": "Only the exact Toyota Camry transition and four evidence references pinned for 2026-12-20. All three corrections must match.",
+      "maxAffectedCars": 1,
+      "allowedBlockCodes": ["VERIFIED_FIELD"],
+      "allowedInfoCodes": [],
+      "allowedCatalogMetadata": [],
+      "allowedCarFieldPaths": [
+        ["hardware", "airbags", "curtainType"],
+        ["hardware", "airbags", "note"],
+        ["groupAdvice", "oneLiner"]
+      ],
+      "allowCarAdditions": false,
+      "allowCarRemovals": false,
+      "allowCarReorder": false,
+      "allowImageChanges": false
     }
   },
   "approvers": {
     "maintainer-k1": [
       "ciasi-assist-note-correction",
       "ciasi-d19-1016-model-correction",
-      "verified-config-20261219"
+      "verified-config-20261219",
+      "verified-camry-20261220"
     ]
   }
 }
