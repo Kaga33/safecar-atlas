@@ -106,6 +106,9 @@ def inspect_request(engine, content):
     exact = request_hash == g.CONFIG_20261219_REVIEW and g.matches_config_20261219(
         changes, structural, affected, catalog_hashes=(old["rawSha256"], new["rawSha256"]),
         image_manifest=images, evidence_refs=request["evidenceRefs"])
+    camry = request_hash == g.CAMRY_20261220_REVIEW and g.matches_camry_20261220(
+        changes, structural, affected, catalog_hashes=(old["rawSha256"], new["rawSha256"]),
+        image_manifest=images, evidence_refs=request["evidenceRefs"])
     grants = list(policy["approvers"].values())
     return {
         "status": "REVIEW_ONLY",
@@ -123,6 +126,11 @@ def inspect_request(engine, content):
             "scope": g.CONFIG_20261219,
             "matches": exact,
             "registeredApprovers": sum(g.CONFIG_20261219 in scopes for scopes in grants),
+        },
+        "camryReview": {
+            "scope": g.CAMRY_20261220,
+            "matches": camry,
+            "registeredApprovers": sum(g.CAMRY_20261220 in scopes for scopes in grants),
         },
         "fields": {cid: sorted(field for car, field in edits if car == cid) for cid in affected},
         "blockingCodeCounts": dict(Counter(row["code"] for row in blocked)),

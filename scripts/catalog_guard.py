@@ -61,8 +61,19 @@ CONFIG_20261219_PINS = {
     "images": "bcd2f93dc9fca84edfaf4da6e2e8976c229116004d24c7919201c3025c03f4e3",
     "evidence": "65f77e8845282ebab865c4892d8276e0e47f17719f59c49536bbccac1a33eaee",
 }
+# One verified model, three exact changes, no registration implied.
+CAMRY_20261220 = "verified-camry-20261220"
+CAMRY_20261220_REVIEW = "492589579c05e6161b396debb8a067c87b6fe3a8b213e04dd7a48df55d570266"
+CAMRY_20261220_PINS = {
+    "catalogs": ("c47be97c7ae3c0979388bdd8a35244117b6ea00fe2ba64e83aaac2e6168bf717",
+                 "e768c093d5ffeaf517ce6311fc5ad4b61db495dc2cffc316235585d3cd98a434"),
+    "changes": "88cbbf3111edb2ed37195fc799b0ccae1ec4a5a5bdae18a4be9ded43e5cb7101",
+    "structure": "f08cfbfff2976e8721aa673fab44d45ec0196ed0c4f6b2ff483f165801149288",
+    "images": "d6d74edd3e24b5f0d67b1d1d52d11acf8a1c56ebe880e081a62097cdb5aec012",
+    "evidence": "7738f4c5adc7e93c46ce621955942edbe9c7a13cda06dab938abe340adf85944",
+}
 REQUIRED_SCOPES = frozenset({CORRECTION, MIGRATION})
-ACTIVE_SCOPES = frozenset({CORRECTION, MIGRATION, CIASI_ASSIST_NOTE, D19_TRIM, CONFIG_20261219})
+ACTIVE_SCOPES = frozenset({CORRECTION, MIGRATION, CIASI_ASSIST_NOTE, D19_TRIM, CONFIG_20261219, CAMRY_20261220})
 CIASI_ASSIST_NOTE_PATH_RE = re.compile(r"\AcrashTests\[C-IASI:[0-9]+\]\.details\.additionalNotes\Z")
 CIASI_ASSIST_RATE_RE = re.compile(r"(辅助安全得分率\s*[：:]?\s*)([0-9]+(?:\.[0-9]+)?)%")
 CIASI_PERCENT_NUM_RE = re.compile(r"\A(?:0|[1-9][0-9]*)(?:\.[0-9]{1,2})?\Z")
@@ -99,6 +110,11 @@ COMMON_FIELDS = {
 }
 SCOPE_FIELDS = {
     MIGRATION: COMMON_FIELDS,
+    CAMRY_20261220: {path: COMMON_FIELDS[path] for path in (
+        ("hardware", "airbags", "curtainType"),
+        ("hardware", "airbags", "note"),
+        ("groupAdvice", "oneLiner"),
+    )},
     CONFIG_20261219: {path: COMMON_FIELDS[path] for path in (
         ("hardware", "airbags", "baseCount"), ("hardware", "airbags", "curtainStandard"),
         ("hardware", "airbags", "curtainType"), ("hardware", "airbags", "note"),
@@ -1197,6 +1213,10 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
                 max_cars != 3 or sdef["allowedBlockCodes"] != ["VERIFIED_FIELD"]
                 or sdef["allowedInfoCodes"] or meta or set(map(tuple, paths)) != set(SCOPE_FIELDS[sname])):
             raise ApprovalError("APPROVAL_POLICY_INVALID", "expected the fixed three-car configuration scope")
+        if sname == CAMRY_20261220 and (
+                max_cars != 1 or sdef["allowedBlockCodes"] != ["VERIFIED_FIELD"]
+                or sdef["allowedInfoCodes"] or meta or set(map(tuple, paths)) != set(SCOPE_FIELDS[sname])):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", "expected the fixed Camry configuration scope")
     approvers = policy["approvers"]
     if not isinstance(approvers, dict):
         raise ApprovalError("APPROVAL_POLICY_INVALID", "approvers must be an object")
@@ -1575,6 +1595,27 @@ def matches_config_20261219(changes, diffs, cars, *, catalog_hashes, image_manif
     } == CONFIG_20261219_PINS
 
 
+def matches_camry_20261220(changes, diffs, cars, *, catalog_hashes, image_manifest, evidence_refs):
+    """Match the complete transition even when no approval key is registered."""
+    fields = set(SCOPE_FIELDS[CAMRY_20261220])
+    if (cars != ["toyota-camry-2024"] or len(changes) != 3 or len(diffs) != 3
+            or not isinstance(evidence_refs, list) or len(evidence_refs) != 4
+            or not isinstance(image_manifest, list)
+            or any(row["code"] != "VERIFIED_FIELD" or row["block"] is not True
+                   or row["target"] != cars[0] for row in changes)
+            or any(d["kind"] != "car_field" or d["target"] != cars[0] for d in diffs)
+            or {tuple(row["path"].split(".")) for row in changes} != fields
+            or {tuple(d["path"]) for d in diffs} != fields):
+        return False
+    return {
+        "catalogs": catalog_hashes,
+        "changes": digest(encoded(changes)),
+        "structure": digest(encoded(diffs)),
+        "images": digest(encoded(image_manifest)),
+        "evidence": digest(encoded(evidence_refs)),
+    } == CAMRY_20261220_PINS
+
+
 def check_scope_authorization(policy: dict, scope_name: str, all_changes: list[dict],
                               struct_diffs: list[dict], affected_cars: list[str], *, catalog_hashes=None,
                               image_manifest=None, evidence_refs=None):
@@ -1637,6 +1678,10 @@ def check_scope_authorization(policy: dict, scope_name: str, all_changes: list[d
             all_changes, struct_diffs, affected_cars, catalog_hashes=catalog_hashes,
             image_manifest=image_manifest, evidence_refs=evidence_refs):
         raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "expected the reviewed 14 fields and exact evidence")
+    if scope_name == CAMRY_20261220 and not matches_camry_20261220(
+            all_changes, struct_diffs, affected_cars, catalog_hashes=catalog_hashes,
+            image_manifest=image_manifest, evidence_refs=evidence_refs):
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "expected the reviewed Camry fields and evidence")
 
     max_cars = scope["maxAffectedCars"]
     if max_cars is not None and len(affected_cars) > max_cars:

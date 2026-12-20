@@ -56,6 +56,10 @@ class VerifiedCorrectionReview(unittest.TestCase):
         self.assertEqual(result["requestSha256"], guard.digest(payload))
         self.assertEqual(result["fixedReview"]["scope"], guard.CONFIG_20261219)
         self.assertFalse(result["fixedReview"]["matches"])
+        self.assertEqual(result["camryReview"]["scope"], guard.CAMRY_20261220)
+        self.assertFalse(result["camryReview"]["matches"])
+        self.assertEqual(result["camryReview"]["registeredApprovers"],
+                         sum(guard.CAMRY_20261220 in scopes for scopes in self.policy["approvers"].values()))
         self.assertNotEqual(result["previewRawCatalogSha256"], result["baseCatalogSha256"])
         self.assertNotEqual(result["previewRawCatalogSha256"], result["candidateCanonicalCatalogSha256"])
         self.assertEqual(result["fields"], {self.cid: ["hardware.airbags.note", self.row["field"]]})
@@ -66,6 +70,31 @@ class VerifiedCorrectionReview(unittest.TestCase):
         self.assertEqual((self.root / "review.json").read_bytes(), payload)
         self.assertEqual((self.repo / guard.CATALOG).read_bytes(), self.blob)
         self.assertEqual(subprocess.check_output(["git", "status", "--porcelain"], cwd=self.repo), b"")
+
+    def test_camry_preflight_requires_both_evidence_mapping_and_exact_transition(self):
+        self.request["evidenceRefs"].append(
+            dict(type="official-source", ref="https://example.invalid/other", summary="另一条合成依据"))
+        self.request["changes"].append(dict(self.row, field="hardware.airbags.note",
+                                            before="全系标配7气囊", after="合成资料记录", evidence=[2]))
+        payload = guard.encoded(self.request)
+        with contextlib.chdir(self.repo), tempfile.TemporaryDirectory() as tmp:
+            engine = review.TrustedRulesEngine(self.repo, self.rev, Path(tmp))
+            # The guard tests exercise the exact three-field transition separately.
+            with patch.object(engine._guard, "CAMRY_20261220_REVIEW", guard.digest(payload)), \
+                    patch.object(engine._guard, "matches_camry_20261220", return_value=True) as match:
+                result = review.inspect_request(engine, payload)
+                self.assertTrue(result["camryReview"]["matches"])
+                self.assertFalse(result["fixedReview"]["matches"])
+                self.assertEqual(result["status"], "REVIEW_ONLY")
+                self.assertEqual(match.call_args.kwargs["evidence_refs"], self.request["evidenceRefs"])
+                # Same catalog and ordered sources, different links between edits and sources.
+                first, second = self.request["changes"]
+                first["evidence"], second["evidence"] = second["evidence"], first["evidence"]
+                other = review.inspect_request(engine, guard.encoded(self.request))
+                self.assertEqual(other["previewRawCatalogSha256"], result["previewRawCatalogSha256"])
+                self.assertFalse(other["camryReview"]["matches"])
+                match.return_value = False
+                self.assertFalse(review.inspect_request(engine, payload)["camryReview"]["matches"])
 
     def test_stale_or_ambiguous_requests(self):
         for update in (dict(schema=1), dict(baseCatalogSha256="f" * 64), dict(approved=True),
