@@ -3326,9 +3326,9 @@ class CiasiAssistNoteApprovalTests(SyntheticApprovalSigner, unittest.TestCase):
 
         # Synthetic 2-scope policy remains backwards-compatible.
         old_policy = copy.deepcopy(self.base_policy)
-        old_policy["scopes"].pop(guard.CIASI_ASSIST_NOTE, None)
-        old_policy["scopes"].pop(guard.D19_TRIM, None)
-        old_policy["scopes"].pop(guard.CONFIG_20261219, None)
+        # The original pair is fixed, independent of later one-off registrations.
+        old_policy["scopes"] = {name: old_policy["scopes"][name]
+                                for name in (guard.CORRECTION, guard.MIGRATION)}
         old_policy["approvers"] = {}
         parsed_old = guard.parse_approval_policy(guard.encoded(old_policy))
         self.assertEqual(set(parsed_old["scopes"]), guard.REQUIRED_SCOPES)
