@@ -55,7 +55,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
 
   useEffect(() => pruneCatalogUrl(validCarIds), []);
 
-  // 筛选条件或排序变更时重置分页窗口并重新折叠待核验底表
+  // 筛选条件或排序变更时重置分页窗口并重新折叠待核验车型
   useEffect(() => {
     setVerifiedVisibleCount(PAGE_SIZE);
     setUnverifiedVisibleCount(0);
@@ -278,7 +278,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
                 >
                   <div className="text-xs leading-relaxed text-[var(--text-secondary)]">
                     <strong className="text-[var(--text-primary)] mr-1.5">
-                      以下为待群友核验底表（已展开 {visibleUnverifiedCars.length} / {unverifiedFiltered.length} 台）
+                      以下车型资料待核验（已展开 {visibleUnverifiedCars.length} / {unverifiedFiltered.length} 台）
                     </strong>
                     <span>
                       已有的碰撞成绩只适用于报告列明的版本。国内最低配、安全带和年款差异仍需人工复核。
@@ -314,18 +314,18 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
                 <span className="font-mono-num text-xs text-[var(--text-secondary)] text-center sm:text-left">
                   {remainingVerifiedCount > 0 ? (
                     <>
-                      已显示群友核验 <strong className="text-[var(--text-primary)]">{visibleVerifiedCars.length}</strong> /{' '}
+                      资料已核验 · 已显示 <strong className="text-[var(--text-primary)]">{visibleVerifiedCars.length}</strong> /{' '}
                       {verifiedFiltered.length} 台
-                      {unverifiedFiltered.length > 0 && ` · 另有 ${unverifiedFiltered.length} 台待核验底表已折叠`}
+                      {unverifiedFiltered.length > 0 && ` · 另有 ${unverifiedFiltered.length} 台待核验车型已折叠`}
                     </>
                   ) : unverifiedVisibleCount === 0 && unverifiedFiltered.length > 0 ? (
                     <>
-                      已显示全部 <strong className="text-[var(--text-primary)]">{verifiedFiltered.length}</strong> 台群友核验车型 · 另有{' '}
-                      <strong className="text-[var(--text-primary)]">{unverifiedFiltered.length}</strong> 台待核验底表已折叠
+                      已核验车型共 <strong className="text-[var(--text-primary)]">{verifiedFiltered.length}</strong> 台 · 另有{' '}
+                      <strong className="text-[var(--text-primary)]">{unverifiedFiltered.length}</strong> 台待核验车型已折叠
                     </>
                   ) : (
                     <>
-                      已显示核验 <strong className="text-[var(--text-primary)]">{visibleVerifiedCars.length}</strong> 台 + 待核验底表{' '}
+                      资料已核验 <strong className="text-[var(--text-primary)]">{visibleVerifiedCars.length}</strong> 台 · 待核验车型已展开{' '}
                       <strong className="text-[var(--text-primary)]">{visibleUnverifiedCars.length}</strong> /{' '}
                       {unverifiedFiltered.length} 台
                     </>
@@ -360,7 +360,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
                         onClick={() => setUnverifiedVisibleCount(PAGE_SIZE)}
                         className="flex-1 sm:flex-initial min-h-[44px] px-4 rounded-[2px] bg-[#111418] hover:bg-[#272D35] text-white text-sm font-medium cursor-pointer transition-colors"
                       >
-                        加载待核验底表（+{Math.min(PAGE_SIZE, unverifiedFiltered.length)} 台）
+                        加载待核验车型（+{Math.min(PAGE_SIZE, unverifiedFiltered.length)} 台）
                       </button>
                       <button
                         type="button"
@@ -368,7 +368,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
                         onClick={() => setUnverifiedVisibleCount(unverifiedFiltered.length)}
                         className="min-h-[44px] px-3.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
                       >
-                        展开全部底表
+                        展开全部待核验
                       </button>
                     </>
                   ) : remainingUnverifiedCount > 0 ? (
@@ -426,7 +426,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
             className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] py-12 px-6 text-center max-w-lg mx-auto my-6"
           >
             <h2 className="text-base font-bold text-[var(--text-primary)]">
-              已核验车型中暂无匹配 · 待核验底表中找到 {unverifiedFiltered.length} 台
+              已核验车型中暂无匹配 · 待核验车型中找到 {unverifiedFiltered.length} 台
             </h2>
             <p className="text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
               {unverifiedFiltered.every(car => !car.crashTests.length)
@@ -440,7 +440,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
                 onClick={() => setUnverifiedVisibleCount(PAGE_SIZE)}
                 className="min-h-[44px] px-4 rounded-[2px] bg-[#111418] hover:bg-[#272D35] text-white text-sm font-medium cursor-pointer transition-colors"
               >
-                展开待核验底表（{unverifiedFiltered.length} 台）
+                展开待核验车型（{unverifiedFiltered.length} 台）
               </button>
               <button
                 type="button"

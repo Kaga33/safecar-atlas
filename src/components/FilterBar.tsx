@@ -48,7 +48,7 @@ const SAFETY_TAG_OPTIONS: SafetyTagId[] = [
 ];
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
-  { value: 'default', label: '默认推荐序' },
+  { value: 'default', label: '默认排序' },
   { value: 'price-asc', label: '指导价从低到高' },
   { value: 'price-desc', label: '指导价从高到低' },
   { value: 'verified-desc', label: '最新核验日期' },
@@ -81,7 +81,7 @@ export function FilterBar({
   );
 
   const currentSortLabel =
-    SORT_OPTIONS.find((opt) => opt.value === filters.sortBy)?.label ?? '默认推荐序';
+    SORT_OPTIONS.find((opt) => opt.value === filters.sortBy)?.label ?? '默认排序';
 
   useEffect(() => {
     if (!sortOpen) return;
@@ -369,7 +369,7 @@ export function FilterBar({
           </div>
         )}
         <div className="text-xs leading-relaxed text-[var(--text-secondary)]">
-          {filters.sortBy === 'default' && <span>默认推荐序不代表跨机构安全排名。 </span>}
+          {filters.sortBy === 'default' && <span>默认优先展示已核验资料，排序不代表跨机构安全排名。 </span>}
           {filters.query.trim() && <span>检索含备注提及，请核对档案。 </span>}
           {filters.priceRange !== 'all' && <span>按已收录指导价匹配。 </span>}
           {filters.safetyTags.length > 0 && (

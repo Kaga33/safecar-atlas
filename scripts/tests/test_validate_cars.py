@@ -391,7 +391,7 @@ class ProfileContract(unittest.TestCase):
         self.reject()
 
 
-class CurtainGroup3Semantics(unittest.TestCase):
+class SyntheticCarFixture:
     def _base_car(self, *, curtain_std: bool, curtain_type: str | None = None,
                   tags: list[str] | None = None, verified: bool = False) -> dict:
         airbags: dict = {
@@ -457,6 +457,63 @@ class CurtainGroup3Semantics(unittest.TestCase):
                 errors, _, _ = validator.validate()
                 return errors
 
+class VerificationAndSort(SyntheticCarFixture, unittest.TestCase):
+    def test_unrated_only_after_whole_car_review(self):
+        for verified in (False, True):
+            for level in ("benchmark", "reliable", "caution-low-trim", "warning", "unrated",
+                          "pending-review", "unknown", None, True, [], {}):
+                with self.subTest(verified=verified, level=level):
+                    car = self._base_car(curtain_std=True, verified=verified)
+                    car["groupAdvice"]["consensusLevel"] = level
+                    allowed = level in ("benchmark", "reliable", "caution-low-trim", "warning", "unrated") \
+                        if verified else level == "pending-review"
+                    self.assertEqual(self._run_validate(car) == [], allowed)
+
+    def test_no_grade_does_not_relax_date_equipment_or_advice_checks(self):
+        car = self._base_car(curtain_std=True, verified=True)
+        car["groupAdvice"]["consensusLevel"] = "unrated"
+        for path, value in (
+            ("verifiedAt", ""), ("verifiedAt", "2026-02-29"), ("verifiedAt", "2026-12-01\n"),
+            ("verifiedAt", None), ("verifiedAt", 1), ("hardware.airbags.baseCount", 0),
+            ("hardware.seatbelts.front.type", "待核实"), ("hardware.seatbelts.rear.type", "待核实"),
+            ("groupAdvice.oneLiner", "待群友补充"), ("groupAdvice.consensusLevel", "pending-review"),
+        ):
+            with self.subTest(path=path, value=value):
+                edited = copy.deepcopy(car)
+                node = edited
+                *parts, last = path.split(".")
+                for part in parts:
+                    node = node[part]
+                node[last] = value
+                self.assertTrue(self._run_validate(edited))
+        del car["verifiedAt"]
+        self.assertTrue(self._run_validate(car))
+        pending = self._base_car(curtain_std=True)
+        pending["verifiedAt"] = ""
+        self.assertTrue(self._run_validate(pending))
+
+    def test_default_sort_ignores_recommendation_but_keeps_review_origin_pin_and_date(self):
+        def sample(cid, level="reliable", **values):
+            car = self._base_car(curtain_std=True, verified=level != "pending-review")
+            car["groupAdvice"]["consensusLevel"] = level
+            return dict(car, id=cid, **values)
+
+        same = [sample(grade, grade) for grade in ("warning", "unrated", "caution-low-trim",
+                                                  "reliable", "benchmark")]
+        self.assertEqual(validator.sort_like_frontend(same), same)
+        cars = [sample("original"), sample("tie"), sample("recent", "unrated", verifiedAt="2026-12-02"),
+                sample("pinned", pinPriority=0.5), sample("source", verificationSource="community-submission"),
+                sample("credit", contributors=[{"name": "合成示例", "items": ["配置"]}]),
+                sample("pending", "pending-review", pinPriority=10)]
+        self.assertEqual([c["id"] for c in validator.sort_like_frontend(cars)],
+                         ["source", "credit", "pinned", "recent", "original", "tie", "pending"])
+        for pin in (True, False, "2", float("nan"), float("inf"), float("-inf")):
+            with self.subTest(pin=pin):
+                neutral = [sample("first"), sample("invalid", pinPriority=pin), sample("last")]
+                self.assertEqual(validator.sort_like_frontend(neutral), neutral)
+
+
+class CurtainGroup3Semantics(SyntheticCarFixture, unittest.TestCase):
     def test_group3_curtain_standard_true_combinations(self):
         # Allowed curtainType values when curtainStandard=True
         for ctype in (None, "full", "short", "unknown"):

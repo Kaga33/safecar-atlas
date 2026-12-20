@@ -1,8 +1,9 @@
+import { hasMaterial, hasUnresolvedEvidence, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
 import { effectiveSafetyTags, reportUncertain } from '../utils/fieldEvidence';
-import { airbagText, hardwareEvidence, otdText, percentage, priceLabel, reviewed } from '../utils/hardwareDisplay';
+import { airbagText, otdText, percentage, priceLabel, reviewed } from '../utils/hardwareDisplay';
 import { agencyName } from '../utils/crashReportDisplay';
 import { NcapBreakdown, OverseasNotice, Stars } from './OverseasNotice';
-import { PriceNote } from './HardwareDetails';
+import { ConfigurationFact, PriceNote } from './HardwareDetails';
 import {
   BODY_LABELS,
   DATA_SOURCE_LABELS,
@@ -13,7 +14,6 @@ import {
 import {
   energyDisplay,
   formatMsrp,
-  formatVerifiedAt,
   getSortedCrashTests,
   getPrimaryCrashTest,
   isOverseasAgency,
@@ -22,10 +22,8 @@ import { CarSilhouette } from './CarSilhouette';
 import { GradeBadge } from './GradeBadge';
 import { ArrowRightIcon, CheckIcon, CompareIcon } from './Icons';
 import {
-  CONSENSUS_META,
-  ConsensusBadge,
+  VerificationBadge,
   DltBadge,
-  EvidenceBadge,
 } from './SafetyMetaBadges';
 
 interface CarCardProps {
@@ -79,7 +77,7 @@ function renderCrashMatrix(test: CrashTestRecord) {
             className="h-6 min-w-[38px] px-1.5 rounded-[2px] font-mono-num text-xs font-bold inline-flex items-center justify-center"
             style={{ backgroundColor: awardColor.bg, color: awardColor.fg }}
           >
-            {test.iihsSummary.award}
+            {test.iihsSummary.award === 'None' ? '未获年度奖' : test.iihsSummary.award}
           </span>
         </div>
         <div className="bg-[var(--bg-canvas)] rounded-[2px] py-1.5 px-1 flex flex-col items-center gap-1">
@@ -113,8 +111,6 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
   energy?: string;
   onOpenDetail?: CarCardProps['onOpenDetail'];
 }) {
-  const consensus =
-    CONSENSUS_META[car.groupAdvice.consensusLevel] ?? CONSENSUS_META['pending-review'];
   const power = energyDisplay(car);
   const primaryTest = getPrimaryCrashTest(car);
   const otherCount = car.crashTests.length - 1;
@@ -129,14 +125,14 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
 
   return (
     <div className="p-3.5 sm:p-4 flex-1 flex flex-col gap-3">
-      {/* 车名、群内共识与价格 */}
+      {/* 车型核验与价格分列，避免把核验日期误读为报价日期。 */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-[17px] font-bold text-[var(--text-primary)] leading-snug">
             {title}
           </h2>
           <div className="flex flex-wrap items-center gap-1.5 mt-1">
-            <ConsensusBadge level={car.groupAdvice.consensusLevel} compact />
+            <VerificationBadge car={car} />
             <span className="text-xs text-[var(--text-muted)]">
               {energy ?? power.label} · {BODY_LABELS[car.bodyType]}
             </span>
@@ -149,11 +145,6 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
             {msrp.hasUnit && <span className="font-sans text-xs font-semibold"> 万</span>}
           </div>
           <div className="font-mono-num text-xs text-[var(--text-muted)]">{otdText(car.price)}</div>
-          <div className="font-mono-num text-xs text-[var(--text-muted)] whitespace-nowrap">
-            车型{car.verificationStatus === 'community-verified'
-              ? formatVerifiedAt(car.verifiedAt)
-              : '待核验'}
-          </div>
         </div>
       </div>
 
@@ -161,6 +152,9 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
         <span>报告来源 · {DATA_SOURCE_LABELS[car.dataSourceType]}</span>
         <PriceNote car={car} />
       </div>
+      {hasUnresolvedEvidence(car) && (
+        <p className="text-xs text-[var(--text-secondary)]">部分配置的适用范围待核实，详见车型资料。</p>
+      )}
       {visibleTags.length > 0 && (
         <div className="flex flex-wrap items-center gap-1">
           {visibleTags.map((tag) => (
@@ -169,6 +163,7 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
               className="px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-medium whitespace-nowrap"
             >
               {!reviewed(car) && '待复核 · '}{SAFETY_TAG_LABELS[tag]}
+              {tag === 'rear-pretensioner' && seatbelts.rear.note && ' · 见座位说明'}
             </span>
           ))}
           {extraTagCount > 0 && (
@@ -223,37 +218,48 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
           <span>气囊</span>
           <strong className="font-mono-num">{airbagText(car)}</strong>
         </div>
-        <div>侧气帘 <EvidenceBadge value={hardwareEvidence(car, 'curtainStandard')} /></div>
+        <div>侧气帘 <ConfigurationFact car={car} field="curtainStandard" compact /></div>
         <div className="grid grid-cols-2 gap-2 font-mono-num">
           <span>高强钢铝 <strong>{percentage(bodyStructure.highStrengthSteelRatio)}</strong></span>
           <span>热成型钢 <strong>{percentage(bodyStructure.hotFormedSteelRatio)}</strong></span>
         </div>
-        {[seatbelts.front, seatbelts.rear].map((spec, i) => primaryTest && !spec.trimWarning ? null : (
-          <div key={i}>
-            {!primaryTest && (
-              <div className="flex flex-wrap items-center justify-between gap-1">
-                <span>{i === 0 ? '前排' : '后排'}安全带 · {spec.type}</span>
-                <DltBadge status={spec.dlt} />
-              </div>
-            )}
-            {spec.trimWarning && <p className="text-[var(--overseas-warn-fg)]">安全带低配差异 · {spec.trimWarning}</p>}
-          </div>
-        ))}
+        {[seatbelts.front, seatbelts.rear].map((spec, i) => {
+          const rearNote = i === 1 && hasMaterial(spec.note) && (!primaryTest || tags.includes('rear-pretensioner') ||
+            seatbeltLabel(spec, 'rear') !== spec.type) ? spec.note : undefined;
+          if (primaryTest && !rearNote && !spec.trimWarning) return null;
+          return (
+            <div key={i}>
+              {!primaryTest && (
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span>{i === 0 ? '前排' : '后排'}安全带 · {seatbeltLabel(spec, i === 0 ? 'front' : 'rear')}</span>
+                  {((!rearNote && hasMaterial(spec.note)) || seatbeltNeedsDltLabel(spec)) && <DltBadge status={spec.dlt} />}
+                </div>
+              )}
+              {rearNote && (
+                <p className="leading-relaxed text-[var(--text-secondary)]">
+                  {primaryTest && <strong>后排安全带 · </strong>}
+                  {!reviewed(car) && '待复核原注 · '}{rearNote}
+                </p>
+              )}
+              {spec.trimWarning && <p className="text-[var(--overseas-warn-fg)]">安全带低配差异 · {spec.trimWarning}</p>}
+            </div>
+          );
+        })}
       </div>
 
-      {/* 群友一句话共识 */}
-      <div
-        className="border-l-[3px] px-3 py-2 text-sm leading-relaxed mt-auto [text-wrap:pretty]"
-        style={{
-          borderLeftColor: consensus.barColor,
-          backgroundColor: consensus.bgColor,
-          color: consensus.textColor,
-        }}
-      >
-        <span className="font-bold mr-1.5">[{reviewed(car) ? consensus.label : '待复核线索'}]</span>
-        <span className="text-[var(--text-primary)]">{car.groupAdvice.oneLiner}</span>
+      <div className="mt-auto border-l-[3px] border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 text-sm leading-relaxed [text-wrap:pretty]">
+        <strong className="mr-1.5">{reviewed(car) ? '选购提示' : '待复核线索'}</strong>
+        {car.groupAdvice.oneLiner}
         {car.crashTests.some(t => isOverseasAgency(t.agency)) && (
-          <p className="text-xs">海外结果仅供参考，国内配置请另核对。</p>
+          <p className="mt-1 text-xs text-[var(--overseas-warn-fg)]">海外结果仅供参考，国内配置请另核对。</p>
+        )}
+        {car.groupAdvice.recommendedTrim && (
+          <details className="mt-1 border-t border-[var(--border-subtle)]">
+            <summary className="min-h-11 leading-[44px] font-semibold text-[var(--accent)] cursor-pointer">
+              {reviewed(car) ? '版本怎么选' : '版本信息（待核验）'}
+            </summary>
+            <p className="pb-1 text-[var(--text-secondary)]">{car.groupAdvice.recommendedTrim}</p>
+          </details>
         )}
       </div>
     </div>
