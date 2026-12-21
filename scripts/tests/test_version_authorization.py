@@ -51,6 +51,7 @@ class VersionAuthorization(unittest.TestCase):
         cls.legacy = dict(json.loads(Fixture.files[POLICY]), policyVersion=1,
                           approvers={"fixture-other": [guard.CORRECTION]})
         cls.legacy.pop("versionRelease", None)
+        cls.legacy.pop("wholeCarVerification", None)
         cls.other = line("fixture-other", cls.legacy["signatureNamespace"], 7)
         cls.owner = line(OWNER, guard.VERSION_NAMESPACE, 8)
         cls.policy = dict(cls.legacy, policyVersion=2, versionRelease=dict(

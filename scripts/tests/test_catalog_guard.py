@@ -28,6 +28,7 @@ def ordinary_fixture_policy():
     """Keep V1 fixtures self-contained even when the checkout has a separate V2 owner."""
     policy = guard.parse_approval_policy(Path(guard.APPROVAL_POLICY_PATH).read_bytes())
     policy.pop("versionRelease", None)
+    policy.pop("wholeCarVerification", None)
     policy["policyVersion"] = 1
     return policy
 
@@ -1391,8 +1392,17 @@ class TrustedApprovalPolicyAndParsing(unittest.TestCase):
             self.assertEqual(policy["policyVersion"], 1)
         self.assertEqual(policy["signatureNamespace"], "safecar-atlas-catalog-approval")
         self.assertEqual(expected, set(signers))
+        owner = policy.get("wholeCarVerification", {}).get("ownerId")
+        if owner:
+            self.assertIn(owner, policy["approvers"])
+            self.assertEqual(policy["wholeCarVerification"]["scope"], "whole-car-verification")
+            self.assertEqual(policy["wholeCarVerification"]["signatureNamespace"],
+                             "safecar-atlas-whole-car-verification")
         for principal in policy["approvers"]:
-            self.assertIn(' namespaces="safecar-atlas-catalog-approval" ', signers[principal])
+            namespace = "safecar-atlas-catalog-approval"
+            if principal == owner:
+                namespace += ",safecar-atlas-whole-car-verification"
+            self.assertIn(f' namespaces="{namespace}" ', signers[principal])
         guard.validate_registry(policy_bytes, pubkeys_bytes)
         empty_policy, empty_signers = guard.validate_registry(*empty_registry())
         self.assertEqual(empty_policy["approvers"], {})
