@@ -170,6 +170,12 @@ describe('车型图片的适用范围', () => {
     expect(outline).toContain('通用轮廓示意');
     expect(outline).not.toContain('车型参考图');
     expect(card(find('haval-big-dog-2026'))).toContain('alt="哈弗 大狗"');
+    for (const id of ['haval-big-dog-2026', 'toyota-corolla-l-18-hev']) {
+      const cover = card(find(id));
+      expect(cover).toContain('AI 生成示意图');
+      expect(cover).toContain('/images/cars/' + id + '-illustration.webp');
+      expect(cover).not.toContain('车型参考图');
+    }
     for (const html of [normal, outline]) {
       expect(html).not.toMatch(/OFFICIAL|CHASSIS/);
       expect(html).toContain(car.code);
