@@ -118,8 +118,13 @@ describe('按档案原文呈现适用版本', () => {
 
   it('未核验保留国内汽油两款的原注和外侧限制，旧标记不能替代人工核验', () => {
     const car = find('toyota-rav4-gen6-20');
+    car.verificationStatus = 'unverified';
+    delete car.verifiedAt;
+    car.groupAdvice.consensusLevel = 'pending-review';
     car.hardware.activeSafety.blindSpotWarning = true;
-    car.safetyTags.push('standard-curtain-airbag', 'standard-center-airbag', 'standard-aeb');
+    for (const tag of ['standard-curtain-airbag', 'standard-center-airbag', 'standard-aeb'] as const) {
+      if (!car.safetyTags.includes(tag)) car.safetyTags.push(tag);
+    }
     expect(panel(car)).toContain('待复核原注 · 国内 2.0L 汽油两款');
     expect(display(car, 'knee')).toContain('驾驶席膝部');
     for (const view of [panel(car), pk(car)]) expect(view).toContain('侧气帘贯穿前后排');
@@ -128,6 +133,24 @@ describe('按档案原文呈现适用版本', () => {
     expect(display(car, 'aebStandard')).not.toContain('标配');
     expect(drawer(car)).toContain('两款均指后排左右外侧座位');
     expect(drawer(car)).toContain('资料待核验');
+  });
+
+  it('整车核验后无推荐等级，标配仅限本档两款，后排外侧限制和中间位未知仍保留', () => {
+    const car = find('toyota-rav4-gen6-20');
+    car.verificationStatus = 'community-verified';
+    car.verifiedAt = '2026-12-22';
+    car.groupAdvice.consensusLevel = 'unrated';
+    expect(panel(car)).toContain('国内 2.0L 汽油两款');
+    expect(panel(car)).not.toContain('待复核原注');
+    for (const field of ['curtainStandard', 'center', 'aebStandard'] as const) {
+      expect(display(car, field)).toContain('已标配（限本档所列版本）');
+    }
+    expect(display(car, 'rearSide')).toBe('暂无资料');
+    for (const view of [drawer(car), pk(car)]) {
+      expect(view).toContain('资料已核验');
+      expect(view).toContain('两款均指后排左右外侧座位');
+      expect(view).toContain('后排中间位的预紧和限力规格待核实');
+    }
   });
 
   it('原厂记录能说明配置，不能替代等级、机构与中间座位的核对', () => {
