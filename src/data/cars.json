@@ -20380,7 +20380,7 @@
       },
       "groupAdvice": {
         "oneLiner": "国内 2.0L 汽油两款均有 8 个气囊，侧气帘贯穿前后排。前排安全带为双预紧限力式，后排左右外侧为预紧限力式。美国四驱混动版和欧洲两驱混动版的碰撞成绩不能直接套用到国内汽油版。",
-        "consensusLevel": "pending-review",
+        "consensusLevel": "unrated",
         "recommendedTrim": "在 2.0L 汽油豪华版和四驱豪华版之间按驱动需求选择。",
         "highlights": [
           "国内汽油版配置表列驾驶席膝部气囊、前排中央气囊和左右气帘。",
@@ -20408,7 +20408,7 @@
           "type": "euroncap"
         }
       ],
-      "verificationStatus": "unverified",
+      "verificationStatus": "community-verified",
       "verificationSource": "community-submission",
       "contributors": [
         {
@@ -20445,7 +20445,8 @@
           "category": "body-structure",
           "source": "维修手册"
         }
-      ]
+      ],
+      "verifiedAt": "2026-12-22"
     }
   ]
 }
