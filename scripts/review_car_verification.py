@@ -11,54 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import catalog_guard as guard
 
 
-def review_key(before, candidate, car_id, scope):
-    """Bind both opinions to the same domestic scope, car, reports and image bytes."""
-    if not isinstance(scope, str) or scope != scope.strip() or not 1 <= len(scope) <= 360:
-        raise ValueError("请注明国内车型、年款和配置范围")
-    if not re.fullmatch(r"[0-9a-f]{40}", before.get("commit") or ""):
-        raise ValueError("请使用完整的可信主线提交")
-    if car_id not in before["cars"] or car_id not in candidate["cars"]:
-        raise ValueError("只核对同一公开编号的既有车型")
-    original = before["cars"][car_id]["record"]
-    car = candidate["cars"][car_id]["record"]
-    for record in (original, car):
-        if (record.get("verificationStatus") != "unverified" or "verifiedAt" in record or
-                record.get("groupAdvice", {}).get("consensusLevel") != "pending-review"):
-            raise ValueError("仅适用于待核验车型，不能更改状态、日期或原评级")
-    if any(change["block"] for change in guard.compare(before, candidate)):
-        raise ValueError("目录存在受保护变化，须先核对原差异")
-    if any(original.get(k) != car.get(k) for k in ("id", "brand", "model", "code", "energyType", "bodyType")):
-        raise ValueError("车型身份发生变化")
-    images = {path: entry["sha256"] for path, entry in candidate["images"].items()
-              if any(ref[0] == car_id for ref in entry["references"])}
-    return guard.digest(guard.encoded({
-        "kind": "domestic-car-review-v1", "base": before["commit"], "id": car_id,
-        "scope": scope, "original": before["cars"][car_id]["sha256"],
-        "candidate": candidate["cars"][car_id]["sha256"], "images": images,
-    }))
-
-
-def assess(key, notes):
-    """This checks consistency of supplied notes, never who submitted them."""
-    if not isinstance(notes, dict) or set(notes) != {"editor", "assistant", "openIssues"}:
-        raise ValueError("核对单格式不符")
-    if type(notes["openIssues"]) is not int or notes["openIssues"] < 0:
-        raise ValueError("待处理问题数无效")
-    result = []
-    for role, title in (("editor", "人工"), ("assistant", "AI")):
-        item = notes[role]
-        if not isinstance(item, dict) or set(item) != {"key", "result"}:
-            raise ValueError("缺少核对范围或结论")
-        if item["result"] not in ("whole", "partial", "pending", "changes"):
-            raise ValueError("请区分整车通过、单项核对、尚未确认和需要更正")
-        if item["key"] != key:
-            result.append(title + "核对与当前内容或范围不符")
-        elif item["result"] != "whole":
-            result.append(title + {"partial": "确认记录仅覆盖部分内容", "pending": "待确认整车范围",
-                                 "changes": "要求更正后复核"}[item["result"]])
-    if notes["openIssues"]:
-        result.append("仍有影响结论的问题")
-    return result
+review_key = guard.whole_review_key
+assess = guard.whole_review_issues
 
 
 def main():

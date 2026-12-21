@@ -32,6 +32,8 @@ APPROVAL_POLICY_PATH = "scripts/approval_policy.json"
 APPROVAL_PUBKEYS_PATH = "scripts/trusted_approvers.pub"
 VERSION_NAMESPACE = "safecar-atlas-version-release"
 VERSION_SCOPE = "version-initial-add"
+WHOLE_SCOPE = "whole-car-verification"
+WHOLE_NAMESPACE = "safecar-atlas-whole-car-verification"
 MAX_BUNDLE_BYTES = 32768
 MAX_TRANSPORT_BYTES = 4 * ((MAX_BUNDLE_BYTES + 2) // 3)
 SSH_VERIFY_TIMEOUT_SECONDS = 30
@@ -1034,7 +1036,7 @@ def compare(old, new):
 def display(old, new, changes, full, approval_result=None):
     blocked = any(row["block"] for row in changes)
     approved = (blocked and approval_result is not None and approval_result.get("verified") is True
-                and not any(row["code"].startswith("VERSION_") for row in changes))
+                and not any(row["code"] == "VERIFICATION" or row["code"].startswith("VERSION_") for row in changes))
     result = "PASS_APPROVED" if approved else ("BLOCKED" if blocked else "PASS")
     exit_code = 0 if (not blocked or approved) else 1
     if full:
@@ -1117,6 +1119,8 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
     }
     if policy.get("policyVersion") == 2:
         expected_keys.add("versionRelease")
+    if "wholeCarVerification" in policy:
+        expected_keys.add("wholeCarVerification")
     if set(policy.keys()) != expected_keys:
         raise ApprovalError("APPROVAL_POLICY_INVALID", "policy keys do not match exact schema")
     if policy["policyVersion"] not in (1, 2) or not _is_strict_int(policy["policyVersion"]):
@@ -1227,6 +1231,18 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
                 or not all(isinstance(s, str) and s in scopes for s in allowed_scopes)
                 or len(set(allowed_scopes)) != len(allowed_scopes)):
             raise ApprovalError("APPROVAL_POLICY_INVALID", f"invalid scopes for approver {principal!r}")
+    if "wholeCarVerification" in policy:
+        # A separate, explicit owner designation. No ordinary approval scope
+        # (including future ones) is ever allowed to waive VERIFICATION.
+        slot = policy["wholeCarVerification"]
+        if (not isinstance(slot, dict)
+                or set(slot) != {"ownerId", "scope", "signatureNamespace", "repository"}
+                or slot["scope"] != WHOLE_SCOPE or slot["signatureNamespace"] != WHOLE_NAMESPACE
+                or not isinstance(slot["ownerId"], str) or slot["ownerId"] not in approvers
+                or not isinstance(slot["repository"], str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}",
+                                    slot["repository"])):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", "invalid whole-car owner designation")
     if "versionRelease" in policy:
         release = policy["versionRelease"]
         if (not isinstance(release, dict)
@@ -1269,6 +1285,8 @@ def parse_allowed_signers(raw_bytes: bytes, policy: dict) -> dict[str, str]:
         if not PRINCIPAL_RE.fullmatch(principal):
             raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"invalid principal on line {lineno}")
         namespace = VERSION_NAMESPACE if principal == owner else policy["signatureNamespace"]
+        if principal == policy.get("wholeCarVerification", {}).get("ownerId"):
+            namespace += "," + WHOLE_NAMESPACE
         if options != f'namespaces="{namespace}"':
             raise ApprovalError("APPROVAL_PUBKEYS_INVALID", f"invalid options on line {lineno}")
         if key_type not in allowed_types:
@@ -1329,6 +1347,17 @@ def _check_version_key_history(base: str, owner_line: str):
 def validate_registration_commit(base: str, rev: str):
     old, before = _registration(base)
     new, after = _registration(rev)
+    old_whole, new_whole = old.get("wholeCarVerification"), new.get("wholeCarVerification")
+    if old_whole != new_whole:
+        # Only the extra namespace for the designated principal may change.
+        def ordinary(p, lines):
+            return ({k: v for k, v in p.items() if k != "wholeCarVerification"},
+                    {k: v.replace("," + WHOLE_NAMESPACE, "") for k, v in lines.items()})
+
+        if ordinary(old, before) != ordinary(new, after):
+            raise ApprovalError("APPROVAL_REGISTRY_INVALID", "whole-car registration must be isolated")
+    elif new_whole and before[new_whole["ownerId"]] != after[new_whole["ownerId"]]:
+        raise ApprovalError("APPROVAL_REGISTRY_INVALID", "revoke whole-car grant before rotating its key")
     previous, current = old.get("versionRelease"), new.get("versionRelease")
     if not (previous or current):
         return
@@ -2030,6 +2059,233 @@ def _version_claims(payload: dict, policy: dict, now: datetime) -> dict:
     return dict(times, runId=run)
 
 
+def whole_review_key(before, candidate, car_id, scope):
+    """Bind both opinions to the same domestic scope, car, reports and image bytes."""
+    if not isinstance(scope, str) or scope != scope.strip() or not 1 <= len(scope) <= 360:
+        raise ValueError("请注明国内车型、年款和配置范围")
+    if not re.fullmatch(r"[0-9a-f]{40}", before.get("commit") or ""):
+        raise ValueError("请使用完整的可信主线提交")
+    if car_id not in before["cars"] or car_id not in candidate["cars"]:
+        raise ValueError("只核对同一公开编号的既有车型")
+    original = before["cars"][car_id]["record"]
+    car = candidate["cars"][car_id]["record"]
+    for record in (original, car):
+        if (record.get("verificationStatus") != "unverified" or "verifiedAt" in record or
+                record.get("groupAdvice", {}).get("consensusLevel") != "pending-review"):
+            raise ValueError("仅适用于待核验车型，不能更改状态、日期或原评级")
+    if any(change["block"] for change in compare(before, candidate)):
+        raise ValueError("目录存在受保护变化，须先核对原差异")
+    if any(original.get(k) != car.get(k) for k in ("id", "brand", "model", "code", "energyType", "bodyType")):
+        raise ValueError("车型身份发生变化")
+    images = {path: entry["sha256"] for path, entry in candidate["images"].items()
+              if any(ref[0] == car_id for ref in entry["references"])}
+    expected = [car.get("imageUrl"), *(item["url"] for item in car.get("evidenceImages", []))]
+    if any("public" + urlsplit(url).path not in images for url in expected if url):
+        raise ValueError("缺少核对图片")
+    if any(not ch.isprintable() and ch != "　" for ch in scope):
+        raise ValueError("核对范围包含不可见字符")
+    return digest(encoded({
+        "kind": "domestic-car-review-v1", "base": before["commit"], "id": car_id,
+        "scope": scope, "original": before["cars"][car_id]["sha256"],
+        "candidate": candidate["cars"][car_id]["sha256"], "images": images,
+    }))
+
+
+def whole_review_issues(key, notes):
+    """This checks consistency of supplied notes, never who submitted them."""
+    if not isinstance(notes, dict) or set(notes) != {"editor", "assistant", "openIssues"}:
+        raise ValueError("核对单格式不符")
+    if type(notes["openIssues"]) is not int or notes["openIssues"] < 0:
+        raise ValueError("待处理问题数无效")
+    result = []
+    for role, title in (("editor", "人工"), ("assistant", "AI")):
+        item = notes[role]
+        if not isinstance(item, dict) or set(item) != {"key", "result"}:
+            raise ValueError("缺少核对范围或结论")
+        if item["result"] not in ("whole", "partial", "pending", "changes"):
+            raise ValueError("请区分整车通过、单项核对、尚未确认和需要更正")
+        if item["key"] != key:
+            result.append(title + "核对与当前内容或范围不符")
+        elif item["result"] != "whole":
+            result.append(title + {"partial": "确认记录仅覆盖部分内容", "pending": "待确认整车范围",
+                                 "changes": "要求更正后复核"}[item["result"]])
+    if notes["openIssues"]:
+        result.append("仍有影响结论的问题")
+    return result
+
+
+def whole_car_candidate(raw, car_id, day):
+    """The sole supported transition. Never accept an arbitrary patch or a rating."""
+    if not isinstance(car_id, str) or not re.fullmatch(r"[a-z0-9_-]{1,90}", car_id):
+        raise ApprovalError("WHOLE_REVIEW_INVALID", "invalid car id")
+    if not isinstance(day, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
+        raise ApprovalError("WHOLE_REVIEW_INVALID", "invalid review date")
+    try:
+        datetime.strptime(day, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ApprovalError("WHOLE_REVIEW_INVALID", "invalid calendar date") from exc
+    catalog = loads_strict(raw)
+    cars = [c for c in catalog["cars"] if c["id"] == car_id]
+    if len(cars) != 1:
+        raise ApprovalError("WHOLE_SCOPE_DENIED", "expected one existing vehicle")
+    car = cars[0]
+    # A cover alone never establishes any equipment. Keep the existing record
+    # and all referenced images bound to both the notes and owner signature.
+    # Agency reports (including overseas results) cannot serve as the only
+    # configuration source. The human review must still decide applicability.
+    reports = {test.get("reportUrl") for test in car["crashTests"]}
+    agencies = tuple(host.removeprefix("www.") for host, _ in REPORT_PATHS.values())
+    sources = [urlsplit(link.get("url") or "") for link in car["referenceLinks"]
+               if link.get("type") == "official-spec" and link.get("url") not in reports
+               and isinstance(link.get("label"), str) and link["label"].strip()]
+    has_reference = any(u.scheme in {"https", "http"} and u.hostname and not u.username
+                        and not any(u.hostname.rstrip(".") == h or u.hostname.rstrip(".").endswith("." + h)
+                                    for h in agencies)
+                        for u in sources)
+    has_photo = any((photo.get("url") or "").startswith("/images/evidence/" + car_id + "/")
+                    and (photo.get("caption") or "").strip() for photo in car.get("evidenceImages", []))
+    if not has_reference and not has_photo:
+        raise ApprovalError("WHOLE_REVIEW_INVALID", "a documented source or evidence photo is required")
+    airbags = car["hardware"]["airbags"]
+    count = airbags["baseCount"]
+    price = car["price"]
+    belts = car["hardware"]["seatbelts"]
+    advice = car["groupAdvice"]
+    if (car.get("verificationStatus") != "unverified" or "verifiedAt" in car
+            or advice["consensusLevel"] != "pending-review"
+            or not (car["crashTests"] or car.get("verificationSource") == "community-submission")
+            or not _is_strict_int(count) or count <= 0
+            or (not airbags.get("curtainStandard") and count >= 6 and count == airbags.get("testedCount")
+                and airbags.get("curtainType") not in ("short", "high-trim-only", "none"))
+            or (price["msrpMin"] <= 0 and not (price.get("note") or "").strip())
+            or any(not belts[row]["type"] or belts[row]["type"] == "待核实" for row in ("front", "rear"))
+            or not advice["oneLiner"].strip() or "待群友补充" in advice["oneLiner"]):
+        raise ApprovalError("WHOLE_SCOPE_DENIED", "incomplete or ineligible record")
+    car["verificationStatus"] = "community-verified"
+    car["verifiedAt"] = day
+    advice["consensusLevel"] = "unrated"
+    return (json.dumps(catalog, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+
+
+def whole_car_fields(car_id, day):
+    return [
+        {"target": car_id, "path": ["groupAdvice", "consensusLevel"],
+         "before": "pending-review", "after": "unrated"},
+        {"target": car_id, "path": ["verificationStatus"],
+         "before": "unverified", "after": "community-verified"},
+        {"target": car_id, "path": ["verifiedAt"], "after": day},
+    ]
+
+
+def check_whole_car_changes(car_id, day, structural, changes):
+    expected = whole_car_fields(car_id, day)
+    expected_struct = [dict(row, kind="car_field") for row in expected]
+    expected_rows = []
+    for row in expected:
+        blocked = row["path"][0] != "groupAdvice"
+        expected_rows.append(dict(row, path=".".join(row["path"]),
+                                  code="VERIFICATION" if blocked else "SAFETY", block=blocked))
+
+    # Compare canonical bytes, including absence vs null and boolean vs number.
+    def normalized(rows):
+        return sorted(encoded(row) for row in rows)
+
+    if (normalized(structural) != normalized(expected_struct) or
+            normalized(changes) != normalized(expected_rows)):
+        raise ApprovalError("WHOLE_SCOPE_DENIED", "只能变更同一车的状态、日期及无评级标记")
+
+
+def whole_car_payload(base, head, repository, review, issued_at, expires_at, *, now=None):
+    """Rebuild the entire statement from Git. The owner attests to both private reviews."""
+    if any(not COMMIT_RE.fullmatch(ref) or commit(ref) != ref for ref in (base, head)):
+        raise ApprovalError("APPROVAL_GIT_COMMIT_REQUIRED", "expected exact commits")
+    git("merge-base", "--is-ancestor", base, head)
+    paths = git("diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", base, head)
+    if paths != CATALOG.encode() + b"\0":
+        raise ApprovalError("WHOLE_SCOPE_DENIED", "only the catalog may change")
+    required = (CATALOG, APPROVAL_POLICY_PATH, APPROVAL_PUBKEYS_PATH, "scripts/catalog_guard.py",
+                "scripts/validate_cars.py", "scripts/discontinued_blacklist.json")
+    if git_file_modes(base, *required) != dict.fromkeys(required, "100644"):
+        raise ApprovalError("WHOLE_REVIEW_PENDING", "missing trusted inputs")
+    trusted = git_files(base, *required)
+    policy, _ = validate_registry(trusted[APPROVAL_POLICY_PATH], trusted[APPROVAL_PUBKEYS_PATH])
+    slot = policy.get("wholeCarVerification")
+    if not slot or repository != slot["repository"]:
+        raise ApprovalError("WHOLE_REVIEW_PENDING", "no registered owner for repository")
+    if not isinstance(review, dict) or set(review) != {"carId", "domesticScope", "date", "notes"}:
+        raise ApprovalError("WHOLE_REVIEW_INVALID", "expected exact review fields")
+    issued = _parse_utc_timestamp(issued_at, "issuedAt")
+    expires = _parse_utc_timestamp(expires_at, "expiresAt")
+    current = now or datetime.now(timezone.utc)
+    if (not issued < expires <= issued + timedelta(hours=policy["maxTtlHours"])
+            or issued > current + timedelta(seconds=policy["maxClockSkewSeconds"]) or current >= expires):
+        raise ApprovalError("WHOLE_WINDOW_INVALID", "outside validity window")
+    car_id, day = review["carId"], review["date"]
+    proposed = whole_car_candidate(trusted[CATALOG], car_id, day)
+    if day > issued.astimezone(timezone(timedelta(hours=8))).date().isoformat():
+        raise ApprovalError("WHOLE_REVIEW_INVALID", "review date after signing")
+    if git_files(head, CATALOG)[CATALOG] != proposed:
+        raise ApprovalError("WHOLE_SCOPE_DENIED", "unexpected catalog bytes")
+    old, new = read_snapshot(base), read_snapshot(head)
+    before, after = (git_file_modes(rev, *DATA_PATHS) for rev in (base, head))
+    if before != after:
+        raise ApprovalError("WHOLE_SCOPE_DENIED", "file mode changed")
+    images = images_manifest(old, before, policy["requiredFileMode"])
+    changes = canonical_changes(compare(old, new))
+    structural = structural_business_diffs(old, new, before, after)
+    check_whole_car_changes(car_id, day, structural, changes)
+    try:
+        key = whole_review_key(old, old, car_id, review["domesticScope"])
+        issues = whole_review_issues(key, review["notes"])
+    except ValueError as exc:
+        raise ApprovalError("WHOLE_REVIEW_INVALID", "invalid review") from exc
+    if issues:
+        raise ApprovalError("WHOLE_REVIEW_INVALID", "both reviews must cover the current dossier")
+    return {
+        "schema": "SafeCarWholeReviewV1", "scope": WHOLE_SCOPE, "signatureNamespace": WHOLE_NAMESPACE,
+        "repository": repository, "branch": "main", "baseCommit": base,
+        "policySha256": digest(trusted[APPROVAL_POLICY_PATH]), "pubkeysSha256": digest(trusted[APPROVAL_PUBKEYS_PATH]),
+        "path": CATALOG, "mode": "100644", "baseCatalogSha256": old["rawSha256"],
+        "candidateCatalogSha256": digest(proposed), "imagesSha256": digest(encoded(images)),
+        "changesSha256": digest(encoded(changes)), "structuralDiffSha256": digest(encoded(structural)),
+        "review": review, "decision": "approved", "ownerId": slot["ownerId"],
+        "issuedAt": issued_at, "expiresAt": expires_at,
+    }
+
+
+def verify_whole_car(base, head, repository, bundle_raw, *, now=None):
+    """The trusted base supplies the only policy, signer and permitted statement."""
+    if not COMMIT_RE.fullmatch(base) or not COMMIT_RE.fullmatch(head):
+        raise ApprovalError("APPROVAL_GIT_COMMIT_REQUIRED", "expected exact commits")
+    policy, signers = _registration(base)
+    raw, sig = _decode_approval_bundle(bundle_raw, policy)
+    payload = _canonical_object(raw)
+    expected = whole_car_payload(base, head, repository, payload.get("review"), payload.get("issuedAt"),
+                                 payload.get("expiresAt"), now=now)
+    if raw != encoded(expected):
+        raise ApprovalError("WHOLE_REVIEW_MISMATCH", "signed statement does not match this release")
+    owner = expected["ownerId"]
+    _verify_ssh_signature(raw, sig, signers[owner], owner, WHOLE_NAMESPACE)
+    return {"status": "PASS_WHOLE_CAR_AUTHORIZED", "baseCommit": base, "targetCommit": head,
+            "repository": repository, "path": CATALOG, "mode": "100644",
+            "proposedSha256": expected["candidateCatalogSha256"], "bundleSha256": digest(bundle_raw)}
+
+
+def verify_whole_ci(base, head, policy_bytes, keys, bundle):
+    """Only the required main-branch gate may consume this receipt, never a workbench."""
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    on_main = ((event == "pull_request" and os.environ.get("GITHUB_BASE_REF") == "main")
+               or (event == "push" and os.environ.get("GITHUB_REF") == "refs/heads/main"))
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if (not on_main or not repo or base != os.environ.get("BASE_SHA") or head != os.environ.get("TARGET_SHA")
+            or not COMMIT_RE.fullmatch(base) or not COMMIT_RE.fullmatch(head)):
+        raise ApprovalError("WHOLE_SCOPE_DENIED", "expected main branch and exact CI comparison")
+    trusted = git_files(base, APPROVAL_POLICY_PATH, APPROVAL_PUBKEYS_PATH)
+    if trusted != {APPROVAL_POLICY_PATH: policy_bytes, APPROVAL_PUBKEYS_PATH: keys}:
+        raise ApprovalError("APPROVAL_POLICY_MISMATCH", "registry must match trusted base")
+    return verify_whole_car(base, head, repo, bundle)
+
+
 def verify_version_release(base: str, head: str, repository: str, bundle_raw: bytes,
                            *, now: datetime | None = None) -> dict:
     """One initial registration only. No overrides for policy, keys, hosts or snapshots."""
@@ -2217,6 +2473,21 @@ def main():
     version.add_argument("--repository", required=True)
     version.add_argument("--approval-bundle-file", type=Path, required=True)
 
+    whole = sub.add_parser("prepare-whole-car", help="prepare a single unsigned review from stdin")
+    whole.add_argument("ref")
+    whole.add_argument("candidate")
+    whole.add_argument("--repository", required=True)
+    whole.add_argument("--ttl-hours", type=int, default=24)
+    whole.add_argument("--out", type=Path, required=True, help="new unsigned file outside the repository")
+
+    pack = sub.add_parser("bundle-whole-car", help="verify a detached owner signature before packaging")
+    pack.add_argument("ref")
+    pack.add_argument("candidate")
+    pack.add_argument("--repository", required=True)
+    pack.add_argument("--payload", type=Path, required=True)
+    pack.add_argument("--sig", type=Path, required=True)
+    pack.add_argument("--out", type=Path, required=True)
+
     prep = sub.add_parser("prepare-approval")
     prep.add_argument("ref", help="trusted base Git commit")
     prep.add_argument("candidate", help="candidate Git commit (WORKTREE rejected)")
@@ -2244,6 +2515,32 @@ def main():
             bundle = stream.read(MAX_BUNDLE_BYTES + 1)
         result = verify_version_release(args.ref, args.candidate, args.repository, bundle)
         sys.stdout.buffer.write(encoded(result) + b"\n")
+        return 0
+    if args.command == "prepare-whole-car":
+        raw = sys.stdin.buffer.read(4097)
+        if len(raw) > 4096 or not 1 <= args.ttl_hours <= 168:
+            raise ApprovalError("WHOLE_REVIEW_INVALID", "check request size and lifetime")
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        fmt = "%Y-%m-%dT%H:%M:%SZ"
+        statement = whole_car_payload(args.ref, args.candidate, args.repository, loads_strict(raw),
+                                      now.strftime(fmt), (now + timedelta(hours=args.ttl_hours)).strftime(fmt))
+        _check_outside_repo(args.out)
+        with open(args.out, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
+            stream.write(encoded(statement))
+        print("WHOLE_CAR_UNSIGNED", digest(encoded(statement)))
+        return 0
+    if args.command == "bundle-whole-car":
+        with args.payload.open("rb") as stream:
+            raw = stream.read(MAX_BUNDLE_BYTES + 1)
+        with args.sig.open("rb") as stream:
+            sig = stream.read(4097)
+        _validate_ssh_signature_pem(sig)
+        bundle = encoded({"bundleVersion": 1, "payloadBase64": base64.b64encode(raw).decode("ascii"),
+                          "signatureBase64": base64.b64encode(sig).decode("ascii")})
+        result = verify_whole_car(args.ref, args.candidate, args.repository, bundle)
+        _check_outside_repo(args.out)
+        write_bundle_files(args.out, bundle)
+        print("LOCAL_WHOLE_CAR_VERIFY_PASS", encoded(result).decode())
         return 0
     if args.command == "prepare-approval":
         if args.ref == "WORKTREE" or args.candidate == "WORKTREE":
@@ -2349,6 +2646,12 @@ def main():
                 bundle_raw = (args.approval_bundle_file.read_bytes()
                               if args.approval_bundle_file is not None else None)
                 try:
+                    if any(row["code"] == "VERIFICATION" for row in changes):
+                        if args.check_registration or not bundle_raw:
+                            raise ApprovalError("WHOLE_REVIEW_PENDING", "separate whole-car authorization required")
+                        receipt = verify_whole_ci(args.ref, args.candidate, policy_bytes, pubkeys_bytes, bundle_raw)
+                        print(encoded(receipt).decode())
+                        return 0
                     approval_result = verify_approval(
                         s, current, old_modes, new_modes, changes,
                         policy_bytes=policy_bytes, pubkeys_bytes=pubkeys_bytes, bundle_raw=bundle_raw,
