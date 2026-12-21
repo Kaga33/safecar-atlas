@@ -3,7 +3,9 @@ import { carTitle } from '../carDirectory';
 import {
   BODY_LABELS,
   ENERGY_LABELS,
+  GENERAL_PRETENSIONER,
   REFERENCE_LINK_TYPE_LABELS,
+  SEATBELT_TYPES,
   type BodyType,
   type CurtainAirbagType,
   type EnergyType,
@@ -20,15 +22,6 @@ import {
 } from '../formHints';
 import type { CarDraftModel } from '../types';
 import { CURTAIN_TYPE_OPTIONS, formatVerificationStatus } from '../zhLabels';
-
-const SEATBELT_OPTIONS: SeatbeltRestraintType[] = [
-  '火药双预紧限力',
-  '电机预紧限力',
-  '火药预紧限力',
-  '仅限力式',
-  '普通锁止式',
-  '待核实',
-];
 
 const REF_TYPES: ReferenceLinkType[] = [
   'official-spec',
@@ -498,7 +491,7 @@ export function CarDraftEditor({
               : '未核实的数量请留空。配置不明时选「未核实 / 留空」，不要填 0 或选「否」。'
             : '修改此区字段后，首版仅可人工复核并暂缓自动发布。未知项请保持留空。'}
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {countFields.map(([key, label, id]) => (
             <label key={key} className="block text-xs">
               <span className="text-[var(--text-secondary)]">{label}</span>
@@ -519,59 +512,40 @@ export function CarDraftEditor({
               )}
             </label>
           ))}
-          <label className="block text-xs">
-            <span className="text-[var(--text-secondary)]">前排安全带</span>
-            <select
-              disabled={readOnly}
-              value={car.hardware.seatbelts.front.type}
-              onChange={(e) =>
-                onChangeCar({
-                  ...car,
-                  hardware: {
-                    ...car.hardware,
-                    seatbelts: {
-                      ...car.hardware.seatbelts,
-                      front: { ...car.hardware.seatbelts.front, type: e.target.value as SeatbeltRestraintType },
+          {(['front', 'rear'] as const).map(row => {
+            const { seatbelts } = car.hardware;
+            return (
+              <label key={row} className="block min-w-0 text-xs">
+                <span className="text-[var(--text-secondary)]">{row === 'front' ? '前排' : '后排'}安全带</span>
+                <select
+                  data-testid={`wb-seatbelt-${row}`}
+                  disabled={isFieldDisabled(`hardware.seatbelts.${row}.type`)}
+                  value={seatbelts[row].type}
+                  onChange={(e) => onChangeCar({
+                    ...car,
+                    hardware: {
+                      ...car.hardware,
+                      seatbelts: {
+                        ...seatbelts,
+                        [row]: { ...seatbelts[row], type: e.target.value as SeatbeltRestraintType },
+                      },
                     },
-                  },
-                })
-              }
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]"
-            >
-              {SEATBELT_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-xs">
-            <span className="text-[var(--text-secondary)]">后排安全带</span>
-            <select
-              disabled={readOnly}
-              value={car.hardware.seatbelts.rear.type}
-              onChange={(e) =>
-                onChangeCar({
-                  ...car,
-                  hardware: {
-                    ...car.hardware,
-                    seatbelts: {
-                      ...car.hardware.seatbelts,
-                      rear: { ...car.hardware.seatbelts.rear, type: e.target.value as SeatbeltRestraintType },
-                    },
-                  },
-                })
-              }
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]"
-            >
-              {SEATBELT_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
-          </label>
+                  })}
+                  className="mt-1 w-full min-h-[44px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]"
+                >
+                  {SEATBELT_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+                </select>
+              </label>
+            );
+          })}
         </div>
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+          只确认预紧和限力时，选「{GENERAL_PRETENSIONER}」。预紧器数量、动态锁舌和后排中间座位需另查。
+          {car.hardware.seatbelts.rear.type === GENERAL_PRETENSIONER && !car.safetyTags.includes('rear-pretensioner') &&
+            (team
+              ? '可照常送审。后排预紧标签由负责人在发布前核对。'
+              : '本机可保存草稿。当前缺少后排预紧标签，送审前需由维护者核对补齐。')}
+        </p>
 
         {/* Tri-state safety booleans (never defaulting blindly to false) */}
         <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">

@@ -5,6 +5,7 @@ import {
   DATA_SOURCE_LABELS,
   DLT_LABELS,
   ENERGY_LABELS,
+  GENERAL_PRETENSIONER,
   GRADE_WEIGHT,
   SAFETY_TAG_LABELS,
   SEATBELT_WEIGHT,
@@ -265,7 +266,8 @@ function getVerifiedEvidenceTier(car: CarModel): number {
   ) {
     return 3;
   }
-  if (frontType === '火药预紧限力' || rearType === '火药预紧限力') {
+  // 这一层只确认有预紧限力。机构未细分时不推断驱动方式或预紧器数量。
+  if ([frontType, rearType].some(type => type === '火药预紧限力' || type === GENERAL_PRETENSIONER)) {
     return 2;
   }
   return 1;

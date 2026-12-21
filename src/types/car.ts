@@ -202,14 +202,18 @@ export interface ReferenceLink {
   type: ReferenceLinkType;
 }
 
-/** 约束安全带类型 */
-export type SeatbeltRestraintType =
-  | '火药双预紧限力'
-  | '电机预紧限力'
-  | '火药预紧限力'
-  | '仅限力式'
-  | '普通锁止式'
-  | '待核实';
+/** 只确认预紧和限力，不表示驱动方式、预紧器数量、动态锁舌或具体座位。 */
+export const GENERAL_PRETENSIONER = '预紧限力式（机构未细分）';
+export const SEATBELT_TYPES = [
+  '火药双预紧限力',
+  '电机预紧限力',
+  '火药预紧限力',
+  GENERAL_PRETENSIONER,
+  '仅限力式',
+  '普通锁止式',
+  '待核实',
+] as const;
+export type SeatbeltRestraintType = (typeof SEATBELT_TYPES)[number];
 
 /** DLT 动态锁舌配备状态 */
 export type DltStatus = 'yes' | 'no' | 'unknown';
@@ -450,10 +454,11 @@ export const DLT_LABELS: Record<DltStatus, string> = {
   unknown: 'DLT 未知',
 };
 
-export const SEATBELT_WEIGHT: Record<SeatbeltRestraintType, number> = {
+export const SEATBELT_WEIGHT: Record<SeatbeltRestraintType, number | null> = {
   电机预紧限力: 5,
   火药双预紧限力: 5,
   火药预紧限力: 4,
+  [GENERAL_PRETENSIONER]: null, // 未细分机构，不参与安全带判优。
   仅限力式: 2,
   普通锁止式: 1,
   待核实: 0,

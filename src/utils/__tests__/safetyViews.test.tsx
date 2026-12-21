@@ -2,7 +2,7 @@ import { Children, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { cars, originalCars } from './catalogCohort';
-import type { CarModel, CrashTestRecord } from '../../types/car';
+import { GENERAL_PRETENSIONER, type CarModel, type CrashTestRecord } from '../../types/car';
 import { CarCard, CarSummary } from '../../components/CarCard';
 import { CarDetailDrawer } from '../../components/CarDetailDrawer';
 import { CompareModal } from '../../components/CompareModal';
@@ -35,6 +35,42 @@ function buttons(tree: ReactNode): { children: ReactNode; onClick: () => void }[
 }
 
 describe('核验与选购建议分开', () => {
+  it('通用预紧限力保留原厂说明、座位范围与未知动态锁舌，未细分的机构不判优', () => {
+    const car = structuredClone(find('toyota-corolla-l-18-hev'));
+    car.id = 'example-general-belt';
+    car.verificationStatus = 'community-verified';
+    car.verifiedAt = '2026-12-21';
+    car.groupAdvice.consensusLevel = 'unrated';
+    car.safetyTags = ['rear-pretensioner'];
+    const { front, rear } = car.hardware.seatbelts;
+    front.type = rear.type = GENERAL_PRETENSIONER;
+    const peer = structuredClone(car);
+    peer.id = 'example-other-belt';
+    peer.hardware.seatbelts = {
+      front: { type: '火药双预紧限力', dlt: 'yes' },
+      rear: { type: '普通锁止式', dlt: 'no' },
+    };
+    peer.safetyTags = [];
+    const pk = compare(car, peer);
+    for (const html of [card(car), drawer(car), pk]) {
+      const words = text(html);
+      expect(words.split(GENERAL_PRETENSIONER)).toHaveLength(3);
+      expect(words).toContain('动态锁舌（DLT）待核实');
+      expect(words).toContain(rear.note);
+      expect(words).not.toMatch(/中间座位也有|全排预紧/);
+    }
+    expect(text(drawer(car))).toContain(front.note);
+    expect(text(card(car))).not.toMatch(/火药|电机|单预紧|双预紧/);
+    for (const label of ['前排安全带', '后排安全带', '前排 DLT', '后排 DLT']) {
+      expect(pk.split(label + '</th>')[1].split('</tr>')[0]).not.toContain('>优<');
+    }
+    delete rear.note;
+    for (const html of [card(car), drawer(car), compare(car, peer)]) {
+      expect(text(html)).toContain('适用座位另核');
+    }
+    expect(text(compare(car, peer))).not.toContain('通常指左右外侧');
+  });
+
   it('未评级、无报告的已核验车型正常进入列表，后排无预紧标签也保留适用座位', async () => {
     const sample = structuredClone(find('haval-big-dog-2026'));
     expect(sample.crashTests).toHaveLength(0);

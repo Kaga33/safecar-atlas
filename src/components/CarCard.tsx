@@ -1,4 +1,4 @@
-import { hasMaterial, hasUnresolvedEvidence, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
+import { hasMaterial, hasUnresolvedEvidence, rearSeatScope, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
 import { effectiveSafetyTags, reportUncertain } from '../utils/fieldEvidence';
 import { airbagText, otdText, percentage, priceLabel, reviewed } from '../utils/hardwareDisplay';
 import { agencyName } from '../utils/crashReportDisplay';
@@ -163,7 +163,7 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
               className="px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-medium whitespace-nowrap"
             >
               {!reviewed(car) && '待复核 · '}{SAFETY_TAG_LABELS[tag]}
-              {tag === 'rear-pretensioner' && seatbelts.rear.note && ' · 见座位说明'}
+              {tag === 'rear-pretensioner' && rearSeatScope(seatbelts.rear)}
             </span>
           ))}
           {extraTagCount > 0 && (

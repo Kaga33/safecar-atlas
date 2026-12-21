@@ -74,6 +74,9 @@ describe('团队建议保留原始资料边界', () => {
       hosts,
     );
     expect(row.hardware.airbags.knee).toBeNull();
+    expect(row.hardware.seatbelts).toEqual({
+      front: { type: '待核实', dlt: 'unknown' }, rear: { type: '待核实', dlt: 'unknown' },
+    });
     expect(row.crashTests).toEqual([]);
     expect(row.verificationStatus).toBe('unverified');
     expect(() =>
@@ -85,6 +88,26 @@ describe('团队建议保留原始资料边界', () => {
         hosts,
       ),
     ).toThrow();
+  });
+  it('两排安全带只接受精确枚举，不改原注、锁舌、标签或核验状态', () => {
+    const before = original('edit_car', 'toyota-corolla-l-18-hev');
+    const general = '预紧限力式（机构未细分）';
+    for (const side of ['front', 'rear'] as const) {
+      const path = 'hardware.seatbelts.' + side + '.type';
+      for (const type of ['火药双预紧限力', '电机预紧限力', '火药预紧限力', general, '仅限力式', '普通锁止式', '待核实'] as const) {
+        const expected = structuredClone(before);
+        expected.hardware.seatbelts[side].type = type;
+        expect(materialize('edit_car', before.id, { [path]: type }, hosts)).toEqual(expected);
+      }
+      for (const value of ['预紧限力', general + ' ', '预紧限力式（具体机构待核实）', false, 1, null, {}, []]) {
+        expect(() => materialize('edit_car', before.id, { [path]: value }, hosts)).toThrow();
+      }
+    }
+    const fields = { 'hardware.seatbelts.rear.type': general };
+    for (const extra of [{ safetyTags: ['rear-pretensioner'] }, { 'hardware.seatbelts.rear.dlt': 'yes' },
+      { 'hardware.seatbelts.rear.note': '全排' }, { verificationStatus: 'community-verified' }]) {
+      expect(() => materialize('edit_car', before.id, { ...fields, ...extra }, hosts)).toThrow();
+    }
   });
   it('不接收核验状态、报告、图片、署名、字段证据、布尔代替数值或非有限数', () => {
     for (const fields of [
@@ -1541,6 +1564,30 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       return { id: row.id, rev: 4, base };
     }
     const path = '/api/review-file';
+    it('编辑可提交前后排通用选项，采纳后仅保留这两项且仍不能下载普通复核单', async () => {
+      const sample = structuredClone(car);
+      const target = 'example-general-pretensioner';
+      sample.id = target;
+      sample.hardware.seatbelts.front.type = sample.hardware.seatbelts.rear.type = '待核实';
+      sample.safetyTags = [];
+      const originalCar = structuredClone(sample);
+      const fields = {
+        'hardware.seatbelts.front.type': '预紧限力式（机构未细分）',
+        'hardware.seatbelts.rear.type': '预紧限力式（机构未细分）',
+      };
+      catalog.push(sample);
+      try {
+        const request = await accept(target, fields);
+        const saved = await (await send(editor, '/api/drafts?id=' + request.id)).json();
+        expect(saved.item.payload.fields).toEqual(fields);
+        expect(saved.item.status).toBe('accepted');
+        expect((await send('owner', path, request)).status).toBe(409);
+        expect(original('edit_car', target)).toEqual(originalCar);
+      } finally {
+        const index = catalog.indexOf(sample);
+        if (index >= 0) catalog.splice(index, 1);
+      }
+    });
     it('站长可单独交接国内版本身份，不能附带原车核验结论或转交停售车', async () => {
       const target = catalog.find(c => c.verificationStatus !== 'unverified')!.id;
       const fields = { modelYear: 2026, generation: 'unknown', power: 'BEV', trim: null,

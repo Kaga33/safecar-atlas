@@ -1,4 +1,4 @@
-import { safetyHardwareKeys, type CarModel, type SeatbeltRowSpec } from '../types/car';
+import { GENERAL_PRETENSIONER, safetyHardwareKeys, type CarModel, type SeatbeltRowSpec } from '../types/car';
 import { effectiveSafetyTags, resolveFieldEvidence } from './fieldEvidence';
 import { editorWording } from './editorNotes';
 import { hardwareEvidence, hardwareKey, standardTags, type Evidence, type HardwareField } from './hardwareDisplay';
@@ -81,6 +81,11 @@ export function seatbeltNeedsDltLabel(spec: SeatbeltRowSpec) {
   return !/(?:DLT|动态锁舌)[^，；。]{0,12}(?:待核实|未知)/i.test(spec.note ?? '');
 }
 
+export function rearSeatScope(spec: SeatbeltRowSpec) {
+  if (hasMaterial(spec.note)) return ' · 见座位说明';
+  return spec.type === GENERAL_PRETENSIONER ? ' · 适用座位另核' : '';
+}
+
 // Keep the row's note visible next to this label. A generic manufacturer
 // description does not establish whether the tensioner uses a pyrotechnic charge.
 export function seatbeltLabel(spec: SeatbeltRowSpec, row: 'front' | 'rear') {
@@ -88,6 +93,9 @@ export function seatbeltLabel(spec: SeatbeltRowSpec, row: 'front' | 'rear') {
   if (spec.type === '待核实' && !hasMaterial(note) && !spec.trimWarning) return '暂无资料';
   if (/按老款暂标|沿用旧款待核/.test(note)) return '老款有记录，现款待核实';
   if (spec.trimWarning) return '按配置区分';
+  if (row === 'rear' && spec.type === GENERAL_PRETENSIONER && !hasMaterial(note)) {
+    return spec.type + ' · 适用座位另核';
+  }
   if (spec.type !== '待核实') return spec.type;
   const seat = row === 'front' ? '前排' : '后排';
   if (note === '原厂表列' + seat + '预紧限力式三点安全带，未细分预紧机构。' ||
