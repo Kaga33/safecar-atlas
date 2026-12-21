@@ -5,7 +5,7 @@ import {
 import { useDialogFocus } from '../utils/useDialogFocus';
 import { activeFields, airbagFields, airbagText, otdText, percentage, priceLabel, reviewed } from '../utils/hardwareDisplay';
 import { agencyName, euroProtocol } from '../utils/crashReportDisplay';
-import { beamText, drivingFeatures, hasMaterial, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
+import { beamText, drivingFeatures, hasMaterial, rearSeatScope, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
 import { HardwareFields, BatteryDetails } from './HardwareDetails';
 import { OverseasNotice, OfficialLink, NcapBreakdown, Stars } from './OverseasNotice';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -337,7 +337,7 @@ export function CarDetailDrawer({
                     className="px-2 py-0.5 rounded-[2px] bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium"
                   >
                     {!reviewed(car) && '待复核 · '}{SAFETY_TAG_LABELS[tag]}
-                    {tag === 'rear-pretensioner' && hardware.seatbelts.rear.note && ' · 见座位说明'}
+                    {tag === 'rear-pretensioner' && rearSeatScope(hardware.seatbelts.rear)}
                   </span>
                 ))}
               </div>

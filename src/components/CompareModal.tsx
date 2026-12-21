@@ -2,7 +2,7 @@ import { beamText, configurationRows, drivingFeatures, hasMaterial, seatbeltLabe
 import { reportUncertain } from '../utils/fieldEvidence';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  BODY_LABELS, type CarModel, type CrashTestRecord, type SafetyGrade,
+  BODY_LABELS, GENERAL_PRETENSIONER, type CarModel, type CrashTestRecord, type SafetyGrade,
 } from '../types/car';
 import {
   energyDisplay, formatMsrp, getBestNumberIds, getBestSeatbeltIds,
@@ -232,11 +232,15 @@ function hardwareRows(cars: CarModel[]): CompareRow[] {
     const label = seat === 'front' ? '前排' : '后排';
     const get = (car: CarModel) => car.hardware.seatbelts[seat];
     // 后排原注可能限定座位或排数。没有结构化的同范围证据时，保留原文并仅并列展示。
-    const rearScopeUncertain = seat === 'rear' && cars.some(car => get(car).note);
+    const generalRear = seat === 'rear' && cars.some(car => get(car).type === GENERAL_PRETENSIONER);
+    const rearScopeUncertain = generalRear || (seat === 'rear' && cars.some(car => get(car).note));
     rows.push({
       key: seat, label: label + '安全带',
       group: rearScopeUncertain
-        ? <span className="font-normal">后排预紧通常指左右外侧，中间座看各车说明。座位范围可能不同，安全带和动态锁舌（DLT）暂不判优。</span>
+        ? <span className="font-normal">
+            {generalRear ? '后排预紧的适用座位请按各车说明核对，中间座需另查。' : '后排预紧通常指左右外侧，中间座看各车说明。'}
+            座位范围可能不同，安全带和动态锁舌（DLT）暂不判优。
+          </span>
         : undefined,
       bestIds: rearScopeUncertain ? undefined : getBestSeatbeltIds(cars, get),
       render: car => {

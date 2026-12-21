@@ -110,6 +110,23 @@ describe('已采纳稿的逐项对照', () => {
     expect(validMarks(partial,[{ key:'referenceLinks',decision:'same' }])).toBe(false);
   });
 
+  it('通用预紧限力和已细分机构不能互相认作原稿收录', () => {
+    const key = 'hardware.seatbelts.rear.type';
+    const general = '预紧限力式（机构未细分）';
+    const item = row({ [key]: general });
+    expect(comparisonRows(item)[0].choices).toEqual(['held']);
+    const index = catalog.indexOf(car);
+    const current = structuredClone(car);
+    current.hardware.seatbelts.rear.type = general;
+    catalog[index] = current;
+    try {
+      expect(comparisonRows(item)[0].choices).toEqual(['same', 'scope', 'held']);
+      for (const old of ['火药预紧限力', '待核实']) {
+        expect(comparisonRows(row({ [key]: old }))[0].choices).toEqual(['held']);
+      }
+    } finally { catalog[index] = car; }
+  });
+
   it('目录尚无对应气帘信息或资料图时，不能提前认定收录', () => {
     const position = catalog.indexOf(car);
     const old = structuredClone(car);

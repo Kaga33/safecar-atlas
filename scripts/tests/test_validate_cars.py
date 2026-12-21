@@ -457,6 +457,61 @@ class SyntheticCarFixture:
                 errors, _, _ = validator.validate()
                 return errors
 
+class GeneralPretensionerTests(SyntheticCarFixture, unittest.TestCase):
+    general = "预紧限力式（机构未细分）"
+
+    def test_types_and_dynamic_latch_are_independent_and_exact(self):
+        for verified in (False, True):
+            car = self._base_car(curtain_std=True, verified=verified, tags=["rear-pretensioner"])
+            for row in car["hardware"]["seatbelts"].values():
+                row.update(type=self.general, dlt="unknown")
+            car["hardware"]["seatbelts"]["rear"]["note"] = "中间座位另查"
+            original = copy.deepcopy(car)
+            self.assertEqual(self._run_validate(car), [])
+            self.assertEqual(car, original)
+            for side in ("front", "rear"):
+                for field, invalid in (("type", ("预紧限力", self.general + " ", None, False, {}, [])),
+                                       ("dlt", ("待核实", None, False, {}, []))):
+                    for value in invalid:
+                        with self.subTest(side=side, field=field, value=value):
+                            bad = copy.deepcopy(car)
+                            bad["hardware"]["seatbelts"][side][field] = value
+                            errors = self._run_validate(bad)
+                            self.assertTrue(any(f"invalid {side} seatbelt {field}" in e for e in errors), errors)
+
+    def test_rear_tag_and_contradiction_rules_still_apply(self):
+        car = self._base_car(curtain_std=True, verified=True)
+        car["hardware"]["seatbelts"]["front"]["type"] = self.general
+        self.assertEqual(self._run_validate(car), [])
+        car["hardware"]["seatbelts"]["rear"]["type"] = self.general
+        self.assertTrue(any("rear-pretensioner" in e for e in self._run_validate(car)))
+        car["safetyTags"].append("rear-pretensioner")
+        self.assertEqual(self._run_validate(car), [])
+        car["groupAdvice"]["pitfalls"] = ["后排无预紧"]
+        self.assertTrue(any("无预紧" in e for e in self._run_validate(car)))
+        car["groupAdvice"]["pitfalls"] = []
+        car["hardware"]["seatbelts"]["rear"]["type"] = "待核实"
+        errors = self._run_validate(car)
+        self.assertTrue(any("rear-pretensioner" in e for e in errors))
+        self.assertTrue(any("[Group2]" in e for e in errors))
+
+    def test_default_sort_only_uses_confirmed_pretension(self):
+        def sample(cid, front, rear="仅限力式"):
+            car = self._base_car(curtain_std=True, verified=True)
+            car["id"] = cid
+            car["hardware"]["seatbelts"]["front"]["type"] = front
+            car["hardware"]["seatbelts"]["rear"]["type"] = rear
+            if "预紧" in rear:
+                car["safetyTags"].append("rear-pretensioner")
+            return car
+
+        cars = [sample("basic", "普通锁止式"), sample("general", self.general),
+                sample("specific", "火药预紧限力"), sample("rear", "仅限力式", self.general),
+                sample("dual", "火药双预紧限力")]
+        self.assertEqual([c["id"] for c in validator.sort_like_frontend(cars)],
+                         ["dual", "general", "specific", "rear", "basic"])
+
+
 class VerificationAndSort(SyntheticCarFixture, unittest.TestCase):
     def test_unrated_only_after_whole_car_review(self):
         for verified in (False, True):

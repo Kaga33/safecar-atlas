@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import rawCatalog from '../../data/cars.json';
-import type { CarCatalogData, CarModel, FilterState } from '../../types/car';
+import { GENERAL_PRETENSIONER, type CarCatalogData, type CarModel, type FilterState } from '../../types/car';
 import {
   DEFAULT_FILTERS,
   filterAndSortCars,
@@ -272,6 +272,27 @@ describe('getBestSameAgencyGradeIds', () => {
 });
 
 describe('carFilters default sort weight for verified cars', () => {
+  it('未细分机构只按已确认预紧限力排序，检索不会带出单、双预紧、具体机构或动态锁舌', () => {
+    const sample = (id: string, front: CarModel['hardware']['seatbelts']['front']['type'],
+      rear: CarModel['hardware']['seatbelts']['rear']['type'] = '仅限力式') => {
+      const car = makeCar({ id, crashTests: [], safetyTags: rear.includes('预紧') ? ['rear-pretensioner'] : [] });
+      car.hardware.seatbelts = { front: { type: front, dlt: 'unknown' }, rear: { type: rear, dlt: 'unknown' } };
+      return car;
+    };
+    const general = sample('general', GENERAL_PRETENSIONER);
+    const rear = sample('rear', '仅限力式', GENERAL_PRETENSIONER);
+    const rows = [sample('basic', '普通锁止式'), general, sample('specific', '火药预紧限力'), rear,
+      sample('dual', '火药双预紧限力')];
+    expect(filterAndSortCars(rows, DEFAULT_FILTERS).map(c => c.id))
+      .toEqual(['dual', 'general', 'specific', 'rear', 'basic']);
+    expect(queryCars([general, rear], '预紧限力')).toEqual(['general', 'rear']);
+    for (const query of ['火药', '电机', '单预紧', '双预紧', 'DLT', '中间座']) {
+      expect(queryCars([general, rear], query)).toEqual([]);
+    }
+    expect(filterAndSortCars([general, rear], { ...DEFAULT_FILTERS, safetyTags: ['rear-pretensioner'] }))
+      .toEqual([rear]);
+  });
+
   it('orders verified cars by crashTests (high->low) > dual-pretensioner > single-pretensioner > no-pretensioner', () => {
     const highTested = makeCar({
       id: 'high-tested',

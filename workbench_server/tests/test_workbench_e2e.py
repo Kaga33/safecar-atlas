@@ -2865,6 +2865,45 @@ class WorkbenchE2ETests(unittest.TestCase):
         }, idempotency_key="identity-recode")
         self.assertEqual((status, error["error"]["code"]), (400, "LOCKED_FIELD"))
 
+    def test_general_rear_choice_does_not_add_missing_tag_at_local_review(self) -> None:
+        editor = self._client("contrib_a")
+        car = self._get_base_car(editor, "synth-unverified-suv-2026")
+        self.assertNotIn("rear-pretensioner", car["safetyTags"])
+        for row in car["hardware"]["seatbelts"].values():
+            row["type"] = "预紧限力式（机构未细分）"
+        status, draft, _ = editor.json(
+            "POST", "/api/workbench/submissions",
+            json_body={"kind": "edit_car", "targetCarId": car["id"], "title": "核对前后排安全带",
+                       "summaryNote": "确认预紧限力，保留原标签", "carPayload": car},
+            idempotency_key="save-belt-no-rear-tag",
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(draft["carPayload"], car)
+        status, result, _ = editor.json(
+            "POST", f"/api/workbench/submissions/{draft['id']}/submit",
+            json_body={"expectedVersion": draft["version"]},
+            idempotency_key="check-belt-no-rear-tag",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "validation_failed")
+        self.assertIn("rear-pretensioner", str(result["validationErrors"]))
+        self.assertEqual(result["carPayload"], car)
+
+    def test_general_pretensioner_is_a_safety_edit_with_no_low_risk_export(self) -> None:
+        car_id = "synth-unverified-suv-2026"
+        payload = self._get_base_car(self._client("contrib_a"), car_id)
+        for row in payload["hardware"]["seatbelts"].values():
+            self.assertEqual(row, {"type": "待核实", "dlt": "unknown"})
+            row["type"] = "预紧限力式（机构未细分）"
+        # The catalog requires the rear tag as a separately reviewed item.
+        payload["safetyTags"].append("rear-pretensioner")
+        approved = self._create_submit_approve_and_verify_blocked(
+            kind="edit_car", target_car_id=car_id, car_payload=payload,
+            expected_status="human_approved_blocked_v1_paused", tag="general-belt",
+        )
+        self.assertEqual(approved["riskClass"], "v1_paused")
+        self.assertEqual(approved["carPayload"], payload)
+
     def test_27_p1_r2_02_frontend_new_car_payload_real_backend_and_validate_cars(self) -> None:
         """P1-R2-02: Valid new-car payloads matching real frontend CarDraftEditor controls (curtainStandard/curtainType
         combinations + groupAdvice.oneLiner & recommendedTrim) pass real validate_cars.py -> submitted ->

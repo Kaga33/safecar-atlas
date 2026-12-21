@@ -1,5 +1,5 @@
 import data from '../data/cars.json';
-import type { CarCatalogData, ReferenceLink, TestAgency } from '../types/car';
+import { SEATBELT_TYPES, type CarCatalogData, type ReferenceLink, type TestAgency } from '../types/car';
 import { officialReport } from '../utils/fieldEvidence';
 import { validateCorrection } from './teamReportCorrection';
 import { publicImages, validateImages, type GalleryProposal } from './teamGallery';
@@ -127,7 +127,7 @@ const count: Rule = (v) =>
   v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= teamAirbagLimit);
 export const teamPriceLimit = 100000;
 const money: Rule = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= teamPriceLimit;
-const belt = oneOf('火药双预紧限力', '电机预紧限力', '火药预紧限力', '仅限力式', '普通锁止式', '待核实');
+const belt = oneOf(...SEATBELT_TYPES);
 const common: Record<string, Rule> = {
   'price.msrpMin': money,
   'price.msrpMax': money,

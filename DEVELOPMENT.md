@@ -123,7 +123,8 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
   - 注意：`IIHS` 与 `Euro-NCAP` 属于海外机构，**务必填写 `domesticDiffNote`** 说明国产版在轴距、气囊、防撞梁与热成型钢上是否同源
 - **碰撞评级 `SafetyGrade`**：`'G+' | 'G' | 'A' | 'M' | 'P' | 'N/A'`
 - **约束安全带 `seatbelts.front` / `seatbelts.rear`**：
-  - `type`：`'火药双预紧限力' | '电机预紧限力' | '火药预紧限力' | '仅限力式' | '普通锁止式' | '待核实'`
+  - `type`：`'火药双预紧限力' | '电机预紧限力' | '火药预紧限力' | '预紧限力式（机构未细分）' | '仅限力式' | '普通锁止式' | '待核实'`
+  - 资料同时确认预紧和限力、未指明机构时，可选 `预紧限力式（机构未细分）`。仅有预紧、三点式或未系提醒时不能选。不得推断驱动方式、数量、动态锁舌或后排中座，也不参与对比判优。后排预紧标签仍需单独核对。团队版前后端更新后可先送审，本机送审及正式入库须满足原标签校验。
   - `dlt`（DLT 动态锁舌）：`'yes' | 'no' | 'unknown'`
   - `trimWarning`（可选）：高低配存在预紧或限力配置差异时必填，卡片与详情抽屉统一以带 `AlertIcon` 的 `12px` 红色警示行高亮提示（例如 `最低配/次低配仅前排预紧，扶摇版及以上升级为前后排预紧限力`）
   - `note`：补充说明（例如碰撞前主动预收紧、后排中间位是否简配等）
@@ -321,7 +322,7 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 
 1. **默认推荐序权重规则**：`sortBy: 'default'` 采用确定性分层排序（不再单纯依赖 JSON 顺序）：
    - 第一层（核验与共创层级）：`community-verified` 且来源为 `community-submission` 或含真实 `contributors`（最高） > 其他 `community-verified`（次之） > `unverified`（垫底）；
-   - 第二层：`pinPriority` 降序 → 已核验车型证据层级（有碰撞测试成绩 > 无实测但双预紧/电机预紧安全带 > 无实测但单预紧安全带 > 无实测且无预紧）→ 同一证据层级内「避坑预警（`warning`）」沉底 → 主碰撞测试成绩分值降序（`C-NCAP / Euro-NCAP` 按 `stars × 110 + overallRate` 计分，与 `C-IASI` 拉齐跨机构量纲，使 5★ 位于 C-IASI 核心全 G 之后、中差成绩之前） → `CONSENSUS_WEIGHT[consensusLevel]` 降序 → `verifiedAt` 降序 → `cars.json` 原始索引升序。
+   - 第二层：`pinPriority` 降序 → 已核验车型证据层级（有碰撞测试成绩 > 无实测但双预紧/电机预紧安全带 > 无实测但已确认预紧限力（含机构未细分） > 无实测且未确认预紧）→ 同一证据层级内「避坑预警（`warning`）」沉底 → 主碰撞测试成绩分值降序（`C-NCAP / Euro-NCAP` 按 `stars × 110 + overallRate` 计分，与 `C-IASI` 拉齐跨机构量纲，使 5★ 位于 C-IASI 核心全 G 之后、中差成绩之前） → `CONSENSUS_WEIGHT[consensusLevel]` 降序 → `verifiedAt` 降序 → `cars.json` 原始索引升序。
 2. **未核验车型默认折叠机制**：
    - 首屏默认只展示 `verificationStatus === 'community-verified'` 车型（按 `PAGE_SIZE = 24` 分页）；
    - 页面底部【加载更多】区域统一承担折叠 `unverified` 底表职责（支持展开 +24 台、展开全部与一键收起）；

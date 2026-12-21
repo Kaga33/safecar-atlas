@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CarDetailDrawer } from '../../components/CarDetailDrawer';
 import { CompareModal } from '../../components/CompareModal';
 import { BatteryDetails, ConfigurationFact, HardwareFields } from '../../components/HardwareDetails';
-import type { CarModel } from '../../types/car';
+import { GENERAL_PRETENSIONER, type CarModel } from '../../types/car';
 import { effectiveSafetyTags } from '../fieldEvidence';
 import { activeFields, airbagFields, hardwareEvidence, type HardwareField } from '../hardwareDisplay';
 import {
@@ -135,10 +135,24 @@ describe('按档案原文呈现适用版本', () => {
     expect(drivingFeatures(car)).toContain('三款双擎均列 PCS');
     expect(display(car, 'l2Standard')).toContain('辅助驾驶等级');
     expect(display(car, 'l2Standard')).not.toContain('标配');
-    for (const view of [drawer(car), pk(car)]) {
-      expect(view).toContain('预紧限力式（具体机构待核实）');
-      expect(view).toContain('中央座位的机构需另查');
-      expect(view).toContain('DRCC');
+    // Exercise both the original note-only record and an explicit editor choice.
+    for (const row of Object.values(car.hardware.seatbelts)) {
+      expect(['待核实', GENERAL_PRETENSIONER]).toContain(row.type);
+      expect(row.dlt).toBe('unknown');
+    }
+    for (const type of ['待核实', GENERAL_PRETENSIONER] as const) {
+      const copy = structuredClone(car);
+      copy.hardware.seatbelts.front.type = copy.hardware.seatbelts.rear.type = type;
+      const label = type === '待核实' ? '预紧限力式（具体机构待核实）' : GENERAL_PRETENSIONER;
+      for (const view of [drawer(copy), pk(copy)]) {
+        expect(view.split(label)).toHaveLength(3);
+        expect(view).toContain('中央座位的机构需另查');
+        expect(view).toContain('DRCC');
+      }
+      for (const row of Object.values(copy.hardware.seatbelts)) {
+        expect(row.type).toBe(type);
+        expect(row.dlt).toBe('unknown');
+      }
     }
     expect(seatbeltLabel({ type: '待核实', dlt: 'unknown', note: '原厂表列前排预紧限力式三点安全带，但仅限海外。' }, 'front')).toBe('待核实');
   });

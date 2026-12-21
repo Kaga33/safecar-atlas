@@ -826,6 +826,56 @@ function makeJsonResponse(status: number, body: unknown): Response {
   } as unknown as Response;
 }
 
+describe('手动填写安全带类型', () => {
+  it.each([false, true])('按排选择机构未细分，不改锁舌、原注、标签或核验状态（团队模式 %s）', async team => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const base = makeSampleCar();
+    base.hardware.seatbelts.rear.note = '中间座位另查';
+    const expected = structuredClone(base);
+    const save = vi.fn();
+    let current: CarDraftModel = base;
+    const general = '预紧限力式（机构未细分）';
+    function Editor() {
+      const [car, setCar] = useState<CarDraftModel>(base);
+      current = car;
+      return createElement(CarDraftEditor, {
+        team: team ? {
+          originalLinkCount: 0, airbagLimit: 50, priceLimit: 100000, referenceIssue: () => '',
+          classes: { noteField: '', editHint: '', beamSection: '', beamInput: '' },
+        } : undefined,
+        kind: 'edit_car', car, title: '合成安全带核对', summaryNote: '', readOnly: false,
+        busy: false, isDirty: true, canSubmit: true, isNewDraft: false,
+        onChangeTitle: () => {}, onChangeSummaryNote: () => {}, onChangeCar: setCar,
+        onSaveDraft: save, onSubmitForReview: save,
+      });
+    }
+    try {
+      await act(async () => { root.render(createElement(Editor)); });
+      for (const row of ['front', 'rear'] as const) {
+        const select = dom.container.querySelector('[data-testid="wb-seatbelt-' + row + '"]')!;
+        expect(select.options.map(o => o.value)).toContain(general);
+        expect(select.value).toBe('待核实');
+        await act(async () => { setSelectValue(select, general); });
+        expected.hardware.seatbelts[row].type = general;
+        expect(current).toEqual(expected);
+      }
+      expect(dom.container.textContent).toContain(team
+        ? '可照常送审。后排预紧标签由负责人在发布前核对'
+        : '本机可保存草稿。当前缺少后排预紧标签，送审前需由维护者核对补齐');
+      expect(dom.container.textContent).not.toContain(team ? '本机可保存草稿' : '可照常送审');
+      expect(materializeDraftToCarModel(current).car).toEqual(expected);
+      expect(save).not.toHaveBeenCalled();
+      expect(base.hardware.seatbelts.front.type).toBe('待核实');
+      expect(base.hardware.seatbelts.rear.type).toBe('待核实');
+    } finally {
+      await act(async () => { root.unmount(); });
+      dom.cleanup();
+    }
+  });
+});
+
 describe('P1-R2-02: real interactive CarDraftEditor builds valid new-car candidate via UI controls', () => {
   it('fills blank new-car form strictly via actual DOM controls and validates groupAdvice & curtainType combinations', async () => {
     const dom = installFakeDom();

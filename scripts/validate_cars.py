@@ -36,10 +36,12 @@ VALID_SAFETY_TAGS = {
     "standard-center-airbag",
     "standard-aeb",
 }
+GENERAL_PRETENSIONER = "预紧限力式（机构未细分）"
 VALID_SEATBELT_TYPES = {
     "火药双预紧限力",
     "电机预紧限力",
     "火药预紧限力",
+    GENERAL_PRETENSIONER,
     "仅限力式",
     "普通锁止式",
     "待核实",
@@ -132,7 +134,8 @@ def sort_like_frontend(cars: list[dict]) -> list[dict]:
         rear_type = (sb.get("rear") or {}).get("type")
         if front_type in ("火药双预紧限力", "电机预紧限力") or rear_type in ("火药双预紧限力", "电机预紧限力"):
             return 3
-        if front_type == "火药预紧限力" or rear_type == "火药预紧限力":
+        # This tier only requires a confirmed tensioner and load limiter.
+        if any(t in ("火药预紧限力", GENERAL_PRETENSIONER) for t in (front_type, rear_type)):
             return 2
         return 1
 
@@ -735,9 +738,9 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
         sb = hw.get("seatbelts") or {}
         for row_name in ("front", "rear"):
             row = sb.get(row_name) or {}
-            if row.get("type") not in VALID_SEATBELT_TYPES:
+            if not isinstance(row.get("type"), str) or row["type"] not in VALID_SEATBELT_TYPES:
                 errors.append(f"[Group1] {cid}: invalid {row_name} seatbelt type {row.get('type')}")
-            if row.get("dlt") not in VALID_DLT:
+            if not isinstance(row.get("dlt"), str) or row["dlt"] not in VALID_DLT:
                 errors.append(f"[Group1] {cid}: invalid {row_name} seatbelt dlt {row.get('dlt')}")
             if "trimWarning" in row and not isinstance(row["trimWarning"], str):
                 errors.append(f"[Group1] {cid}: seatbelts.{row_name}.trimWarning must be string when present")
