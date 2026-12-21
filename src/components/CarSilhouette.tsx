@@ -1,23 +1,17 @@
 import { useEffect, useState } from 'react';
 import type {
   BodyType,
-  DataSourceType,
+  CarModel,
   EnergyType,
   SilhouetteVariant,
   TestAgency,
 } from '../types/car';
+import { carCover } from '../config/illustrations';
 import { DataSourceBadge } from './SafetyMetaBadges';
 import { carTitle } from '../workbench/carDirectory';
 
 interface CarSilhouetteProps {
-  imageUrl: string | null;
-  bodyType: BodyType;
-  silhouette?: SilhouetteVariant;
-  energyType: EnergyType;
-  dataSourceType: DataSourceType;
-  brand: string;
-  model: string;
-  code: string;
+  car: CarModel;
   agency?: TestAgency;
   testYear?: number;
   compact?: boolean;
@@ -242,23 +236,19 @@ function BlueprintSvg({
 }
 
 // New versions have no approved image. The outline only identifies the original record.
-export function RecordOutline({ bodyType, silhouette }: Pick<CarSilhouetteProps, 'bodyType' | 'silhouette'>) {
+export function RecordOutline({ bodyType, silhouette }: Pick<CarModel, 'bodyType' | 'silhouette'>) {
   return <BlueprintSvg variant={silhouette ?? bodyType} />;
 }
 
 export function CarSilhouette({
-  imageUrl,
-  bodyType,
-  silhouette,
-  energyType,
-  dataSourceType,
-  brand,
-  model,
-  code,
+  car,
   agency,
   testYear,
   compact = false,
 }: CarSilhouetteProps) {
+  const { bodyType, silhouette, energyType, dataSourceType, brand, model, code } = car;
+  const { url: imageUrl, kind } = carCover(car);
+  const isIllustration = kind === 'illustration';
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
@@ -282,7 +272,7 @@ export function CarSilhouette({
           <DataSourceBadge type={dataSourceType} compact />
         </div>
 
-        <div className="absolute inset-x-0 inset-y-2 flex items-center justify-center pointer-events-none">
+        <div className={`absolute inset-x-0 ${isIllustration ? 'inset-y-3' : 'inset-y-2'} flex items-center justify-center pointer-events-none`}>
           <img
             src={imageUrl}
             alt={carTitle({ brand, model })}
@@ -293,7 +283,9 @@ export function CarSilhouette({
         </div>
 
         <div className="flex items-center justify-between font-mono-num text-xs leading-none text-[var(--text-muted)] z-10">
-          <span className="bg-white/90 text-[var(--text-secondary)] px-1.5 py-0.5 rounded-[2px]">车型参考图</span>
+          <span className="bg-white/90 text-[var(--text-secondary)] px-1.5 py-0.5 rounded-[2px]">
+            {isIllustration ? 'AI 生成示意图' : '车型参考图'}
+          </span>
           <span className="bg-white/90 text-[var(--text-secondary)] px-1.5 py-0.5 rounded-[2px]">
             {agencyText}
           </span>

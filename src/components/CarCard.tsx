@@ -293,14 +293,7 @@ export function CarCard({
       />
 
       <CarSilhouette
-        imageUrl={car.imageUrl}
-        bodyType={car.bodyType}
-        silhouette={car.silhouette}
-        energyType={car.energyType}
-        dataSourceType={car.dataSourceType}
-        brand={car.brand}
-        model={car.model}
-        code={car.code}
+        car={car}
         agency={primaryTest?.agency}
         testYear={primaryTest?.testYear}
         compact
