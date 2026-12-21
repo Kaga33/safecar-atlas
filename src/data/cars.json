@@ -20289,7 +20289,10 @@
         "note": "国内 2.0L 汽油豪华版 17.98 万元，四驱豪华版 18.98 万元。双擎版本另计。"
       },
       "safetyTags": [
-        "rear-pretensioner"
+        "rear-pretensioner",
+        "standard-curtain-airbag",
+        "standard-center-airbag",
+        "standard-aeb"
       ],
       "keywords": [
         "丰田荣放",
@@ -20366,11 +20369,12 @@
         "bodyStructure": {
           "highStrengthSteelRatio": null,
           "hotFormedSteelRatio": null,
-          "frontBumperMaterial": "待核实"
+          "frontBumperMaterial": "1500 MPa 超高强度钢"
         },
         "activeSafety": {
           "aebStandard": true,
-          "l2Standard": true
+          "l2Standard": true,
+          "blindSpotWarning": true
         },
         "batterySafety": null
       },
