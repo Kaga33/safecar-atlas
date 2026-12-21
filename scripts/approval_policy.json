@@ -211,6 +211,12 @@
       "allowImageChanges": false
     }
   },
+  "wholeCarVerification": {
+    "ownerId": "maintainer-k1",
+    "scope": "whole-car-verification",
+    "signatureNamespace": "safecar-atlas-whole-car-verification",
+    "repository": "Kaga33/safecar-atlas"
+  },
   "approvers": {
     "maintainer-k1": [
       "ciasi-assist-note-correction",
