@@ -11,6 +11,7 @@ import secrets
 import shutil
 import sqlite3
 import stat
+from types import SimpleNamespace
 import unicodedata
 from typing import Any, Callable
 
@@ -20,6 +21,7 @@ from .ai_candidates import (
     insert_candidate_batch_in_tx,
     is_item_adoptable_to_form,
     list_candidate_batches,
+    serialize_batch_row,
     serialize_item_row,
     validate_and_parse_bundle,
     validate_disposition_input,
@@ -30,7 +32,9 @@ from .audit import (
     append_review_event_in_tx,
     canonical_json_bytes,
     load_or_init_stable_hmac_secret,
+    replay_request_digest,
     verify_anchor_for_pending_recovery,
+    verify_anchor_matches_db_tip_in_tx,
     verify_audit_chain,
     write_anchor_file,
 )
@@ -46,6 +50,7 @@ from .auth import (
 from .config import (
     WorkbenchConfig,
     check_no_links_in_path,
+    inspect_runtime_database,
     validate_outside_repo_no_links,
     validate_synthetic_workspace_marker,
 )
@@ -91,12 +96,102 @@ from .rules_engine import (
 )
 
 
+# The audit describes the outcome. The recovery record uses the caller's operation
+# so retries have the same scope as the live request, including older pending rows.
+def _pending_action(event_action: str) -> str:
+    if event_action in ("approve_human", "request_changes", "reject"):
+        return "review:" + event_action
+    if event_action.startswith("version_") and event_action not in (
+        "version_package", "version_rebind", "version_release_rehearsal",
+    ):
+        return "version_request"
+    return {
+        "draft_created": "create_submission",
+        "draft_updated": "update_draft",
+        "submitted": "submit",
+        "submit_validation_failed": "submit",
+        "evidence_uploaded": "upload_evidence",
+        "evidence_deleted": "delete_evidence",
+        "ai_candidates_imported": "import_ai_candidates",
+        "ai_candidate_disposed": "dispose_ai_candidate",
+        "exported_for_manual_pr": "export_submission",
+    }.get(event_action, event_action)
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _text_input(value: Any, field: str) -> str:
+    # Never turn a JSON object or boolean into an apparently deliberate edit.
+    if not isinstance(value, str):
+        raise WorkbenchError(400, "VALIDATION_ERROR", f"{field} must be a string")
+    return value
+
+
+# The export event and version bump are durable before the external anchor
+# and replay receipt. Filter and paginate by the same state readers will see.
+# Either remaining record is enough to withhold success, even if recovery
+# froze. Older completed submissions need not have an export_jobs row.
+_SUBMISSION_READS = """(
+    SELECT s.*, CASE WHEN s.status = 'exported_for_manual_pr' AND (
+        EXISTS (SELECT 1 FROM export_jobs j WHERE j.submission_id = s.id
+                AND j.state <> 'cancelled' AND j.state <> 'completed')
+        OR EXISTS (SELECT 1 FROM pending_anchor_syncs p JOIN review_events e ON e.seq = p.target_seq
+                   WHERE p.id = 1 AND e.submission_id = s.id AND e.action = 'exported_for_manual_pr')
+    ) THEN 'exporting_manual_pr' ELSE s.status END AS read_status
+    FROM submissions s
+)"""
+
+
+def _submission_for_reader(item: dict[str, Any], read_status: str) -> dict[str, Any]:
+    if read_status != item["status"]:
+        # Keep the pre-completion revision so the eventual receipt advances it.
+        # The full stored event remains available through the audit endpoint.
+        item["status"] = read_status
+        item["version"] -= 1
+        if "reviewHistory" in item:
+            item["reviewHistory"] = [e for e in item["reviewHistory"] if e["action"] != "exported_for_manual_pr"]
+    return item
+
+
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _lead_state_digest(conn: sqlite3.Connection, lead_id: str) -> str:
+    # A receipt contains just the ID and state. Check its private source and version
+    # as well, without including the submitted text or author in review history.
+    row = conn.execute(
+        """SELECT l.id, l.author_id, l.base_commit, l.car_id, l.version_id, l.agency, l.kind,
+                  l.report_url, l.note, l.created_at, l.received_at, l.received_by, v.mapping_revision
+           FROM report_leads l LEFT JOIN report_lead_versions v ON v.lead_id=l.id
+           WHERE l.id=?""",
+        (lead_id,),
+    ).fetchone()
+    if not row:
+        raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Missing pending report lead")
+    return _sha256_bytes(canonical_json_bytes(dict(row)))
+
+
+def _upload_receipt(asset: sqlite3.Row, version: int) -> dict[str, Any]:
+    return {
+        "assetId": asset["asset_id"],
+        "submissionId": asset["submission_id"],
+        "carId": asset["car_id"],
+        "canonicalUrl": asset["canonical_url"],
+        "repoRelPath": asset["repo_rel_path"],
+        "sha256": asset["sha256"],
+        "sizeBytes": asset["size_bytes"],
+        "width": asset["width"],
+        "height": asset["height"],
+        "caption": asset["caption"],
+        "category": asset["category"],
+        "sourceNote": asset["source_note"],
+        "boundFieldPath": asset["bound_field_path"],
+        "previewUrl": f"/api/workbench/evidence/{asset['asset_id']}",
+        "submissionVersion": version,
+    }
 
 
 def _check_regular_file(path: Path) -> None:
@@ -153,6 +248,7 @@ class WorkbenchService:
         validate_outside_repo_no_links(self.config.runtime_dir, self.config.repo_root, label="runtime_dir")
         validate_outside_repo_no_links(self.config.staging_dir, self.config.repo_root, label="staging_dir")
         validate_outside_repo_no_links(self.config.export_dir, self.config.repo_root, label="export_dir")
+        inspect_runtime_database(config.db_path)
 
         self.config.runtime_dir.mkdir(parents=True, exist_ok=True)
         self.config.staging_dir.mkdir(parents=True, exist_ok=True)
@@ -170,7 +266,6 @@ class WorkbenchService:
                 SYNTHETIC_WORKSPACE_PATH_SHA256=_sha256_bytes(str(config.repo_root.resolve()).encode("utf-8")),
                 SYNTHETIC_CATALOG_SHA256=str(marker["catalogCanonicalSha256"]),
             )
-        check_no_links_in_path(config.db_path, allow_missing_leaf=True)
         self.rules = TrustedRulesEngine(config.repo_root, config.base_commit, config.trusted_rules_cache_dir)
         if marker:
             snap, _, _ = self.rules.read_base_snapshot(config.base_commit)
@@ -253,11 +348,6 @@ class WorkbenchService:
             self.reconcile_incomplete_exports()
         except WorkbenchError:
             pass
-        try:
-            with acquire_file_lock(self.config.anchor_lock_path):
-                self._reconcile_pending_anchor_under_lock()
-        except WorkbenchError:
-            pass
 
     def close(self) -> None:
         self.decode_limiter.shutdown()
@@ -270,8 +360,10 @@ class WorkbenchService:
 
     def _is_enabled_in_conn(self, conn: sqlite3.Connection) -> bool:
         try:
+            # Do not advertise a switch-on while its audit record is unresolved.
             row = conn.execute(
-                "SELECT value FROM workbench_settings WHERE key = 'WORKBENCH_ENABLED'"
+                """SELECT value FROM workbench_settings WHERE key = 'WORKBENCH_ENABLED'
+                   AND NOT EXISTS (SELECT 1 FROM pending_anchor_syncs WHERE action = 'kill_switch_updated')"""
             ).fetchone()
             return row is not None and str(row["value"]) == "true"
         except Exception:
@@ -297,7 +389,7 @@ class WorkbenchService:
         require_admin(session)
         if not isinstance(enabled, bool):
             raise WorkbenchError(400, "VALIDATION_ERROR", "enabled must be boolean")
-        reason_clean = (reason or "").strip()
+        reason_clean = _text_input(reason, "reason").strip()
         if not reason_clean:
             raise WorkbenchError(400, "VALIDATION_ERROR", "reason is required for kill-switch change")
         now = _utc_now()
@@ -330,7 +422,8 @@ class WorkbenchService:
                     base_commit=self.get_active_base_commit(conn),
                     metadata={"enabled": enabled},
                 )
-            self._sync_anchor_under_lock(evt["seq"], total_events, evt["eventHash"])
+                self._record_pending_anchor_in_tx(conn, evt=evt, total_events=total_events, action=evt["action"])
+            self._finish_pending_anchor_under_lock(required=True)
         return {"enabled": enabled, "updatedAt": now}
 
     def get_active_base_commit(self, conn: sqlite3.Connection | None = None) -> str:
@@ -358,21 +451,22 @@ class WorkbenchService:
         evt: dict[str, Any],
         total_events: int,
         action: str,
-        idempotency_user_id: str | None = None,
-        idempotency_action: str | None = None,
-        idempotency_target_id: str | None = None,
+        user_id: str | None = None,
+        target_id: str | None = None,
         idempotency_key: str | None = None,
-        idempotency_request_hash: str | None = None,
-        idempotency_status_code: int | None = None,
-        idempotency_response: dict[str, Any] | None = None,
+        request_hash: str | None = None,
+        status_code: int | None = None,
+        response: dict[str, Any] | None = None,
     ) -> None:
-        """Record a committed DB audit event waiting for external anchor sync & post-sync finalization."""
+        """Commit the sync intent and optional replay receipt in the same transaction as the event."""
+        if action != _pending_action(evt["action"]):
+            raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Audit action and recovery intent disagree")
         prev_seq = int(evt["seq"]) - 1
         prev_hash = str(evt["prevHash"])
-        resp_json = json.dumps(idempotency_response, ensure_ascii=False) if idempotency_response is not None else None
+        resp_json = json.dumps(response, ensure_ascii=False, allow_nan=False) if response is not None else None
         conn.execute(
             """
-            INSERT OR REPLACE INTO pending_anchor_syncs (
+            INSERT INTO pending_anchor_syncs (
                 id, prev_seq, prev_event_hash, target_seq, target_event_count, target_event_hash,
                 action, idempotency_user_id, idempotency_action, idempotency_target_id,
                 idempotency_key, idempotency_request_hash, idempotency_status_code,
@@ -386,12 +480,12 @@ class WorkbenchService:
                 int(total_events),
                 str(evt["eventHash"]),
                 action,
-                idempotency_user_id,
-                idempotency_action,
-                idempotency_target_id,
+                user_id,
+                action if idempotency_key is not None else None,
+                target_id,
                 idempotency_key,
-                idempotency_request_hash,
-                idempotency_status_code,
+                request_hash,
+                status_code,
                 resp_json,
                 _utc_now(),
             ),
@@ -432,32 +526,191 @@ class WorkbenchService:
                         (type(exc).__name__, row["asset_id"]),
                     )
 
-    def _reconcile_pending_anchor_under_lock(self) -> dict[str, Any] | None:
-        result = self._finish_pending_anchor_under_lock()
+    def _reconcile_pending_anchor_under_lock(self, *, required: bool = False) -> dict[str, Any] | None:
+        result = self._finish_pending_anchor_under_lock(required=required)
         self._process_pending_file_deletions()
         return result
 
-    def _finish_pending_anchor_under_lock(self) -> dict[str, Any] | None:
+    def _pending_upload_matches(self, asset: sqlite3.Row) -> bool:
+        """A committed upload must still have its exact, independently stored image."""
+        if not re.fullmatch(r"[a-f0-9]{32}\.webp", asset["staging_key"]):
+            return False
+        try:
+            root = validate_outside_repo_no_links(self.config.staging_dir, self.config.repo_root, label="staging_dir")
+            path = root / asset["staging_key"]
+            _check_regular_file(path)
+            if path.stat().st_size != asset["size_bytes"]:
+                return False
+            digest = hashlib.sha256()
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(65536), b""):
+                    digest.update(block)
+            return digest.hexdigest() == asset["sha256"]
+        except (OSError, WorkbenchError):
+            return False
+
+    def _matches_pending_response(self, conn, event, action, metadata, response) -> bool:
+        """A pending event is still the DB tip. Check its original result before caching it."""
+        sid = event["submission_id"]
+        version = event["submission_version"]
+        status = event["to_status"]
+        if sid is not None and action != "version_package":
+            parent = conn.execute(
+                "SELECT 1 FROM submissions WHERE id=? AND status=? AND version=? AND base_commit=?",
+                (sid, status, version, event["base_commit"]),
+            ).fetchone()
+            if not parent:
+                return False
+        if action in ("report_lead_created", "report_lead_received"):
+            if _lead_state_digest(conn, metadata["leadId"]) != metadata["leadStateSha256"]:
+                return False
+            expected = {"id": metadata["leadId"], "status": status}
+        elif action == "version_request":
+            row = conn.execute(
+                "SELECT * FROM version_requests WHERE id=? AND car_id=? AND revision=? AND state=?",
+                (metadata["requestId"], metadata["carId"], version, status),
+            ).fetchone()
+            if not row:
+                return False
+            # The original actor determines the two viewer-specific fields.
+            expected = versions.describe(row, SimpleNamespace(user_id=event["actor_id"]))
+        elif action == "version_package":
+            # Verify the original package, without re-running the current release rules.
+            contents = self.rules._guard.loads_strict(response["contents"])
+            digest = metadata["sha256"]
+            if (not isinstance(contents, dict) or contents.pop("sha256") != digest
+                    or version_exchange.digest(contents) != digest):
+                return False
+            expected = {"sha256": digest, "contents": version_exchange.encoded({**contents, "sha256": digest}).decode()}
+        elif action in ("upload_evidence", "delete_evidence"):
+            asset = conn.execute(
+                "SELECT * FROM evidence_assets WHERE submission_id=? AND asset_id=? AND deleted=?",
+                (sid, metadata["assetId"], int(action == "delete_evidence")),
+            ).fetchone()
+            if not asset or asset["canonical_url"] != metadata["canonicalUrl"]:
+                return False
+            if action == "delete_evidence":
+                expected = {"deleted": True, "assetId": metadata["assetId"], "submissionVersion": version}
+            else:
+                if asset["sha256"] != metadata["sha256"] or not self._pending_upload_matches(asset):
+                    return False
+                expected = _upload_receipt(asset, version)
+        elif action == "import_ai_candidates":
+            row = conn.execute(
+                "SELECT * FROM ai_candidate_batches WHERE submission_id=? AND batch_id=? AND bundle_sha256=?",
+                (sid, metadata["batchId"], metadata["bundleSha256"]),
+            ).fetchone()
+            if not row:
+                return False
+            items = conn.execute(
+                "SELECT * FROM ai_candidate_items WHERE batch_id=? ORDER BY item_index", (row["batch_id"],),
+            ).fetchall()
+            if len(items) != metadata["itemCount"]:
+                return False
+            batch = serialize_batch_row(row, items, active_base_commit=event["base_commit"])
+            expected = dict(submissionId=sid, targetCarId=row["car_id"], activeBaseCommit=event["base_commit"],
+                            baseCommitMismatch=batch["baseCommitMismatch"], batch=batch)
+        elif action == "dispose_ai_candidate":
+            row = conn.execute(
+                "SELECT * FROM ai_candidate_items WHERE submission_id=? AND batch_id=? AND item_pk=? AND disposition=?",
+                (sid, metadata["batchId"], metadata["itemPk"], metadata["toDisposition"]),
+            ).fetchone()
+            if not row:
+                return False
+            expected = {"submissionId": sid, "item": serialize_item_row(row)}
+        else:
+            if sid is None:
+                return False
+            expected = self._build_submission_detail(conn, sid)
+        # A Python dict comparison would silently treat true and 1 as the same revision.
+        return canonical_json_bytes(response) == canonical_json_bytes(expected)
+
+    def _pending_receipt(self, conn: sqlite3.Connection, event: sqlite3.Row, pending: sqlite3.Row) -> dict | None:
+        """Only replay the response for this actor, operation and original target."""
+        action = pending["action"]
+        if action == "kill_switch_updated":
+            setting = conn.execute("SELECT value FROM workbench_settings WHERE key='WORKBENCH_ENABLED'").fetchone()
+            state = event["to_status"]
+            if (not setting or state not in ("true", "false") or setting["value"] != state
+                    or json.loads(event["metadata_json"]).get("enabled") is not (state == "true")):
+                raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Pending switch does not match the stored setting")
+        if action in ("export_submission", "export_blocked_high_risk", "stale_conflict_detected",
+                      "kill_switch_updated", "version_release_rehearsal"):
+            if any(pending[k] is not None for k in pending.keys() if k.startswith("idempotency_")):
+                raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Unexpected pending receipt")
+            return None
+
+        metadata = json.loads(event["metadata_json"])
+        sid = event["submission_id"]
+        target = {
+            "create_submission": metadata.get("targetCarId"),
+            "version_request": "versions",
+            "version_package": "exchange",
+            "version_rebind": "exchange",
+            "report_lead_created": "inbox",
+            "report_lead_received": metadata.get("leadId"),
+            "delete_evidence": f"{sid}:{metadata.get('assetId')}",
+            "dispose_ai_candidate": f"{sid}:{metadata.get('itemPk')}",
+        }.get(action, sid)
+        created = action in ("create_submission", "report_lead_created", "upload_evidence", "import_ai_candidates")
+        key = pending["idempotency_key"]
+        digest = pending["idempotency_request_hash"]
+        if (pending["idempotency_user_id"] != event["actor_id"] or pending["idempotency_action"] != action
+                or not target or pending["idempotency_target_id"] != target
+                or not isinstance(key, str) or not key or len(key) > 128 or key.strip() != key
+                or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or metadata.get("digest", digest) != digest or not isinstance(pending["idempotency_response_json"], str)
+                or pending["idempotency_status_code"] != (201 if created else 200)):
+            raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Incomplete or inconsistent pending receipt")
+        # Only these operations had deferred receipts before replay binding was added.
+        legacy = "replayRequestSha256" not in metadata and action in (
+            "upload_evidence", "delete_evidence", "import_ai_candidates", "dispose_ai_candidate",
+        )
+        if not legacy and metadata.get("replayRequestSha256") != replay_request_digest(key, digest):
+            raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Pending receipt does not match the original request")
+        try:
+            response = self.rules._guard.loads_strict(pending["idempotency_response_json"])
+            if not isinstance(response, dict) or not self._matches_pending_response(conn, event, action, metadata, response):
+                raise ValueError
+        except (KeyError, TypeError, ValueError, RecursionError):
+            raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Unreadable or inconsistent pending receipt") from None
+        # The receipt and removal of the pending row commit together. Their coexistence
+        # cannot be a legitimate retry, even after a crash following the file replacement.
+        prior = conn.execute(
+            """SELECT 1 FROM idempotency_keys
+               WHERE user_id = ? AND action = ? AND target_id = ? AND idempotency_key = ?""",
+            (event["actor_id"], action, target, pending["idempotency_key"]),
+        ).fetchone()
+        if prior:
+            raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Pending receipt conflicts with cached result")
+        return response
+
+    def _finish_pending_anchor_under_lock(self, *, required: bool = False) -> dict[str, Any] | None:
         """Finish the exact audit tail, export and replay record before allowing another append."""
         result = None
         with write_tx(self.config.db_path) as conn:
             pending = conn.execute("SELECT * FROM pending_anchor_syncs WHERE id = 1").fetchone()
             if pending is None:
+                if required:
+                    raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Missing pending audit anchor")
                 return None
             already_synced = verify_anchor_for_pending_recovery(
                 conn,
                 anchor_path=self.config.anchor_path,
                 hmac_secret=self._hmac_secret,
-                prev_seq=int(pending["prev_seq"]),
-                prev_event_hash=str(pending["prev_event_hash"]),
-                target_seq=int(pending["target_seq"]),
-                target_event_count=int(pending["target_event_count"]),
-                target_event_hash=str(pending["target_event_hash"]),
+                prev_seq=pending["prev_seq"],
+                prev_event_hash=pending["prev_event_hash"],
+                target_seq=pending["target_seq"],
+                target_event_count=pending["target_event_count"],
+                target_event_hash=pending["target_event_hash"],
+                # Only a just-written intent is still under its original writer's lock.
+                verify_history=not required,
             )
             event = conn.execute("SELECT * FROM review_events WHERE seq = ?", (pending["target_seq"],)).fetchone()
             is_export = event["action"] == "exported_for_manual_pr"
-            if is_export != (pending["action"] == "export_submission"):
+            if pending["action"] != _pending_action(event["action"]):
                 raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Pending action does not match audit tail")
+            response = self._pending_receipt(conn, event, pending)
             if is_export:
                 metadata = json.loads(event["metadata_json"])
                 job = conn.execute(
@@ -465,14 +718,24 @@ class WorkbenchService:
                     SELECT * FROM export_jobs WHERE state = 'published' AND job_id = ? AND submission_id = ?
                     AND audit_event_seq = ? AND audit_event_count = ? AND audit_event_hash = ?
                     AND bundle_name = ? AND actor_id = ? AND expected_version + 1 = ?
+                    AND actor_role = ? AND base_commit = ? AND candidate_json_sha256 = ? AND diff_sha256 = ?
+                    AND risk_class = ? AND synthetic_demo_only = ?
                     """,
                     (metadata.get("jobId"), event["submission_id"], pending["target_seq"],
                      pending["target_event_count"], pending["target_event_hash"], metadata.get("bundleName"),
-                     event["actor_id"], event["submission_version"]),
+                     event["actor_id"], event["submission_version"], event["actor_role"], event["base_commit"],
+                     event["candidate_json_sha256"], event["diff_sha256"], event["risk_class"],
+                     metadata.get("syntheticDemoOnly")),
                 ).fetchone()
                 if job is None:
                     raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Pending export does not match audit tail")
-                self._verify_committed_ledger(conn, job)
+                if (not isinstance(job["idempotency_key"], str) or not isinstance(job["request_hash"], str)
+                        or ("replayRequestSha256" in metadata and metadata["replayRequestSha256"] !=
+                            replay_request_digest(job["idempotency_key"], job["request_hash"]))):
+                    raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Pending export request changed")
+                # File replacement cannot be rolled back by SQLite. Validate the complete
+                # receipt first, including recovery triggered by an unrelated draft write.
+                result = self._verified_export_receipt(conn, job)
 
             if not already_synced:
                 self._sync_anchor_under_lock(
@@ -480,32 +743,24 @@ class WorkbenchService:
                 )
 
             if is_export:
-                result = self._complete_export_in_tx(conn, job)
-            elif pending["idempotency_key"] is not None and pending["idempotency_response_json"] is not None:
+                self._save_idempotency(
+                    conn, user_id=job["actor_id"], action="export", target_id=job["submission_id"],
+                    idempotency_key=job["idempotency_key"], request_hash=job["request_hash"],
+                    status_code=200, response=result,
+                )
                 conn.execute(
-                    """
-                    INSERT OR IGNORE INTO idempotency_keys (
-                        user_id, action, target_id, idempotency_key, request_hash, status_code, response_json, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        str(pending["idempotency_user_id"]),
-                        str(pending["idempotency_action"]),
-                        str(pending["idempotency_target_id"]),
-                        str(pending["idempotency_key"]),
-                        str(pending["idempotency_request_hash"]),
-                        int(pending["idempotency_status_code"]),
-                        str(pending["idempotency_response_json"]),
-                        _utc_now(),
-                    ),
+                    "UPDATE export_jobs SET state = 'completed', updated_at = ? WHERE job_id = ?",
+                    (_utc_now(), job["job_id"]),
+                )
+            elif response is not None:
+                self._save_idempotency(
+                    conn, user_id=event["actor_id"], action=pending["action"],
+                    target_id=pending["idempotency_target_id"], idempotency_key=pending["idempotency_key"],
+                    request_hash=pending["idempotency_request_hash"], status_code=pending["idempotency_status_code"],
+                    response=response,
                 )
             conn.execute("DELETE FROM pending_anchor_syncs WHERE id = 1")
         return result
-
-    def _has_pending_anchor_sync(self) -> bool:
-        with read_conn(self.config.db_path) as conn:
-            row = conn.execute("SELECT 1 FROM pending_anchor_syncs WHERE id = 1").fetchone()
-            return row is not None
 
     def get_health(self) -> dict[str, Any]:
         snap, _, _ = self.rules.read_base_snapshot(self.get_active_base_commit())
@@ -594,7 +849,10 @@ class WorkbenchService:
         if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key.strip()) > 128:
             raise WorkbenchError(400, "IDEMPOTENCY_REQUIRED", "Idempotency-Key header is required (1..128 chars)")
         key = idempotency_key.strip()
-        req_hash = _sha256_bytes(canonical_json_bytes(request_body))
+        try:
+            req_hash = _sha256_bytes(canonical_json_bytes(request_body))
+        except (ValueError, RecursionError):
+            raise WorkbenchError(400, "INVALID_JSON", "Invalid request data") from None
         row = conn.execute(
             """
             SELECT request_hash, status_code, response_json
@@ -678,10 +936,11 @@ class WorkbenchService:
                     submission_id=None, actor_id=session.user_id, actor_role=session.role,
                     action="version_" + body["action"], from_status=old, to_status=result["state"],
                     base_commit=base, reason="", submission_version=result["revision"],
-                    metadata=metadata)
-                self._save_idempotency(conn, **scope, idempotency_key=idem, request_hash=digest,
-                                       status_code=200, response=result)
-            self._sync_anchor_under_lock(evt["seq"], count, evt["eventHash"])
+                    replay_request=(idem, digest), metadata=metadata)
+                self._record_pending_anchor_in_tx(
+                    conn, evt=evt, total_events=count, **scope, idempotency_key=idem, request_hash=digest,
+                    status_code=200, response=result)
+            self._finish_pending_anchor_under_lock(required=True)
         return result
 
     def version_exchange(self, session, action, body, key):
@@ -719,12 +978,14 @@ class WorkbenchService:
                     conn, anchor_path=self.config.anchor_path, hmac_secret=self._hmac_secret,
                     submission_id=body.get("submissionId"), actor_id=session.user_id, actor_role=session.role,
                     action="version_" + action, from_status=before, to_status=after,
-                    base_commit=base, reason="", metadata=metadata)
+                    submission_version=body["expectedVersion"] + 1 if action == "rebind" else None,
+                    base_commit=base, reason="", replay_request=(idem, digest), metadata=metadata)
                 if action == "rebind":
                     result = self._build_submission_detail(conn, body["submissionId"])
-                self._save_idempotency(conn, **scope, idempotency_key=idem, request_hash=digest,
-                                       status_code=200, response=result)
-            self._sync_anchor_under_lock(evt["seq"], count, evt["eventHash"])
+                self._record_pending_anchor_in_tx(
+                    conn, evt=evt, total_events=count, **scope, idempotency_key=idem, request_hash=digest,
+                    status_code=200, response=result)
+            self._finish_pending_anchor_under_lock(required=True)
         return result
 
     def list_report_leads(self, session: AuthenticatedSession, car_id: str) -> dict[str, Any]:
@@ -806,10 +1067,13 @@ class WorkbenchService:
                     conn, anchor_path=self.config.anchor_path, hmac_secret=self._hmac_secret,
                     submission_id=None, actor_id=session.user_id, actor_role=session.role, action=action,
                     from_status="pending" if receive_id else None, to_status=status, reason="",
-                    base_commit=base, metadata={"leadId": lead_id, "carId": car_id, "digest": digest})
-                self._save_idempotency(conn, **scope, idempotency_key=idem, request_hash=digest,
-                                       status_code=200 if receive_id else 201, response=result)
-            self._sync_anchor_under_lock(evt["seq"], count, evt["eventHash"])
+                    base_commit=base, replay_request=(idem, digest),
+                    metadata={"leadId": lead_id, "carId": car_id, "digest": digest,
+                              "leadStateSha256": _lead_state_digest(conn, lead_id)})
+                self._record_pending_anchor_in_tx(
+                    conn, evt=evt, total_events=count, **scope, idempotency_key=idem, request_hash=digest,
+                    status_code=200 if receive_id else 201, response=result)
+            self._finish_pending_anchor_under_lock(required=True)
         return result
 
     def create_submission(
@@ -829,13 +1093,19 @@ class WorkbenchService:
     ) -> dict[str, Any]:
         if kind not in ("edit_car", "new_car"):
             raise WorkbenchError(400, "VALIDATION_ERROR", "kind must be 'edit_car' or 'new_car'")
+        if type(mapping_revision) is not int:
+            versions.invalid("mappingRevision must be an integer")
         validate_car_id(target_car_id)
-        title_clean = (title or "").strip()
+        title_clean = _text_input(title, "title").strip()
         if not title_clean or len(title_clean) > 200:
             raise WorkbenchError(400, "VALIDATION_ERROR", "title is required (1..200 chars)")
-        note_clean = (summary_note or "").strip()
+        note_clean = _text_input(summary_note, "summaryNote").strip()
         if len(note_clean) > 2000:
             raise WorkbenchError(400, "VALIDATION_ERROR", "summaryNote exceeds 2000 chars")
+        if collaborator_user_ids is not None and (
+            not isinstance(collaborator_user_ids, list) or not all(isinstance(uid, str) for uid in collaborator_user_ids)
+        ):
+            raise WorkbenchError(400, "VALIDATION_ERROR", "collaboratorUserIds must be an array of strings")
 
         req_fingerprint = {
             "kind": kind,
@@ -893,8 +1163,6 @@ class WorkbenchService:
                 participants = {session.user_id}
                 if collaborator_user_ids:
                     for uid in collaborator_user_ids:
-                        if not isinstance(uid, str):
-                            raise WorkbenchError(400, "VALIDATION_ERROR", "collaboratorUserIds must be strings")
                         exists = conn.execute("SELECT 1 FROM users WHERE user_id = ? AND active = 1", (uid,)).fetchone()
                         if not exists:
                             raise WorkbenchError(400, "VALIDATION_ERROR", f"Unknown collaborator user: {uid}")
@@ -940,6 +1208,7 @@ class WorkbenchService:
                     actor_id=session.user_id,
                     actor_role=session.role,
                     action="draft_created",
+                    replay_request=(idem_key, req_hash),
                     from_status=None,
                     to_status="draft",
                     reason=title_clean,
@@ -949,8 +1218,8 @@ class WorkbenchService:
                               "versionId": version_id, "mappingRevision": mapping_revision},
                 )
                 detail = self._build_submission_detail(conn, sub_id)
-                self._save_idempotency(
-                    conn,
+                self._record_pending_anchor_in_tx(
+                    conn, evt=evt, total_events=total_events,
                     user_id=session.user_id,
                     action="create_submission",
                     target_id=target_car_id,
@@ -959,7 +1228,7 @@ class WorkbenchService:
                     status_code=201,
                     response=detail,
                 )
-            self._sync_anchor_under_lock(evt["seq"], total_events, evt["eventHash"])
+            self._finish_pending_anchor_under_lock(required=True)
         return detail
 
     def update_draft(
@@ -976,6 +1245,9 @@ class WorkbenchService:
     ) -> dict[str, Any]:
         if type(expected_version) is not int or expected_version < 1:
             raise WorkbenchError(400, "VALIDATION_ERROR", "expectedVersion must be positive integer")
+        for field, value in (("title", title), ("summaryNote", summary_note), ("addCollaboratorId", add_collaborator_id)):
+            if value is not None:
+                _text_input(value, field)
 
         req_fingerprint = {
             "expectedVersion": expected_version,
@@ -1110,6 +1382,7 @@ class WorkbenchService:
                     actor_id=session.user_id,
                     actor_role=session.role,
                     action="draft_updated",
+                    replay_request=(idem_key, req_hash),
                     from_status=cur_status,
                     to_status=next_status,
                     reason=new_title,
@@ -1118,8 +1391,8 @@ class WorkbenchService:
                     metadata={"participants": sorted(participants)},
                 )
                 detail = self._build_submission_detail(conn, submission_id)
-                self._save_idempotency(
-                    conn,
+                self._record_pending_anchor_in_tx(
+                    conn, evt=evt, total_events=total_events,
                     user_id=session.user_id,
                     action="update_draft",
                     target_id=submission_id,
@@ -1128,7 +1401,7 @@ class WorkbenchService:
                     status_code=200,
                     response=detail,
                 )
-            self._sync_anchor_under_lock(evt["seq"], total_events, evt["eventHash"])
+            self._finish_pending_anchor_under_lock(required=True)
         return detail
 
     # ── P2-2: Transactional Evidence Upload / Delete (CAS + Idempotency + Audit) ──
@@ -1151,12 +1424,14 @@ class WorkbenchService:
         self.require_enabled()
         if type(expected_version) is not int or expected_version < 1:
             raise WorkbenchError(400, "VALIDATION_ERROR", "expectedVersion must be positive integer")
-        caption_clean = (caption or "").strip()
+        if not isinstance(auto_attach, bool):
+            raise WorkbenchError(400, "VALIDATION_ERROR", "autoAttach must be boolean")
+        caption_clean = _text_input(caption, "caption").strip()
         if not caption_clean or len(caption_clean) > 200:
             raise WorkbenchError(400, "VALIDATION_ERROR", "caption is required (1..200 chars)")
-        if category not in VALID_EVIDENCE_CATEGORIES:
-            raise WorkbenchError(400, "VALIDATION_ERROR", f"Invalid evidence category: {category}")
-        source_clean = (source_note or "").strip()
+        if not isinstance(category, str) or category not in VALID_EVIDENCE_CATEGORIES:
+            raise WorkbenchError(400, "VALIDATION_ERROR", "Invalid evidence category")
+        source_clean = _text_input(source_note, "sourceNote").strip()
         if len(source_clean) > 200:
             raise WorkbenchError(400, "VALIDATION_ERROR", "sourceNote exceeds 200 chars")
         bound_path = validate_bound_field_path(bound_field_path)
@@ -1170,17 +1445,16 @@ class WorkbenchService:
             "sourceNote": source_clean,
             "boundFieldPath": bound_path,
             "filenameHint": filename_hint,
-            "autoAttach": bool(auto_attach),
+            "autoAttach": auto_attach,
         }
 
-        # R2-08: If a prior committed operation failed during anchor sync, recover it first so same-key retries
-        # hit the completed idempotency record cleanly instead of re-decoding or hitting VERSION_CONFLICT.
-        if self._has_pending_anchor_sync():
-            with acquire_file_lock(self.config.anchor_lock_path):
+        # Keep recovery, replay lookup and version preflight under the same lock.
+        # Otherwise a concurrent upload can commit a new revision between those reads.
+        # Decode outside the lock and repeat the checks inside the write transaction.
+        with acquire_file_lock(self.config.anchor_lock_path), read_conn(self.config.db_path) as conn:
+            self.require_enabled(conn)
+            if conn.execute("SELECT 1 FROM pending_anchor_syncs WHERE id = 1").fetchone():
                 self._reconcile_pending_anchor_under_lock()
-
-        # Pre-check idempotency replay & authorization before expensive image decode.
-        with read_conn(self.config.db_path) as conn:
             _, _, replay = self._check_idempotency(
                 conn,
                 user_id=session.user_id,
@@ -1355,6 +1629,7 @@ class WorkbenchService:
                         actor_id=session.user_id,
                         actor_role=session.role,
                         action="evidence_uploaded",
+                        replay_request=(idem_key, req_hash),
                         from_status=str(row["status"]),
                         to_status=str(row["status"]),
                         reason=f"Uploaded evidence ({bound_path}): {caption_clean}",
@@ -1368,36 +1643,20 @@ class WorkbenchService:
                         },
                     )
 
-                    response = {
-                        "assetId": asset_id,
-                        "submissionId": submission_id,
-                        "carId": car_id,
-                        "canonicalUrl": sanitized.canonical_url,
-                        "repoRelPath": sanitized.repo_rel_path,
-                        "sha256": sanitized.sha256,
-                        "sizeBytes": sanitized.size,
-                        "width": sanitized.width,
-                        "height": sanitized.height,
-                        "caption": caption_clean,
-                        "category": category,
-                        "sourceNote": source_clean,
-                        "boundFieldPath": bound_path,
-                        "previewUrl": f"/api/workbench/evidence/{asset_id}",
-                        "submissionVersion": new_version,
-                    }
+                    asset = conn.execute("SELECT * FROM evidence_assets WHERE asset_id = ?", (asset_id,)).fetchone()
+                    response = _upload_receipt(asset, new_version)
                     # R2-08: Record pending anchor sync with deferred idempotency caching; DO NOT cache 201 before anchor sync!
                     self._record_pending_anchor_in_tx(
                         conn,
                         evt=evt,
                         total_events=total_events,
                         action="upload_evidence",
-                        idempotency_user_id=session.user_id,
-                        idempotency_action="upload_evidence",
-                        idempotency_target_id=submission_id,
+                        user_id=session.user_id,
+                        target_id=submission_id,
                         idempotency_key=idem_key,
-                        idempotency_request_hash=req_hash,
-                        idempotency_status_code=201,
-                        idempotency_response=response,
+                        request_hash=req_hash,
+                        status_code=201,
+                        response=response,
                     )
                     if self._test_hook_before_upload_commit is not None:
                         self._test_hook_before_upload_commit()
@@ -1406,7 +1665,7 @@ class WorkbenchService:
                 db_committed = True
                 if self._test_hook_before_upload_anchor_sync is not None:
                     self._test_hook_before_upload_anchor_sync()
-                self._reconcile_pending_anchor_under_lock()
+                self._reconcile_pending_anchor_under_lock(required=True)
         except BaseException:
             if not db_committed:
                 staging_path.unlink(missing_ok=True)
@@ -1494,6 +1753,7 @@ class WorkbenchService:
                     actor_id=session.user_id,
                     actor_role=session.role,
                     action="evidence_deleted",
+                    replay_request=(idem_key, req_hash),
                     from_status=str(sub["status"]),
                     to_status=str(sub["status"]),
                     reason=f"Deleted staged evidence {asset['canonical_url']}",
@@ -1508,20 +1768,19 @@ class WorkbenchService:
                     evt=evt,
                     total_events=total_events,
                     action="delete_evidence",
-                    idempotency_user_id=session.user_id,
-                    idempotency_action="delete_evidence",
-                    idempotency_target_id=f"{submission_id}:{asset_id}",
+                    user_id=session.user_id,
+                    target_id=f"{submission_id}:{asset_id}",
                     idempotency_key=idem_key,
-                    idempotency_request_hash=req_hash,
-                    idempotency_status_code=200,
-                    idempotency_response=response,
+                    request_hash=req_hash,
+                    status_code=200,
+                    response=response,
                 )
                 if self._test_hook_before_delete_commit is not None:
                     self._test_hook_before_delete_commit()
 
             if self._test_hook_before_delete_anchor_sync is not None:
                 self._test_hook_before_delete_anchor_sync()
-            self._reconcile_pending_anchor_under_lock()
+            self._reconcile_pending_anchor_under_lock(required=True)
         return response
 
     def get_evidence_preview_bytes(self, session: AuthenticatedSession, asset_id: str) -> tuple[bytes, str]:
@@ -1761,6 +2020,7 @@ class WorkbenchService:
                     actor_id=session.user_id,
                     actor_role=session.role,
                     action="submitted" if next_status == "submitted" else "submit_validation_failed",
+                    replay_request=(idem_key, req_hash),
                     from_status=cur_status,
                     to_status=next_status,
                     reason=str(row["title"]),
@@ -1776,8 +2036,8 @@ class WorkbenchService:
                     },
                 )
                 detail = self._build_submission_detail(conn, submission_id)
-                self._save_idempotency(
-                    conn,
+                self._record_pending_anchor_in_tx(
+                    conn, evt=evt, total_events=total_events,
                     user_id=session.user_id,
                     action="submit",
                     target_id=submission_id,
@@ -1786,7 +2046,7 @@ class WorkbenchService:
                     status_code=200,
                     response=detail,
                 )
-            self._sync_anchor_under_lock(evt["seq"], total_events, evt["eventHash"])
+            self._finish_pending_anchor_under_lock(required=True)
         return detail
 
     # ── P1-2: Complete Field-by-Field Frozen Snapshot Verification ─────────────
@@ -1958,7 +2218,7 @@ class WorkbenchService:
         row: sqlite3.Row,
         actor: AuthenticatedSession,
         drift_reason: str,
-    ) -> tuple[int, int, str]:
+    ) -> None:
         cur_status = str(row["status"])
         assert_transition_allowed(cur_status, "stale_conflict")
         new_version = int(row["version"]) + 1
@@ -1993,7 +2253,7 @@ class WorkbenchService:
             submission_version=new_version,
             metadata={"invalidatedPriorApproval": row["human_approved_by"] is not None},
         )
-        return evt["seq"], total_events, evt["eventHash"]
+        self._record_pending_anchor_in_tx(conn, evt=evt, total_events=total_events, action=evt["action"])
 
     # ── Human Review (approve / reject / request_changes) ──────────────────────
 
@@ -2048,12 +2308,14 @@ class WorkbenchService:
                     conn, anchor_path=self.config.anchor_path, hmac_secret=self._hmac_secret,
                     submission_id=submission_id, actor_id=session.user_id, actor_role=session.role,
                     action=action, from_status="submitted", to_status="draft" if action=="withdraw" else "submitted",
+                    replay_request=(idem, digest),
                     base_commit=row["base_commit"], reason="", submission_version=row["version"]+1,
                     candidate_json_sha256=row["frozen_candidate_json_sha256"])
                 result = self._build_submission_detail(conn, submission_id)
-                self._save_idempotency(conn, **scope, idempotency_key=idem, request_hash=digest,
-                                       status_code=200, response=result)
-            self._sync_anchor_under_lock(evt["seq"], count, evt["eventHash"])
+                self._record_pending_anchor_in_tx(
+                    conn, evt=evt, total_events=count, **scope, idempotency_key=idem, request_hash=digest,
+                    status_code=200, response=result)
+            self._finish_pending_anchor_under_lock(required=True)
         return result
 
     def review_submission(
@@ -2070,7 +2332,7 @@ class WorkbenchService:
         require_admin(session)
         if action not in ("approve_human", "reject", "request_changes"):
             raise WorkbenchError(400, "VALIDATION_ERROR", "action must be approve_human, reject, or request_changes")
-        reason_clean = (reason or "").strip()
+        reason_clean = _text_input(reason, "reason").strip()
         if not reason_clean or len(reason_clean) > 1000:
             raise WorkbenchError(400, "VALIDATION_ERROR", "Non-empty review reason (1..1000 chars) is required")
         if type(expected_version) is not int or expected_version < 1:
@@ -2087,7 +2349,6 @@ class WorkbenchService:
         stale_error: WorkbenchError | None = None
         with acquire_file_lock(self.config.anchor_lock_path):
             self._reconcile_pending_anchor_under_lock()
-            anchor_sync: tuple[int, int, str] | None = None
             with write_tx(self.config.db_path) as conn:
                 self.require_enabled(conn)
                 idem_key, req_hash, replay = self._check_idempotency(
@@ -2138,7 +2399,7 @@ class WorkbenchService:
                 if action == "approve_human":
                     ok, drift_reason, eval_res, _ = self._verify_frozen_snapshot_no_drift(conn, row)
                     if not ok or eval_res is None:
-                        anchor_sync = self._mark_stale_conflict_in_tx(
+                        self._mark_stale_conflict_in_tx(
                             conn, row=row, actor=session, drift_reason=drift_reason
                         )
                         stale_error = WorkbenchError(
@@ -2192,6 +2453,7 @@ class WorkbenchService:
                             actor_id=session.user_id,
                             actor_role=session.role,
                             action="approve_human",
+                            replay_request=(idem_key, req_hash),
                             from_status=cur_status,
                             to_status=next_status,
                             reason=reason_clean,
@@ -2206,10 +2468,9 @@ class WorkbenchService:
                                 **review_identity_meta,
                             },
                         )
-                        anchor_sync = (evt["seq"], total_events, evt["eventHash"])
                         detail = self._build_submission_detail(conn, submission_id)
-                        self._save_idempotency(
-                            conn,
+                        self._record_pending_anchor_in_tx(
+                            conn, evt=evt, total_events=total_events,
                             user_id=session.user_id,
                             action=f"review:{action}",
                             target_id=submission_id,
@@ -2243,6 +2504,7 @@ class WorkbenchService:
                         action=action,
                         from_status=cur_status,
                         to_status=next_status,
+                        replay_request=(idem_key, req_hash),
                         reason=reason_clean,
                         base_commit=str(row["base_commit"]),
                         candidate_json_sha256=row["frozen_candidate_json_sha256"],
@@ -2251,10 +2513,9 @@ class WorkbenchService:
                         submission_version=new_version,
                         metadata={},
                     )
-                    anchor_sync = (evt["seq"], total_events, evt["eventHash"])
                     detail = self._build_submission_detail(conn, submission_id)
-                    self._save_idempotency(
-                        conn,
+                    self._record_pending_anchor_in_tx(
+                        conn, evt=evt, total_events=total_events,
                         user_id=session.user_id,
                         action=f"review:{action}",
                         target_id=submission_id,
@@ -2263,8 +2524,7 @@ class WorkbenchService:
                         status_code=200,
                         response=detail,
                     )
-            if anchor_sync is not None:
-                self._sync_anchor_under_lock(*anchor_sync)
+            self._finish_pending_anchor_under_lock(required=True)
 
         if stale_error is not None:
             raise stale_error
@@ -2278,15 +2538,36 @@ class WorkbenchService:
         unrelated directories, and fails closed if ledger/anchor/bundle integrity is violated."""
         with acquire_file_lock(self.config.ledger_lock_path):
             with acquire_file_lock(self.config.anchor_lock_path):
-                self._process_pending_file_deletions()
                 return self._reconcile_incomplete_exports_under_locks()
 
+    def _require_export_history(self) -> None:
+        # Both locks are held. A matching last row alone cannot establish
+        # that the approval earlier in the chain still has its original data.
+        if self._hmac_secret is None or not verify_audit_chain(
+            self.config.db_path, self.config.anchor_path, hmac_secret=self._hmac_secret,
+        )["ok"]:
+            raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Cannot export with an unverified audit history")
+
     def _reconcile_incomplete_exports_under_locks(self) -> list[dict[str, Any]]:
+        # An interrupted draft (or export) can own the single pending receipt
+        # even when its anchor file is already current. Finish it first.
+        finished = self._reconcile_pending_anchor_under_lock()
+        recovered: list[dict[str, Any]] = []
         with read_conn(self.config.db_path) as conn:
+            if finished is not None:
+                sid = finished["submission"]["id"]
+                name = finished["exportBundleName"]
+                job = conn.execute(
+                    "SELECT job_id FROM export_jobs WHERE submission_id=? AND bundle_name=? AND state='completed'",
+                    (sid, name),
+                ).fetchone()
+                recovered.append({"jobId": job["job_id"], "submissionId": sid, "exportBundleName": name,
+                                  "state": "completed"})
             rows = conn.execute(
                 "SELECT * FROM export_jobs WHERE state NOT IN ('completed', 'cancelled') ORDER BY created_at, job_id"
             ).fetchall()
-        recovered: list[dict[str, Any]] = []
+        if rows:
+            self._require_export_history()
         for r in rows:
             if r["state"] == "reserved":
                 self._cancel_reserved_under_locks(r["job_id"])
@@ -2344,31 +2625,126 @@ class WorkbenchService:
             raise WorkbenchError(409, "LEDGER_FROZEN", "Committed ledger does not match export job")
         return disk
 
+    def _export_job_paths(self, job: sqlite3.Row) -> tuple[Path, Path]:
+        root = validate_outside_repo_no_links(self.config.export_dir, self.config.repo_root, label="export_dir")
+        stage = export_staging_path(root, job["job_id"])
+        final = root / job["bundle_name"]
+        if (stage != Path(job["staging_path"]) or final != Path(job["final_path"]) or final.parent != root
+                or final.name != job["bundle_name"]):
+            raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Export paths do not match persisted intent")
+        return stage, final
+
+    def _verified_export_summary(
+        self, conn: sqlite3.Connection, job: sqlite3.Row, bundle: Path, *, finalized: bool,
+    ) -> dict[str, Any]:
+        """Match the persisted package to its reviewed revision without evaluating today's rules."""
+        status = "exported_for_manual_pr" if finalized else "exporting_manual_pr"
+        row = conn.execute(
+            """SELECT target_car_id, frozen_candidate_raw_sha256, frozen_updated_at, human_approved_at,
+                      human_approved_by, participant_user_ids_json, frozen_evidence_bindings_json,
+                      frozen_evidence_bindings_sha256
+               FROM submissions s WHERE id=? AND status=? AND version=? AND export_bundle_name=?
+                 AND base_commit=? AND frozen_candidate_json_sha256=? AND frozen_diff_sha256=?
+                 AND risk_class='low_risk_ready' AND author_id<>human_approved_by AND EXISTS (
+                   SELECT 1 FROM review_events e WHERE e.submission_id=s.id AND e.action='approve_human'
+                     AND e.to_status='human_approved_low_risk_ready' AND e.actor_id=s.human_approved_by
+                     AND e.actor_role='admin' AND e.risk_class=s.risk_class
+                     AND e.submission_version=? AND e.base_commit=s.base_commit
+                     AND e.candidate_json_sha256=s.frozen_candidate_json_sha256 AND e.diff_sha256=s.frozen_diff_sha256
+                 )""",
+            (job["submission_id"], status, job["expected_version"] + int(finalized), job["bundle_name"],
+             job["base_commit"], job["candidate_json_sha256"], job["diff_sha256"], job["expected_version"]),
+        ).fetchone()
+        if row is None:
+            raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Export approval or submission changed")
+        files = verify_bundle_dir_integrity(bundle, job["expected_manifest_sha256"])
+        try:
+            participants = self.rules._guard.loads_strict(row["participant_user_ids_json"])
+            if (not isinstance(participants, list) or not all(isinstance(uid, str) and uid for uid in participants)
+                    or row["human_approved_by"] in participants):
+                raise ValueError
+            # A matching job manifest alone does not tie the staged files to
+            # the submission that was reviewed. Use the original frozen bindings,
+            # never paths from the package or a live upload directory.
+            bindings = self.rules._guard.loads_strict(row["frozen_evidence_bindings_json"])
+            if (not isinstance(bindings, list)
+                    or _sha256_bytes(canonical_json_bytes(bindings)) != row["frozen_evidence_bindings_sha256"]):
+                raise ValueError
+            expected_images = [{"path": item["repoRelPath"], "mode": item["mode"],
+                                "sha256": item["sha256"], "size": item["sizeBytes"]} for item in bindings]
+            if files.pop("src/data/cars.json")[1] != row["frozen_candidate_raw_sha256"]:
+                raise ValueError
+            files.pop("MANUAL_PR_SUMMARY.json")
+            if job["synthetic_demo_only"]:
+                files.pop("SYNTHETIC_DEMO_ONLY_NOTICE.txt")
+            images = [{"path": name, "mode": "100644", "sha256": sha, "size": size}
+                      for name, (size, sha) in files.items()]
+            if canonical_json_bytes(images) != canonical_json_bytes(expected_images):
+                raise ValueError
+            path = bundle / "MANUAL_PR_SUMMARY.json"
+            _check_regular_file(path)
+            summary = self.rules._guard.loads_strict(path.read_bytes())
+            stored = self.rules._guard.loads_strict(job["manual_pr_summary_json"])
+            if (not isinstance(summary, dict) or canonical_json_bytes(stored) != canonical_json_bytes(summary)
+                    or canonical_json_bytes(summary["addedImages"]) != canonical_json_bytes(images)
+                    or summary["targetCarIds"] != [row["target_car_id"]] or summary["baseCommit"] != job["base_commit"]
+                    or summary["candidateRawCatalogSha256"] != row["frozen_candidate_raw_sha256"]
+                    or summary["candidateCanonicalCatalogSha256"] != job["candidate_json_sha256"]
+                    or summary["updatedAt"] != row["frozen_updated_at"]
+                    or summary["humanReview"]["reviewedAt"] != row["human_approved_at"]
+                    or summary["humanReview"]["riskClass"] != job["risk_class"]
+                    or summary["syntheticDemoOnly"] is not bool(job["synthetic_demo_only"])):
+                raise ValueError
+        except (OSError, KeyError, ValueError, TypeError, RecursionError, OverflowError):
+            raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Export summary missing or inconsistent") from None
+        return summary
+
+    def _verify_export_request(self, conn: sqlite3.Connection, job: sqlite3.Row) -> None:
+        """Check the stored request before it can consume quota or produce a receipt."""
+        try:
+            if (type(job["expected_version"]) is not int or job["expected_version"] < 1
+                    or job["actor_role"] != "admin" or job["risk_class"] != "low_risk_ready"
+                    or not conn.execute("SELECT 1 FROM users WHERE user_id=? AND role='admin'",
+                                        (job["actor_id"],)).fetchone()):
+                raise ValueError
+            key, request_hash, replay = self._check_idempotency(
+                conn, user_id=job["actor_id"], action="export", target_id=job["submission_id"],
+                idempotency_key=job["idempotency_key"],
+                request_body={"submissionId": job["submission_id"], "expectedVersion": job["expected_version"]},
+            )
+            if key != job["idempotency_key"] or request_hash != job["request_hash"] or replay is not None:
+                raise ValueError
+        except (WorkbenchError, ValueError, KeyError, TypeError, RecursionError, OverflowError):
+            raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Invalid pending export replay record") from None
+
     def _advance_export_job_under_locks(self, job_id: str) -> dict[str, Any]:
         """Forward-only idempotent state machine for a Phase-A-committed export job:
         staged -> ledger_committed -> published -> completed."""
         with read_conn(self.config.db_path) as conn:
             job = conn.execute("SELECT * FROM export_jobs WHERE job_id = ?", (job_id,)).fetchone()
-        if job is None:
-            raise WorkbenchError(404, "NOT_FOUND", f"Export job '{job_id}' not found")
+            if job is None:
+                raise WorkbenchError(404, "NOT_FOUND", f"Export job '{job_id}' not found")
+            self._verify_export_request(conn, job)
+            # A recorded event is finalized only by the pending receipt path.
+            if any(job[field] is not None for field in ("audit_event_seq", "audit_event_count", "audit_event_hash")):
+                raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Unexpected export audit binding")
 
         state = str(job["state"])
         submission_id = str(job["submission_id"])
         base_commit = str(job["base_commit"])
         bundle_name = str(job["bundle_name"])
-        staging_path = Path(str(job["staging_path"]))
-        final_path = Path(str(job["final_path"]))
         expected_manifest_sha256 = str(job["expected_manifest_sha256"])
         _, reserved_ledger, committed_ledger = job_ledgers(job, self.config.base_commit, self._hmac_secret)
-        root = validate_outside_repo_no_links(self.config.export_dir, self.config.repo_root, label="export_dir")
-        if staging_path != export_staging_path(root, job_id) or final_path != root / bundle_name:
-            raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Export paths do not match persisted intent")
+        staging_path, final_path = self._export_job_paths(job)
         synthetic_demo_only = bool(int(job["synthetic_demo_only"]))
         expected_version = int(job["expected_version"])
 
         # Step 1: staged -> ledger_committed
         if state == "staged":
-            with read_conn(self.config.db_path) as conn:
+            validate_outside_repo_no_links(staging_path, self.config.repo_root, label="export_bundle_staging_path")
+            validate_outside_repo_no_links(final_path, self.config.repo_root, label="export_bundle_final_path")
+            with write_tx(self.config.db_path) as conn:
+                self.require_enabled(conn)
                 ledger_state = verify_ledger_for_recovery(
                     self.config.ledger_path,
                     conn,
@@ -2377,11 +2753,16 @@ class WorkbenchService:
                     reserved_ledger=reserved_ledger,
                     committed_ledger=committed_ledger,
                 )
-            if ledger_state == "reserved":
-                if self._test_hook_before_export_ledger_write is not None:
+                if ledger_state == "reserved" and self._test_hook_before_export_ledger_write is not None:
                     self._test_hook_before_export_ledger_write()
-                _write_ledger_atomic(self.config.ledger_path, committed_ledger)
-            with write_tx(self.config.db_path) as conn:
+                verify_anchor_matches_db_tip_in_tx(
+                    conn, anchor_path=self.config.anchor_path, hmac_secret=self._hmac_secret,
+                )
+                if final_path.exists():
+                    raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Export target already exists before commit")
+                self._verified_export_summary(conn, job, staging_path, finalized=False)
+                if ledger_state == "reserved":
+                    _write_ledger_atomic(self.config.ledger_path, committed_ledger)
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO release_ledger_mirror (base_commit, export_count, ledger_seal, updated_at)
@@ -2409,13 +2790,17 @@ class WorkbenchService:
             # Hold the SQLite writer lock from the switch check through the atomic rename.
             with write_tx(self.config.db_path) as conn:
                 self.require_enabled(conn)
+                verify_anchor_matches_db_tip_in_tx(
+                    conn, anchor_path=self.config.anchor_path, hmac_secret=self._hmac_secret,
+                )
                 self._verify_committed_ledger(conn, job)
                 if final_path.exists() or final_path.is_symlink():
-                    verify_bundle_dir_integrity(final_path, expected_manifest_sha256)
+                    self._verified_export_summary(conn, job, final_path, finalized=False)
                     cleanup_empty_export_staging_root(final_path.parent)
                 else:
                     if not staging_path.exists():
                         raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Recoverable staged bundle missing")
+                    self._verified_export_summary(conn, job, staging_path, finalized=False)
                     publish_staged_bundle_exclusively(staging_path, final_path, expected_manifest_sha256)
                 conn.execute(
                     "UPDATE export_jobs SET state = 'published', updated_at = ? WHERE job_id = ?",
@@ -2424,81 +2809,78 @@ class WorkbenchService:
             state = "published"
 
         # Step 3: record the event and its job binding atomically before syncing the anchor.
-        audit_seq = job["audit_event_seq"]
-        audit_cnt = job["audit_event_count"]
-        audit_hash = job["audit_event_hash"]
         if state == "published":
-            verify_bundle_dir_integrity(final_path, expected_manifest_sha256)
-            if audit_seq is None and audit_cnt is None and audit_hash is None:
-                with write_tx(self.config.db_path) as conn:
-                    self._verify_committed_ledger(conn, job)
-                    sub_row = conn.execute("SELECT status, version FROM submissions WHERE id = ?", (submission_id,)).fetchone()
-                    if sub_row is None:
-                        raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Submission missing during export finalization")
-                    cur_sub_status = str(sub_row["status"])
-                    if cur_sub_status == "exporting_manual_pr":
-                        assert_transition_allowed("exporting_manual_pr", "exported_for_manual_pr")
-                        new_version = expected_version + 1
-                        now = _utc_now()
-                        updated = conn.execute(
-                            """
-                            UPDATE submissions
-                            SET status = 'exported_for_manual_pr',
-                                version = ?,
-                                export_bundle_name = ?,
-                                updated_at = ?
-                            WHERE id = ? AND version = ? AND status = 'exporting_manual_pr'
-                            """,
-                            (new_version, bundle_name, now, submission_id, expected_version),
-                        )
-                        if updated.rowcount != 1:
-                            raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Concurrent state change during export finalization")
-                        evt, total_events = append_review_event_in_tx(
-                            conn,
-                            anchor_path=self.config.anchor_path,
-                            hmac_secret=self._hmac_secret,
-                            submission_id=submission_id,
-                            actor_id=str(job["actor_id"]),
-                            actor_role=str(job["actor_role"]),
-                            action="exported_for_manual_pr",
-                            from_status="exporting_manual_pr",
-                            to_status="exported_for_manual_pr",
-                            reason=f"Exported sanitized candidate bundle {bundle_name}",
-                            base_commit=base_commit,
-                            candidate_json_sha256=str(job["candidate_json_sha256"]),
-                            diff_sha256=str(job["diff_sha256"]),
-                            risk_class=str(job["risk_class"]),
-                            submission_version=new_version,
-                            metadata={
-                                "jobId": job_id,
-                                "bundleName": bundle_name,
-                                "syntheticDemoOnly": synthetic_demo_only,
-                                "cumulativeTouchedCars": len(committed_ledger["cumulativeTouchedCarIds"]),
-                            },
-                        )
-                        audit_seq = int(evt["seq"])
-                        audit_cnt = int(total_events)
-                        audit_hash = str(evt["eventHash"])
-                        conn.execute(
-                            """
-                            UPDATE export_jobs
-                            SET audit_event_seq = ?, audit_event_count = ?, audit_event_hash = ?, updated_at = ?
-                            WHERE job_id = ?
-                            """,
-                            (audit_seq, audit_cnt, audit_hash, now, job_id),
-                        )
-                        self._record_pending_anchor_in_tx(
-                            conn,
-                            evt=evt,
-                            total_events=total_events,
-                            action="export_submission",
-                        )
-                    else:
-                        raise WorkbenchError(
-                            409,
-                            "EXPORT_RECOVERY_CONFLICT",
-                            f"Unexpected submission status '{cur_sub_status}' during export finalization",
-                        )
+            with write_tx(self.config.db_path) as conn:
+                self._verify_committed_ledger(conn, job)
+                self._verified_export_summary(conn, job, final_path, finalized=False)
+                sub_row = conn.execute("SELECT status, version FROM submissions WHERE id = ?", (submission_id,)).fetchone()
+                if sub_row is None:
+                    raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Submission missing during export finalization")
+                cur_sub_status = str(sub_row["status"])
+                if cur_sub_status == "exporting_manual_pr":
+                    assert_transition_allowed("exporting_manual_pr", "exported_for_manual_pr")
+                    new_version = expected_version + 1
+                    now = _utc_now()
+                    updated = conn.execute(
+                        """
+                        UPDATE submissions
+                        SET status = 'exported_for_manual_pr',
+                            version = ?,
+                            export_bundle_name = ?,
+                            updated_at = ?
+                        WHERE id = ? AND version = ? AND status = 'exporting_manual_pr'
+                        """,
+                        (new_version, bundle_name, now, submission_id, expected_version),
+                    )
+                    if updated.rowcount != 1:
+                        raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Concurrent state change during export finalization")
+                    evt, total_events = append_review_event_in_tx(
+                        conn,
+                        anchor_path=self.config.anchor_path,
+                        hmac_secret=self._hmac_secret,
+                        submission_id=submission_id,
+                        actor_id=str(job["actor_id"]),
+                        actor_role=str(job["actor_role"]),
+                        action="exported_for_manual_pr",
+                        replay_request=(job["idempotency_key"], job["request_hash"]),
+                        from_status="exporting_manual_pr",
+                        to_status="exported_for_manual_pr",
+                        reason=f"Exported sanitized candidate bundle {bundle_name}",
+                        base_commit=base_commit,
+                        candidate_json_sha256=str(job["candidate_json_sha256"]),
+                        diff_sha256=str(job["diff_sha256"]),
+                        risk_class=str(job["risk_class"]),
+                        submission_version=new_version,
+                        metadata={
+                            "jobId": job_id,
+                            "bundleName": bundle_name,
+                            "syntheticDemoOnly": synthetic_demo_only,
+                            "cumulativeTouchedCars": len(committed_ledger["cumulativeTouchedCarIds"]),
+                        },
+                    )
+                    audit_seq = int(evt["seq"])
+                    audit_cnt = int(total_events)
+                    audit_hash = str(evt["eventHash"])
+                    conn.execute(
+                        """
+                        UPDATE export_jobs
+                        SET audit_event_seq = ?, audit_event_count = ?, audit_event_hash = ?, updated_at = ?
+                        WHERE job_id = ?
+                        """,
+                        (audit_seq, audit_cnt, audit_hash, now, job_id),
+                    )
+                    self._record_pending_anchor_in_tx(
+                        conn,
+                        evt=evt,
+                        total_events=total_events,
+                        action="export_submission",
+                    )
+                else:
+                    raise WorkbenchError(
+                        409,
+                        "EXPORT_RECOVERY_CONFLICT",
+                        f"Unexpected submission status '{cur_sub_status}' during export finalization",
+                    )
 
             if self._test_hook_before_export_anchor_sync is not None:
                 self._test_hook_before_export_anchor_sync()
@@ -2509,38 +2891,27 @@ class WorkbenchService:
             return result
         raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Unexpected export job state")
 
-    def _complete_export_in_tx(self, conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
+    def _verified_export_receipt(self, conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         submission_id = job["submission_id"]
-        final_path = Path(job["final_path"])
-        verify_bundle_dir_integrity(final_path, job["expected_manifest_sha256"])
         ledger = self._verify_committed_ledger(conn, job)
-        result = {
-            "submission": self._build_submission_detail(conn, submission_id),
+        _, final_path = self._export_job_paths(job)
+        summary = self._verified_export_summary(conn, job, final_path, finalized=True)
+        self._verify_export_request(conn, job)
+        try:
+            submission = self._build_submission_detail(conn, submission_id)
+        except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
+            raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Invalid pending export replay record") from None
+        return {
+            "submission": submission,
             "exportBundleName": job["bundle_name"],
             "exportPath": str(final_path),
-            "manualPrSummary": json.loads(job["manual_pr_summary_json"]),
+            "manualPrSummary": summary,
             "ledgerSnapshot": {
                 "exportCount": ledger["exportCount"],
                 "cumulativeTouchedCarCount": len(ledger["cumulativeTouchedCarIds"]),
                 "maxCumulativeExportedCars": self.config.max_cumulative_exported_cars,
             },
         }
-        key, request_hash, replay = self._check_idempotency(
-            conn, user_id=job["actor_id"], action="export", target_id=submission_id,
-            idempotency_key=job["idempotency_key"],
-            request_body={"submissionId": submission_id, "expectedVersion": job["expected_version"]},
-        )
-        if request_hash != job["request_hash"] or replay is not None:
-            raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Invalid pending export replay record")
-        self._save_idempotency(
-            conn, user_id=job["actor_id"], action="export", target_id=submission_id,
-            idempotency_key=key, request_hash=request_hash, status_code=200, response=result,
-        )
-        conn.execute(
-            "UPDATE export_jobs SET state = 'completed', updated_at = ? WHERE job_id = ?",
-            (_utc_now(), job["job_id"]),
-        )
-        return result
 
     def export_submission(
         self,
@@ -2562,7 +2933,6 @@ class WorkbenchService:
             with acquire_file_lock(self.config.anchor_lock_path):
                 self.require_enabled()
                 self._reconcile_incomplete_exports_under_locks()
-                self._reconcile_pending_anchor_under_lock()
 
                 intent_id: str | None = None
                 export_root = validate_outside_repo_no_links(self.config.export_dir, self.config.repo_root, label="export_dir")
@@ -2614,7 +2984,9 @@ class WorkbenchService:
                                 submission_version=int(row["version"]),
                                 metadata={"blockedStatus": cur_status},
                             )
-                            anchor_sync_blocked = (evt["seq"], total_events, evt["eventHash"])
+                            self._record_pending_anchor_in_tx(
+                                conn, evt=evt, total_events=total_events, action=evt["action"],
+                            )
                             deferred_error = WorkbenchError(
                                 409,
                                 "HIGH_RISK_RELEASE_BLOCKED",
@@ -2652,7 +3024,7 @@ class WorkbenchService:
 
                             ok, drift_reason, eval_res, staged_images = self._verify_frozen_snapshot_no_drift(conn, row)
                             if not ok or eval_res is None:
-                                anchor_sync_blocked = self._mark_stale_conflict_in_tx(
+                                self._mark_stale_conflict_in_tx(
                                     conn, row=row, actor=session, drift_reason=drift_reason
                                 )
                                 deferred_error = WorkbenchError(
@@ -2673,6 +3045,7 @@ class WorkbenchService:
                                     base_commit=str(row["base_commit"]),
                                     hmac_secret=self._hmac_secret,
                                 )
+                                self._require_export_history()
                                 assert self._hmac_secret is not None
                                 opaque_bundle_name = generate_opaque_bundle_name()
                                 reservation_id = f"res_{secrets.token_hex(8)}"
@@ -2688,7 +3061,6 @@ class WorkbenchService:
                                     config=self.config,
                                     hmac_secret=self._hmac_secret,
                                 )
-                                anchor_sync_blocked = None
                                 base_commit_for_export = str(row["base_commit"])
                                 reviewed_at = str(row["human_approved_at"])
                                 staging_path = export_staging_path(export_root, job_id)
@@ -2714,8 +3086,7 @@ class WorkbenchService:
                                 )
 
                     if deferred_error is not None:
-                        if anchor_sync_blocked is not None:
-                            self._sync_anchor_under_lock(*anchor_sync_blocked)
+                        self._finish_pending_anchor_under_lock(required=True)
                         raise deferred_error
 
                     # Only a committed intent may own a reservation or write a staging directory.
@@ -2807,7 +3178,7 @@ class WorkbenchService:
         new_where = " AND ".join([*clauses, "kind = 'new_car'"])
         new_params = params.copy()
         if status:
-            clauses.append("status = ?")
+            clauses.append("read_status = ?")
             params.append(status)
         if risk:
             clauses.append("risk_class = ?")
@@ -2818,12 +3189,14 @@ class WorkbenchService:
 
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with read_conn(self.config.db_path) as conn:
-            total = int(conn.execute(f"SELECT COUNT(*) FROM submissions {where}", params).fetchone()[0])
+            # A concurrent receipt must not change the page between count and fetch.
+            conn.execute("BEGIN")
+            total = int(conn.execute(f"SELECT COUNT(*) FROM {_SUBMISSION_READS} {where}", params).fetchone()[0])
             rows = conn.execute(
-                f"SELECT * FROM submissions {where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
+                f"SELECT * FROM {_SUBMISSION_READS} {where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
                 [*params, page_size, (page - 1) * page_size],
             ).fetchall()
-            items = [self._submission_summary_dict(r) for r in rows]
+            items = [_submission_for_reader(self._submission_summary_dict(r), r["read_status"]) for r in rows]
             new_cars = {}
             for entry in conn.execute(
                 f"SELECT target_car_id, payload_json FROM submissions WHERE {new_where} ORDER BY updated_at DESC, id DESC",
@@ -2840,13 +3213,17 @@ class WorkbenchService:
 
     def get_submission(self, session: AuthenticatedSession, submission_id: str) -> dict[str, Any]:
         with read_conn(self.config.db_path) as conn:
-            row = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
+            conn.execute("BEGIN")
+            row = conn.execute(
+                f"SELECT author_id, participant_user_ids_json, read_status FROM {_SUBMISSION_READS} WHERE id = ?",
+                (submission_id,),
+            ).fetchone()
             if row is None:
                 raise WorkbenchError(404, "NOT_FOUND", f"Submission '{submission_id}' not found")
             participants = set(json.loads(str(row["participant_user_ids_json"])))
             if session.role != "admin" and session.user_id != str(row["author_id"]) and session.user_id not in participants:
                 raise WorkbenchError(403, "IDOR_FORBIDDEN", "Not authorized to view this submission")
-            return self._build_submission_detail(conn, submission_id)
+            return _submission_for_reader(self._build_submission_detail(conn, submission_id), row["read_status"])
 
     def get_audit_history(
         self,
@@ -3001,6 +3378,7 @@ class WorkbenchService:
                     actor_id=session.user_id,
                     actor_role=session.role,
                     action="ai_candidates_imported",
+                    replay_request=(idem_key, req_hash),
                     from_status=cur_status,
                     to_status=cur_status,
                     reason=f"Imported AI candidate batch ({batch['itemCount']} items, model={batch['modelName']})",
@@ -3030,15 +3408,14 @@ class WorkbenchService:
                     evt=evt,
                     total_events=total_events,
                     action="import_ai_candidates",
-                    idempotency_user_id=session.user_id,
-                    idempotency_action="import_ai_candidates",
-                    idempotency_target_id=submission_id,
+                    user_id=session.user_id,
+                    target_id=submission_id,
                     idempotency_key=idem_key,
-                    idempotency_request_hash=req_hash,
-                    idempotency_status_code=201,
-                    idempotency_response=result,
+                    request_hash=req_hash,
+                    status_code=201,
+                    response=result,
                 )
-            self._reconcile_pending_anchor_under_lock()
+            self._reconcile_pending_anchor_under_lock(required=True)
         return result
 
     def list_ai_candidates(
@@ -3169,6 +3546,7 @@ class WorkbenchService:
                     actor_id=session.user_id,
                     actor_role=session.role,
                     action="ai_candidate_disposed",
+                    replay_request=(idem_key, req_hash),
                     from_status=cur_status,
                     to_status=cur_status,
                     reason=(
@@ -3197,15 +3575,14 @@ class WorkbenchService:
                     evt=evt,
                     total_events=total_events,
                     action="dispose_ai_candidate",
-                    idempotency_user_id=session.user_id,
-                    idempotency_action="dispose_ai_candidate",
-                    idempotency_target_id=f"{submission_id}:{item_pk}",
+                    user_id=session.user_id,
+                    target_id=f"{submission_id}:{item_pk}",
                     idempotency_key=idem_key,
-                    idempotency_request_hash=req_hash,
-                    idempotency_status_code=200,
-                    idempotency_response=result,
+                    request_hash=req_hash,
+                    status_code=200,
+                    response=result,
                 )
-            self._reconcile_pending_anchor_under_lock()
+            self._reconcile_pending_anchor_under_lock(required=True)
         return result
 
     def _safe_parse_frozen_diff(self, raw_diff: Any) -> dict[str, Any] | None:

@@ -531,6 +531,33 @@ class DynamicBaselineAndPrepareTests(Stage08PipelineBaseTest):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 p.validate_external_run_dir(bad, repo_root=self.repo)
 
+    def test_prepare_rejects_git_checkouts_inside_and_around_the_run_directory(self):
+        text = "全列 气帘 ● 标配 图例 ●"
+        self.write_slice(text)
+        task, _ = _domestic_task("q_git", text)
+        self.write_manifest([task])
+        (self.run_dir / "prompts").mkdir()
+        for directory in (self.run_dir / "slices", self.run_dir / "prompts", self.run_dir):
+            with self.subTest(directory=directory.name):
+                marker = directory / ".git"
+                marker.touch()
+                with self.assertRaises(ValueError):
+                    p.prepare_run(self.run_dir, repo_root=self.repo, base_commit=DYNAMIC_COMMIT)
+                self.assertFalse((self.run_dir / "prepared.json").exists())
+                self.assertFalse((self.run_dir / "prompts/q_git.json").exists())
+                marker.unlink()
+
+    def test_baseline_accepts_own_catalog_and_plain_external_override_only(self):
+        (self.repo / ".git").touch()
+        override = self.out_dir / "catalog.json"
+        override.write_bytes(self.catalog_bytes)
+        for path in (self.catalog_path, override):
+            base = p.load_baseline(repo_root=self.repo, base_commit=DYNAMIC_COMMIT, catalog_path=path)
+            self.assertEqual(base["catalogSha256"], self.catalog_sha)
+        (self.out_dir / ".git").mkdir()
+        with self.assertRaises(ValueError):
+            p.load_baseline(repo_root=self.repo, base_commit=DYNAMIC_COMMIT, catalog_path=override)
+
     def test_prepare_rejects_symlink_reparse_and_hardlink(self):
         reparse = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
         with patch.object(Path, "lstat", return_value=reparse), self.assertRaises(ValueError):
@@ -1540,6 +1567,16 @@ class BundleValidatorSecurityTests(Stage08PipelineBaseTest):
             )
             self.assertEqual(p.main(["validate-bundle", str(out_file), "--car-id", "xpeng-x9-2024"]), 0)
             self.assertEqual(p.main(["validate-bundle", str(out_file), "--car-id", "byd-tang-2026"]), 1)
+
+            # A linked worktree uses a .git file. Neither read its bundle nor write a new one.
+            (self.out_dir / ".git").touch()
+            other_out = self.out_dir / "second.json"
+            self.assertEqual(
+                p.main(["pack", str(self.run_dir), "--out", str(other_out), "--car-id", "xpeng-x9-2024"]),
+                1,
+            )
+            self.assertFalse(other_out.exists())
+            self.assertEqual(p.main(["validate-bundle", str(out_file), "--car-id", "xpeng-x9-2024"]), 1)
 
 
 if __name__ == "__main__":

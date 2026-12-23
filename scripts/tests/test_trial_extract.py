@@ -294,6 +294,18 @@ class TrialTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 e.external(self.root, "linked", "target")
 
+    def test_trial_rejects_git_worktrees_at_root_and_nested_inputs_or_outputs(self):
+        checkout = self.root / "other"
+        (checkout / ".git").mkdir(parents=True)
+        with self.assertRaises(ValueError):
+            e.validate_external_run_dir(checkout / "trial")
+        (self.root / "slices" / ".git").touch()
+        with self.assertRaises(ValueError):
+            e.external(self.root, "slices", "sample.txt")
+        with self.assertRaises(ValueError):
+            e.append(self.root, "other/results.jsonl", {"test": True})
+        self.assertFalse((checkout / "results.jsonl").exists())
+
     def test_manual_review_escaping_and_freeze(self):
         tasks = self.make_tasks(unsafe=True)
         self.assertEqual(e.run_trial(self.root, e.ManualImportAdapter(self.root), "manual"), 0)

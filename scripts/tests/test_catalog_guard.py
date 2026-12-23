@@ -1004,6 +1004,33 @@ class Baseline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 backup.allowed(name)
 
+    def test_private_output_rejects_other_worktrees_before_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for kind in ("checkout", "linked"):
+                other = root / kind
+                nested = other / "nested"
+                nested.mkdir(parents=True)
+                marker = other / ".git"
+                marker.mkdir() if kind == "checkout" else marker.touch()
+                with self.subTest(kind=kind), self.assertRaises(ValueError):
+                    guard.write_bundle_files(nested / "synthetic.json", b"{}")
+                self.assertEqual(list(nested.iterdir()), [])
+            ordinary = root / "outside.json"
+            guard.write_bundle_files(ordinary, b"{}")
+            self.assertEqual(ordinary.read_bytes(), b"{}")
+            self.assertEqual((root / "outside.json.b64").read_bytes(), base64.b64encode(b"{}"))
+
+    def test_reserved_names_on_windows_and_posix_even_without_313_ntpath(self):
+        for implementation in (guard.ntpath, object()):
+            with patch.object(guard, "ntpath", implementation):
+                for part in ("Nul", "conin$.log", "CONOUT$", "pRn .png", "AUX", "COM¹", "lpt².bin",
+                             "com9.log", "LPT3", "name.", "name ", "bad?", "bad*", "bad|", "bad\x01"):
+                    with self.subTest(part=part), self.assertRaises(ValueError):
+                        guard.check_path(f"public/images/{part}/a.webp")
+                for part in ("content", "lpt20", "auxiliary", "com0", "index", ".gitignore"):
+                    guard.check_path(f"docs/{part}")
+
     def test_backup_and_restore_includes_approval_policy_and_pubkeys(self):
         policy_bytes = Path(guard.APPROVAL_POLICY_PATH).read_bytes()
         pubkeys_bytes = Path(guard.APPROVAL_PUBKEYS_PATH).read_bytes()
@@ -2890,7 +2917,8 @@ class ProfileGuard(unittest.TestCase):
         cls.sample = staticmethod(add_sample)
         cls.template = profile_car()
         cls.template.update({
-            "keywords": [], "price": {}, "groupAdvice": {"highlights": [], "pitfalls": []},
+            "brand": "合成品牌", "model": "合成样车", "code": "SYN-01",
+            "keywords": [], "price": {}, "imageUrl": None, "groupAdvice": {"highlights": [], "pitfalls": []},
         })
         cls.template["hardware"]["airbags"].update(knee=False, rearSide=False)
         row = {"type": "待核实", "dlt": "unknown"}
@@ -3170,6 +3198,20 @@ class NumericEquivalenceTests(unittest.TestCase):
         raw = (json.dumps(catalog, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
         return guard.snapshot({guard.CATALOG: raw}, None)
 
+    def test_version_binding_preserves_json_types(self):
+        catalog = self._synthetic_float_catalog()
+        car = catalog["cars"][0]
+        versions = {"catalog": {"mappings": [{"carId": car["id"]}]}}
+        before = dict(self._snap(catalog), versions=versions)
+        after = copy.deepcopy(before)
+        # New snapshots reject both non-string codes. Also keep the independent
+        # binding check for historical records already loaded by older parsers.
+        for value, snapshot in ((1, before), (True, after)):
+            with self.subTest(value=value), patch.dict(car, code=value), self.assertRaisesRegex(ValueError, "code"):
+                self._snap(catalog)
+            snapshot["cars"][car["id"]]["record"]["code"] = value
+        self.assertIn("VERSION_BINDING_CHANGED", {c["code"] for c in guard.compare(before, after) if c["block"]})
+
     def test_finite_float_int_equivalence_produces_zero_diff(self):
         base_catalog = self._synthetic_float_catalog()
         old = self._snap(base_catalog)
@@ -3228,6 +3270,8 @@ class NumericEquivalenceTests(unittest.TestCase):
             (float("nan"), float("nan")),
             (float("inf"), float("inf")),
             (float("-inf"), float("-inf")),
+            (10 ** 400, 10 ** 400),
+            (0, -(10 ** 400)),
             (2**53 + 1, float(2**53 + 1)),
         ]
         for before, after in pairs:
@@ -3237,7 +3281,8 @@ class NumericEquivalenceTests(unittest.TestCase):
                 self.assertEqual(len(list(guard._walk_struct_diff({"v": before}, {"v": after}))), 1)
 
         # Non-finite JSON tokens remain strictly rejected by loads_strict.
-        for bad_json in ('{"x": NaN}', '{"x": Infinity}', '{"x": -Infinity}'):
+        for bad_json in ('{"x": NaN}', '{"x": Infinity}', '{"x": -Infinity}', '{"x": 1e999}',
+                         '{"x": -1e999}', json.dumps({"x": 10 ** 400})):
             with self.subTest(bad_json=bad_json), self.assertRaises(ValueError):
                 guard.loads_strict(bad_json)
 
@@ -3659,7 +3704,8 @@ class FixedConfigurationApprovalTests(SyntheticApprovalSigner, unittest.TestCase
     def _sample(self):
         belt = dict(type="unknown", dlt="unknown")
         fixture = dict(
-            verificationStatus="community-verified", price={}, crashTests=[], referenceLinks=[],
+            brand="合成品牌", model="合成配置", code="SYN-CONFIG",
+            verificationStatus="community-verified", price={}, imageUrl=None, crashTests=[], referenceLinks=[],
             keywords=[], safetyTags=[], groupAdvice=dict(highlights=[], pitfalls=["old"], oneLiner="old",
                                                          recommendedTrim="old"),
             hardware=dict(airbags=dict(baseCount=4, testedCount=6, curtainStandard=False, knee=False,
@@ -3795,7 +3841,8 @@ class CamryConfigurationApprovalTests(SyntheticApprovalSigner, unittest.TestCase
     def _sample(self):
         belt = dict(type="unknown", dlt="unknown")
         sample = dict(
-            verificationStatus="community-verified", price={}, crashTests=[], referenceLinks=[],
+            brand="合成品牌", model="合成样车", code="SYN-ONE",
+            verificationStatus="community-verified", price={}, imageUrl=None, crashTests=[], referenceLinks=[],
             keywords=[], safetyTags=[], groupAdvice=dict(highlights=[], pitfalls=[], oneLiner="old"),
             hardware=dict(airbags=dict(baseCount=6, testedCount=6, curtainStandard=True, knee=False,
                                        center=False, rearSide=False, note="old"),

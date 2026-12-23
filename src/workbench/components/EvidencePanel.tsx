@@ -21,6 +21,7 @@ interface EvidencePanelProps {
   assets: EvidenceAssetSummary[];
   editable: boolean;
   hasUnsavedChanges: boolean;
+  onInputChange?: (hasInput: boolean) => void;
   busy: boolean;
   onUpload: (payload: {
     imageBase64: string;
@@ -29,7 +30,7 @@ interface EvidencePanelProps {
     sourceNote: string;
     boundFieldPath: string;
     filenameHint: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onDelete: (assetId: string) => Promise<void>;
 }
 
@@ -38,6 +39,7 @@ export function EvidencePanel({
   assets,
   editable,
   hasUnsavedChanges,
+  onInputChange,
   busy,
   onUpload,
   onDelete,
@@ -47,6 +49,11 @@ export function EvidencePanel({
   const [sourceNote, setSourceNote] = useState('');
   const [boundFieldPath, setBoundFieldPath] = useState('price.note');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const hasInput = editable && !!(caption || sourceNote || selectedFile);
+  useEffect(() => {
+    onInputChange?.(hasInput);
+    return () => onInputChange?.(false);
+  }, [hasInput, onInputChange]);
   const [localError, setLocalError] = useState<string | null>(null);
   const apiBase = getWorkbenchApiBase();
 
@@ -103,7 +110,17 @@ export function EvidencePanel({
     setSelectedFile(f);
   };
 
+  // Reading is asynchronous. A later selection or draft edit cancels the old upload.
+  useEffect(() => {
+    if (activeReaderRef.current) {
+      readTokenRef.current += 1;
+      activeReaderRef.current.abort();
+      activeReaderRef.current = null;
+    }
+  }, [selectedFile, caption, category, sourceNote, boundFieldPath, hasUnsavedChanges, busy, editable]);
+
   const handleUploadClick = async () => {
+    if (busy || activeReaderRef.current) return;
     if (hasUnsavedChanges) {
       setLocalError('请先保存当前草稿修改后再上传证据图，避免未保存字段被覆盖');
       return;
@@ -173,7 +190,7 @@ export function EvidencePanel({
       return;
     }
 
-    await onUpload({
+    const confirmed = await onUpload({
       imageBase64: base64,
       caption: capturedCaption,
       category: capturedCategory,
@@ -182,7 +199,7 @@ export function EvidencePanel({
       filenameHint: capturedFilename,
     });
 
-    if (mountedRef.current && readTokenRef.current === myToken && latestSubmissionIdRef.current === targetSubId) {
+    if (confirmed && mountedRef.current && readTokenRef.current === myToken && latestSubmissionIdRef.current === targetSubId) {
       setCaption('');
       setSourceNote('');
       setSelectedFile(null);
@@ -224,7 +241,7 @@ export function EvidencePanel({
               type="file"
               data-testid="wb-evidence-file-input"
               accept="image/jpeg,image/png,image/webp"
-              disabled={hasUnsavedChanges}
+              disabled={busy || hasUnsavedChanges}
               onChange={handleFileChange}
               className="mt-1 block w-full text-xs text-[var(--text-primary)]"
             />
@@ -234,7 +251,7 @@ export function EvidencePanel({
             <input
               type="text"
               data-testid="wb-evidence-caption-input"
-              disabled={hasUnsavedChanges}
+              disabled={busy || hasUnsavedChanges}
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
               placeholder="例如：2026款配置表截图"
@@ -245,7 +262,7 @@ export function EvidencePanel({
             <span className="text-[var(--text-secondary)]">证据分类</span>
             <select
               data-testid="wb-evidence-category-select"
-              disabled={hasUnsavedChanges}
+              disabled={busy || hasUnsavedChanges}
               value={category}
               onChange={(e) => setCategory(e.target.value as EvidenceImageCategory)}
               className="mt-1 w-full min-h-[38px] px-2 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs"
@@ -261,7 +278,7 @@ export function EvidencePanel({
             <span className="text-[var(--text-secondary)]">对应资料项</span>
             <select
               data-testid="wb-evidence-bound-field-select"
-              disabled={hasUnsavedChanges}
+              disabled={busy || hasUnsavedChanges}
               value={boundFieldPath}
               onChange={(e) => setBoundFieldPath(e.target.value)}
               className="mt-1 w-full min-h-[38px] px-2 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs"
@@ -287,7 +304,7 @@ export function EvidencePanel({
             <input
               type="text"
               data-testid="wb-evidence-source-input"
-              disabled={hasUnsavedChanges}
+              disabled={busy || hasUnsavedChanges}
               value={sourceNote}
               onChange={(e) => setSourceNote(e.target.value)}
               placeholder="例如：官网公开配置表 / 车主实拍"

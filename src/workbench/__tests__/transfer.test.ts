@@ -50,6 +50,38 @@ describe('团队复核单与本机草稿隔离', () => {
     expect(draft.crashTests).not.toBe(car.crashTests);
     expect(car).toEqual(before);
   });
+  it('广汽丰田官方配置表可随普通复核单载入，保留原始链接、换行和合法的补充字符', async () => {
+    const prefix = 'https://www.gac-toyota.com.cn/specs';
+    const links = ['/4', '?car=威兰达', '?car=%E5%A8%81%E5%85%B0%E8%BE%BE'].map(suffix =>
+      ({ type: 'official-spec', label: '配置表', url: prefix + suffix }));
+    const changes = {
+      'price.note': '第一行\n第二行', keywords: ['🚘'.repeat(40)], referenceLinks: [...car.referenceLinks, ...links],
+    };
+    const before = structuredClone(car);
+    const raw = transferContents({ ...item, payload: { ...item.payload, fields: changes } });
+    const result = { ...JSON.parse(raw), baseCommit: local.baseCommit, sha256: await digest(raw), warnings: 0 };
+    expect(result.fields).toEqual(changes);
+    const { draft } = await readTeamReview(local, raw, result);
+    expect(draft?.referenceLinks).toEqual(changes.referenceLinks);
+    expect(draft?.keywords).toEqual(changes.keywords);
+    expect(draft?.price.note).toBe(changes['price.note']);
+    expect(car).toEqual(before);
+    for (const link of links) {
+      for (const type of ['ciasi', 'other']) {
+        const fields = { referenceLinks: [...car.referenceLinks, { ...link, type }] };
+        expect(() => transferContents({ ...item, payload: { ...item.payload, fields } })).toThrow();
+      }
+    }
+  });
+  it('拒绝无法由本机接收的控制字符、残缺代理对和超长文本', () => {
+    for (const bad of ['A\tB', 'A\rB', 'A\x7fB', 'A\x00B', 'A\ud800B', '🚘'.repeat(251)]) {
+      const link = { type: 'official-spec', label: bad, url: 'https://www.gac-toyota.com.cn/specs/4' };
+      for (const fields of [{ keywords: [bad] }, { dataSourceNote: bad }, { 'price.note': bad },
+        { referenceLinks: [...car.referenceLinks, link] }]) {
+        expect(() => transferContents({ ...item, payload: { ...item.payload, fields } })).toThrow();
+      }
+    }
+  });
   it('有附图时整单留在团队核对，资料图和仅供核对的图片分开提示', () => {
     const picture = { category:'other' as const, usage:'proof' as const, photo:crypto.randomUUID(),
       caption:'核对图', source:'资料说明' };

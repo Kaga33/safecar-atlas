@@ -6,16 +6,12 @@ import {
   EVIDENCE_CATEGORY_LABELS,
   REFERENCE_LINK_TYPE_LABELS,
   SAFETY_TAG_LABELS,
-  type BodyType,
-  type ConsensusLevel,
   type CurtainAirbagType,
-  type DataSourceType,
-  type EnergyType,
   type EvidenceImageCategory,
   type ReferenceLinkType,
-  type SafetyTagId,
 } from '../types/car';
 import { WorkbenchApiError } from './api';
+import { isBundleName } from './exportReceipt';
 import type { EvidenceAssetSummary, ReviewEventRecord, WorkbenchRiskClass, WorkbenchStatus } from './types';
 
 /**
@@ -25,6 +21,10 @@ import type { EvidenceAssetSummary, ReviewEventRecord, WorkbenchRiskClass, Workb
  */
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+function ownLabel(table: Readonly<Record<string, string>>, value: string, fallback = value): string {
+  return Object.hasOwn(table, value) ? table[value] : fallback;
+}
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -59,7 +59,7 @@ export const ROLE_LABELS: Record<string, string> = {
 
 export function formatRoleLabel(role: string | null | undefined): string {
   if (!role) return '未知角色';
-  return ROLE_LABELS[role] ?? role;
+  return ownLabel(ROLE_LABELS, role);
 }
 
 export const ACTOR_ID_LABELS: Record<string, string> = {
@@ -74,7 +74,7 @@ export const ACTOR_ID_LABELS: Record<string, string> = {
 
 export function formatActorLabel(actorId: string | null | undefined): string {
   if (!actorId) return '未知操作人';
-  return ACTOR_ID_LABELS[actorId] ?? actorId;
+  return ownLabel(ACTOR_ID_LABELS, actorId);
 }
 
 export function formatActorWithRole(
@@ -94,7 +94,7 @@ export const VERIFICATION_STATUS_LABELS: Record<string, string> = {
 
 export function formatVerificationStatus(status: string | null | undefined): string {
   if (!status) return '待核验';
-  return VERIFICATION_STATUS_LABELS[status] ?? status;
+  return ownLabel(VERIFICATION_STATUS_LABELS, status);
 }
 
 export const VERIFICATION_SOURCE_LABELS: Record<string, string> = {
@@ -121,7 +121,7 @@ export const CURTAIN_TYPE_OPTIONS: { value: CurtainAirbagType; label: string }[]
 
 export function formatCurtainType(val: string | null | undefined): string {
   if (!val) return CURTAIN_TYPE_LABELS.unknown;
-  return CURTAIN_TYPE_LABELS[val as CurtainAirbagType] ?? val;
+  return ownLabel(CURTAIN_TYPE_LABELS, val);
 }
 
 export const SILHOUETTE_LABELS: Record<string, string> = {
@@ -159,7 +159,7 @@ export const RISK_CLASS_SHORT_LABELS: Record<WorkbenchRiskClass, string> = {
 
 export function formatRiskClassLabel(riskClass: string | null | undefined): string {
   if (!riskClass) return '草稿尚未生成修改对照';
-  return RISK_CLASS_LABELS[riskClass] ?? riskClass;
+  return ownLabel(RISK_CLASS_LABELS, riskClass);
 }
 
 export const DIFF_CODE_LABELS: Record<string, string> = {
@@ -228,11 +228,11 @@ export const DIFF_CODE_DETAIL_LABELS: Record<string, string> = {
 };
 
 export function formatDiffCodeLabel(code: string): string {
-  return DIFF_CODE_LABELS[code] ?? '高风险';
+  return ownLabel(DIFF_CODE_LABELS, code, '高风险');
 }
 
 export function formatDiffCodeDetail(code: string): string {
-  return DIFF_CODE_DETAIL_LABELS[code] ?? '其他变更';
+  return ownLabel(DIFF_CODE_DETAIL_LABELS, code, '其他变更');
 }
 
 export const FIELD_PATH_LABELS: Record<string, string> = {
@@ -441,14 +441,14 @@ export function formatFieldPathZh(rawPath: string, target?: string): string {
     if (target?.startsWith('public/images/')) return '证据/车型图片文件';
     return '整车资料';
   }
-  if (FIELD_PATH_LABELS[normalized]) {
+  if (Object.hasOwn(FIELD_PATH_LABELS, normalized)) {
     return FIELD_PATH_LABELS[normalized];
   }
   // Handle crashTests[agency:id].subpath
   const crashMatch = /^crashTests\[[^\]]+\]\.(.+)$/.exec(normalized);
   if (crashMatch) {
     const sub = `crashTests.${crashMatch[1]}`;
-    if (FIELD_PATH_LABELS[sub]) return FIELD_PATH_LABELS[sub];
+    if (Object.hasOwn(FIELD_PATH_LABELS, sub)) return FIELD_PATH_LABELS[sub];
     return `碰撞测试报告（${crashMatch[1]}）`;
   }
   if (normalized.startsWith('crashTests[')) {
@@ -465,11 +465,11 @@ export function formatFieldPathZh(rawPath: string, target?: string): string {
   }
   // Fallback for nested array index paths like price.quotes[0].priceText
   const strippedIdx = normalized.replace(/\[\d+\]/g, '');
-  if (FIELD_PATH_LABELS[strippedIdx]) {
+  if (Object.hasOwn(FIELD_PATH_LABELS, strippedIdx)) {
     return FIELD_PATH_LABELS[strippedIdx];
   }
   const top = strippedIdx.split('.', 1)[0];
-  if (FIELD_PATH_LABELS[top]) {
+  if (Object.hasOwn(FIELD_PATH_LABELS, top)) {
     return `${FIELD_PATH_LABELS[top]}（其他子项）`;
   }
   return `其他资料项（${normalized}）`;
@@ -500,36 +500,36 @@ function formatEnumStringZh(val: string, fieldPath?: string): string {
 
   switch (path) {
     case 'hardware.airbags.curtainType':
-      return CURTAIN_TYPE_LABELS[val as CurtainAirbagType] ?? val;
+      return ownLabel(CURTAIN_TYPE_LABELS, val);
     case 'hardware.seatbelts.front.dlt':
     case 'hardware.seatbelts.rear.dlt':
-      return DLT_VALUE_LABELS[val] ?? val;
+      return ownLabel(DLT_VALUE_LABELS, val);
     case 'energyType':
-      return ENERGY_LABELS[val as EnergyType] ?? val;
+      return ownLabel(ENERGY_LABELS, val);
     case 'bodyType':
-      return BODY_LABELS[val as BodyType] ?? val;
+      return ownLabel(BODY_LABELS, val);
     case 'silhouette':
-      return SILHOUETTE_LABELS[val] ?? val;
+      return ownLabel(SILHOUETTE_LABELS, val);
     case 'verificationStatus':
-      return VERIFICATION_STATUS_LABELS[val] ?? val;
+      return ownLabel(VERIFICATION_STATUS_LABELS, val);
     case 'verificationSource':
-      return VERIFICATION_SOURCE_LABELS[val] ?? val;
+      return ownLabel(VERIFICATION_SOURCE_LABELS, val);
     case 'groupAdvice.consensusLevel':
-      return CONSENSUS_LABELS[val as ConsensusLevel] ?? val;
+      return ownLabel(CONSENSUS_LABELS, val);
     case 'dataSourceType':
-      return DATA_SOURCE_LABELS[val as DataSourceType] ?? val;
+      return ownLabel(DATA_SOURCE_LABELS, val);
     case 'safetyTags':
-      return SAFETY_TAG_LABELS[val as SafetyTagId] ?? val;
+      return ownLabel(SAFETY_TAG_LABELS, val);
     case 'referenceLinks.type':
     case 'sources.type':
-      return REFERENCE_LINK_TYPE_LABELS[val as ReferenceLinkType] ?? val;
+      return ownLabel(REFERENCE_LINK_TYPE_LABELS, val);
     case 'evidenceImages.category':
-      return EVIDENCE_CATEGORY_LABELS[val as EvidenceImageCategory] ?? val;
+      return ownLabel(EVIDENCE_CATEGORY_LABELS, val);
     case 'status':
     case 'reviewStatus':
-      return AUDIT_STATUS_LABELS[val] ?? val;
+      return ownLabel(AUDIT_STATUS_LABELS, val);
     case 'riskClass':
-      return RISK_CLASS_LABELS[val] ?? val;
+      return ownLabel(RISK_CLASS_LABELS, val);
     default:
       return val;
   }
@@ -585,7 +585,7 @@ function formatImageObjectZh(rec: Record<string, unknown>, context?: DiffFormatC
 
   // NEVER pull metadata from the new draft when rendering the "before" side,
   // otherwise adding a source/caption to an existing image would mask the real diff.
-  const allowLiveLookup = context?.side !== 'before';
+  const allowLiveLookup = context?.side === 'after';
   const matchedAsset = allowLiveLookup
     ? context?.evidenceAssets?.find(
         (a) => (sha && a.sha256 === sha) || (refUrl && a.canonicalUrl === refUrl),
@@ -604,7 +604,7 @@ function formatImageObjectZh(rec: Record<string, unknown>, context?: DiffFormatC
     matchedAsset?.category ??
     matchedCarImg?.category;
   const catLabel =
-    catRaw && catRaw in EVIDENCE_CATEGORY_LABELS
+    catRaw && Object.hasOwn(EVIDENCE_CATEGORY_LABELS, catRaw)
       ? EVIDENCE_CATEGORY_LABELS[catRaw as EvidenceImageCategory]
       : undefined;
 
@@ -674,11 +674,11 @@ function formatCarSummaryZh(rec: Record<string, unknown>): string {
   }
   const energy =
     typeof rec.energyType === 'string'
-      ? (ENERGY_LABELS[rec.energyType as EnergyType] ?? rec.energyType)
+      ? (ownLabel(ENERGY_LABELS, rec.energyType))
       : '';
   const body =
     typeof rec.bodyType === 'string'
-      ? (BODY_LABELS[rec.bodyType as BodyType] ?? rec.bodyType)
+      ? (ownLabel(BODY_LABELS, rec.bodyType))
       : '';
   if (energy || body) {
     lines.push(`能源与车身：${[energy, body].filter(Boolean).join(' · ')}`);
@@ -766,7 +766,7 @@ function formatStructuredSubObjectZh(val: Record<string, unknown>, path: string)
   if (path === 'groupAdvice') {
     const lines: string[] = [];
     if (typeof val.consensusLevel === 'string') {
-      lines.push(`共识评级：${CONSENSUS_LABELS[val.consensusLevel as ConsensusLevel] ?? val.consensusLevel}`);
+      lines.push(`共识评级：${ownLabel(CONSENSUS_LABELS, val.consensusLevel)}`);
     }
     if (typeof val.oneLiner === 'string' && val.oneLiner.trim()) {
       lines.push(`一句话总结：${val.oneLiner.trim()}`);
@@ -813,7 +813,7 @@ export function formatDiffValueZh(
     }
     if (val.every((item) => typeof item === 'string')) {
       const mapped = (val as string[]).map((item) =>
-        path === 'safetyTags' ? (SAFETY_TAG_LABELS[item as SafetyTagId] ?? item) : item,
+        path === 'safetyTags' ? (ownLabel(SAFETY_TAG_LABELS, item)) : item,
       );
       return mapped.join('、');
     }
@@ -822,7 +822,7 @@ export function formatDiffValueZh(
         .map((item) => {
           if (isPlainObject(item)) {
             const typeText =
-              typeof item.type === 'string' && item.type in REFERENCE_LINK_TYPE_LABELS
+              typeof item.type === 'string' && Object.hasOwn(REFERENCE_LINK_TYPE_LABELS, item.type)
                 ? REFERENCE_LINK_TYPE_LABELS[item.type as ReferenceLinkType]
                 : '';
             const label = typeof item.label === 'string' ? item.label : '';
@@ -1015,11 +1015,11 @@ export function formatAuditActionZh(
         : typeof metadata.disposition === 'string'
           ? metadata.disposition
           : undefined;
-    if (disp && AI_DISPOSITION_ACTION_LABELS[disp]) {
+    if (disp && Object.hasOwn(AI_DISPOSITION_ACTION_LABELS, disp)) {
       return AI_DISPOSITION_ACTION_LABELS[disp];
     }
   }
-  return AUDIT_ACTION_LABELS[action] ?? action;
+  return ownLabel(AUDIT_ACTION_LABELS, action);
 }
 
 /**
@@ -1045,7 +1045,7 @@ export function formatAuditReasonZh(
       match?.[2] ||
       '';
     const fieldLabel = fieldKey ? formatFieldPathZh(fieldKey) : '目标字段';
-    const dispLabel = AI_DISPOSITION_RESULT_LABELS[disp] ?? disp;
+    const dispLabel = ownLabel(AI_DISPOSITION_RESULT_LABELS, disp);
     return `已将「${fieldLabel}」的 AI 建议标记为：${dispLabel}`;
   }
 
@@ -1072,10 +1072,12 @@ export function formatAuditReasonZh(
   }
 
   if (evt.action === 'exported_for_manual_pr' && /^Exported sanitized candidate bundle\b/.test(raw)) {
+    // The audit record can precede both anchor synchronization and the receipt.
     const bundleName =
       (typeof meta.bundleName === 'string' && meta.bundleName) ||
       raw.replace(/^Exported sanitized candidate bundle\s+/, '').trim();
-    return bundleName ? `已导出纯数据候选包（${bundleName}）` : '已导出纯数据候选包';
+    const name = isBundleName(bundleName) ? `（${bundleName}）` : '';
+    return `请核对原单和候选包${name}，确认导出是否完成。`;
   }
 
   if (evt.action === 'export_blocked_high_risk' && /^Blocked export attempt for status\b/.test(raw)) {
@@ -1143,15 +1145,15 @@ export const AUDIT_STATUS_LABELS: Record<string, string> = {
   human_approved_blocked_policy_redline: '审核通过（红线拦截）',
   validation_failed: '校验未通过',
   stale_conflict: '底表已更新',
-  exporting_manual_pr: '导出中',
-  exported_for_manual_pr: '已导出候选包',
+  exporting_manual_pr: '导出待确认',
+  exported_for_manual_pr: '已记录导出操作',
   true: '已开启',
   false: '已关闭',
 };
 
 export function formatAuditStatusZh(status: string | null | undefined): string {
   if (status === null || status === undefined || status === '') return '新建';
-  return AUDIT_STATUS_LABELS[status] ?? status;
+  return ownLabel(AUDIT_STATUS_LABELS, status);
 }
 
 export function formatAuditStatusFlowZh(
@@ -1175,7 +1177,7 @@ export const PLAIN_STATUS_LABELS: Record<WorkbenchStatus, string> = {
   human_approved_blocked_policy_redline: '人工复核通过 · 触发保护红线',
   validation_failed: '校验未通过',
   stale_conflict: '底表已更新 · 需重新提交审核',
-  exporting_manual_pr: '候选包导出中',
+  exporting_manual_pr: '导出待确认',
   exported_for_manual_pr: '已导出候选包',
 };
 
@@ -1194,6 +1196,10 @@ const AI_REASON_MESSAGES: Record<string, string> = {
 };
 
 const API_ERROR_MESSAGES: Record<string, string> = {
+  WRITE_UNCONFIRMED: '暂时无法确认操作结果。请保留本页输入，先核对原单。若需重试，请在本页用相同内容重试。',
+  SWITCH_UNCONFIRMED: '没有收到完整的开关回执。请先核对页顶的当前写入状态，状态未知时请重新读取。',
+  INVALID_RESPONSE: '收到的资料不完整，请保留当前输入并重新读取。',
+  OUTDATED_RESPONSE: '返回的资料与已读取的修订不符。请保留本页输入，刷新列表后重新打开原单核对。',
   WORKBENCH_DISABLED: '工作台写入开关当前已关闭，请先由管理员在顶部开启写入后再操作',
   INVALID_TOKEN: '一次性登录口令无效，请核对启动终端中显示的口令后重试',
   TOKEN_ALREADY_USED: '本次启动生成的一次性登录口令已使用并作废，请重启本地工作台获取新口令',
@@ -1260,14 +1266,14 @@ export function formatApiErrorZh(err: unknown, fallback = '操作失败，请稍
     const reasonCode =
       err.details && typeof err.details.reasonCode === 'string' ? err.details.reasonCode : undefined;
     const technicalCode = reasonCode ? `${err.code}:${reasonCode}` : err.code;
-    if (reasonCode && AI_REASON_MESSAGES[reasonCode]) {
+    if (reasonCode && Object.hasOwn(AI_REASON_MESSAGES, reasonCode)) {
       return {
         message: AI_REASON_MESSAGES[reasonCode],
         technicalCode,
         rawMessage: err.message,
       };
     }
-    if (API_ERROR_MESSAGES[err.code]) {
+    if (Object.hasOwn(API_ERROR_MESSAGES, err.code)) {
       return {
         message: API_ERROR_MESSAGES[err.code],
         technicalCode,

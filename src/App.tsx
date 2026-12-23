@@ -36,6 +36,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
   const [workbenchOpen, setWorkbenchOpen] = useState(
     () => WORKBENCH_ENABLED && isWorkbenchRoute(),
   );
+  const beforeWorkbenchTraverse = useRef<(() => boolean) | null>(null);
   const [initialUrl] = useState(() => parseUrlState(validCarIds));
   const [filters, setFilters] = useState<FilterState>(() => ({ ...DEFAULT_FILTERS, query: initialQuery }));
   const [initialReport, setInitialReport] = useState<CrashTestRecord>();
@@ -68,7 +69,12 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
 
   // 监听浏览器 / 微信内置浏览器返回键，优先关闭浮层而不直接退出页面
   const onTraverse = useCallback(() => {
-    if (WORKBENCH_ENABLED) setWorkbenchOpen(isWorkbenchRoute());
+    if (WORKBENCH_ENABLED) {
+      // Check before unmounting the editor. Separate window listeners can
+      // run in registration order even with a capture listener on window.
+      if (beforeWorkbenchTraverse.current?.() === false) return;
+      setWorkbenchOpen(isWorkbenchRoute());
+    }
     const next = parseUrlState(validCarIds);
     pruneCatalogUrl(validCarIds);
     hasPushedOverlayRef.current = false;
@@ -216,7 +222,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
           </div>
         }
       >
-        <LazyWorkbenchApp onBackToCatalog={handleCloseWorkbench} />
+        <LazyWorkbenchApp onBackToCatalog={handleCloseWorkbench} beforeTraverse={beforeWorkbenchTraverse} />
       </Suspense>
     );
   }

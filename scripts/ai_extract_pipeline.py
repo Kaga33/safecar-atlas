@@ -337,22 +337,15 @@ def validate_external_run_dir(run_dir, repo_root=None):
 
 
 def external_path(root, *parts, repo_root=None):
-    base = validate_external_run_dir(root, repo_root=repo_root)
     for part in parts:
         require(isinstance(part, str) and not re.search(r"(?:^|[\\/])\.\.(?:[\\/]|$)", part), "path traversal")
-    path = extract._plain_path(base.joinpath(*parts))
-    require(path != base and path.is_relative_to(base), "invalid external file")
-    return path
+    return extract.external(root, *parts, repo_root=ROOT if repo_root is None else repo_root)
 
 
 def validate_external_file(path, repo_root=None):
     require(not re.search(r"(?:^|[\\/])\.\.(?:[\\/]|$)", str(path)), "path traversal")
-    resolved = extract._plain_path(Path(path))
-    repo = Path(ROOT if repo_root is None else repo_root).resolve()
-    require(
-        not resolved.is_relative_to(repo) and not repo.is_relative_to(resolved),
-        "output path must be outside repository",
-    )
+    repo = extract._plain_path(Path(ROOT if repo_root is None else repo_root).absolute())
+    resolved = extract._plain_path(Path(path), external_to=repo)
     require(not resolved.exists() or resolved.is_file(), "expected regular file")
     return resolved
 
@@ -411,7 +404,7 @@ def _resolve_git_head(repo_root):
 
 def load_baseline(repo_root=None, *, base_commit=None, expected_catalog_sha256=None, catalog_path=None):
     """Build dynamic trusted baseline from current repo or explicit 40-char baseCommit."""
-    repo = Path(ROOT if repo_root is None else repo_root).resolve()
+    repo = extract._plain_path(Path(ROOT if repo_root is None else repo_root).absolute())
     if base_commit is not None:
         require(
             type(base_commit) is str and bool(SHA40_RE.fullmatch(base_commit)) and base_commit != "0" * 40,
@@ -421,8 +414,10 @@ def load_baseline(repo_root=None, *, base_commit=None, expected_catalog_sha256=N
     else:
         commit_sha = _resolve_git_head(repo)
 
-    cat_file = Path(catalog_path).resolve() if catalog_path is not None else (repo / "src/data/cars.json")
-    extract._plain_path(cat_file)
+    cat_file = extract._plain_path(Path(catalog_path).absolute() if catalog_path is not None
+                                   else repo / "src/data/cars.json")
+    if not cat_file.is_relative_to(repo):
+        cat_file = validate_external_file(cat_file, repo_root=repo)
     snapshot = load_json_strict(cat_file.read_bytes())
     require(type(snapshot) is dict and isinstance(snapshot.get("cars"), list), "invalid catalog snapshot")
     catalog_sha256 = extract.digest(extract.encode(snapshot))
@@ -630,7 +625,7 @@ def prepare_run(run_dir, *, repo_root=None, base_commit=None, expected_catalog_s
 
     for existing in list(prompts_dir.iterdir()):
         if existing.suffix.lower() == ".json" and existing.name.casefold() not in expected_prompt_names:
-            extract._plain_path(existing)
+            validate_external_file(existing, repo_root=repo_root)
             existing.unlink()
 
     prepared = {
@@ -1406,7 +1401,7 @@ def main(argv=None):
             return 0
 
         if args.action == "validate-bundle":
-            path = extract._plain_path(Path(args.bundle))
+            path = validate_external_file(args.bundle)
             require(path.is_file(), "bundle file not found")
             validated = validate_stage08_bundle(path.read_bytes(), expected_car_id=args.car_id)
             print(json.dumps({"valid": True, "targetCarId": validated["targetCarId"], "items": len(validated["items"])},

@@ -13,7 +13,7 @@ import sqlite3
 import stat
 import threading
 import time
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 from .config import check_no_links_in_path
 from .errors import WorkbenchError
@@ -139,6 +139,11 @@ def canonical_json_bytes(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
+def replay_request_digest(key: str, request_hash: str) -> str:
+    """Bind the pending replay to its audit event without copying the key into review history."""
+    return hashlib.sha256(canonical_json_bytes([key, request_hash])).hexdigest()
+
+
 def compute_event_hash(
     *,
     seq: int,
@@ -181,13 +186,61 @@ def compute_event_hash(
     return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
 
 
+def _stored_event_hash(row: sqlite3.Row) -> str:
+    return compute_event_hash(
+        seq=int(row["seq"]),
+        event_id=str(row["event_id"]),
+        submission_id=row["submission_id"],
+        actor_id=str(row["actor_id"]),
+        actor_role=str(row["actor_role"]),
+        action=str(row["action"]),
+        from_status=row["from_status"],
+        to_status=row["to_status"],
+        reason=str(row["reason"]),
+        base_commit=str(row["base_commit"]),
+        candidate_json_sha256=row["candidate_json_sha256"],
+        diff_sha256=row["diff_sha256"],
+        risk_class=row["risk_class"],
+        submission_version=row["submission_version"],
+        metadata_json=str(row["metadata_json"]),
+        created_at=str(row["created_at"]),
+        prev_hash=str(row["prev_hash"]),
+    )
+
+
+def _event_hash_matches(row: sqlite3.Row) -> bool:
+    try:
+        return _stored_event_hash(row) == row["event_hash"]
+    except (TypeError, ValueError, RecursionError, OverflowError):
+        return False
+
+
+def _history_errors(rows: Iterable[sqlite3.Row]) -> Iterator[str]:
+    previous = GENESIS_PREV_HASH
+    for expected, row in enumerate(rows, 1):
+        seq = row["seq"]
+        if seq != expected:
+            yield f"Non-monotonic or gapped sequence: expected {expected}, got {seq}"
+        if row["prev_hash"] != previous:
+            yield f"Broken prev_hash link at seq {seq}"
+        if not _event_hash_matches(row):
+            yield f"Event hash mismatch (tampered row) at seq {seq}"
+        previous = row["event_hash"]
+
+
 def _sign_anchor(anchor_body: dict[str, Any], hmac_secret: bytes) -> str:
     return hmac.new(hmac_secret, canonical_json_bytes(anchor_body), hashlib.sha256).hexdigest()
 
 
-def read_and_verify_anchor(anchor_path: Path, hmac_secret: bytes | None) -> tuple[bool, dict[str, Any] | None, str]:
-    if hmac_secret is None:
-        return False, None, "Stable HMAC key missing or corrupted; audit anchor frozen fail-closed"
+def _anchor_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate anchor field")
+    return fields
+
+
+def _read_anchor(anchor_path: Path, hmac_secret: bytes | None) -> tuple[bool, dict[str, Any] | None, str]:
+    """Share structural checks with the offline verifier, which can run without a key."""
     if not anchor_path.exists():
         return False, None, "External audit anchor file missing"
     try:
@@ -195,17 +248,33 @@ def read_and_verify_anchor(anchor_path: Path, hmac_secret: bytes | None) -> tupl
         st = anchor_path.lstat()
         if not stat.S_ISREG(st.st_mode):
             return False, None, "External audit anchor is not a regular file"
-        anchor = json.loads(anchor_path.read_text(encoding="utf-8"))
+        anchor = json.loads(anchor_path.read_text(encoding="utf-8"), object_pairs_hook=_anchor_fields)
     except Exception:
         return False, None, "External audit anchor unreadable or corrupted"
     if not isinstance(anchor, dict):
         return False, None, "External audit anchor is not a JSON object"
+    if (type(anchor.get("schemaVersion")) is not int or anchor["schemaVersion"] != 1
+            or any(type(anchor.get(field)) is not int or anchor[field] < 0 for field in ("latestSeq", "eventCount"))
+            or not isinstance(anchor.get("latestEventHash"), str)):
+        return False, None, "Invalid external audit anchor fields"
     anchor_mac = anchor.get("anchorMac")
-    body = {k: v for k, v in anchor.items() if k != "anchorMac"}
-    expected_mac = _sign_anchor(body, hmac_secret)
-    if not isinstance(anchor_mac, str) or not hmac.compare_digest(anchor_mac, expected_mac):
+    if not isinstance(anchor_mac, str) or not anchor_mac.isascii():
         return False, None, "External audit anchor MAC verification failed"
+    if hmac_secret is not None:
+        body = {k: v for k, v in anchor.items() if k != "anchorMac"}
+        try:
+            expected_mac = _sign_anchor(body, hmac_secret)
+        except (ValueError, RecursionError):
+            return False, None, "Invalid external audit anchor fields"
+        if not hmac.compare_digest(anchor_mac, expected_mac):
+            return False, None, "External audit anchor MAC verification failed"
     return True, anchor, ""
+
+
+def read_and_verify_anchor(anchor_path: Path, hmac_secret: bytes | None) -> tuple[bool, dict[str, Any] | None, str]:
+    if hmac_secret is None:
+        return False, None, "Stable HMAC key missing or corrupted; audit anchor frozen fail-closed"
+    return _read_anchor(anchor_path, hmac_secret)
 
 
 def verify_anchor_matches_db_tip_in_tx(
@@ -229,42 +298,22 @@ def verify_anchor_matches_db_tip_in_tx(
         )
 
     ok, anchor, reason = read_and_verify_anchor(anchor_path, hmac_secret)
-    if cnt > 0:
-        if not ok or anchor is None:
-            raise WorkbenchError(
-                409,
-                "AUDIT_ANCHOR_FROZEN",
-                f"Existing audit history cannot advance because external anchor failed verification ({reason}). Manual recovery required.",
-            )
-        last_row = conn.execute(
-            "SELECT event_hash FROM review_events WHERE seq = ?", (max_seq,)
-        ).fetchone()
-        db_last_hash = str(last_row["event_hash"]) if last_row else GENESIS_PREV_HASH
-        if (
-            anchor.get("latestSeq") != max_seq
-            or anchor.get("eventCount") != cnt
-            or anchor.get("latestEventHash") != db_last_hash
-        ):
-            raise WorkbenchError(
-                409,
-                "AUDIT_ANCHOR_FROZEN",
-                "External audit anchor diverges from database tail (possible truncation or tampering); audit writes frozen fail-closed.",
-            )
-    else:
-        # Empty DB: if anchor exists, it must be a valid genesis anchor (seq == 0, count == 0).
-        if anchor_path.exists():
-            if not ok or anchor is None:
-                raise WorkbenchError(
-                    409,
-                    "AUDIT_ANCHOR_FROZEN",
-                    f"Existing anchor file is corrupted ({reason}); refusing to overwrite fail-closed.",
-                )
-            if anchor.get("latestSeq") != 0 or anchor.get("eventCount") != 0:
-                raise WorkbenchError(
-                    409,
-                    "AUDIT_ANCHOR_FROZEN",
-                    "Database is empty while external audit anchor records prior history (possible DB truncation); writes frozen fail-closed.",
-                )
+    # Even the first pending write needs the original signed genesis anchor for recovery.
+    if not ok or anchor is None:
+        raise WorkbenchError(
+            409,
+            "AUDIT_ANCHOR_FROZEN",
+            f"External audit anchor failed verification ({reason}). Manual recovery required.",
+        )
+    last_row = conn.execute("SELECT event_hash FROM review_events WHERE seq = ?", (max_seq,)).fetchone()
+    db_last_hash = str(last_row["event_hash"]) if last_row else GENESIS_PREV_HASH
+    if (anchor["latestSeq"] != max_seq or anchor["eventCount"] != cnt
+            or anchor["latestEventHash"] != db_last_hash):
+        raise WorkbenchError(
+            409,
+            "AUDIT_ANCHOR_FROZEN",
+            "External audit anchor diverges from database tail (possible truncation or tampering); audit writes frozen fail-closed.",
+        )
 
 
 def verify_anchor_for_pending_recovery(
@@ -277,6 +326,7 @@ def verify_anchor_for_pending_recovery(
     target_seq: int,
     target_event_count: int,
     target_event_hash: str,
+    verify_history: bool = True,
 ) -> bool:
     """Fail-closed check before advancing an external audit anchor during crash recovery.
     Returns True if anchor is already synced to target_seq, False if it cleanly matches prev_seq
@@ -288,23 +338,35 @@ def verify_anchor_for_pending_recovery(
             "Stable HMAC key missing or corrupted; cannot recover pending audit anchor.",
         )
 
+    if any(type(n) is not int for n in (prev_seq, target_seq, target_event_count)):
+        raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Invalid pending audit counters")
     db_row = conn.execute("SELECT COUNT(*) AS cnt, MAX(seq) AS max_seq FROM review_events").fetchone()
     db_cnt = int(db_row["cnt"])
     db_max_seq = int(db_row["max_seq"] or 0)
-    if db_cnt != target_event_count or db_max_seq != target_seq:
+    if db_cnt != target_event_count or db_max_seq != target_seq or db_cnt != db_max_seq:
         raise WorkbenchError(
             409,
             "AUDIT_ANCHOR_FROZEN",
             "Database audit tail diverges from pending anchor recovery target; frozen fail-closed.",
         )
-    tail_row = conn.execute("SELECT event_hash, prev_hash FROM review_events WHERE seq = ?", (target_seq,)).fetchone()
+    tail_row = conn.execute("SELECT * FROM review_events WHERE seq = ?", (target_seq,)).fetchone()
+    previous = conn.execute("SELECT event_hash FROM review_events WHERE seq = ?", (prev_seq,)).fetchone()
+    expected_prev = previous["event_hash"] if previous else GENESIS_PREV_HASH
     if (tail_row is None or tail_row["event_hash"] != target_event_hash
-            or prev_seq != target_seq - 1 or tail_row["prev_hash"] != prev_event_hash):
+            or prev_seq != target_seq - 1 or tail_row["prev_hash"] != prev_event_hash
+            or prev_event_hash != expected_prev or not _event_hash_matches(tail_row)):
         raise WorkbenchError(
             409,
             "AUDIT_ANCHOR_FROZEN",
             "Database audit event hash diverges from pending recovery record; frozen fail-closed.",
         )
+    if verify_history:
+        # A previous process may have left this transaction unfinished. Check the
+        # entire prefix, not just its stored last hash, before confirming a receipt.
+        prior = conn.execute("SELECT * FROM review_events WHERE seq < ? ORDER BY seq", (target_seq,))
+        error = next(_history_errors(prior), None)
+        if error:
+            raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", error)
 
     ok, anchor, reason = read_and_verify_anchor(anchor_path, hmac_secret)
     if not ok or anchor is None:
@@ -388,6 +450,7 @@ def append_review_event_in_tx(
     risk_class: str | None = None,
     submission_version: int | None = None,
     metadata: dict[str, Any] | None = None,
+    replay_request: tuple[str, str] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Verify external anchor against DB tip, then append an immutable audit event inside an active BEGIN IMMEDIATE tx."""
     verify_anchor_matches_db_tip_in_tx(conn, anchor_path=anchor_path, hmac_secret=hmac_secret)
@@ -404,6 +467,8 @@ def append_review_event_in_tx(
 
     event_id = f"evt_{secrets.token_hex(12)}"
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if replay_request is not None:
+        metadata = {**(metadata or {}), "replayRequestSha256": replay_request_digest(*replay_request)}
     metadata_json = canonical_json_bytes(metadata or {}).decode("utf-8")
     event_hash = compute_event_hash(
         seq=next_seq,
@@ -493,78 +558,20 @@ def verify_audit_chain(
     finally:
         conn.close()
 
-    expected_seq = 1
-    expected_prev = GENESIS_PREV_HASH
-    latest_hash = GENESIS_PREV_HASH
-    latest_seq = 0
-    hash_by_seq: dict[int, str] = {}
+    errors.extend(_history_errors(rows))
+    latest_seq = rows[-1]["seq"] if rows else 0
+    latest_hash = rows[-1]["event_hash"] if rows else GENESIS_PREV_HASH
 
-    for row in rows:
-        seq = int(row["seq"])
-        if seq != expected_seq:
-            errors.append(f"Non-monotonic or gapped sequence: expected {expected_seq}, got {seq}")
-        if str(row["prev_hash"]) != expected_prev:
-            errors.append(f"Broken prev_hash link at seq {seq}")
-        recomputed = compute_event_hash(
-            seq=seq,
-            event_id=str(row["event_id"]),
-            submission_id=row["submission_id"],
-            actor_id=str(row["actor_id"]),
-            actor_role=str(row["actor_role"]),
-            action=str(row["action"]),
-            from_status=row["from_status"],
-            to_status=row["to_status"],
-            reason=str(row["reason"]),
-            base_commit=str(row["base_commit"]),
-            candidate_json_sha256=row["candidate_json_sha256"],
-            diff_sha256=row["diff_sha256"],
-            risk_class=row["risk_class"],
-            submission_version=row["submission_version"],
-            metadata_json=str(row["metadata_json"]),
-            created_at=str(row["created_at"]),
-            prev_hash=str(row["prev_hash"]),
-        )
-        if recomputed != str(row["event_hash"]):
-            errors.append(f"Event hash mismatch (tampered row) at seq {seq}")
-        hash_by_seq[seq] = str(row["event_hash"])
-        expected_prev = str(row["event_hash"])
-        latest_hash = str(row["event_hash"])
-        latest_seq = seq
-        expected_seq = seq + 1
-
-    if not anchor_path.is_file():
-        errors.append("External audit anchor file missing")
+    ok, anchor, reason = _read_anchor(anchor_path, hmac_secret)
+    if not ok or anchor is None:
+        errors.append(reason)
     else:
-        try:
-            anchor = json.loads(anchor_path.read_text(encoding="utf-8"))
-        except Exception:
-            errors.append("External audit anchor JSON corrupted")
-            anchor = None
-        if isinstance(anchor, dict):
-            anchor_mac = anchor.get("anchorMac")
-            body = {k: v for k, v in anchor.items() if k != "anchorMac"}
-            if hmac_secret is not None:
-                expected_mac = _sign_anchor(body, hmac_secret)
-                if not isinstance(anchor_mac, str) or not hmac.compare_digest(anchor_mac, expected_mac):
-                    errors.append("External audit anchor MAC verification failed")
-            a_seq = anchor.get("latestSeq")
-            a_count = anchor.get("eventCount")
-            a_hash = anchor.get("latestEventHash")
-            if a_count != len(rows) or a_seq != latest_seq:
-                errors.append(
-                    f"Anchor mismatch (truncation/divergence): anchor seq={a_seq} count={a_count}, db seq={latest_seq} count={len(rows)}"
-                )
-            if a_seq == 0:
-                if a_hash != GENESIS_PREV_HASH:
-                    errors.append("Genesis anchor hash mismatch")
-            else:
-                db_hash_at_anchor = hash_by_seq.get(a_seq)
-                if db_hash_at_anchor != a_hash:
-                    errors.append(
-                        f"Anchor hash mismatch at seq {a_seq} (possible DB chain recomputation or tampering)"
-                    )
-        else:
-            errors.append("External audit anchor is not a JSON object")
+        if anchor["eventCount"] != len(rows) or anchor["latestSeq"] != latest_seq:
+            errors.append(
+                f"Anchor mismatch (truncation/divergence): anchor seq={anchor['latestSeq']} count={anchor['eventCount']}, db seq={latest_seq} count={len(rows)}"
+            )
+        if anchor["latestEventHash"] != latest_hash:
+            errors.append(f"Anchor hash mismatch at seq {latest_seq} (possible DB chain recomputation or tampering)")
 
     return {
         "ok": len(errors) == 0,

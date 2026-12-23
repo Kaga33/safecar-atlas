@@ -21,28 +21,38 @@ export function earlyStylesheet(html: string): string {
 
 export function firstCover(cars: CarModel[]): string | undefined {
   const first = filterAndSortCars(cars.filter(isActiveCar), DEFAULT_FILTERS).find(isVerifiedCar);
-  const url = first && carCover(first).url;
-  return url && /^\/images\/cars\/[\w.-]+\.webp(?:\?v=\d+)?$/.test(url) ? url : undefined;
+  if (!first) return;
+  const cover = carCover(first);
+  if (cover.kind === 'illustration') return cover.url;
+  return cover.url && imagePath(cover.url, 'cars') ? cover.url : undefined;
 }
 
-function catalogImage(url: string): string {
-  const path = url.split('?')[0];
-  if (!/^\/images\/(?:cars|evidence\/[\w-]+)\/[\w.-]+\.webp$/.test(path))
-    throw Error('车型或证据图片路径不符合公开目录规范');
-  if (path.startsWith('/images/cars/') && /-illustration\.webp$/i.test(path))
-    throw Error('插画只能用作单独核准的示意图');
-  return path.slice(1);
+// Same complete URL and kind as the offline validators. Check the original
+// spelling before removing the optional cache version for filesystem access.
+function imagePath(url: string, kind: 'cars' | 'evidence') {
+  const match = typeof url === 'string' &&
+    /^\/images\/(cars|evidence\/(?!tests\/|__tests__\/)[a-z0-9_-]+)\/([a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.webp)(?:\?v=[0-9]+)?$/.exec(url);
+  if (!match || match[0] !== url || match[1].split('/')[0] !== kind ||
+      (kind === 'cars' && match[2].endsWith('-illustration.webp')) ||
+      /\/(?:aux|con|nul|prn|com[1-9]|lpt[1-9])(?:\.|\/)/.test(url)) return;
+  return url.split('?')[0].slice(1);
+}
+
+function catalogImage(url: string, kind: 'cars' | 'evidence'): string {
+  const file = imagePath(url, kind);
+  if (!file) throw Error('车型或证据图片路径不符合公开目录规范');
+  return file;
 }
 
 /** Validate archived paths too. Only the selected cover is shipped. */
 export function publicImages(cars: readonly CarModel[]): Set<string> {
   const images = new Set<string>();
   for (const car of cars) {
-    const original = car.imageUrl === null ? null : catalogImage(car.imageUrl);
+    const original = car.imageUrl === null ? null : catalogImage(car.imageUrl, 'cars');
     const cover = carCover(car);
     if (cover.kind === 'illustration') images.add(cover.url.slice(1));
     else if (original) images.add(original);
-    for (const image of car.evidenceImages ?? []) images.add(catalogImage(image.url));
+    for (const image of car.evidenceImages ?? []) images.add(catalogImage(image.url, 'evidence'));
   }
   return images;
 }
@@ -62,7 +72,7 @@ export function sharedEvidenceUrls(activeCars: readonly CarModel[], digest: (fil
   for (const car of activeCars) {
     for (const { url } of car.evidenceImages ?? []) {
       if (Object.hasOwn(car, 'safetyProfile') && !evidencePhoto(car, url)) continue;
-      const key = digest(url.split('?')[0].slice(1));
+      const key = digest(catalogImage(url, 'evidence'));
       const group = groups.get(key) ?? { owners: new Set<string>(), urls: new Set<string>() };
       group.owners.add(car.id);
       group.urls.add(url);
@@ -76,7 +86,9 @@ function publicFile(root: string, fileName: string) {
   let path = root;
   for (const segment of ['public', ...fileName.split('/')]) {
     path = join(path, segment);
-    if (lstatSync(path).isSymbolicLink()) throw Error('公开文件不能经过符号链接');
+    const info = lstatSync(path);
+    if (info.isSymbolicLink() || (!info.isDirectory() && (!info.isFile() || info.nlink !== 1)))
+      throw Error('公开文件只能使用独立普通文件和目录');
   }
   return path;
 }

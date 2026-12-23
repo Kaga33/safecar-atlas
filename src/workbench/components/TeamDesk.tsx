@@ -13,6 +13,7 @@ import {
   catalog,
   editable,
   fieldsFor,
+  invalidEditTextField,
   labels,
   materialize,
   original,
@@ -188,7 +189,7 @@ function checkDetail(value: Detail, id: string, previous?: Card | Entry, archive
   // Validate before unmounting a dirty editor. Malformed fields must never reach materialize during render.
   try {
     const submitted = item.status !== 'draft' && item.status !== 'cancelled';
-    validatePayload(item.kind, item.target, item.payload, submitted);
+    validatePayload(item.kind, item.target, item.payload, submitted, undefined, 'stored');
   } catch {
     throw invalid;
   }
@@ -388,7 +389,7 @@ function Editor({
   const mine = me.user.id === item.author;
   const edit = mine && !admin && !item.imagesRestricted && editable(status);
   const [car, setCar] = useState(() =>
-    !report && !version ? materialize(kind, target, payload.fields) : base,
+    !report && !version ? materialize(kind, target, payload.fields, undefined, 'stored') : base,
   );
   const [title, setTitle] = useState(payload.title);
   const [note, setNote] = useState(payload.note);
@@ -423,9 +424,9 @@ function Editor({
       : '';
   const beamIssue = edit && !report && !version && !car.hardware.bodyStructure.frontBumperMaterial.trim()
     ? '请填写前防撞梁材质，缺少依据时请保留原值或写待核实。' : '';
-  const inputIssue = beamIssue || (imageDirty ? '请先应用本页的图片修改或取消图片编辑。' :
+  const formIssue = beamIssue || (imageDirty ? '请先应用本页的图片修改或取消图片编辑。' :
     correction ? correction.issue : version ? yearIssue || generationIssue : carIssue);
-  const unsaved = imageBusy || imageDirty || changed || (!correction && !!inputIssue) || !!reason || checked.length > 0 || !!pending;
+  const unsaved = imageBusy || imageDirty || changed || (!correction && !!formIssue) || !!reason || checked.length > 0 || !!pending;
   useLayoutEffect(() => {
     dirty.current = unsaved;
   }, [dirty, unsaved]);
@@ -461,6 +462,12 @@ function Editor({
       ? base.hardware.airbags.note
       : '';
   const label = (key: string) => reportRow(key)?.label ?? specialLabels[key] ?? formatFieldPathZh(key);
+  const invalidField = !report && !version && invalidEditTextField(fields, base.referenceLinks.length);
+  const inputIssue = formIssue || (invalidField && (
+    '「' + label(invalidField) + '」含有制表符等不支持的字符。' +
+    (edit ? '请重新填写这一项后保存。' :
+      status === 'reviewing' ? '请退回修改后再采纳。' : '请保留原稿并联系编辑核对。')
+  ));
   function suggestion(key: string) {
     if (key === 'fix.reportUrl' && correction) return <SourceAddress url={String(fields[key])} edit={edit} />;
     const url = key === 'reportUrl' ? reportUrl : key === 'sourceUrl' ? sourceUrl : '';
@@ -596,7 +603,7 @@ function Editor({
               : '采纳记录归属 ' + item.name + '。本次仅记录建议，不更改主站或公开署名。'}
           </p>
         )}
-        {admin && !mine && status === 'accepted' && !pending && <ReviewFile item={item} api={api} busy={busy} />}
+        {admin && !mine && status === 'accepted' && !pending && !invalidField && <ReviewFile item={item} api={api} busy={busy} />}
         {!edit && (
           <div className="space-y-1 border-t border-slate-200 pt-2">
             <strong>{title}</strong>
@@ -885,7 +892,7 @@ function Editor({
             <fieldset disabled={!!pending} className="flex flex-wrap gap-2">
               <button
                 className={primary}
-                disabled={!reason.trim() || checked.length !== paths.length + images.length}
+                disabled={!!invalidField || !reason.trim() || checked.length !== paths.length + images.length}
                 onClick={() => change('accept', { reason, checked })}
               >
                 {correction ? '接收修正建议' : report ? '接收线索' : '确认采纳'}

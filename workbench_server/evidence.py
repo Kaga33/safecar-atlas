@@ -440,7 +440,10 @@ def validate_external_reference_url(
     if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() or ch == "\\" for ch in url):
         raise WorkbenchError(400, "INVALID_URL", f"{field_name} contains forbidden control or whitespace characters")
 
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        raise WorkbenchError(400, "INVALID_URL", f"{field_name} has an invalid URL") from None
     scheme = parsed.scheme.lower()
     if scheme != "https":
         raise WorkbenchError(

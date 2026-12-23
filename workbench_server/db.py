@@ -471,14 +471,12 @@ def init_database(
 
     with write_tx(db_path) as conn:
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO workbench_settings (key, value, updated_at)
-            VALUES ('WORKBENCH_ENABLED', ?, ?)
-            """,
-            ("true" if default_enabled else "false", now),
-        )
         if not existing:
+            # A restart must never re-enable an existing runtime with a missing switch.
+            conn.execute(
+                "INSERT INTO workbench_settings (key, value, updated_at) VALUES ('WORKBENCH_ENABLED', ?, ?)",
+                ("true" if default_enabled else "false", now),
+            )
             conn.executemany(
                 "INSERT INTO workbench_settings (key, value, updated_at) VALUES (?, ?, ?)",
                 [(key, value, now) for key, value in binding.items()],

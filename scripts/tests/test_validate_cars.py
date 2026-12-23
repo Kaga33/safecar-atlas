@@ -1,13 +1,17 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
+import catalog_guard as guard
 import validate_cars as validator
 
 
@@ -445,17 +449,367 @@ class SyntheticCarFixture:
             car["verifiedAt"] = "2026-12-01"
         return car
 
-    def _run_validate(self, car: dict) -> list[str]:
+    def _run_validate(self, car: dict, files=()) -> list[str]:
         payload = {"version": "2.0.0", "updatedAt": "2026-12-15", "cars": [car]}
+        return self._validate_raw(json.dumps(payload, ensure_ascii=False), files)
+
+    def _validate_raw(self, raw: str, files=()) -> list[str]:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cars_file = root / "cars.json"
-            cars_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            cars_file.write_text(raw, encoding="utf-8")
+            for name in files:
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"synthetic test asset")
             with patch.object(validator, "CARS_JSON", cars_file), \
                     patch.object(validator, "PUBLIC_DIR", root), \
-                    patch.object(validator, "EVIDENCE_DIR", root / "evidence"):
+                    patch.object(validator, "EVIDENCE_DIR", root / "images/evidence"):
                 errors, _, _ = validator.validate()
                 return errors
+
+
+class CatalogValidationTests(SyntheticCarFixture, unittest.TestCase):
+    def setUp(self):
+        self.car = self._base_car(curtain_std=True, verified=True)
+        self.ciasi = {
+            "agency": "C-IASI", "testYear": 2025, "protocolVersion": "合成规程", "testedTrim": "样车",
+            "reportUrl": "https://www.ciasi.org.cn/products/show-990001.html",
+            "summary": {"crashworthinessAndRepair": "P", "occupantSafety": "G+", "pedestrianSafety": "G+",
+                        "safetyAssist": "G+"},
+        }
+        self.cncap = {
+            "agency": "C-NCAP", "testYear": 2026, "protocolVersion": "合成规程", "testedTrim": "样车",
+            "reportUrl": "https://www.c-ncap.org.cn/evaluation/synthetic",
+            "ncapScores": {"stars": 5, "occupantRate": 95, "pedestrianRate": 85, "activeSafetyRate": 92},
+        }
+
+    def rejects(self, text):
+        errors = self._run_validate(self.car)
+        self.assertTrue(any(text in e for e in errors), errors)
+
+    def test_strict_json_numbers_including_exponent_overflow(self):
+        ordinary = json.dumps({"cars": [self.car]})
+        for token in ("NaN", "Infinity", "-Infinity", "1e999", "-1e999", "1" + "0" * 400):
+            with self.subTest(token=token):
+                errors = self._validate_raw(ordinary.replace('"msrpMin": 12.0', '"msrpMin": ' + token))
+                self.assertIn("non-finite", errors[0])
+        for value in (True, False, float("nan"), float("inf"), float("-inf"), 10 ** 400):
+            self.assertFalse(validator._is_num(value))
+        self.assertEqual(self._validate_raw(ordinary), [])
+
+    def test_invalid_shapes_and_numeric_types_report_errors_without_sorting(self):
+        for document in ("null", "[]", "{}", '{"cars":true}', '{"cars":[null]}'):
+            with self.subTest(document=document):
+                self.assertIn("[Group1]", self._validate_raw(document)[0])
+        self.car["crashTests"] = [self.cncap]
+        for target, key, values in (
+            (self.car, "energyType", [[], {}]), (self.car, "price", [[], False]),
+            (self.car, "safetyTags", [[{}], "not an array"]), (self.car, "contributors", [[None]]),
+            (self.car, "pinPriority", [True, "1"]), (self.car["price"], "msrpMin", [False, "1"]),
+            (self.car["price"], "referenceOtdMin", [True, -1]),
+            (self.car["hardware"]["airbags"], "baseCount", ["six", None, True, []]),
+            (self.car["hardware"]["airbags"], "testedCount", ["six", False]),
+            (self.car["hardware"]["bodyStructure"], "hotFormedSteelRatio", ["20", False, -1, 101]),
+            (self.cncap, "testYear", ["year", True, 0]), (self.cncap, "ncapScores", [[1]]),
+            (self.cncap["ncapScores"], "stars", [True, "five", 6]),
+            (self.cncap["ncapScores"], "occupantRate", [None, "ninety", 101]),
+        ):
+            for value in values:
+                with self.subTest(key=key, value=value), patch.dict(target, {key: value}):
+                    self.rejects("[Group1]")
+
+    def test_links_need_a_host_and_report_ids_are_unique_per_vehicle(self):
+        link = {"type": "official-spec", "label": "示例", "url": "https://www.gac-toyota.com.cn/specs?car=威兰达"}
+        self.car.update(referenceLinks=[link], crashTests=[self.ciasi, self.cncap])
+        self.assertEqual(self._run_validate(self.car), [])
+        for url in (None, "https:///spec", "https://www.example.org/", "https://[/example",
+                    "https://www.example.org:bad/spec", "https://www.example.org/spec\n"):
+            with self.subTest(url=url), patch.dict(link, url=url):
+                self.rejects("referenceLink")
+        for url in ("", None, "https:///report", "https://[/report", self.cncap["reportUrl"]):
+            with self.subTest(url=url), patch.dict(self.ciasi, reportUrl=url):
+                self.rejects("reportUrl")
+        self.car["crashTests"].append(dict(self.cncap, reportUrl=self.cncap["reportUrl"] + "/"))
+        self.rejects("duplicate report")
+        self.car["crashTests"].pop()
+        second = dict(self.car, id="sample-two")
+        self.assertEqual(self._validate_raw(json.dumps({"cars": [self.car, second]})), [])
+
+    def test_catalog_footer_text_is_optional_but_must_be_a_string_when_present(self):
+        for fields in ({}, {"version": "2.0.0", "disclaimer": "合成说明"}):
+            raw = guard.encoded({"cars": [self.car], **fields})
+            self.assertEqual(self._validate_raw(raw.decode("utf-8")), [])
+            guard.snapshot({guard.CATALOG: raw}, None)
+        for key in ("version", "disclaimer"):
+            for value in (True, 1, None, [], {"text": "合成说明"}):
+                with self.subTest(field=key, bad=value):
+                    raw = guard.encoded({"cars": [self.car], key: value})
+                    self.assertTrue(any(key in e for e in self._validate_raw(raw.decode("utf-8"))))
+                    with self.assertRaisesRegex(ValueError, key):
+                        guard.snapshot({guard.CATALOG: raw}, None)
+
+    def test_report_display_text_is_checked_for_every_agency(self):
+        euro = dict(self.cncap, agency="Euro-NCAP", protocolVersion="2025版欧规五星规程",
+                    reportUrl="https://www.euroncap.com/assessments/mock/example/771/",
+                    domesticDiffNote="合成差异说明")
+        iihs = {"agency": "IIHS", "testYear": 2025, "protocolVersion": "合成规程", "testedTrim": "样车",
+                "reportUrl": "https://www.iihs.org/ratings/vehicle/mock/example/2025",
+                "domesticDiffNote": "合成差异说明",
+                "iihsSummary": {"award": "None", "smallOverlapFront": "G", "moderateOverlapFront": "A",
+                                "sideImpact": "G", "crashPrevention": "A"}}
+
+        def snapshot():
+            return guard.snapshot({guard.CATALOG: guard.encoded({"cars": [self.car]})}, None)
+
+        for report in (self.ciasi, self.cncap, euro, iihs):
+            self.car["crashTests"] = [report]
+            with self.subTest(agency=report["agency"]):
+                self.assertEqual(self._run_validate(self.car), [])
+                snapshot()
+                report.update(trimWarning="合成配置差异", details={"additionalNotes": "补充说明"})
+                self.assertEqual(self._run_validate(self.car), [])
+                snapshot()
+                for obj, key, invalid in (
+                    (report, "protocolVersion", ("  ", None, True, {})),
+                    (report, "testedTrim", ("  ", None, False, {})),
+                    (report, "trimWarning", (True, 1, [], {"text": "合成提示"})),
+                    (report, "domesticDiffNote", (False, 1, [], {"text": "合成差异"})),
+                    (report, "details", (True, 1, [], "文字")),
+                    (report["details"], "additionalNotes", (False, 1, [], {"text": "合成说明"})),
+                ):
+                    for value in invalid:
+                        with self.subTest(field=key, bad=value), patch.dict(obj, {key: value}):
+                            self.rejects(key)
+                            with self.assertRaisesRegex(ValueError, key):
+                                snapshot()
+                for field in ("protocolVersion", "testedTrim"):
+                    with self.subTest(missing=field), patch.dict(report):
+                        del report[field]
+                        self.rejects(field)
+                        with self.assertRaisesRegex(ValueError, field):
+                            snapshot()
+
+    def test_ciasi_identity_uses_a_positive_id_without_leading_zeros(self):
+        self.car["crashTests"] = [self.ciasi]
+        for token in ("0", "0725", "%30", "%30725", "0%37%32%35"):
+            url = f"https://www.ciasi.org.cn/products/show-{token}.html"
+            with self.subTest(token=token), patch.dict(self.ciasi, reportUrl=url):
+                self.rejects("reportUrl")
+                for module in (guard, validator):
+                    self.assertIn(":url:", module.report_key(self.ciasi))
+        with patch.dict(self.ciasi, reportUrl=self.ciasi["reportUrl"].replace("990001", "%3990001")):
+            self.assertEqual(self._run_validate(self.car), [])
+            for module in (guard, validator):
+                self.assertEqual(module.report_key(self.ciasi), "C-IASI:990001")
+
+    def test_model_metadata_credit_dates_and_quotes_match_the_workbench_contract(self):
+        credit = {"name": "合成署名", "items": ["配置"], "date": "2024-02-29"}
+        quote = {"date": "2026年初", "source": "合成来源", "priceText": "见说明", "conditions": "合成条件"}
+        self.car.update(contributors=[credit], silhouette="suv", dataSourceNote="", syncedAt="2026-01-01")
+        self.car["price"]["quotes"] = [quote]
+
+        def snapshot():
+            return guard.snapshot({guard.CATALOG: guard.encoded({"cars": [self.car]})}, None)
+
+        self.assertEqual(self._run_validate(self.car), [])
+        snapshot()
+        for obj, key, invalid in (
+            (self.car, "code", (" ", False, {}, None)),
+            (self.car, "keywords", ([" "], [{}], None)),
+            (self.car["groupAdvice"], "highlights", ([{}], None)),
+            (self.car, "silhouette", ("invalid", [], None)),
+            (self.car, "syncedAt", ("2026-02-29", "2026-1-2", {}, None)),
+            (self.car, "dataSourceNote", ([], True, {}, None)),
+            (credit, "date", ("2025-02-29", "2026-1-2", {}, None)),
+            (self.car["price"], "quotes", ({}, [None], None)),
+            *((quote, field, (True, " ", {}, None)) for field in quote),
+        ):
+            for value in invalid:
+                with self.subTest(key=key, value=value), patch.dict(obj, {key: value}):
+                    self.rejects(key)
+                    with self.assertRaisesRegex(ValueError, key):
+                        snapshot()
+        for obj, key in [(self.car, "code"), *((quote, field) for field in quote)]:
+            with self.subTest(missing=key), patch.dict(obj):
+                del obj[key]
+                self.rejects(key)
+                with self.assertRaisesRegex(ValueError, key):
+                    snapshot()
+        with patch.dict(quote, source=None, conditions=None):
+            errors = self._run_validate(self.car)
+            self.assertTrue(any("source" in error and "conditions" in error for error in errors))
+            with self.assertRaisesRegex(ValueError, "source.*conditions"):
+                snapshot()
+
+    def test_cover_is_required_but_null_means_no_cover(self):
+        self.assertIsNone(self.car["imageUrl"])
+        self.assertEqual(self._run_validate(self.car), [])
+        guard.snapshot({guard.CATALOG: guard.encoded({"cars": [self.car]})}, None)
+        del self.car["imageUrl"]
+        self.rejects("imageUrl")
+        with self.assertRaisesRegex(ValueError, "imageUrl"):
+            guard.snapshot({guard.CATALOG: guard.encoded({"cars": [self.car]})}, None)
+
+    def test_public_text_in_links_images_and_credits_is_not_coerced(self):
+        link = {"type": "other", "url": "https://example.org/details", "label": "资料"}
+        photo = "images/evidence/shared/example.webp"
+        image = {"url": "/" + photo + "?v=2", "caption": "合成图"}
+        credit = {"name": "合成署名", "items": ["图注"]}
+        self.car.update(referenceLinks=[link], evidenceImages=[image], contributors=[credit])
+
+        def snapshot():
+            return guard.snapshot({guard.CATALOG: guard.encoded({"cars": [self.car]}),
+                                   "public/" + photo: b"fixture"}, None)
+
+        for source in ({}, {"source": ""}, {"source": "合成来源"}):
+            with self.subTest(source=source), patch.dict(image, source):
+                self.assertEqual(self._run_validate(self.car, [photo]), [])
+                snapshot()
+        for obj, key in ((link, "label"), (image, "source"), (credit, "name"), (credit, "items")):
+            for value in (True, 1, {"text": "内容"}, ["内容"], None):
+                bad = [value] if key == "items" else value
+                with self.subTest(key=key, value=value), patch.dict(obj, {key: bad}):
+                    errors = self._run_validate(self.car, [photo])
+                    self.assertTrue(any(key in e for e in errors), errors)
+                    with self.assertRaisesRegex(ValueError, key):
+                        snapshot()
+        for obj, key in ((link, "label"), (credit, "name"), (credit, "items")):
+            for bad in (None, ["  "] if key == "items" else "  "):
+                with self.subTest(key=key, value=bad), patch.dict(obj):
+                    if bad is None:
+                        del obj[key]
+                    else:
+                        obj[key] = bad
+                    self.assertTrue(self._run_validate(self.car, [photo]))
+                    with self.assertRaisesRegex(ValueError, key):
+                        snapshot()
+
+    def test_discontinued_report_ids_independently_blocked(self):
+        raw = {"ciasiShowIds": [990001], "cncapEvalIds": ["synthetic"]}
+        with tempfile.TemporaryDirectory() as folder, patch.object(validator, "BLACKLIST_JSON", Path(folder) / "ids.json"):
+            validator.BLACKLIST_JSON.write_text(json.dumps(raw), encoding="utf-8")
+            for report in (self.ciasi, self.cncap):
+                with self.subTest(agency=report["agency"]):
+                    self.car["crashTests"] = [report]
+                    self.rejects("blacklisted report")
+            for malformed in ({"ciasiShowIds": [True]}, {"cncapEvalIds": 1}, {"models": [{"0": "a", "1": "b"}]}):
+                with self.subTest(malformed=malformed):
+                    validator.BLACKLIST_JSON.write_text(json.dumps(malformed), encoding="utf-8")
+                    self.rejects("invalid discontinued blacklist")
+
+    def test_tags_are_unique_and_supported_by_the_record(self):
+        self.car["safetyTags"] = ["standard-aeb", "standard-aeb"]
+        self.rejects("duplicate safetyTags")
+        self.car["safetyTags"] = ["standard-center-airbag"]
+        self.rejects("standard-center-airbag")
+        self.car["hardware"]["airbags"]["center"] = True
+        self.assertEqual(self._run_validate(self.car), [])
+        self.car["safetyTags"] = ["high-strength-steel-80"]
+        for value in (None, 0, 80, True, "unknown"):
+            with self.subTest(ratio=value), patch.dict(self.car["hardware"]["bodyStructure"], highStrengthSteelRatio=value):
+                self.rejects("high-strength-steel-80")
+        self.car["hardware"]["bodyStructure"]["highStrengthSteelRatio"] = 80.1
+        self.assertEqual(self._run_validate(self.car), [])
+
+    def test_ciasi_tags_follow_first_report_and_only_the_three_core_grades(self):
+        self.car.update(safetyTags=["ciasi-core-all-g", "ciasi-all-g-plus"], crashTests=[self.cncap])
+        self.rejects("ciasi-core-all-g")
+        self.car["crashTests"].append(self.ciasi)
+        self.assertEqual(self._run_validate(self.car), [])
+        self.car["crashTests"].append(dict(copy.deepcopy(self.ciasi), testYear=2026,
+                                           reportUrl="https://www.ciasi.org.cn/products/show-990002.html"))
+        for key in ("occupantSafety", "pedestrianSafety", "safetyAssist"):
+            with self.subTest(key=key), patch.dict(self.ciasi["summary"], {key: "G"}):
+                self.rejects("ciasi-all-g-plus")
+                with patch.dict(self.car, safetyTags=["ciasi-core-all-g"]):
+                    self.assertEqual(self._run_validate(self.car), [])
+                self.ciasi["summary"][key] = "A"
+                self.rejects("ciasi-core-all-g")
+
+    def test_images_validate_the_same_spelling_at_both_public_boundaries(self):
+        car = self._base_car(curtain_std=False)
+        cover = "images/cars/synth-curtain-2027.webp"
+        photo = "images/evidence/synth-curtain-2027/display.webp"
+        files = [cover, photo]
+        image = {"url": "/" + photo + "?v=7", "caption": "合成图"}
+        car.update(imageUrl="/" + cover + "?v=12", evidenceImages=[image])
+        assets = {"public/" + f: b"mock" for f in files}
+
+        def snapshot():
+            return guard.snapshot({guard.CATALOG: guard.encoded({"cars": [car]}), **assets}, None)
+
+        self.assertEqual(self._run_validate(car, files), [])
+        snap = snapshot()
+        for f, url in zip(files, (car["imageUrl"], image["url"])):
+            self.assertEqual(snap["images"]["public/" + f]["references"], [[car["id"], url]])
+        for target, key, f, other in ((car, "imageUrl", cover, photo), (image, "url", photo, cover)):
+            for url in ("https://example.org/" + f, "//example.org/" + f, "/" + other, "/" + f + "#fragment",
+                        "/" + f + "?v=a", "/" + f + "?v=1&x=3", "/" + f + "\n", "/images/../sample.webp",
+                        "/images/cars/preview-illustration.webp", "/images/cars/nul.webp", "", False):
+                with self.subTest(key=key, url=url), patch.dict(target, {key: url}):
+                    self.assertTrue(self._run_validate(car, files))
+                    with self.assertRaises(ValueError):
+                        snapshot()
+        with patch.dict(image, url=None):
+            self.assertTrue(self._run_validate(car, files))
+            with self.assertRaises(ValueError):
+                snapshot()
+        self.assertTrue(self._run_validate(car, [cover]))
+        car["evidenceImages"] = []
+        self.assertIn("Orphaned", self._run_validate(car, files)[0])
+
+    def test_evidence_paths_reserve_only_the_test_directories(self):
+        for folder in ("test", "tests-1", "tests", "__tests__"):
+            file = f"images/evidence/{folder}/example.webp"
+            url = "/" + file + "?v=3"
+            self.car["evidenceImages"] = [{"url": url, "caption": "合成图"}]
+            with self.subTest(folder=folder):
+                errors = self._run_validate(self.car, [file])
+                if folder in ("tests", "__tests__"):
+                    self.assertTrue(any("evidenceImages[0]" in error for error in errors), errors)
+                    with self.assertRaises(ValueError):
+                        guard.catalog_image_path(url, evidence=True)
+                else:
+                    self.assertEqual(errors, [])
+                    self.assertEqual(guard.catalog_image_path(url, evidence=True), "public/" + file)
+
+    def test_hardlinked_images_and_catalog_are_rejected_before_reading(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            photo = root / "images/evidence/sample/sample.webp"
+            photo.parent.mkdir(parents=True)
+            catalog = root / "cars.json"
+            catalog.write_bytes(guard.encoded({"cars": [self.car]}))
+            os.link(catalog, photo)
+            with patch.object(validator, "PUBLIC_DIR", root), patch.object(validator, "CARS_JSON", catalog):
+                with self.assertRaisesRegex(ValueError, "link"):
+                    validator._image_file("/images/evidence/sample/sample.webp", evidence=True)
+                self.assertIn("link", validator.validate()[0][0])
+            for path in (catalog, photo):
+                with self.assertRaisesRegex(ValueError, "link"):
+                    guard.regular(path)
+
+    def test_image_walk_rejects_reparse_points_and_links_before_descending(self):
+        original = Path.lstat
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "images/evidence/sample"
+            path.mkdir(parents=True)
+            (path / "sample.webp").write_bytes(b"synthetic photo")
+            with patch.object(validator, "PUBLIC_DIR", root), patch.object(validator, "EVIDENCE_DIR", root / "images/evidence"):
+                for bad in (root, root / "images", path, path / "sample.webp"):
+                    for mode, attr in ((stat.S_IFLNK, 0), (stat.S_IFDIR, stat.FILE_ATTRIBUTE_REPARSE_POINT)):
+                        def lstat(item):
+                            if item == bad:
+                                return SimpleNamespace(st_mode=mode, st_file_attributes=attr)
+                            return original(item)
+                        with self.subTest(bad=bad, attr=attr), patch.object(Path, "lstat", lstat):
+                            with self.assertRaises(ValueError):
+                                validator._image_file("/images/evidence/sample/sample.webp", evidence=True)
+                            with self.assertRaises(ValueError):
+                                list(validator._evidence_files())
+
 
 class GeneralPretensionerTests(SyntheticCarFixture, unittest.TestCase):
     general = "预紧限力式（机构未细分）"

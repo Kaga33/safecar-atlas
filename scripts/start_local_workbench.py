@@ -34,10 +34,12 @@ from workbench_server.config import (  # noqa: E402
     check_no_links_in_path,
     format_http_origin,
     format_url_host,
+    inspect_runtime_database,
     validate_local_auth_token,
     validate_outside_repo_no_links,
 )
 from workbench_server.errors import WorkbenchError  # noqa: E402
+from workbench_server.rules_engine import TrustedRulesEngine  # noqa: E402
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_BACKEND_PORT = 8787
@@ -249,18 +251,31 @@ def checked_head(cfg: LaunchConfig) -> str:
     return current
 
 
-def check_existing_runtime_db(runtime_dir: Path, expected_base_commit: str) -> dict[str, Any]:
-    """Read-only check of an existing <runtime_dir>/workbench.sqlite3 base_commit binding.
-    Never mutates, overwrites, deletes, or rebinds an existing runtime database."""
+def check_existing_runtime_db(
+    runtime_dir: Path, expected_base_commit: str, *, starting: bool = False,
+) -> dict[str, Any]:
+    """Check the existing runtime binding before starting a server or issuing a token."""
     db_path = runtime_dir / "workbench.sqlite3"
-    check_no_links_in_path(db_path, allow_missing_leaf=True)
-    if not db_path.exists():
+    before = inspect_runtime_database(db_path)
+    if not before:
         return {"exists": False, "baseCommit": None, "workspaceMode": None}
 
+    # mode=ro alone can create or change -wal and -shm. An immutable read skips
+    # the transaction log, so only use it on a quiescent main file, and recheck.
+    has_log = any(suffix in before and before[suffix][0] for suffix in ("-wal", "-journal"))
+    if has_log and not starting:
+        raise RuntimeError(
+            "检测到非空 WAL 或回滚日志，只读自检无法确认最新基线。请先确认工作台已停止，"
+            "保留完整运行目录和日志，核对原提交后用原启动命令恢复。切勿单独删除日志。"
+        )
     db_uri = f"{db_path.resolve().as_uri()}?mode=ro"
+    if not has_log:
+        db_uri += "&immutable=1"
     try:
         conn = sqlite3.connect(db_uri, uri=True, timeout=5.0)
         try:
+            conn.execute("PRAGMA trusted_schema=OFF")
+            conn.execute("PRAGMA temp_store=MEMORY")
             rows = dict(
                 conn.execute(
                     "SELECT key, value FROM workbench_settings WHERE key IN ('ACTIVE_BASE_COMMIT', 'WORKSPACE_MODE')"
@@ -273,6 +288,9 @@ def check_existing_runtime_db(runtime_dir: Path, expected_base_commit: str) -> d
             f"无法以只读模式读取已有运行库 {db_path}（旧数据未被修改）：{exc}"
         ) from exc
 
+    if not has_log and inspect_runtime_database(db_path) != before:
+        raise RuntimeError("核对期间运行库发生变化。请先停止工作台，再重新自检。")
+
     bound_commit = str(rows.get("ACTIVE_BASE_COMMIT") or "")
     bound_mode = str(rows.get("WORKSPACE_MODE") or "")
     suggested_dir = runtime_for_commit(runtime_dir.parent, expected_base_commit)
@@ -282,7 +300,7 @@ def check_existing_runtime_db(runtime_dir: Path, expected_base_commit: str) -> d
     if runtime_dir.name == DEFAULT_RUNTIME_DIRNAME:
         suggestion += "\n  - 也可使用 --per-commit 按当前提交选择工作区。旧稿件留在原目录。"
 
-    if bound_mode and bound_mode != "external":
+    if bound_mode != "external":
         raise RuntimeError(
             f"已有运行库模式不匹配（绑定模式: {bound_mode}，路径: {db_path}，原文件已完好保留）。"
             f"请改用独立仓外目录启动，运行 {suggestion}"
@@ -299,6 +317,18 @@ def check_existing_runtime_db(runtime_dir: Path, expected_base_commit: str) -> d
         )
 
     return {"exists": True, "baseCommit": bound_commit, "workspaceMode": bound_mode}
+
+
+def report_rule_changes(cfg: LaunchConfig, base_commit: str) -> list[str]:
+    changes = TrustedRulesEngine.working_rule_changes(cfg.repo_root, base_commit)
+    if changes:
+        print(
+            f"[RULES_BASELINE_MISMATCH] 下列规则与提交 {base_commit[:12]} 不一致，"
+            f"送审和导出会被拦截：{'、'.join(changes)}。"
+            "请保留原稿和当前改动，在规则与提交一致的工作区核对。--per-commit 仅隔离运行目录。",
+            file=sys.stderr,
+        )
+    return changes
 
 
 def run_self_check(cfg: LaunchConfig) -> dict[str, Any]:
@@ -328,11 +358,13 @@ def run_self_check(cfg: LaunchConfig) -> dict[str, Any]:
     if LOCAL_TOKEN_ENV_VAR in vite_env:
         raise RuntimeError("Internal invariant failure: token env var must never be passed to Vite")
 
+    changes = report_rule_changes(cfg, base_commit)
     return {
         "repoRoot": str(cfg.repo_root),
         "runtimeDir": str(cfg.runtime_dir),
         "baseCommit": base_commit,
         "existingRuntimeDb": db_status["exists"],
+        "changedRules": changes,
         "host": cfg.host,
         "port": cfg.port,
         "vitePort": cfg.vite_port,
@@ -541,8 +573,10 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             print(f"[start_local_workbench] Self-check failed: {exc}", file=sys.stderr)
             return 1
+        state = "modified" if summary["changedRules"] else "match"
         print(
             f"LOCAL_WORKBENCH_CHECK_PASS base={summary['baseCommit'][:12]} "
+            f"working_rules={state} "
             f"host={summary['host']} port={summary['port']} vite_port={summary['vitePort']} "
             f"runtime_dir={summary['runtimeDir']}",
             flush=True,
@@ -551,9 +585,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         base_commit = checked_head(cfg)
-        check_existing_runtime_db(cfg.runtime_dir, base_commit)
+        check_existing_runtime_db(cfg.runtime_dir, base_commit, starting=True)
         if args.open_browser:
             check_browser_ports(cfg)
+        report_rule_changes(cfg, base_commit)
     except Exception as exc:
         print(f"[start_local_workbench] 启动前检查未通过:\n{exc}", file=sys.stderr)
         return 1

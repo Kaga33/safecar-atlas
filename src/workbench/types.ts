@@ -238,7 +238,7 @@ export const STATUS_LABELS: Record<WorkbenchStatus, string> = {
   human_approved_blocked_policy_redline: '人工通过 · 策略永久红线（硬阻塞）',
   validation_failed: '校验未通过',
   stale_conflict: '基线漂移 · 需重提重审',
-  exporting_manual_pr: '候选包导出提交中',
+  exporting_manual_pr: '导出待确认',
   exported_for_manual_pr: '已导出受控候选包',
 };
 

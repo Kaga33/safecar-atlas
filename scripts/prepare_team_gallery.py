@@ -10,6 +10,10 @@ import re
 import subprocess
 import sys
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from external_paths import external_path
+
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = "src/data/cars.json"
 CATEGORIES = {"airbag", "seatbelt", "body-structure", "spec-sheet", "other"}
@@ -43,13 +47,6 @@ def parse(content):
 def safe_text(v, limit):
     require(isinstance(v, str) and v and v == v.strip() and len(v.encode("utf-16-le")) <= limit * 2 and
             not UNSAFE.search(v), "请核对图注与来源，勿包含个人信息、网址或路径")
-
-
-def outside(path, root):
-    path = path.resolve()
-    require(path != root and root not in path.parents and
-            not any((base / ".git").exists() for base in path.parents), "请使用 Git 仓库外的本机目录")
-    return path
 
 
 def digest(data):
@@ -150,8 +147,8 @@ def checklist(doc, catalog_bytes, public_id=None):
 
 def prepare(source, output, public_id=None, root=ROOT):
     root = root.resolve()
-    source = outside(source, root)
-    output = outside(output, root)
+    source = external_path(source, root, allow_parent_steps=True)
+    output = external_path(output, root, allow_parent_steps=True)
     require(source.is_file() and source.stat().st_size <= MAX_PACKAGE and output.parent.is_dir()
             and not output.exists(), "请指定本机复核包和一个尚不存在的仓外目录")
     catalog = subprocess.check_output(["git", "--no-replace-objects", "show", "HEAD:" + CATALOG],

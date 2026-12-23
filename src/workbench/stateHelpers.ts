@@ -88,6 +88,24 @@ export function shouldAcceptAsyncResponse(params: {
   return true;
 }
 
+// Keep only the fields needed to identify a revision across filtered queue
+// pages. Never retain previous drafts, images or review histories here.
+export function submissionRevision(item: SubmissionSummary) {
+  const { kind, targetCarId, authorId, baseCommit, version, status, title, summaryNote, exportBundleName } = item;
+  return { kind, targetCarId, authorId, baseCommit, version, status, title, summaryNote, exportBundleName };
+}
+
+export function canReadSubmission(previous: ReturnType<typeof submissionRevision> | undefined, next: SubmissionSummary) {
+  if (!previous) return true;
+  if (previous.kind !== next.kind || previous.targetCarId !== next.targetCarId ||
+      previous.authorId !== next.authorId || previous.baseCommit !== next.baseCommit) return false;
+  if (next.version !== previous.version) return next.version > previous.version;
+  if (previous.title !== next.title || previous.summaryNote !== next.summaryNote) return false;
+  // Staging an export sets its name and status before the final version bump.
+  if (previous.status === 'human_approved_low_risk_ready' && next.status === 'exporting_manual_pr') return true;
+  return previous.status === next.status && previous.exportBundleName === next.exportBundleName;
+}
+
 /**
  * P2-5: Pure helper computing pagination metadata and clamping page bounds.
  */

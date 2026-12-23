@@ -72,7 +72,9 @@ export async function peerReviewAccess(env: Env, user: Session, item: Entry) {
   try {
     const car = catalog.find(c => c.id === item.target);
     if (!car || car.verificationStatus !== 'unverified' || !isActiveCar(car)) return;
-    const checked = validatePayload(item.kind, item.target, item.payload, true);
+    // Reviewers must be able to return older text for correction. The worker
+    // always applies the current write rules before accepting any proposal.
+    const checked = validatePayload(item.kind, item.target, item.payload, true, undefined, 'stored');
     const payload = JSON.stringify(item.payload);
     const eligible = (member: Pick<Session, 'id' | 'generation'>) => {
       const scope = reviewScope(config, member);

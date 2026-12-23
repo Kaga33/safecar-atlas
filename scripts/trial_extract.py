@@ -17,7 +17,6 @@ import json
 import os
 from pathlib import Path
 import re
-import stat
 import sys
 import time
 from urllib import error, request
@@ -25,6 +24,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from external_paths import external_path, local_path
 import trial_contract as contract
 from trial_contract import load_json_strict, require, safe_text
 
@@ -32,40 +32,32 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE_SHA256 = "0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6"
 
 
-def _plain_path(path):
+def _plain_path(path, *, external_to=None):
+    """Keep the trial's stricter spelling rules for both baselines and private files."""
     require(path.is_absolute() and ".." not in path.parts, "absolute external path required")
     if os.name == "nt":
         require(re.fullmatch(r"[a-zA-Z]:", path.drive) and all(
             not re.search(r'[:<>|?*"]|[. ]$', p) and not re.fullmatch(
                 r"(?i)(?:con|nul|prn|aux|com\d|lpt\d)(?:\..*)?", p) for p in path.parts[1:]),
             "invalid Windows path")
-    for item in [*reversed(path.parents), path]:
-        try:
-            info = item.lstat()
-        except FileNotFoundError:
-            continue
-        require(not stat.S_ISLNK(info.st_mode) and not (
-            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT),
-            "links and reparse points forbidden")
-        require(stat.S_ISDIR(info.st_mode) or (
-            item == path and stat.S_ISREG(info.st_mode) and info.st_nlink == 1), "unsafe file")
-    return path.resolve()
+    if external_to is not None:
+        return external_path(path, external_to)
+    return local_path(path)
 
 
 def validate_external_run_dir(run_dir, repo_root=ROOT):
     path = Path(run_dir)
     require(not re.search(r"(?:^|[\\/])\.\.(?:[\\/]|$)", str(run_dir)), "path traversal")
-    resolved = _plain_path(path)
-    repo = Path(repo_root).resolve()
-    require(not resolved.is_relative_to(repo) and not repo.is_relative_to(resolved),
-            "run directory must be separate from repository")
+    repo = _plain_path(Path(repo_root).absolute())
+    resolved = _plain_path(path, external_to=repo)
     require(not resolved.exists() or resolved.is_dir(), "expected directory")
     return resolved
 
 
-def external(root, *parts):
-    root = validate_external_run_dir(root)
-    path = _plain_path(root.joinpath(*parts))
+def external(root, *parts, repo_root=ROOT):
+    root = validate_external_run_dir(root, repo_root)
+    # A subdirectory such as slices/ can itself be another Git checkout.
+    path = _plain_path(root.joinpath(*parts), external_to=Path(repo_root))
     require(path != root and path.is_relative_to(root), "invalid trial file")
     return path
 
@@ -92,7 +84,7 @@ def append(root, name, obj):
 
 
 def baseline():
-    snapshot = load_json_strict((ROOT / "src/data/cars.json").read_bytes())
+    snapshot = load_json_strict(_plain_path(ROOT / "src/data/cars.json").read_bytes())
     require(digest(encode(snapshot)) == BASE_SHA256, "baseline SHA-256 mismatch")
     return {car["id"]: car for car in snapshot["cars"]}
 

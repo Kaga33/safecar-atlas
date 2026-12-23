@@ -404,8 +404,10 @@ def parse_and_validate_ciasi_url(
     if not match:
         raise ValueError(f"C-IASI 报告链接不符合官方报告路径格式: {raw_url!r}")
     raw_num = match.group(1)
+    if raw_num == "0":
+        raise ValueError("C-IASI 报告 ID 非正整数: show-0")
     if raw_num.startswith("0"):
-        raise ValueError(f"C-IASI 报告 ID 非正整数或含前导零: show-{raw_num}")
+        raise ValueError(f"C-IASI 报告 ID 含前导零: show-{raw_num}")
     show_id = int(raw_num)
     if show_id <= 0:
         raise ValueError(f"C-IASI 报告 ID 非法: show-{raw_num}")
@@ -1864,7 +1866,14 @@ def build_existing_ciasi_index(
                 continue
             key = report_key(test)
             if ":url:" in key or key.endswith(":missing-url"):
-                raise ValueError(f"已有目录存在无法解析的 C-IASI 报告身份: car={cid}, key={key}")
+                message = f"已有目录存在无法解析的 C-IASI 报告身份: car={cid}, key={key}"
+                # The collector can explain malformed numeric IDs, but its
+                # relative URLs are never accepted as catalog identities.
+                try:
+                    parse_and_validate_ciasi_url(test.get("reportUrl"))
+                except ValueError as exc:
+                    raise ValueError(f"{message} ({exc})") from exc
+                raise ValueError(message)
 
             raw_id_token = key.split(":", 1)[1]
             if not re.fullmatch(r"[0-9]+", raw_id_token):

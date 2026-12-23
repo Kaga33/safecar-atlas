@@ -761,6 +761,39 @@ describe('团队车型修订 · 保留原始输入', () => {
     }
   });
 
+  it('含制表符的旧稿可查看并手动修正，不自动清理、保存或提交', async () => {
+    const text = '合成\t词';
+    const edit = await openDesk(false, undefined, 'edit_car', { keywords: [text] });
+    try {
+      const input = edit.get('[data-testid="wb-keywords-input"]');
+      expect(input.value).toBe(text);
+      expect(edit.dirty.current).toBe(false);
+      expect(edit.container.textContent).toContain('制表符');
+      expect(edit.button('提交审核').disabled).toBe(true);
+      expect(edit.button('撤销草稿').disabled).toBe(false);
+      await edit.fill(input, '合成\t修改');
+      expect(edit.button('保存修改').disabled).toBe(true);
+      expect(edit.writes).toHaveLength(0);
+      await edit.fill(input, '合成修改');
+      expect(edit.container.textContent).not.toContain('制表符');
+      await edit.click(edit.button('保存修改'));
+      expect(edit.writes).toHaveLength(1);
+      expect(edit.writes[0].payload?.fields).toEqual({ keywords: ['合成修改'] });
+    } finally {
+      await edit.close();
+    }
+    const review = await openDesk(true, undefined, 'edit_car', { keywords: [text] });
+    try {
+      expect(review.container.textContent).toContain('请退回修改后再采纳');
+      await review.click(review.get('input[type="checkbox"]'));
+      await review.fill(review.get('textarea'), '请核对文字');
+      expect(review.button('确认采纳').disabled).toBe(true);
+      expect(review.button('退回修改').disabled).toBe(false);
+      expect(review.writes).toHaveLength(0);
+    } finally {
+      await review.close();
+    }
+  });
   it('编辑追加广汽丰田配置表后可保存，复核时能打开同一车型的链接', async () => {
     const url = 'https://www.gac-toyota.com.cn/specs?car=%E5%A8%81%E5%85%B0%E8%BE%BE';
     const edit = await openDesk();

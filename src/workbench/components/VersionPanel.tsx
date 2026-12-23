@@ -11,7 +11,7 @@ import { formatApiErrorZh, formatBeijingTime } from '../zhLabels';
 import { DownloadVersion, ImportMapping } from './VersionExchange';
 import { TeamImport } from './TeamImport';
 import { CarPicker } from './CarPicker';
-import { versionLabel } from './ReportPanel';
+import { useDialogNavigation, versionLabel } from './ReportPanel';
 import { versionPreview, type VersionGroup } from '../versionPreview';
 import { VersionGroups, VersionPreview } from './VersionPreview';
 
@@ -44,6 +44,7 @@ export function VersionPanel({ busy, onLoad, ...props }: Props & { busy: boolean
   const [device] = useState(tabId);
   const [items, setItems] = useState<VersionRequest[]>([]);
   const [selected, select] = useState<{ car: CarModel; row?: VersionRequest; imported?: Proposal }>();
+  const lastViewed = useRef<VersionRequest | undefined>(undefined);
   const [reload, refresh] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -53,7 +54,7 @@ export function VersionPanel({ busy, onLoad, ...props }: Props & { busy: boolean
     const controller = new AbortController();
     const signal = controller.signal;
     setLoading(true);
-    Promise.all([versionRequests(signal), reload ? fetchBaseCatalog(signal) : null]).then(([list, latest]) => {
+    Promise.all([versionRequests(signal, lastViewed.current), reload ? fetchBaseCatalog(signal) : null]).then(([list, latest]) => {
       if (signal.aborted) return;
       if (list.baseCommit !== catalog.baseCommit || (latest && latest.baseCommit !== catalog.baseCommit)) {
         setError('目录基线已更新，请先保留输入并重新载入工作台。');
@@ -80,12 +81,13 @@ export function VersionPanel({ busy, onLoad, ...props }: Props & { busy: boolean
       if (car) select({ car, imported: preview.proposal });
     }} />}
     <details className="min-w-0 max-w-full text-sm">
-      <summary className={button + ' leading-[44px]'}>版本申请（{items.filter(r => !terminal(r)).length}）</summary>
+      <summary className={button + ' leading-[44px]'}>版本申请{loading ? '读取中…' :
+        !error && '（' + items.filter(r => !terminal(r)).length + '）'}</summary>
       <button className={button} disabled={loading} onClick={() => refresh(n => n + 1)}>刷新版本列表</button>
-      {items.map(row => {
+      {!loading && !error && items.map(row => {
         const car = catalog.cars.find(c => c.id === row.carId);
         return car && <button className={button + ' block w-full break-all border-t border-[var(--border-subtle)] text-left'}
-          key={row.id} disabled={loading || !!error} onClick={() => open(row.carId, row)}>
+          key={row.id} onClick={() => open(row.carId, row)}>
           {carTitle(car)} · {labels[row.proposal.kind]} · {states[row.state]}
           <span className="block text-xs font-normal text-[var(--text-secondary)]">{formatBeijingTime(row.updatedAt)}</span>
         </button>;
@@ -93,12 +95,12 @@ export function VersionPanel({ busy, onLoad, ...props }: Props & { busy: boolean
     </details>
     {error && <span role="alert" className="text-sm">{error}</span>}
     {selected && <VersionDialog {...props} {...selected} device={device}
-      close={() => { select(undefined); refresh(n => n + 1); }} />}
+      close={result => { lastViewed.current = result; select(undefined); refresh(n => n + 1); }} />}
   </>;
 }
 
 function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close }:
-  Props & { car: CarModel; row?: VersionRequest; imported?: Proposal; device: string; close: () => void }) {
+  Props & { car: CarModel; row?: VersionRequest; imported?: Proposal; device: string; close: (result?: VersionRequest) => void }) {
   const mappings = catalog.versionMappings[car.id] ?? [];
   const first = mappings[0];
   const anchors = catalog.cars.filter(c => c.brand === car.brand && catalog.versionMappings[c.id]?.[0].seriesId === c.id);
@@ -112,9 +114,9 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [failed, setFailed] = useState(false);
+  const [autoSavePaused, setAutoSavePaused] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<AbortController | null>(null);
-  const retry = useRef({ json: '', key: '' });
   const editable = !record || (record.mine && ['draft', 'returned'].includes(record.state));
   const review = admin && record && !record.mine;
   const original = form.kind === 'correction' && (!record || !terminal(record))
@@ -154,12 +156,6 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
     node.showModal();
     return () => { pending.current?.abort(); node.close(); };
   }, []);
-  useEffect(() => {
-    if (!dirty && !reason) return;
-    const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
-    window.addEventListener('beforeunload', guard);
-    return () => window.removeEventListener('beforeunload', guard);
-  }, [dirty, reason]);
 
   function edit(changes: Partial<Proposal>) {
     setForm(prev => ({ ...prev, ...changes }));
@@ -169,7 +165,7 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
   }
   function dismiss() {
     if (busy || ((dirty || reason) && !window.confirm('关闭将放弃尚未保存的输入，确定关闭？'))) return false;
-    close();
+    close(record);
     return true;
   }
 
@@ -180,27 +176,8 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
     }
     return dismiss();
   }
-  // Returning from /workbench to the catalog is same-document navigation:
-  // beforeunload alone cannot protect unsaved inputs. Store no form data here.
-  const onBack = useRef(back);
-  useLayoutEffect(() => { onBack.current = back; });
-  useEffect(() => {
-    const url = location.href;
-    let active = true;
-    function mark() { history.pushState({ versionDialog: true }, '', url); }
-    // Let StrictMode finish its setup/cleanup probe before adding the entry.
-    queueMicrotask(() => { if (active && !history.state?.versionDialog) mark(); });
-    function pop() {
-      if (location.href === url && !history.state?.versionDialog && !onBack.current()) mark();
-    }
-    window.addEventListener('popstate', pop);
-    return () => {
-      active = false;
-      window.removeEventListener('popstate', pop);
-      if (location.href === url && history.state?.versionDialog) history.back();
-    };
-  }, []);
-  async function act(action: VersionAction) {
+  useDialogNavigation(back, busy || dirty || !!reason);
+  async function act(action: VersionAction, mode: 'manual' | 'automatic' = 'manual') {
     if (pending.current) return;
     const writing = ['create', 'save', 'submit'].includes(action);
     const decision = ['return', 'approve', 'reject'].includes(action);
@@ -224,11 +201,10 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
       ...(!decision && action !== 'start' && action !== 'release' ? { device } : {}),
       ...(decision ? { reason: reason.trim() } : {}),
     };
-    const json = JSON.stringify(body);
-    if (retry.current.json !== json) retry.current = { json, key: makeIdempotencyKey('version') };
     try {
-      const result = await changeVersion(csrf, body, retry.current.key, controller.signal);
+      const result = await changeVersion(csrf, body, makeIdempotencyKey('version'), controller.signal, mode);
       if (controller.signal.aborted) return;
+      setAutoSavePaused(false);
       setRecord(result);
       setForm(result.proposal);
       setDirty(false);
@@ -239,6 +215,7 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
       if (!controller.signal.aborted) {
         setNotice(err instanceof TypeError ? '连接中断，输入仍保留在当前页面。请恢复连接后重试。'
           : formatApiErrorZh(err, '保存失败，输入仍保留，请重试。').message);
+        if (record && editable) setAutoSavePaused(true);
         setFailed(true);
       }
     } finally {
@@ -247,10 +224,10 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
     }
   }
   useEffect(() => {
-    if (!record || !editable || !dirty || busy || failed) return;
-    const timer = window.setTimeout(() => { void act('save'); }, 1800);
+    if (!record || !editable || !dirty || busy || failed || autoSavePaused) return;
+    const timer = window.setTimeout(() => { void act('save', 'automatic'); }, 1800);
     return () => clearTimeout(timer);
-  }, [record, editable, dirty, busy, failed, form]);
+  }, [record, editable, dirty, busy, failed, autoSavePaused, form]);
 
   const action = (name: VersionAction, title: string, main = false) =>
     <button type="button" className={main ? primary : button} disabled={busy} onClick={() => void act(name)}>{title}</button>;
@@ -387,7 +364,8 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
     <footer className="shrink-0 space-y-1 [@media(min-height:600px)]:sticky bottom-0 border-t border-[var(--border-default)] bg-white px-4 py-2 empty:hidden">
       <p role="status" className="text-[13px] font-semibold empty:hidden">{busy ? '处理中…' : dirty && !failed ? '尚未保存' : notice}</p>
       {editable && <p className="text-xs text-[var(--text-secondary)]">
-        {preview && !failed && view.issue || (record ? '停止输入后自动保存。送审前请核对版本及来源。' :
+        {autoSavePaused ? '自动保存已暂停。请先核对原申请，再预览并手动保存。' :
+          preview && !failed && view.issue || (record ? '停止输入后自动保存。送审前请核对版本及来源。' :
           preview ? '首次手动保存后开启自动保存。提交审核需另行确认。' : '预览后可手动保存草稿，预览不会提交审核。')}
       </p>}
       <div className="flex flex-wrap gap-1 empty:hidden">

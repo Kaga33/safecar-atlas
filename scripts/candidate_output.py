@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 
-from catalog_guard import _json_values_equal, check_path, regular, report_key
+from catalog_guard import _json_values_equal, check_output_location, check_path, regular, report_key
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,18 +25,7 @@ def add_options(parser):
 
 
 def check_location(folder):
-    if not folder.is_absolute() or ".." in folder.parts or folder.drive.startswith("\\\\"):
-        raise ValueError("use an absolute local path without '..'")
-    check_path("/".join(folder.parts[1:]))
-    # Reject links even if their current target looks safe. Includes Windows junctions.
-    for parent in reversed(folder.parents):
-        regular(parent)
-        if parent.samefile(ROOT):
-            raise ValueError("candidate inside checkout")
-    location = folder.resolve()
-    if location.is_relative_to(ROOT) or ROOT.is_relative_to(location):
-        raise ValueError("candidate overlaps checkout")
-    return location
+    return check_output_location(folder, ROOT)
 
 
 class Candidates:

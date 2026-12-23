@@ -9,7 +9,7 @@ import {
 const paths: Record<TestAgency, [string, RegExp]> = {
   'Euro-NCAP': ['www.euroncap.com', /^\/assessments\/(?:[A-Za-z0-9._+-]|%23)+\/(?:[A-Za-z0-9._+-]|%23)+\/([0-9]+)\/?$/],
   IIHS: ['www.iihs.org', /^(\/ratings\/vehicle\/[a-z0-9._~-]+\/[a-z0-9._~-]+\/[0-9]{4})\/?$/],
-  'C-IASI': ['www.ciasi.org.cn', /^\/products\/show-([0-9]+)\.html$/],
+  'C-IASI': ['www.ciasi.org.cn', /^\/products\/show-([1-9][0-9]*)\.html$/],
   'C-NCAP': ['www.c-ncap.org.cn', /^\/evaluation\/([A-Za-z0-9]+)\/?$/],
 };
 

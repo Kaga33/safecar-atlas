@@ -1,6 +1,8 @@
 """Create an exclusive snapshot or rehearse restoring it. Run from repository root."""
 import argparse
+import copy
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,13 +12,17 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from urllib.parse import urlsplit
+import zlib
 
 if __name__ == "__main__":
     sys.path.append(str(Path(__file__).resolve().parent))
 
-from catalog_guard import (CATALOG, VERSIONS, VERSION_RULE, check_version_history, check_path, commit, digest, encoded, git, git_file_modes, git_files, local_files,
+from external_paths import external_path
+from catalog_guard import (CATALOG, VERSIONS, VERSION_RULE, catalog_image_references, check_version_history, check_path, commit, digest, encoded, git, git_file_modes, git_files, local_files,
                            regular, snapshot, summary)
+
+ROOT = Path(__file__).resolve().parents[1]
+CHUNK = 65536
 
 PUBLIC_FILES = {
     ".gitignore", ".github/workflows/ci.yml", "DESIGN.md", "DEVELOPMENT.md", "LICENSE",
@@ -25,6 +31,11 @@ PUBLIC_FILES = {
     "vercel.json", "vite.config.ts", "scripts/approval_policy.json",
     "scripts/discontinued_blacklist.json", "scripts/requirements-test.txt",
     "scripts/trusted_approvers.pub", CATALOG, VERSIONS,
+    "DEVELOPMENT-ARCHIVE.md", "docs/HANDOFF-ARCHIVE.md",
+    "docs/development/project.md", "docs/development/catalog.md", "docs/development/site.md",
+    "docs/development/review.md", "docs/development/protection.md", "docs/development/approvals.md",
+    "docs/development/workbench.md", "docs/development/versions.md", "docs/development/release.md",
+    "docs/development/team.md",
 }
 RESTORE_REQUIRED = {CATALOG, "scripts/validate_cars.py", "scripts/discontinued_blacklist.json"}
 
@@ -60,17 +71,10 @@ def create(base, rev):
     files = source(rev)
     s = snapshot(files, rev)
     for entry in s["cars"].values():
-        car = entry["record"]
-        urls = [asset["url"] for asset in car.get("evidenceImages", [])]
-        if car.get("imageUrl") is not None:
-            urls.append(car["imageUrl"])
-        for url in urls:
-            path = "public" + urlsplit(url).path
+        for path, _ in catalog_image_references(entry["record"]):
             if path not in s["images"]:
                 raise ValueError(f"missing restore image: {path}")
-    base = base.absolute()
-    if ".." in base.parts or base.resolve().is_relative_to(Path.cwd().resolve()):
-        raise ValueError("backup must be outside the repository")
+    base = external_path(base, ROOT)
     for parent in [*reversed(base.parents), base]:
         if not parent.exists():
             parent.mkdir()
@@ -84,11 +88,45 @@ def create(base, rev):
     manifest = encoded(s)
     hashes = "".join(f"{digest(data)}  {name}\n" for name, data in sorted(files.items())).encode()
     meta = {"createdUTC": now.isoformat(), "commit": rev, "tree": git("rev-parse", rev + "^{tree}").decode().strip(),
-            "archive": digest(archive.read_bytes()), "baseline": digest(manifest), "hashes": digest(hashes)}
+            "archive": archive_digest(archive, files), "baseline": digest(manifest), "hashes": digest(hashes)}
     for name, raw in (("baseline.json", manifest), ("files.sha256", hashes), ("backup-metadata.json", encoded(meta))):
         with (folder / name).open("xb") as f:
             f.write(raw)
     return folder
+
+
+def archive_digest(archive, trusted):
+    # Bound the container as well as each body. Allow header overhead and
+    # incompressible DEFLATE blocks relative to the independently read tree.
+    budget = 65536 + sum(len(data) + len(data) // 10 + 4096 for data in trusted.values())
+    sha = hashlib.sha256()
+    with archive.open("rb") as stream:
+        while chunk := stream.read(CHUNK):
+            budget -= len(chunk)
+            if budget < 0:
+                raise ValueError("archive exceeds trusted size budget")
+            sha.update(chunk)
+    return sha.hexdigest()
+
+
+def checked_contents(z, info, original):
+    # Read one byte beyond the expected size so a short declared length
+    # cannot turn a longer DEFLATE member into a matching prefix.
+    member = copy.copy(info)
+    if member.compress_type == zipfile.ZIP_DEFLATED:
+        member.file_size = len(original) + 1
+    data = bytearray()
+    try:
+        with z.open(member) as source:
+            while chunk := source.read(min(CHUNK, len(original) - len(data) + 1)):
+                if original[len(data):len(data) + len(chunk)] != chunk:
+                    raise ValueError(f"changed blob: {info.filename}")
+                data.extend(chunk)
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
+        raise ValueError("invalid archive contents") from exc
+    if len(data) != len(original):
+        raise ValueError(f"changed blob: {info.filename}")
+    return data
 
 
 def extract(archive, dest, trusted):
@@ -99,6 +137,8 @@ def extract(archive, dest, trusted):
             kind = stat.S_IFMT(info.external_attr >> 16)
             if (not allowed(name) or name not in trusted or name in seen or info.filename != name
                     or kind not in (0, stat.S_IFREG) or info.external_attr & 0x400
+                    or info.flag_bits & 1 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                    or (info.compress_type == zipfile.ZIP_STORED and info.compress_size != info.file_size)
                     or info.file_size != len(trusted[name])):
                 raise ValueError("invalid archive member")
             seen.add(name)
@@ -108,31 +148,35 @@ def extract(archive, dest, trusted):
             output = dest / name
             if not output.resolve().is_relative_to(dest.resolve()):
                 raise ValueError("outside restore directory")
-            data = z.read(name)
-            if digest(data) != digest(original):
-                raise ValueError(f"changed blob: {name}")
+            data = checked_contents(z, z.getinfo(name), original)
             output.parent.mkdir(parents=True, exist_ok=True)
             with output.open("xb") as f:
                 f.write(data)
 
 
 def rehearse(folder, rev):
+    folder = external_path(folder, ROOT)
     trusted = source(rev)
-    regular(folder)
     for name in ("backup-metadata.json", "source.zip", "baseline.json", "files.sha256"):
-        regular(folder / name)
+        path = external_path(folder / name, ROOT)
+        if not path.is_file():
+            raise ValueError("missing backup file")
+    if (folder / "backup-metadata.json").stat().st_size > CHUNK:
+        raise ValueError("oversized backup metadata")
     meta = json.loads((folder / "backup-metadata.json").read_bytes())
     if meta["commit"] != rev or meta["tree"] != git("rev-parse", rev + "^{tree}").decode().strip():
         raise ValueError("unexpected backup revision")
     archive = folder / "source.zip"
-    if digest(archive.read_bytes()) != meta["archive"]:
+    if archive_digest(archive, trusted) != meta["archive"]:
         raise ValueError("archive digest mismatch")
-    manifest = (folder / "baseline.json").read_bytes()
-    hashes = (folder / "files.sha256").read_bytes()
+    manifest = encoded(snapshot(trusted, rev))
+    hashes = "".join(f"{digest(blob)}  {name}\n" for name, blob in sorted(trusted.items())).encode()
+    for name, expected in (("baseline.json", manifest), ("files.sha256", hashes)):
+        with (folder / name).open("rb") as stream:
+            if stream.read(len(expected) + 1) != expected:
+                raise ValueError("manifest differs from trusted revision")
     if digest(manifest) != meta["baseline"] or digest(hashes) != meta["hashes"]:
         raise ValueError("manifest digest mismatch")
-    if encoded(snapshot(trusted, rev)) != manifest:
-        raise ValueError("manifest differs from trusted revision")
     with tempfile.TemporaryDirectory(prefix="safecar-restore-") as temp:
         dest = Path(temp)
         extract(archive, dest, trusted)

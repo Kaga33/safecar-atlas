@@ -100,6 +100,45 @@ class TeamReview(unittest.TestCase):
                      {"referenceLinks": [{"label": "测试", "type": "other", "url": "https://invalid.example/manual"}]}):
             self.post(self.packet(fields={"price.note": "合成资料", **more}), 400)
 
+    def test_gac_toyota_official_specs_roundtrip_in_an_ordinary_review_only(self):
+        target = "synth-unverified-suv-2026"
+        original = next(row for row in self.initial["cars"] if row["id"] == target)
+        old = original["referenceLinks"]
+        self.assertTrue(old)
+        prefix = "https://www.gac-toyota.com.cn/specs"
+        urls = [prefix + suffix for suffix in ("/4", "?car=威兰达", "?car=%E5%A8%81%E5%85%B0%E8%BE%BE")]
+        links = [*old, *[dict(type="official-spec", label="配置表", url=url) for url in urls]]
+        raw = self.packet(target=target, fields={
+            "price.note": "第一行\n第二行", "keywords": ["🚘" * 40], "referenceLinks": links,
+        })
+        receipt = self.post(raw)
+        self.assertEqual(receipt["fields"], json.loads(raw)["fields"])
+        self.assertEqual(receipt["sha256"], hashlib.sha256(raw.encode("utf-8")).hexdigest())
+        self.assertEqual(self.post(raw), receipt)
+        with patch("workbench_server.team_transfer.versions.source_policy", return_value=None):
+            self.assertEqual(self.post(raw, 409)["error"]["code"], "BASE_RECHECK_FAILED")
+        for url in urls:
+            self.post(self.version_packet(sourceUrl=url), 400)
+            for kind in ("other", "ciasi"):
+                self.post(self.packet(fields={"referenceLinks": [dict(type=kind, label="来源", url=url)]}), 400)
+        for url in (prefix + "?car=威兰达&a=1", prefix + "/4?car=威兰达", prefix + "?car=%E5%A8",
+                    prefix + "/4#part", prefix + "/0", "https://www.example.com/specs?car=A",
+                    "https://sub.www.example.com/specs/4", "https://www.example.com/info#part"):
+            self.post(self.packet(fields={"referenceLinks": [
+                dict(type="official-spec", label="配置表", url=url)]}), 400)
+        self.post(self.packet(target=target, fields={"referenceLinks": links[len(old):]}), 400)
+        self.assertEqual(self.catalog(), self.initial)
+        with read_conn(self.config.db_path) as conn:
+            for table in ("submissions", "version_requests", "review_events"):
+                self.assertEqual(conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
+
+    def test_ordinary_text_controls_and_utf16_limits_match_the_sender(self):
+        for bad in ("A\tB", "A\rB", "A\x7fB", "A\x00B"):
+            for fields in ({"keywords": [bad]}, {"dataSourceNote": bad}, {"price.note": bad}):
+                self.post(self.packet(fields=fields), 400)
+        for fields in ({"keywords": ["🚘" * 41]}, {"price.note": "🚘" * 251}):
+            self.post(self.packet(fields=fields), 400)
+
     def test_existing_references_preserved_and_policy_cannot_be_overridden(self):
         self.post(self.packet(target="synth-unverified-suv-2026", fields={"referenceLinks": []}), 400)
         with patch.object(self.service.rules, "classify_risk", return_value=("v1_paused", [], [])):

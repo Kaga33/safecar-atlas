@@ -195,6 +195,59 @@ def run_cli(
 
 
 class SurveyInboxTests(unittest.TestCase):
+    def test_csv_and_attachment_sources_are_checked_before_reading(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, other, inbox = root / "repo", root / "other", root / "inbox"
+            for directory in (repo, other, inbox):
+                directory.mkdir()
+            (other / ".git").touch()
+            state = inbox / ".processed_ids.json"
+            csv_path = write_csv(inbox / "28964187_sample.csv", STANDARD_HEADERS, [])
+            local = write_csv(repo / csv_path.name, STANDARD_HEADERS, [])
+            remote = write_csv(other / csv_path.name, STANDARD_HEADERS, [])
+            archive = make_zip(other / "28964187_sample.zip", [("1_sample.jpg", b"sample", None)])
+            with mock.patch.object(mod, "ROOT", repo), mock.patch.object(mod, "_read_file_bounded_bytes") as read:
+                for args in ([str(local)], [str(remote)], [str(csv_path), "--attachments", str(archive)],
+                             [str(csv_path), "--attachments", str(other)]):
+                    with self.subTest(args=args):
+                        rc, _, err = run_cli(args, inbox, state)
+                        self.assertEqual(rc, 1, err)
+                        self.assertIn("仓库外", err)
+                read.assert_not_called()
+            self.assertFalse(state.exists())
+            self.assertFalse((inbox / "attachments").exists())
+
+    def test_sibling_csv_and_auto_zip_reject_shared_files_and_hidden_links(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, inbox = root / "repo", root / "收件 目录"
+            repo.mkdir()
+            inbox.mkdir()
+            state = inbox / ".processed_ids.json"
+            csv_path = write_csv(inbox / "28964187_sample.csv", STANDARD_HEADERS,
+                                 [["1", "", "2026-12-10 10:00", "纠错", "理想 L6", "样例", "", "", "A"]])
+            archive = make_zip(csv_path.with_suffix(".zip"), [("1_sample.jpg", b"sample", None)])
+            sibling = repo / ".." / inbox.name / csv_path.name
+            with mock.patch.object(mod, "ROOT", repo):
+                rc, _, err = run_cli([str(sibling)], inbox, state)
+                self.assertEqual(rc, 0, err)
+                os.link(archive, repo / archive.name)
+                rc, _, err = run_cli([str(sibling)], inbox, state)
+                self.assertEqual(rc, 1, err)
+                self.assertIn("独立", err)
+                original_stat = Path.lstat
+
+                def link_stat(path):
+                    if path == repo:
+                        return os.stat_result((stat.S_IFLNK,) + (0,) * 9)
+                    return original_stat(path)
+
+                with mock.patch.object(Path, "lstat", link_stat):
+                    with self.assertRaisesRegex(mod.CsvParseError, "符号链接"):
+                        mod.validate_csv_input_path(sibling, "28964187", state)
+            self.assertFalse(state.exists())
+
     def test_default_outputs_are_absolute_and_outside_repository(self) -> None:
         inbox = ROOT.parent / ".safecar-atlas-survey-inbox"
         self.assertEqual(mod.INBOX_DIR, inbox)

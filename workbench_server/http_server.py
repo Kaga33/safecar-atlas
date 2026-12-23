@@ -13,6 +13,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import time
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -35,6 +36,8 @@ SUBMISSION_ID_RE = re.compile(r"^sub_[0-9a-f]{16}$")
 ASSET_ID_RE = re.compile(r"^ev_[0-9a-f]{20}$")
 AI_ITEM_PK_RE = re.compile(r"^aii_[0-9a-f]{20}$")
 READ_CHUNK_BYTES = 64 * 1024
+MAX_DISCARD_BYTES = 8 * 1024 * 1024 + READ_CHUNK_BYTES
+DISCARD_SECONDS = 0.5
 MAX_INT_QUERY_DIGITS = 10
 
 
@@ -81,6 +84,7 @@ def create_workbench_server(
     class WorkbenchHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         timeout = 15.0
+        _unread_body = 0
 
         def setup(self) -> None:
             super().setup()
@@ -102,6 +106,20 @@ def create_workbench_server(
                     raise
                 self.close_connection = True
 
+        def parse_request(self) -> bool:
+            if not super().parse_request():
+                return False
+            lengths = self.headers.get_all("Content-Length", [])
+            raw = lengths[0].strip() if lengths else "0"
+            self._unread_body = 0
+            if ("Transfer-Encoding" in self.headers or len(lengths) > 1
+                    or not re.fullmatch(r"[0-9]{1,10}", raw)):
+                self.close_connection = True
+                self._send_json(400, WorkbenchError(400, "INVALID_JSON", "Invalid request length").to_dict())
+                return False
+            self._unread_body = int(raw)
+            return True
+
         def _extract_session_id(self) -> str | None:
             raw_cookie = self.headers.get("Cookie")
             if not raw_cookie:
@@ -116,12 +134,38 @@ def create_workbench_server(
 
         def _finish_response(self, body: bytes = b"") -> None:
             try:
+                if self._unread_body or self.close_connection:
+                    self.close_connection = True
+                    self.send_header("Connection", "close")
                 self.end_headers()
                 if body:
                     self.wfile.write(body)
             except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
                 # A tab may close while a response is being written. Do not send a second 500.
                 self.close_connection = True
+                return
+            if self._unread_body:
+                self._discard_after_response()
+
+        def _discard_after_response(self) -> None:
+            # Closing the socket with a body still arriving can reset the peer
+            # before it sees the 413. Send the response first, never parse the
+            # tail as a keep-alive request, and bound both time and bytes.
+            remaining = min(self._unread_body, MAX_DISCARD_BYTES)
+            deadline = time.monotonic() + DISCARD_SECONDS
+            try:
+                self.connection.shutdown(socket.SHUT_WR)
+                while remaining:
+                    timeout = deadline - time.monotonic()
+                    if timeout <= 0:
+                        break
+                    self.connection.settimeout(timeout)
+                    chunk = self.rfile.read1(min(remaining, READ_CHUNK_BYTES))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+            except OSError:
+                pass
 
         def _send_json(
             self,
@@ -161,67 +205,32 @@ def create_workbench_server(
                 self.send_header("Vary", "Origin")
             self._finish_response(data)
 
-        def _read_json_body(self, *, strict: bool = False) -> dict[str, Any]:
-            raw_len = self.headers.get("Content-Length")
-            if raw_len is None:
+        def _read_json_body(self) -> dict[str, Any]:
+            raw = self._read_raw_body(max_bytes=service.config.max_request_body_bytes)
+            if not raw:
                 return {}
-            raw_len_s = raw_len.strip()
-            if not re.fullmatch(r"\d{1,10}", raw_len_s):
-                raise WorkbenchError(400, "INVALID_JSON", "Invalid Content-Length")
             try:
-                length = int(raw_len_s)
-            except (ValueError, OverflowError):
-                raise WorkbenchError(400, "INVALID_JSON", "Invalid Content-Length") from None
-            if length < 0 or length > service.config.max_request_body_bytes:
-                raise WorkbenchError(413, "PAYLOAD_TOO_LARGE", "Request payload exceeds limit")
-            if length == 0:
-                return {}
-            chunks: list[bytes] = []
-            remaining = length
-            try:
-                while remaining > 0:
-                    piece = self.rfile.read(min(remaining, READ_CHUNK_BYTES))
-                    if not piece:
-                        raise WorkbenchError(400, "INVALID_JSON", "Unexpected EOF while reading request body")
-                    chunks.append(piece)
-                    remaining -= len(piece)
-            except socket.timeout:
-                raise WorkbenchError(408, "REQUEST_TIMEOUT", "Request body read timed out") from None
-            raw = b"".join(chunks)
-            try:
-                parsed = service.rules._guard.loads_strict(raw) if strict else json.loads(raw.decode("utf-8"))
-                if strict:
-                    json.dumps(parsed, ensure_ascii=False, allow_nan=False).encode("utf-8")
-            except Exception:
+                parsed = service.rules._guard.loads_strict(raw)
+                # Older pinned guards reject NaN but can still decode an
+                # overflowing exponent. Also reject unpaired surrogates.
+                json.dumps(parsed, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            except (TypeError, ValueError, RecursionError, OverflowError):
                 raise WorkbenchError(400, "INVALID_JSON", "Malformed UTF-8 JSON body") from None
             if not isinstance(parsed, dict):
                 raise WorkbenchError(400, "INVALID_JSON", "JSON body must be an object")
             return parsed
 
         def _read_raw_body(self, *, max_bytes: int) -> bytes:
-            raw_len = self.headers.get("Content-Length")
-            if raw_len is None:
-                return b""
-            raw_len_s = raw_len.strip()
-            if not re.fullmatch(r"\d{1,10}", raw_len_s):
-                raise WorkbenchError(400, "INVALID_JSON", "Invalid Content-Length")
-            try:
-                length = int(raw_len_s)
-            except (ValueError, OverflowError):
-                raise WorkbenchError(400, "INVALID_JSON", "Invalid Content-Length") from None
-            if length < 0 or length > max_bytes:
+            if self._unread_body > max_bytes:
                 raise WorkbenchError(413, "PAYLOAD_TOO_LARGE", "Request payload exceeds limit")
-            if length == 0:
-                return b""
             chunks: list[bytes] = []
-            remaining = length
             try:
-                while remaining > 0:
-                    piece = self.rfile.read(min(remaining, READ_CHUNK_BYTES))
+                while self._unread_body:
+                    piece = self.rfile.read(min(self._unread_body, READ_CHUNK_BYTES))
                     if not piece:
                         raise WorkbenchError(400, "INVALID_JSON", "Unexpected EOF while reading request body")
                     chunks.append(piece)
-                    remaining -= len(piece)
+                    self._unread_body -= len(piece)
             except socket.timeout:
                 raise WorkbenchError(408, "REQUEST_TIMEOUT", "Request body read timed out") from None
             return b"".join(chunks)
@@ -325,7 +334,7 @@ def create_workbench_server(
             if method == "POST" and path == "/api/workbench/admin/kill-switch":
                 sess = self._require_mutation_guards()
                 body = self._read_json_body()
-                res = service.set_enabled(sess, body.get("enabled"), str(body.get("reason") or ""))
+                res = service.set_enabled(sess, body.get("enabled"), body.get("reason", ""))
                 self._send_json(200, res)
                 return
 
@@ -336,14 +345,14 @@ def create_workbench_server(
 
             if method == "POST" and path == "/api/workbench/team-review":
                 self._require_mutation_guards()
-                self._send_json(200, preview_team_review(service, self._read_json_body(strict=True)))
+                self._send_json(200, preview_team_review(service, self._read_json_body()))
                 return
 
             exchange = re.fullmatch(r"/api/workbench/versions/(preview|package|rebind)", path)
             if method == "POST" and exchange:
                 sess = self._require_mutation_guards()
                 self._send_json(200, service.version_exchange(
-                    sess, exchange[1], self._read_json_body(strict=True), self.headers.get("Idempotency-Key")))
+                    sess, exchange[1], self._read_json_body(), self.headers.get("Idempotency-Key")))
                 return
 
             if path == "/api/workbench/versions":
@@ -354,7 +363,7 @@ def create_workbench_server(
                 if method == "POST":
                     sess = self._require_mutation_guards()
                     self._send_json(200, service.change_version(
-                        sess, self._read_json_body(strict=True), self.headers.get("Idempotency-Key")))
+                        sess, self._read_json_body(), self.headers.get("Idempotency-Key")))
                     return
 
             if path == "/api/workbench/report-leads":
@@ -365,14 +374,14 @@ def create_workbench_server(
                 if method == "POST":
                     sess = self._require_mutation_guards()
                     self._send_json(201, service.save_report_lead(
-                        sess, self._read_json_body(strict=True), self.headers.get("Idempotency-Key")))
+                        sess, self._read_json_body(), self.headers.get("Idempotency-Key")))
                     return
 
             receipt = re.fullmatch(r"/api/workbench/report-leads/(lead_[0-9a-f]{24})/receive", path)
             if method == "POST" and receipt:
                 sess = self._require_mutation_guards()
                 self._send_json(200, service.save_report_lead(
-                    sess, self._read_json_body(strict=True), self.headers.get("Idempotency-Key"), receive_id=receipt[1]))
+                    sess, self._read_json_body(), self.headers.get("Idempotency-Key"), receive_id=receipt[1]))
                 return
 
             if method == "GET" and path == "/api/workbench/submissions":
@@ -393,12 +402,12 @@ def create_workbench_server(
                 body = self._read_json_body()
                 res = service.create_submission(
                     sess,
-                    kind=str(body.get("kind") or ""),
-                    target_car_id=str(body.get("targetCarId") or ""),
-                    title=str(body.get("title") or ""),
-                    summary_note=str(body.get("summaryNote") or ""),
+                    kind=body.get("kind", ""),
+                    target_car_id=body.get("targetCarId", ""),
+                    title=body.get("title", ""),
+                    summary_note=body.get("summaryNote", ""),
                     car_payload=body.get("carPayload"),
-                    submission_mode=str(body.get("submissionMode") or "standard"),
+                    submission_mode=body.get("submissionMode", "standard"),
                     collaborator_user_ids=body.get("collaboratorUserIds"),
                     version_id=body.get("versionId"),
                     mapping_revision=body.get("mappingRevision", 0),
@@ -466,13 +475,13 @@ def create_workbench_server(
                         sess,
                         submission_id=sub_id,
                         raw_bytes=raw_img,
-                        caption=str(body.get("caption") or ""),
-                        category=str(body.get("category") or "other"),
+                        caption=body.get("caption", ""),
+                        category=body.get("category", "other"),
                         expected_version=body.get("expectedVersion"),
-                        source_note=str(body.get("sourceNote") or ""),
+                        source_note=body.get("sourceNote", ""),
                         bound_field_path=body.get("boundFieldPath"),
                         filename_hint=body.get("filenameHint"),
-                        auto_attach=bool(body.get("autoAttach", True)),
+                        auto_attach=body.get("autoAttach", True),
                         idempotency_key=self.headers.get("Idempotency-Key"),
                     )
                     self._send_json(201, res)
@@ -500,7 +509,7 @@ def create_workbench_server(
                 if len(parts) == 2 and parts[1] in ("open-review", "withdraw", "release-review") and method == "POST":
                     sess = self._require_mutation_guards()
                     self._send_json(200, service.transition_review(
-                        sess, sub_id, parts[1], self._read_json_body(strict=True), self.headers.get("Idempotency-Key")))
+                        sess, sub_id, parts[1], self._read_json_body(), self.headers.get("Idempotency-Key")))
                     return
 
                 if len(parts) == 2 and parts[1] == "submit" and method == "POST":
@@ -521,8 +530,8 @@ def create_workbench_server(
                     res = service.review_submission(
                         sess,
                         submission_id=sub_id,
-                        action=str(body.get("action") or ""),
-                        reason=str(body.get("reason") or ""),
+                        action=body.get("action", ""),
+                        reason=body.get("reason", ""),
                         expected_version=body.get("expectedVersion"),
                         expected_candidate_sha256=body.get("expectedCandidateSha256"),
                         idempotency_key=self.headers.get("Idempotency-Key"),

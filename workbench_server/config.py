@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import os
 from pathlib import Path
 import re
 import stat
@@ -107,10 +108,25 @@ DEFAULT_ALLOWED_REFERENCE_DOMAINS: tuple[str, ...] = (
 def check_no_links_in_path(path: Path, *, allow_missing_leaf: bool = True) -> None:
     """Reject any symlink or Windows reparse point/junction along raw path and all existing ancestors.
     Inspects via lstat() BEFORE any path resolution so symlinks and broken junctions are always caught."""
+    # Reject UNC and device paths before any filesystem lookup, including on
+    # hosts running the cross-platform launcher checks.
+    if re.match(r"[\\/]{2}", str(path)):
+        raise WorkbenchError(400, "UNSAFE_PATH", "A local filesystem path is required")
+    if os.name == "nt" and path.drive and not path.is_absolute():
+        raise WorkbenchError(400, "UNSAFE_PATH", "Drive-relative paths are not supported")
     if ".." in path.parts:
-        raise WorkbenchError(400, "UNSAFE_PATH", f"Parent traversal rejected: {path}")
+        raise WorkbenchError(400, "UNSAFE_PATH", "Parent traversal rejected")
     # Path.absolute() prepends CWD without resolving symlinks or junctions.
-    abs_path = path.absolute()
+    try:
+        abs_path = path.absolute()
+    except (OSError, ValueError):
+        raise WorkbenchError(400, "UNSAFE_PATH", "Unable to determine local path") from None
+    if os.name == "nt" and (not re.fullmatch(r"[a-zA-Z]:", abs_path.drive) or any(
+        re.search(r'[:<>|?*"\x00-\x1f]|[. ]$', part)
+        or re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", part.partition(".")[0].rstrip().upper())
+        for part in abs_path.parts[1:]
+    )):
+        raise WorkbenchError(400, "UNSAFE_PATH", "An ordinary local filesystem path is required")
     chain = [*reversed(abs_path.parents), abs_path]
     reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
     for idx, node in enumerate(chain):
@@ -120,25 +136,73 @@ def check_no_links_in_path(path: Path, *, allow_missing_leaf: bool = True) -> No
         except FileNotFoundError:
             if allow_missing_leaf:
                 continue
-            raise WorkbenchError(400, "UNSAFE_PATH", f"Required path missing: {node}") from None
-        except OSError as exc:
-            raise WorkbenchError(400, "UNSAFE_PATH", f"Unable to inspect path safely: {node}") from exc
+            raise WorkbenchError(400, "UNSAFE_PATH", "Required path missing") from None
+        except (OSError, ValueError):
+            raise WorkbenchError(400, "UNSAFE_PATH", "Unable to inspect path safely") from None
         if stat.S_ISLNK(st.st_mode) or (reparse_flag and (getattr(st, "st_file_attributes", 0) & reparse_flag)):
-            raise WorkbenchError(400, "UNSAFE_PATH", f"Symlink/reparse point rejected: {node}")
-        if not is_leaf and not stat.S_ISDIR(st.st_mode):
-            raise WorkbenchError(400, "UNSAFE_PATH", f"Non-directory path component rejected: {node}")
+            raise WorkbenchError(400, "UNSAFE_PATH", "Symlink/reparse point rejected")
+        if not stat.S_ISDIR(st.st_mode) and not (is_leaf and stat.S_ISREG(st.st_mode) and st.st_nlink == 1):
+            raise WorkbenchError(400, "UNSAFE_PATH", "Expected a directory or an independent regular file")
 
 
 def validate_outside_repo_no_links(path: Path, repo_root: Path, *, label: str) -> Path:
     """Ensure raw path AND raw repo_root (plus all existing ancestors) contain no symlinks/reparse points,
-    then resolve both and assert target lies strictly outside repo_root."""
+    then resolve both and reject overlap in either direction."""
     check_no_links_in_path(repo_root, allow_missing_leaf=False)
     check_no_links_in_path(path, allow_missing_leaf=True)
-    repo_resolved = repo_root.resolve()
-    target_resolved = path.resolve()
-    if target_resolved == repo_resolved or target_resolved.is_relative_to(repo_resolved):
-        raise WorkbenchError(400, "UNSAFE_PATH", f"{label} must be strictly outside repo_root")
+    try:
+        repo_resolved = repo_root.resolve(strict=True)
+        target_resolved = path.resolve()
+    except (OSError, RuntimeError, ValueError):
+        raise WorkbenchError(400, "UNSAFE_PATH", f"Unable to resolve {label} safely") from None
+    if target_resolved.is_relative_to(repo_resolved) or repo_resolved.is_relative_to(target_resolved):
+        raise WorkbenchError(400, "UNSAFE_PATH", f"{label} must be outside repo_root and cannot contain it")
+    # A linked worktree uses a .git file, an ordinary checkout a directory.
+    # Do not put private working copies in either, even when it is a different repo.
+    for parent in (*reversed(target_resolved.parents), target_resolved):
+        if parent == target_resolved and parent.is_file():
+            continue
+        try:
+            (parent / ".git").lstat()
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            raise WorkbenchError(400, "UNSAFE_PATH", f"Unable to check {label} safely") from None
+        raise WorkbenchError(400, "UNSAFE_PATH", f"{label} must be outside Git worktrees")
     return target_resolved
+
+
+def inspect_runtime_database(db_path: Path) -> dict[str, tuple[int, int, int, int]]:
+    """Inspect the SQLite file set without asking SQLite to open or recover it."""
+    files = {}
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        path = db_path.with_name(db_path.name + suffix)
+        check_no_links_in_path(path, allow_missing_leaf=True)
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise WorkbenchError(400, "UNSAFE_PATH", "运行库和日志必须为独立的普通文件")
+        files[suffix] = (info.st_size, info.st_mtime_ns, info.st_dev, info.st_ino)
+    if "" not in files:
+        # Do not create a blank database in a partially restored workspace.
+        for name in ("audit_anchor.json", "release_ledger.json"):
+            try:
+                (db_path.parent / name).lstat()
+            except FileNotFoundError:
+                continue
+            raise WorkbenchError(409, "RUNTIME_DB_MISSING", "缺少主库，仍有审计或导出记录。请保留完整运行目录核对。")
+        if files:
+            raise WorkbenchError(409, "RUNTIME_DB_MISSING", "缺少主库，仍有数据库旁文件。请保留完整运行目录核对。")
+    return files
+
+
+def _unique_marker_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate workspace marker field")
+    return fields
 
 
 def validate_synthetic_workspace_marker(repo_root: Path, base_commit: str) -> dict[str, object]:
@@ -162,8 +226,9 @@ def validate_synthetic_workspace_marker(repo_root: Path, base_commit: str) -> di
             f"{SYNTHETIC_WORKSPACE_MARKER} must be a regular file",
         )
     try:
-        marker = json.loads(marker_path.read_text(encoding="utf-8"))
-    except Exception:
+        marker = json.loads(marker_path.read_text(encoding="utf-8"), object_pairs_hook=_unique_marker_fields)
+        json.dumps(marker, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (OSError, ValueError, RecursionError, OverflowError):
         raise WorkbenchError(
             403,
             "SYNTHETIC_WORKSPACE_REQUIRED",
@@ -171,7 +236,7 @@ def validate_synthetic_workspace_marker(repo_root: Path, base_commit: str) -> di
         ) from None
     if not isinstance(marker, dict):
         raise WorkbenchError(403, "SYNTHETIC_WORKSPACE_REQUIRED", f"{SYNTHETIC_WORKSPACE_MARKER} must be a JSON object")
-    if marker.get("schemaVersion") != 1:
+    if type(marker.get("schemaVersion")) is not int or marker["schemaVersion"] != 1:
         raise WorkbenchError(403, "SYNTHETIC_WORKSPACE_REQUIRED", "Unsupported synthetic workspace marker schemaVersion")
     if marker.get("syntheticOnly") is not True:
         raise WorkbenchError(

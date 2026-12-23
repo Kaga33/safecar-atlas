@@ -69,6 +69,19 @@ export type Revision = { rev: number; action: Action; name: string; reason: stri
 export function only(value: unknown, names: string[]): asserts value is Record<string, unknown> {
   check(record(value) && Object.keys(value).every((k) => names.includes(k)), '包含不支持的字段');
 }
+// A line feed and complete Unicode characters are safe to round-trip through the local reader.
+function invalidText(value: unknown) {
+  return typeof value === 'string' && /[\x00-\x09\x0b-\x1f\x7f\ud800-\udfff]/u.test(value);
+}
+export function invalidEditTextField(fields: Payload['fields'], originalLinks: number) {
+  return Object.keys(fields).find(key => {
+    const value = fields[key];
+    if (key === 'keywords' && Array.isArray(value)) return value.some(invalidText);
+    if (key === 'referenceLinks' && Array.isArray(value))
+      return value.slice(originalLinks).some(link => record(link) && (invalidText(link.label) || invalidText(link.url)));
+    return invalidText(value);
+  });
+}
 export function text(value: unknown, limit: number, required = false): string {
   check(
     typeof value === 'string' &&
@@ -218,11 +231,16 @@ export function materialize(
   target: string,
   fields: Payload['fields'],
   hosts: readonly string[] = __TEAM_HOSTS__,
+  purpose: 'write' | 'stored' = 'write',
 ) {
   const before = original(kind, target);
   const car = structuredClone(before);
   const permitted = rules(kind);
   only(fields, Object.keys(permitted));
+  // Previously saved text stays readable for correction, return or cancellation.
+  // Shape, link, field and safety checks apply in both modes.
+  if (purpose !== 'stored')
+    check(!invalidEditTextField(fields, before.referenceLinks.length), '文字含有制表符等不支持的字符，请重新填写这一项');
   for (const [path, value] of Object.entries(fields)) {
     check(permitted[path](value), '资料格式或数值不正确，请检查表单');
     const parts = path.split('.');
@@ -262,6 +280,7 @@ export function validatePayload(
   raw: unknown,
   submit: boolean,
   hosts: readonly string[] = __TEAM_HOSTS__,
+  purpose: 'write' | 'stored' = 'write',
 ): Payload {
   only(raw, ['title', 'note', 'fields', 'images']);
   const photos = raw.images === undefined ? undefined : validateImages(raw.images,
@@ -309,7 +328,7 @@ export function validatePayload(
     check(officialReport({ agency, reportUrl }), '请选择对应机构并填写该机构的官方报告详情链接');
     return { title, note, fields: { agency, reportUrl }, ...extra };
   }
-  const car = materialize(kind, target, fields, hosts);
+  const car = materialize(kind, target, fields, hosts, purpose);
   if (kind === 'new_car') {
     check(
       Object.keys(identity).every((k) => Object.hasOwn(fields, k)) && car.brand.trim() && car.model.trim(),

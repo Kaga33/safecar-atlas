@@ -62,11 +62,20 @@ def apply_fields(service, original, fields):
             old = original[key]
             require(isinstance(value, list) and len(old) < len(value) <= len(old) + 10 and value[:len(old)] == old)
             policy = versions.source_policy(service)
+            if policy is None:
+                versions.conflict("BASE_RECHECK_FAILED")
             for row in value[len(old):]:
                 require(isinstance(row, dict) and set(row) == {"type", "url", "label"})
                 require(safe_text(row["label"], 100, True) and safe_text(row["url"], 1024, True)
                         and isinstance(row["type"], str))
-                versions.check_source(policy, row["url"])
+                url = row["url"]
+                if url.startswith("https://www.gac-toyota.com.cn/"):
+                    # The OEM uses a model query for its trim tables. Keep the
+                    # pinned detail-page rules on every other reference.
+                    require(row["type"] == "official-spec")
+                    validate_external_reference_url(url, official_spec=True, allowed_domains=())
+                else:
+                    versions.check_source(policy, url)
             car[key] = value
         else:
             require(False)

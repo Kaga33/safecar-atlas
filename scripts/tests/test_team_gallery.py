@@ -70,10 +70,11 @@ class GalleryReview(unittest.TestCase):
             content = json.dumps(self.doc).encode()
             source.write_bytes(content)
             with patch.object(images.subprocess, "check_output", return_value=self.catalog):
-                for path in [folder / "new", root, source, output / "nested"]:
+                for path in [folder / "new", root, source, output / "nested", root / ".." / root.name / "inside"]:
                     with self.assertRaises(ValueError):
                         images.prepare(source, path, root=root)
-                self.assertEqual(images.prepare(source, output, root=root), (1, 0))
+                sibling = root / ".."
+                self.assertEqual(images.prepare(sibling / source.name, sibling / output.name, root=root), (1, 0))
                 self.assertTrue((output / "REVIEW.json").is_file())
                 with self.assertRaises(ValueError):
                     images.prepare(source, output, root=root)

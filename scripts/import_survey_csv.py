@@ -24,6 +24,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from external_paths import external_path, local_path
+
 if os.name == "nt":
     import ctypes
     from ctypes import wintypes
@@ -357,19 +361,41 @@ def _is_reparse_or_symlink(path: Path) -> bool:
         reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
         if reparse_flag and (getattr(st, "st_file_attributes", 0) & reparse_flag):
             return True
-    except OSError:
+    except FileNotFoundError:
         return False
+    except OSError:
+        return True
     return False
+
+
+def _checked_external_path(
+    path: Path, error_type: type[SurveyImportError], label: str = "问卷输入路径",
+) -> Path:
+    """保留原始拼写逐段检查链接，允许从仓库根目录访问同级收件目录。"""
+    try:
+        return external_path(path, ROOT, allow_parent_steps=True)
+    except ValueError as exc:
+        raise error_type(str(exc)) from exc
+    except OSError as exc:
+        raise error_type(f"{label}无法安全核对") from exc
+
+
+def _check_input_parent(path: Path, error_type: type[SurveyImportError]) -> None:
+    """先排除共享路径和父级跳转中的链接，再沿用末级文件的专用错误提示。"""
+    try:
+        local_path(path.parent, allow_parent_steps=True)
+    except ValueError as exc:
+        raise error_type(str(exc)) from exc
+    except OSError as exc:
+        raise error_type("问卷输入目录无法安全核对") from exc
 
 
 def _validate_output_directory(directory: Path, error_type: type[SurveyImportError]) -> None:
     """保留原路径逐级检查链接，禁止问卷输出经默认路径或显式覆盖写回仓库。"""
-    directory = directory.absolute()
+    directory = _checked_external_path(directory, error_type, "问卷输出目录")
     for part in (*reversed(directory.parents), directory):
         if _is_reparse_or_symlink(part):
             raise error_type(f"问卷输出目录含符号链接/重解析点，拒绝使用：{part}")
-    if directory.resolve().is_relative_to(ROOT):
-        raise error_type("问卷输出目录必须位于仓库外，请用 --inbox-dir 指定仓外目录。")
 
 
 def _paths_refer_to_same_file(path_a: Path, path_b: Path) -> bool:
@@ -472,6 +498,7 @@ def validate_csv_input_path(
 ) -> None:
     """校验输入 CSV 路径合法性：仅允许 .csv，拒绝符号链接（含悬空链接）、内部状态文件别名及跨问卷前缀。"""
     validate_survey_id(survey_id)
+    _check_input_parent(csv_path, CsvParseError)
     if _is_reparse_or_symlink(csv_path):
         raise CsvParseError(f"拒绝符号链接/目录联接 CSV 路径：{csv_path.name}")
     if not csv_path.exists() or not csv_path.is_file():
@@ -484,6 +511,7 @@ def validate_csv_input_path(
         if _paths_refer_to_same_file(csv_path, protected):
             raise CsvParseError(f"输入路径与内部状态文件重叠，已拒绝：{csv_path.name}")
 
+    _checked_external_path(csv_path, CsvParseError)
     m_prefix = CSV_SURVEY_PREFIX_RE.match(csv_path.name)
     if m_prefix and m_prefix.group(1) != survey_id:
         raise SurveyImportError(
@@ -515,6 +543,7 @@ def read_csv_records(csv_path: Path) -> tuple[list[dict[str, Any]], dict[str, An
     - 准确捕获引号外的物理空行与全空单元格行并隔离为 CSV_BLANK_ROW；
     - 错列（多列/少列）行仅保留行号与错误码，零单元格读取/存储/回显。
     """
+    _checked_external_path(csv_path, CsvParseError)
     try:
         raw_bytes, file_snap = _read_file_bounded_bytes(csv_path)
     except (AttachmentError, OSError) as exc:
@@ -2534,10 +2563,12 @@ def resolve_attachments_sources(
     """
     validate_survey_id(survey_id)
     if attachments_arg is not None:
+        _check_input_parent(attachments_arg, AttachmentError)
         if not attachments_arg.exists():
             raise AttachmentError(f"指定的附件路径不存在：{attachments_arg}")
         if _is_reparse_or_symlink(attachments_arg):
             raise AttachmentError(f"拒绝符号链接或目录联接附件路径：{attachments_arg}")
+        _checked_external_path(attachments_arg, AttachmentError)
         if attachments_arg.is_file() and attachments_arg.suffix.lower() == ".zip":
             m_prefix = CSV_SURVEY_PREFIX_RE.match(attachments_arg.name)
             if m_prefix and m_prefix.group(1) != survey_id:
@@ -2546,6 +2577,7 @@ def resolve_attachments_sources(
                 )
         return [attachments_arg], []
 
+    _checked_external_path(csv_path, AttachmentError)
     csv_files, same_survey_zips, _ = _scan_parent_batch_dir(csv_path.parent, survey_id)
     if not same_survey_zips:
         return [], []
@@ -2558,6 +2590,9 @@ def resolve_attachments_sources(
     unconfirmed: list[Path] = []
     for zp in same_survey_zips:
         if _zip_matches_csv_batch_strict(zp, csv_path, other_csv_stems_cf):
+            # 自动匹配的链接仍由附件安全报告阻断，不当作普通文件读取。
+            if not _is_reparse_or_symlink(zp):
+                _checked_external_path(zp, AttachmentError)
             matched.append(zp)
         else:
             unconfirmed.append(zp)
@@ -2566,7 +2601,7 @@ def resolve_attachments_sources(
 
 def scan_explicit_directory_manifest(source: Path) -> tuple[list[list[Any]], list[str]]:
     """严格扫描显式附件目录成员清单；遇 PermissionError/OSError 直接阻断中止。"""
-    resolved_dir = source.resolve()
+    resolved_dir = _checked_external_path(source, AttachmentError)
     members: list[list[Any]] = []
     security_issues: list[str] = []
 
@@ -2581,6 +2616,7 @@ def scan_explicit_directory_manifest(source: Path) -> tuple[list[list[Any]], lis
             if _is_reparse_or_symlink(sub):
                 security_issues.append(f"[{source.name}] 跳过符号链接/目录联接子目录：{sub.relative_to(source)}")
             else:
+                _checked_external_path(sub, AttachmentError)
                 safe_dirnames.append(d)
         dirnames[:] = safe_dirnames
 
@@ -2592,7 +2628,7 @@ def scan_explicit_directory_manifest(source: Path) -> tuple[list[list[Any]], lis
             try:
                 if not fp.is_file():
                     continue
-                if not fp.resolve().is_relative_to(resolved_dir):
+                if not _checked_external_path(fp, AttachmentError).is_relative_to(resolved_dir):
                     security_issues.append(f"[{source.name}] 跳过越界文件：{fp.name}")
                     continue
                 file_sha, file_size = _stream_file_sha256(fp)
@@ -2635,6 +2671,7 @@ def extract_or_scan_attachments(
             security_issues.append(f"拒绝符号链接/目录联接附件源：{source.name}")
             continue
 
+        _checked_external_path(source, AttachmentError)
         source_real = _normcase_realpath(source)
 
         if source.is_file() and source.suffix.lower() == ".zip":
@@ -2654,7 +2691,7 @@ def extract_or_scan_attachments(
 
             try:
                 zf = zipfile.ZipFile(io.BytesIO(raw_zip_bytes), "r")
-            except zipfile.BadZipFile as exc:
+            except (zipfile.BadZipFile, UnicodeError, NotImplementedError, EOFError) as exc:
                 raise AttachmentError(f"附件 ZIP 文件损坏：{source.name} ({exc})") from exc
 
             extract_dir: Path | None = None
@@ -2674,6 +2711,9 @@ def extract_or_scan_attachments(
                     members = []
 
                 for member in members:
+                    if member.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) or member.flag_bits & 1:
+                        security_issues.append(f"[{source.name}] 仅接受未加密的存储或 DEFLATE 条目，已拒绝：{member.filename!r}")
+                        continue
                     # P1-7：先校验 ZIP_STORED 长度一致性（覆盖目录条目与普通文件条目）
                     if member.compress_type == zipfile.ZIP_STORED and member.compress_size != member.file_size:
                         security_issues.append(
@@ -2702,7 +2742,7 @@ def extract_or_scan_attachments(
                                 with zf.open(dir_stream_info, "r") as ds:
                                     if len(ds.read(1)) > 0:
                                         has_payload = True
-                            except (zipfile.BadZipFile, zlib.error, EOFError):
+                            except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError):
                                 has_payload = True
                         if has_payload:
                             security_issues.append(
@@ -2761,7 +2801,7 @@ def extract_or_scan_attachments(
                                     break
                                 member_hasher.update(chunk)
                                 member_chunks.append(chunk)
-                    except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+                    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
                         raise AttachmentError(
                             f"附件 ZIP 条目损坏（{source.name}:{member.filename!r}）：{exc}"
                         ) from exc
@@ -3644,6 +3684,8 @@ def _reverify_all_inputs_toctou(
     attachments_arg: Path | None = None,
 ) -> None:
     """锁内二次复核源 CSV、已消费 ZIP、显式目录清单及父目录完整 CSV/ZIP 批次归属集合。"""
+    for path in (result["csvPath"], *result.get("sourceSnapshots", {}), *result.get("dirManifests", {})):
+        _checked_external_path(path, InputDriftError)
     if not _verify_file_snapshot(result["csvMeta"]["fileSnapshot"]):
         raise InputDriftError(
             f"TOCTOU 复核失败：输入 CSV {result['csvPath'].name} 身份或内容已变化"
@@ -3984,7 +4026,8 @@ def main(argv: list[str] | None = None) -> int:
             survey_id = validate_survey_id(args.survey_id)
             inbox_dir, state_file = INBOX_DIR, PROCESSED_IDS_FILE
             if args.inbox_dir is not None:
-                inbox_dir = Path(os.path.abspath(args.inbox_dir))
+                _validate_output_directory(args.inbox_dir, StateFileError)
+                inbox_dir = args.inbox_dir.resolve()
                 state_file = inbox_dir / PROCESSED_IDS_FILE.name
             validate_csv_input_path(args.csv_path, survey_id, state_file)
             # P1-4：M / M+C 与已有锁文件的单 C 在首次读状态前即进入同一连续 StateFileLock 并持续至最终写出完成；

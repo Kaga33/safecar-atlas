@@ -6,6 +6,7 @@ import io
 import os
 from pathlib import Path
 import secrets
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -157,7 +158,7 @@ class StartLocalWorkbenchTests(unittest.TestCase):
         target = self.tmp_root / "check-browser"
         with patch.object(launcher, "run_self_check", return_value={
             "host": "127.0.0.1", "port": 8787, "vitePort": 5173, "baseCommit": "a" * 40,
-            "runtimeDir": str(target),
+            "runtimeDir": str(target), "changedRules": [],
         }), patch.object(launcher.subprocess, "Popen") as popen, patch("sys.stdout", io.StringIO()):
             self.assertEqual(launcher.main(["--check", "--open-browser", "--runtime-dir", str(target)]), 0)
             popen.assert_not_called()
@@ -168,6 +169,8 @@ class StartLocalWorkbenchTests(unittest.TestCase):
             patch.object(launcher.socket, "socket"),
             patch.dict(os.environ, {"BROWSER": "example.js", "BROWSER_ARGS": "--example"}),
             patch.object(launcher, "checked_head", return_value="a" * 40),
+            patch.object(launcher.TrustedRulesEngine, "working_rule_changes", return_value=["scripts/validate_cars.py"]),
+            patch("sys.stderr", io.StringIO()) as warnings,
             patch.object(launcher.shutil, "which", return_value="/mock/npm"),
             patch.object(launcher.subprocess, "Popen") as spawn,
             patch.object(launcher, "wait_for_backend_health", return_value={"baseCommit": "a" * 40}),
@@ -179,6 +182,8 @@ class StartLocalWorkbenchTests(unittest.TestCase):
             self.assertEqual(launcher.main(["--open-browser", "--runtime-dir", str(self.tmp_root / "rt")]), 0)
             self.assertEqual(os.environ["BROWSER"], "example.js")
         backend, vite = spawn.call_args_list
+        self.assertIn("RULES_BASELINE_MISMATCH", warnings.getvalue())
+        self.assertIn("scripts/validate_cars.py", warnings.getvalue())
         token = backend.kwargs["env"][LOCAL_TOKEN_ENV_VAR]
         self.assertEqual(vite.args[0][-3:], ["--strictPort", "--open", "/workbench"])
         self.assertNotIn(token, str(vite.args))
@@ -268,6 +273,7 @@ class StartLocalWorkbenchTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("LOCAL_WORKBENCH_CHECK_PASS", out_buf.getvalue())
         self.assertEqual(hashlib.sha256(db_path.read_bytes()).hexdigest(), before_sha)
+        self.assertEqual(list(rt_dir.iterdir()), [db_path])
 
     def test_10_existing_runtime_db_stale_base_commit_fails_check_and_startup_without_modifying_db(self) -> None:
         head_sha = launcher.resolve_git_head(REPO_ROOT)
@@ -318,6 +324,112 @@ class StartLocalWorkbenchTests(unittest.TestCase):
         self.assertIn(head_sha, msg_start)
         self.assertIn(expected_suggestion, msg_start)
         self.assertEqual(db_path.read_bytes(), before_bytes)
+        self.assertEqual(list(rt_dir.iterdir()), [db_path])
+
+    def test_check_does_not_ignore_pending_wal_or_touch_its_index(self) -> None:
+        head = launcher.resolve_git_head(REPO_ROOT)
+        runtime = self.tmp_root / "pending"
+        db = runtime / "workbench.sqlite3"
+        init_database(db, default_enabled=True, binding={
+            "ACTIVE_BASE_COMMIT": head, "WORKSPACE_MODE": "external",
+        }, local_token_mode=True)
+        writer = sqlite3.connect(db)
+        try:
+            # Only the log contains the new binding. Reading the main file alone
+            # would wrongly accept HEAD. Leave the writer open without checkpointing.
+            other = "f" * 40 if head != "f" * 40 else "e" * 40
+            writer.execute("UPDATE workbench_settings SET value=? WHERE key='ACTIVE_BASE_COMMIT'", (other,))
+            writer.commit()
+            before = {p.name: p.read_bytes() for p in runtime.iterdir()}
+            self.assertTrue(before["workbench.sqlite3-wal"])
+            with patch("sys.stderr", io.StringIO()) as err:
+                self.assertEqual(launcher.main(["--runtime-dir", str(runtime), "--check"]), 1)
+            self.assertIn("WAL", err.getvalue())
+            self.assertEqual({p.name: p.read_bytes() for p in runtime.iterdir()}, before)
+            # A normal launch still lets SQLite inspect the full transaction log.
+            with patch.object(launcher, "checked_head", return_value=head), \
+                    patch.object(launcher.subprocess, "Popen") as spawn, patch("sys.stderr", io.StringIO()) as err:
+                self.assertEqual(launcher.main(["--runtime-dir", str(runtime)]), 1)
+                self.assertIn(other, err.getvalue())
+                spawn.assert_not_called()
+        finally:
+            writer.close()
+
+    def test_read_only_probe_respects_a_closed_wal_and_rechecks_file_state(self) -> None:
+        runtime = self.tmp_root / "closed"
+        db = runtime / "workbench.sqlite3"
+        init_database(db, default_enabled=True, binding={
+            "ACTIVE_BASE_COMMIT": "f" * 40, "WORKSPACE_MODE": "external",
+        }, local_token_mode=True)
+        # Earlier launcher versions left empty logs and the WAL index behind.
+        (runtime / "workbench.sqlite3-wal").touch()
+        (runtime / "workbench.sqlite3-shm").write_bytes(b"retained")
+        before = {p.name: p.read_bytes() for p in runtime.iterdir()}
+        self.assertEqual(launcher.check_existing_runtime_db(runtime, "f" * 40)["baseCommit"], "f" * 40)
+        state = launcher.inspect_runtime_database(db)
+        with patch.object(launcher, "inspect_runtime_database", side_effect=[state, {"": state[""]}]):
+            with self.assertRaisesRegex(RuntimeError, "变化"):
+                launcher.check_existing_runtime_db(runtime, "f" * 40)
+        self.assertEqual({p.name: p.read_bytes() for p in runtime.iterdir()}, before)
+
+    def test_missing_mode_is_not_a_matching_external_workspace(self) -> None:
+        runtime = self.tmp_root / "no-mode"
+        db = runtime / "workbench.sqlite3"
+        init_database(db, default_enabled=True, binding={"ACTIVE_BASE_COMMIT": "c" * 40}, local_token_mode=True)
+        before = db.read_bytes()
+        with self.assertRaisesRegex(RuntimeError, "模式不匹配"):
+            launcher.check_existing_runtime_db(runtime, "c" * 40)
+        self.assertEqual(list(runtime.iterdir()), [db])
+        self.assertEqual(db.read_bytes(), before)
+
+    def test_check_and_start_refuse_orphaned_database_files(self) -> None:
+        for name in ("workbench.sqlite3-wal", "workbench.sqlite3-shm", "workbench.sqlite3-journal",
+                     "audit_anchor.json", "release_ledger.json"):
+            with self.subTest(name=name):
+                runtime = self.tmp_root / name
+                runtime.mkdir()
+                leftover = runtime / name
+                leftover.write_bytes(b"retained")
+                with patch.object(launcher, "checked_head", return_value="a" * 40), \
+                        patch.object(launcher.subprocess, "Popen") as spawn, patch("sys.stderr", io.StringIO()):
+                    for mode in (["--check"], []):
+                        self.assertEqual(launcher.main(["--runtime-dir", str(runtime), *mode]), 1)
+                    spawn.assert_not_called()
+                self.assertEqual(list(runtime.iterdir()), [leftover])
+                self.assertEqual(leftover.read_bytes(), b"retained")
+
+    def test_working_rule_diagnostic_never_executes_rules_or_creates_cache(self) -> None:
+        repo = self.tmp_root / "checkout"
+        runtime = self.tmp_root / "runtime"
+        (repo / "src/data").mkdir(parents=True)
+        (repo / "src/data/cars.json").write_bytes(b"{}")
+        (repo / "package.json").write_bytes(b"{}")
+        (repo / "scripts").mkdir()
+        rules = {"scripts/catalog_guard.py": b"raise RuntimeError()\n",
+                 "scripts/validate_cars.py": b"raise SystemExit()\n"}
+        for name, content in rules.items():
+            (repo / name).write_bytes(content.replace(b"\n", b"\r\n"))
+        for changed in (False, True):
+            if changed:
+                for name in rules:
+                    (repo / name).write_bytes(b"raise AssertionError()\n")
+            with (
+                self.subTest(changed=changed),
+                patch.object(launcher, "checked_head", return_value="d" * 40),
+                patch.object(launcher.TrustedRulesEngine, "_read_rules_from_git_commit", return_value=rules),
+                patch.object(launcher.shutil, "which", return_value="/mock/npm"),
+                patch("sys.stdout", io.StringIO()) as out, patch("sys.stderr", io.StringIO()) as err,
+            ):
+                self.assertEqual(launcher.main(["--repo-root", str(repo), "--runtime-dir", str(runtime), "--check"]), 0)
+                self.assertIn("working_rules=modified" if changed else "working_rules=match", out.getvalue())
+                if changed:
+                    self.assertIn("RULES_BASELINE_MISMATCH", err.getvalue())
+                    for name in rules:
+                        self.assertIn(name, err.getvalue())
+                    self.assertNotIn(str(repo), err.getvalue())
+                else:
+                    self.assertEqual(err.getvalue(), "")
+                self.assertFalse(runtime.exists())
 
     def test_11_canonical_http_origin_consistency_across_ports_and_loopback_hosts(self) -> None:
         head_sha = launcher.resolve_git_head(REPO_ROOT)
@@ -363,7 +475,8 @@ class StartLocalWorkbenchTests(unittest.TestCase):
 
     def test_12_per_commit_selects_a_stable_external_path_and_pins_full_backend_base(self) -> None:
         parent = self.tmp_root / launcher.DEFAULT_RUNTIME_DIRNAME
-        with patch.object(launcher, "resolve_default_runtime_dir", return_value=parent):
+        with patch.object(launcher, "resolve_default_runtime_dir", return_value=parent), \
+                patch.object(launcher.TrustedRulesEngine, "working_rule_changes", return_value=[]) as probe:
             for sha in ("a" * 40, "b" * 40):
                 with self.subTest(sha=sha), patch.object(launcher, "resolve_git_head", return_value=sha):
                     cfg = launcher.validate_launch_options(
@@ -377,6 +490,7 @@ class StartLocalWorkbenchTests(unittest.TestCase):
                         summary = launcher.run_self_check(cfg)
                     self.assertFalse(summary["existingRuntimeDb"])
                     self.assertEqual(summary["baseCommit"], sha)
+                    probe.assert_called_with(REPO_ROOT, sha)
                     self.assertFalse(cfg.runtime_dir.exists())
         self.assertFalse(parent.exists())
 
@@ -394,6 +508,7 @@ class StartLocalWorkbenchTests(unittest.TestCase):
         original = [path.read_bytes() for path in (old_db, new_db)]
         with (
             patch.object(launcher, "resolve_default_runtime_dir", return_value=parent),
+            patch.object(launcher.TrustedRulesEngine, "working_rule_changes", return_value=[]),
             patch.object(launcher.shutil, "which", return_value="/mock/npm"),
             patch.object(launcher.subprocess, "Popen") as spawn,
             patch("sys.stdout", io.StringIO()) as out, patch("sys.stderr", io.StringIO()) as err,
@@ -429,6 +544,7 @@ class StartLocalWorkbenchTests(unittest.TestCase):
         with (
             patch.object(launcher, "resolve_default_runtime_dir", return_value=self.tmp_root / "rt"),
             patch.object(launcher, "resolve_git_head", return_value="b" * 40),
+            patch.object(launcher.TrustedRulesEngine, "working_rule_changes", return_value=[]),
             patch.object(launcher.shutil, "which", return_value="/mock/npm"),
             patch.object(launcher.subprocess, "Popen") as spawn,
             patch.object(launcher, "wait_for_backend_health", return_value={"baseCommit": "a" * 40}),
