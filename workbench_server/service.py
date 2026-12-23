@@ -248,7 +248,8 @@ class WorkbenchService:
         validate_outside_repo_no_links(self.config.runtime_dir, self.config.repo_root, label="runtime_dir")
         validate_outside_repo_no_links(self.config.staging_dir, self.config.repo_root, label="staging_dir")
         validate_outside_repo_no_links(self.config.export_dir, self.config.repo_root, label="export_dir")
-        inspect_runtime_database(config.db_path)
+        storage = (config.staging_dir, config.export_dir)
+        before = inspect_runtime_database(config.db_path, extra_storage=storage)
 
         self.config.runtime_dir.mkdir(parents=True, exist_ok=True)
         self.config.staging_dir.mkdir(parents=True, exist_ok=True)
@@ -271,6 +272,11 @@ class WorkbenchService:
             snap, _, _ = self.rules.read_base_snapshot(config.base_commit)
             if marker["catalogCanonicalSha256"] != snap["jsonSha256"]:
                 raise WorkbenchError(403, "SYNTHETIC_WORKSPACE_REQUIRED", "Synthetic catalog baseline digest mismatch")
+        # Materializing the pinned rules can take time. Recheck before SQLite
+        # can create a database in a directory that changed during startup.
+        after = inspect_runtime_database(config.db_path, extra_storage=storage)
+        if before.get("", ())[2:] != after.get("", ())[2:]:  # device and file ID, or absent
+            raise WorkbenchError(409, "RUNTIME_DB_CHANGED", "启动期间主库发生变化，请停止工作台并核对运行目录。")
         init_database(
             config.db_path,
             default_enabled=config.default_enabled,

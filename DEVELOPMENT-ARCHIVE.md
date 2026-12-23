@@ -1,5 +1,25 @@
 > **历史开发规范，按需查阅。** 请从[现行开发指南](DEVELOPMENT.md)选择专题。下方记录仅用于还原当时约定，执行前核对现行规则和授权。按[收尾与归档](AGENTS.md#5-收尾与归档)在分隔线之前补充旧条文、日期、变更依据和现行链接。
 
+## 2026-12-23 运行库残留检查与指定编号收件
+
+原版本 `1a8fdac07133c02b55f28c9f9bb529fce7e43b67`。仓外合成演练发现，仅有暂存图片或导出包时，原检查仍会允许新建空库。依据[本机服务的恢复检查](workbench_server/tests/test_runtime_recovery.py)与[启动器测试](scripts/tests/test_start_local_workbench.py)补明停机核对条件。另按 `847954b` 中的限定收件说明和[当前问卷脚本](scripts/import_survey_csv.py)，在[问卷处理](docs/development/review.md#61-腾讯问卷纠错补录标准操作防误合并防错车防脑补)增补指定编号的人工预览步骤，保留原有整批校验和状态登记规则。
+
+原路径 [DEVELOPMENT.md](DEVELOPMENT.md)，现见[任务索引](DEVELOPMENT.md#任务索引)。
+
+````text
+| 处理问卷、核对署名 | [问卷与验收](docs/development/review.md) | [同车比对](docs/development/team.md#问卷初审同车比对与署名) |
+````
+
+````text
+| 处理本机草稿、离线候选与导出 | [本机工作台](docs/development/workbench.md) | [自检、输入保护与恢复](docs/development/workbench.md#本机写入与中断恢复)、[导出待确认和回执](docs/development/workbench.md#本机候选包的导出结果)、[人工采纳](docs/development/team.md#从团队采纳到本机发布前复核) |
+````
+
+原路径 [docs/development/workbench.md](docs/development/workbench.md)，现见[本机写入与中断恢复](docs/development/workbench.md#本机写入与中断恢复)。
+
+````text
+- **只读自检**　先停止工作台。`--check` 不创建运行库或日志，读取前后核对主库和配套文件。遇非空 `-wal` 或 `-journal` 时停止自检，避免漏掉已提交的写入。保留整个运行目录，核对原提交和备份，再用原启动命令恢复。正常启动会让 SQLite 读取现有日志，可能更新共享索引。缺主库却有数据库日志、共享索引、审计锚点或导出台账，或运行库、日志存在链接时，保留现场核查。禁止单删日志或换空库覆盖。
+````
+
 ## 2026-12-23 单据回读、版本预览与团队修订核对
 
 以下原文来自 `codex/atlas-integrated-20261222` 在 [d9a4068](https://github.com/Kaga33/safecar-atlas/commit/d9a406892e67b3e6a90bdcb3ad2df9dc0fe1404f) 上的 2026-12-23 下午本地未提交稿。依据[本机编辑器](src/workbench/WorkbenchApp.tsx)、[导出回读](workbench_server/service.py)和[团队副本核对](scripts/check_team_recovery.py)的复审与中断演练，补明附件、审核意见、预览返回、导出待确认与历史修订的核对范围。[报告文字校验](docs/development/review.md#62-发布前四组硬性验收标准scriptsvalidate_carspy)和[导出回执](docs/development/workbench.md#本机候选包的导出结果)保留原条文并另行补充。

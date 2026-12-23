@@ -398,6 +398,31 @@ class StartLocalWorkbenchTests(unittest.TestCase):
                 self.assertEqual(list(runtime.iterdir()), [leftover])
                 self.assertEqual(leftover.read_bytes(), b"retained")
 
+    def test_check_and_start_preserve_orphaned_attachments_and_exports(self) -> None:
+        for folder, name in (("staging", "draft/image.webp"), ("exports", "bundle/candidate.json"),
+                             ("exports", ".pending"), ("staging", "only-directory/")):
+            with self.subTest(folder=folder, name=name), tempfile.TemporaryDirectory() as tmp:
+                runtime = Path(tmp)
+                item = runtime / folder / name
+                if name.endswith("/"):
+                    item.mkdir(parents=True)
+                else:
+                    item.parent.mkdir(parents=True)
+                    item.write_bytes(b"retained")
+                before = {p: p.stat().st_mtime_ns for p in runtime.rglob("*")}
+                for mode in (["--check"], []):
+                    with patch.object(launcher, "checked_head", return_value="a" * 40), \
+                            patch.object(launcher, "generate_one_time_token") as token, \
+                            patch.object(launcher.subprocess, "Popen") as spawn, patch("sys.stderr", io.StringIO()) as err:
+                        self.assertEqual(launcher.main(["--runtime-dir", tmp, *mode]), 1)
+                        self.assertIn("RUNTIME_DB_MISSING", err.getvalue())
+                        self.assertNotIn(item.name, err.getvalue())
+                        spawn.assert_not_called()
+                        token.assert_not_called()
+                self.assertEqual({p: p.stat().st_mtime_ns for p in runtime.rglob("*")}, before)
+                if item.is_file():
+                    self.assertEqual(item.read_bytes(), b"retained")
+
     def test_working_rule_diagnostic_never_executes_rules_or_creates_cache(self) -> None:
         repo = self.tmp_root / "checkout"
         runtime = self.tmp_root / "runtime"

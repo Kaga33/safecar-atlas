@@ -172,7 +172,41 @@ def validate_outside_repo_no_links(path: Path, repo_root: Path, *, label: str) -
     return target_resolved
 
 
-def inspect_runtime_database(db_path: Path) -> dict[str, tuple[int, int, int, int]]:
+def _require_empty_storage(paths: tuple[Path, ...]) -> None:
+    """Only allow empty directories, including the path to a nested storage override."""
+    roots = {path.absolute() for path in paths}
+    directories = roots.copy()
+    for path in roots:
+        for parent in path.parents:
+            if not any(parent.is_relative_to(root) for root in roots):
+                break
+            directories.add(parent)
+
+    for path in directories:
+        check_no_links_in_path(path, allow_missing_leaf=True)
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            raise WorkbenchError(400, "UNSAFE_PATH", "无法核对暂存或导出路径。") from None
+        if not stat.S_ISDIR(info.st_mode):
+            raise WorkbenchError(400, "UNSAFE_PATH", "暂存和导出路径必须是目录。")
+        # A single unrecognized entry is enough. Never open it or expose its name.
+        try:
+            with os.scandir(path) as entries:
+                if any(path / entry.name not in directories for entry in entries):
+                    raise WorkbenchError(
+                        409, "RUNTIME_DB_MISSING",
+                        "缺少主库，暂存或导出目录仍有内容。请保留原目录，核对完整备份和原提交。",
+                    )
+        except OSError:
+            raise WorkbenchError(400, "UNSAFE_PATH", "无法核对暂存或导出目录，请检查路径和读取权限。") from None
+
+
+def inspect_runtime_database(
+    db_path: Path, *, extra_storage: tuple[Path, ...] = (),
+) -> dict[str, tuple[int, int, int, int]]:
     """Inspect the SQLite file set without asking SQLite to open or recover it."""
     files = {}
     for suffix in ("", "-wal", "-shm", "-journal"):
@@ -195,6 +229,8 @@ def inspect_runtime_database(db_path: Path) -> dict[str, tuple[int, int, int, in
             raise WorkbenchError(409, "RUNTIME_DB_MISSING", "缺少主库，仍有审计或导出记录。请保留完整运行目录核对。")
         if files:
             raise WorkbenchError(409, "RUNTIME_DB_MISSING", "缺少主库，仍有数据库旁文件。请保留完整运行目录核对。")
+        # Overrides must not hide a partially restored default directory.
+        _require_empty_storage((db_path.parent / "staging", db_path.parent / "exports", *extra_storage))
     return files
 
 

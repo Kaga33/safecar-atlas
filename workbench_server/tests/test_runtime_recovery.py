@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from workbench_server.audit import verify_audit_chain
@@ -37,6 +38,115 @@ class LocalRecovery(unittest.TestCase):
                     self.assertEqual(caught.exception.code, "RUNTIME_DB_MISSING")
                     self.assertEqual(list(runtime.iterdir()), [artifact])
                     self.assertEqual(artifact.read_bytes(), b"original")
+
+    def test_residual_files_block_empty_db_in_default_and_custom_directories(self):
+        for folder in ("staging", "exports"):
+            for custom, use_default in ((False, True), (True, False), (True, True)):
+                with self.subTest(folder=folder, custom=custom, use_default=use_default), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    repo = root / "repo"
+                    repo.mkdir()
+                    runtime = root / "runtime"
+                    config = WorkbenchConfig(
+                        repo_root=repo, runtime_dir=runtime, base_commit="c" * 40,
+                        staging_dir_override=root / "attachments" if custom else None,
+                        export_dir_override=root / "packages" if custom else None,
+                    )
+                    actual = config.staging_dir if folder == "staging" else config.export_dir
+                    target = runtime / folder if use_default else actual
+                    artifact = target / "original" / "retained.bin"
+                    artifact.parent.mkdir(parents=True)
+                    artifact.write_bytes(b"retained")
+                    before = {p: p.stat().st_mtime_ns for p in root.rglob("*")}
+                    with self.assertRaises(WorkbenchError) as caught:
+                        WorkbenchService(config)
+                    self.assertEqual(caught.exception.code, "RUNTIME_DB_MISSING")
+                    self.assertEqual(caught.exception.status_code, 409)
+                    self.assertEqual({p: p.stat().st_mtime_ns for p in root.rglob("*")}, before)
+                    self.assertEqual(artifact.read_bytes(), b"retained")
+
+    def test_unreadable_or_invalid_artifact_directory_blocks_initialization(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            config = WorkbenchConfig(repo_root=repo, runtime_dir=root / "runtime", base_commit="c" * 40)
+            config.staging_dir.mkdir(parents=True)
+            with patch("workbench_server.config.os.scandir", side_effect=PermissionError), \
+                    self.assertRaises(WorkbenchError) as caught:
+                WorkbenchService(config)
+            self.assertEqual(caught.exception.code, "UNSAFE_PATH")
+            self.assertFalse(config.export_dir.exists())
+            config.export_dir.write_bytes(b"not a directory")
+            with self.assertRaises(WorkbenchError) as caught:
+                WorkbenchService(config)
+            self.assertEqual(caught.exception.code, "UNSAFE_PATH")
+            self.assertFalse(config.db_path.exists())
+            self.assertEqual(config.export_dir.read_bytes(), b"not a directory")
+
+    def test_recheck_before_database_creation_after_rules_load(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            config = WorkbenchConfig(repo_root=repo, runtime_dir=root / "runtime", base_commit="c" * 40)
+            item = config.export_dir / "late.txt"
+            with patch("workbench_server.service.TrustedRulesEngine", side_effect=lambda *_: item.write_bytes(b"late")), \
+                    self.assertRaises(WorkbenchError) as caught:
+                WorkbenchService(config)
+            self.assertEqual(caught.exception.code, "RUNTIME_DB_MISSING")
+            self.assertFalse(config.db_path.exists())
+            self.assertEqual(item.read_bytes(), b"late")
+
+    def test_new_database_appearing_during_startup_is_not_opened(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            config = WorkbenchConfig(repo_root=repo, runtime_dir=root / "runtime", base_commit="c" * 40)
+            with patch("workbench_server.service.TrustedRulesEngine", side_effect=lambda *_: config.db_path.write_bytes(b"late")), \
+                    patch("workbench_server.service.init_database") as init, self.assertRaises(WorkbenchError) as caught:
+                WorkbenchService(config)
+            self.assertEqual(caught.exception.code, "RUNTIME_DB_CHANGED")
+            init.assert_not_called()
+            self.assertEqual(config.db_path.read_bytes(), b"late")
+
+    def test_empty_storage_directories_are_valid_for_first_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, base = create_synthetic_repo(root)
+            config = WorkbenchConfig(repo_root=repo, runtime_dir=root / "runtime", base_commit=base,
+                                     staging_dir_override=root / "attachments", synthetic_demo_mode=True)
+            config.staging_dir.mkdir()
+            config.export_dir.mkdir(parents=True)
+            with closing(WorkbenchService(config)):
+                self.assertTrue(config.db_path.is_file())
+            (config.staging_dir / "saved.webp").write_bytes(b"saved")
+            with closing(WorkbenchService(config)):
+                self.assertEqual((config.staging_dir / "saved.webp").read_bytes(), b"saved")
+
+    def test_empty_nested_override_cannot_hide_other_retained_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, base = create_synthetic_repo(root)
+            for case in ("empty", "ancestor", "leaf"):
+                with self.subTest(case=case):
+                    runtime = root / case
+                    nested = runtime / "exports" / "custom" / "packages"
+                    config = WorkbenchConfig(repo_root=repo, runtime_dir=runtime, base_commit=base,
+                                             export_dir_override=nested, synthetic_demo_mode=True)
+                    if case == "empty":
+                        with closing(WorkbenchService(config)):
+                            self.assertTrue(nested.is_dir())
+                        continue
+                    nested.mkdir(parents=True)
+                    retained = (nested.parent if case == "ancestor" else nested) / "old.zip"
+                    retained.write_bytes(b"retained")
+                    with self.assertRaises(WorkbenchError) as caught:
+                        WorkbenchService(config)
+                    self.assertEqual(caught.exception.code, "RUNTIME_DB_MISSING")
+                    self.assertFalse(config.db_path.exists())
+                    self.assertEqual(retained.read_bytes(), b"retained")
 
     def test_reject_linked_sqlite_sidecars_before_opening_database(self):
         with tempfile.TemporaryDirectory() as tmp:
