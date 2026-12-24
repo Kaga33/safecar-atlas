@@ -3902,6 +3902,7 @@ class Rav4PhotoApprovalTests(SyntheticApprovalSigner, unittest.TestCase):
         belt = dict(type="unknown", dlt="unknown")
         car = dict(
             id=self.cid, verificationStatus="community-verified", price={}, crashTests=[], referenceLinks=[],
+            brand="Example", model="Gallery fixture", code="sample", imageUrl=None,
             evidenceImages=gallery, keywords=[], safetyTags=[], groupAdvice=dict(highlights=[], pitfalls=[]),
             hardware=dict(airbags=dict(baseCount=6, testedCount=6, curtainStandard=True, knee=False,
                                        center=False, rearSide=False),
