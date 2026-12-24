@@ -2928,6 +2928,11 @@
           "label": "IIHS 2026 官方测评详情（TSP+）",
           "url": "https://www.iihs.org/ratings/vehicle/nissan/sentra-4-door-sedan/2026",
           "type": "iihs"
+        },
+        {
+          "label": "东风日产第 14 代轩逸 1.6L CVT 配置表",
+          "url": "https://www.dongfeng-nissan.com.cn/car/sylphy-14th/detail",
+          "type": "official-spec"
         }
       ],
       "verificationStatus": "community-verified",
