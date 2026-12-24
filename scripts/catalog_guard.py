@@ -85,9 +85,21 @@ RAV4_PHOTO_PINS = {
     "images": "65c670244b23c95faecd5a4b40c54a39732ae5110ce67294ba773fa58eea4ba3",
     "evidence": "6cc007dffcc3a14ca02fec9422b56c4956b88976fb1723661e01217e7d3e21a7",
 }
+# The two report links stay in order. Only one specific manufacturer link may follow.
+SYLPHY_SPEC = "verified-sylphy-spec-20261225"
+SYLPHY_SPEC_CAR = "nissan-sylphy-2024"
+SYLPHY_SPEC_URL = "https://www.dongfeng-nissan.com.cn/car/sylphy-14th/detail"
+SYLPHY_SPEC_PINS = {
+    "catalogs": ("9477038121c9163f06b2754d1fadeea9b3bbd9f396572da5dc91df51aba1a258",
+                 "6ab69fb728f2da179e94a03f8aa23462aeb770d50bf5e0dd1cf33773aa351060"),
+    "changes": "2b3a6e08debeef19420b33530a4f3dc6ddbd452f239f8351098b966a3169f4fc",
+    "structure": "ed1383bd7b6137345b68eb78769e6ff106f6b593d81faa70f76fa1e059adc27f",
+    "images": "65c670244b23c95faecd5a4b40c54a39732ae5110ce67294ba773fa58eea4ba3",
+    "evidence": "85050d3aa72b902194d2e0c8206de320ed22a3a7485251a9397d4c55c003ce63",
+}
 REQUIRED_SCOPES = frozenset({CORRECTION, MIGRATION})
 ACTIVE_SCOPES = frozenset({
-    CORRECTION, MIGRATION, CIASI_ASSIST_NOTE, D19_TRIM, CONFIG_20261219, CAMRY_20261220, RAV4_PHOTO,
+    CORRECTION, MIGRATION, CIASI_ASSIST_NOTE, D19_TRIM, CONFIG_20261219, CAMRY_20261220, RAV4_PHOTO, SYLPHY_SPEC,
 })
 CIASI_ASSIST_NOTE_PATH_RE = re.compile(r"\AcrashTests\[C-IASI:[0-9]+\]\.details\.additionalNotes\Z")
 CIASI_ASSIST_RATE_RE = re.compile(r"(辅助安全得分率\s*[：:]?\s*)([0-9]+(?:\.[0-9]+)?)%")
@@ -126,6 +138,7 @@ COMMON_FIELDS = {
 SCOPE_FIELDS = {
     MIGRATION: COMMON_FIELDS,
     RAV4_PHOTO: {("evidenceImages",): (list,)},
+    SYLPHY_SPEC: {("referenceLinks",): (list,)},
     CAMRY_20261220: {path: COMMON_FIELDS[path] for path in (
         ("hardware", "airbags", "curtainType"),
         ("hardware", "airbags", "note"),
@@ -1243,6 +1256,10 @@ def parse_approval_policy(raw_bytes: bytes) -> dict:
                 max_cars != 1 or sdef["allowedBlockCodes"] != ["VERIFIED_FIELD"]
                 or sdef["allowedInfoCodes"] != ["IMAGE_ADDED"] or meta or paths != [["evidenceImages"]]):
             raise ApprovalError("APPROVAL_POLICY_INVALID", "expected the fixed RAV4 photo scope")
+        if sname == SYLPHY_SPEC and (
+                max_cars != 1 or sdef["allowedBlockCodes"] != ["VERIFIED_FIELD"]
+                or sdef["allowedInfoCodes"] or meta or paths != [["referenceLinks"]]):
+            raise ApprovalError("APPROVAL_POLICY_INVALID", "expected the fixed Sylphy spec link scope")
     approvers = policy["approvers"]
     if not isinstance(approvers, dict):
         raise ApprovalError("APPROVAL_POLICY_INVALID", "approvers must be an object")
@@ -1705,8 +1722,34 @@ def matches_rav4_photo(changes, diffs, cars, *, catalog_hashes, image_manifest, 
     } == RAV4_PHOTO_PINS
 
 
-def _check_photo_commits(old, new, old_modes, changes, policy_bytes, pubkeys_bytes=None):
-    """The two reviewed files must also be the entire Git change, including modes."""
+def matches_sylphy_spec(changes, diffs, cars, *, catalog_hashes, image_manifest, evidence_refs):
+    """Require the reviewed append, including the exact base and the two official sources."""
+    if (cars != [SYLPHY_SPEC_CAR] or len(changes) != 1 or len(diffs) != 1
+            or not isinstance(image_manifest, list) or not isinstance(evidence_refs, list)
+            or len(evidence_refs) != 2):
+        return False
+    row, diff = changes[0], diffs[0]
+    before, after = diff.get("before"), diff.get("after")
+    if (row.get("code") != "VERIFIED_FIELD" or row.get("block") is not True
+            or row.get("target") != SYLPHY_SPEC_CAR or row.get("path") != "referenceLinks"
+            or diff.get("kind") != "car_field" or diff.get("target") != SYLPHY_SPEC_CAR
+            or diff.get("path") != ["referenceLinks"] or not isinstance(before, list) or len(before) != 2
+            or not isinstance(after, list) or len(after) != 3 or encoded(after[:-1]) != encoded(before)
+            or not isinstance(after[-1], dict) or set(after[-1]) != {"label", "url", "type"}
+            or after[-1]["type"] != "official-spec" or after[-1]["url"] != SYLPHY_SPEC_URL
+            or encoded(row.get("before")) != encoded(before) or encoded(row.get("after")) != encoded(after)):
+        return False
+    return {
+        "catalogs": catalog_hashes,
+        "changes": digest(encoded(changes)),
+        "structure": digest(encoded(diffs)),
+        "images": digest(encoded(image_manifest)),
+        "evidence": digest(encoded(evidence_refs)),
+    } == SYLPHY_SPEC_PINS
+
+
+def _check_reviewed_commits(scope_name, old, new, old_modes, changes, policy_bytes, pubkeys_bytes=None):
+    """Enforce the entire Git path set, ancestry and the trusted registration for these two scopes."""
     if old_modes.get(CATALOG) != "100644":
         raise ApprovalError("APPROVAL_INVALID_FILE_MODE", "expected a regular base catalog")
     base, head = old["commit"], new["commit"]
@@ -1715,18 +1758,23 @@ def _check_photo_commits(old, new, old_modes, changes, policy_bytes, pubkeys_byt
     try:
         git("merge-base", "--is-ancestor", base, head)
     except subprocess.CalledProcessError as exc:
-        raise ApprovalError("APPROVAL_BASE_MISMATCH", "expected a descendant of the photo approval base") from exc
+        raise ApprovalError("APPROVAL_BASE_MISMATCH", "expected a descendant of the approval base") from exc
     # Local CLI overrides must not turn an unregistered scope into a valid preflight.
     registration = (APPROVAL_POLICY_PATH, APPROVAL_PUBKEYS_PATH)
     trusted = git_files(base, *registration)
     if (git_file_modes(base, *registration) != {path: "100644" for path in registration}
             or policy_bytes != trusted.get(APPROVAL_POLICY_PATH)
             or (pubkeys_bytes is not None and pubkeys_bytes != trusted.get(APPROVAL_PUBKEYS_PATH))):
-        raise ApprovalError("APPROVAL_REGISTRY_INVALID", "use the photo registration at the trusted base")
+        raise ApprovalError("APPROVAL_REGISTRY_INVALID", "use the registration at the trusted base")
     validate_registry(policy_bytes, trusted[APPROVAL_PUBKEYS_PATH])
     paths = git("diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", base, head, "--")
-    if sorted(paths.split(b"\0")) != [b"", changes[0]["target"].encode(), CATALOG.encode()]:
-        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "expected only the catalog and one reviewed image")
+    expected = [CATALOG.encode()]
+    if scope_name == RAV4_PHOTO:
+        expected.append(changes[0]["target"].encode())
+    elif scope_name != SYLPHY_SPEC:
+        raise ApprovalError("APPROVAL_SCOPE_DENIED", "unexpected reviewed file scope")
+    if sorted(paths.split(b"\0")) != sorted([b"", *expected]):
+        raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "expected only the reviewed files")
 
 
 def check_scope_authorization(policy: dict, scope_name: str, all_changes: list[dict],
@@ -1762,6 +1810,13 @@ def check_scope_authorization(policy: dict, scope_name: str, all_changes: list[d
         else:
             if code not in allowed_infos:
                 raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", f"info code {code} not allowed in scope {scope_name}")
+
+    if scope_name == SYLPHY_SPEC:
+        # Never extend the generic field checker to permit arbitrary arrays of link objects.
+        if not matches_sylphy_spec(all_changes, struct_diffs, affected_cars, catalog_hashes=catalog_hashes,
+                                  image_manifest=image_manifest, evidence_refs=evidence_refs):
+            raise ApprovalError("APPROVAL_DISALLOWED_CHANGE", "expected only the reviewed Sylphy link and evidence")
+        return
 
     if scope_name == RAV4_PHOTO:
         # A gallery consists of objects, unlike the ordinary scopes' string lists.
@@ -1920,8 +1975,8 @@ def build_approval_payload(old: dict, new: dict, old_modes: dict[str, str], new_
     check_scope_authorization(policy, scope_name, all_changes, struct_diffs, affected_cars,
                               catalog_hashes=(old["rawSha256"], new["rawSha256"]),
                               image_manifest=img_manifest, evidence_refs=evidence_refs)
-    if scope_name == RAV4_PHOTO:
-        _check_photo_commits(old, new, old_modes, all_changes, policy_bytes)
+    if scope_name in (RAV4_PHOTO, SYLPHY_SPEC):
+        _check_reviewed_commits(scope_name, old, new, old_modes, all_changes, policy_bytes)
 
     items = blocking_items_summary(blocking_changes)
     inline_items = items if len(items) <= policy["inlineItemsLimit"] else None
@@ -2480,8 +2535,8 @@ def verify_approval(old: dict, new: dict, old_modes: dict[str, str], new_modes: 
     check_scope_authorization(policy, scope_name, ordered_all, struct_diffs, affected_cars,
                               catalog_hashes=(old["rawSha256"], new["rawSha256"]),
                               image_manifest=img_manifest, evidence_refs=payload["evidenceRefs"])
-    if scope_name == RAV4_PHOTO:
-        _check_photo_commits(old, new, old_modes, ordered_all, policy_bytes, pubkeys_bytes)
+    if scope_name in (RAV4_PHOTO, SYLPHY_SPEC):
+        _check_reviewed_commits(scope_name, old, new, old_modes, ordered_all, policy_bytes, pubkeys_bytes)
 
     if payload["baseCommit"] != old["commit"]:
         raise ApprovalError("APPROVAL_BASE_MISMATCH", "approval baseCommit does not match trusted BASE_SHA")

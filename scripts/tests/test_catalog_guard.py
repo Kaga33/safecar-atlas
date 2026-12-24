@@ -4092,3 +4092,166 @@ class Rav4PhotoApprovalTests(SyntheticApprovalSigner, unittest.TestCase):
                         verify(wrong_refs)
                 with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
                     verify(bundle)
+
+
+class SylphySpecApprovalTests(SyntheticApprovalSigner, unittest.TestCase):
+    """Synthetic content only. The optional rule never registers a new principal."""
+
+    def setUp(self):
+        self.scope = guard.SYLPHY_SPEC
+        self.cid = guard.SYLPHY_SPEC_CAR
+        self.principal = "fixture-spec"
+        self.base_policy = ordinary_fixture_policy()
+        self.base_policy["scopes"][self.scope] = dict(
+            description="Synthetic manufacturer link", maxAffectedCars=1, allowedBlockCodes=["VERIFIED_FIELD"],
+            allowedInfoCodes=[], allowedCatalogMetadata=[], allowedCarFieldPaths=[["referenceLinks"]],
+            allowCarAdditions=False, allowCarRemovals=False, allowCarReorder=False, allowImageChanges=False)
+        self.base_policy["approvers"] = {self.principal: [self.scope]}
+        self.refs = [dict(type="official-source", ref=f"https://example.invalid/{n}", summary="fixture")
+                     for n in (1, 2)]
+        links = [dict(type="other", label=str(n), url=f"https://example.invalid/report-{n}") for n in (1, 2)]
+        belt = dict(type="unknown", dlt="unknown")
+        record = dict(
+            id=self.cid, verificationStatus="community-verified", price={}, crashTests=[], referenceLinks=links,
+            brand="Example", model="Spec fixture", code="sample", imageUrl=None,
+            keywords=[], safetyTags=[], groupAdvice=dict(highlights=[], pitfalls=[]),
+            hardware=dict(airbags=dict(baseCount=6, testedCount=6, curtainStandard=True, knee=False,
+                                       center=False, rearSide=False),
+                          activeSafety=dict(aebStandard=False, l2Standard=False),
+                          seatbelts=dict(front=belt, rear=belt), batterySafety=None,
+                          bodyStructure=dict(highStrengthSteelRatio=None, hotFormedSteelRatio=None)))
+        self.files = {guard.CATALOG: guard.encoded({"cars": [record]}), "public/images/example.webp": b"fixture"}
+        links.append(dict(type="official-spec", label="Fixture", url=guard.SYLPHY_SPEC_URL))
+        self.after = {**self.files, guard.CATALOG: guard.encoded({"cars": [record]})}
+        self.modes = {p: "100644" for p in self.files}
+        self.old = guard.snapshot(self.files, "1" * 40)
+        self.new = guard.snapshot(self.after, "2" * 40)
+        self.rows = guard.canonical_changes(guard.compare(self.old, self.new))
+        self.diffs = guard.structural_business_diffs(self.old, self.new, self.modes, self.modes)
+        self.images = guard.images_manifest(self.new, self.modes, "100644")
+        self.pins = dict(catalogs=(self.old["rawSha256"], self.new["rawSha256"]),
+                         changes=guard.digest(guard.encoded(self.rows)), structure=guard.digest(guard.encoded(self.diffs)),
+                         images=guard.digest(guard.encoded(self.images)), evidence=guard.digest(guard.encoded(self.refs)))
+
+    def test_unregistered_and_expanded_link_permissions_rejected(self):
+        policy = copy.deepcopy(self.base_policy)
+        policy["approvers"] = {}
+        del policy["scopes"][self.scope]
+        guard.parse_approval_policy(guard.encoded(policy))
+        with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_SCOPE_DENIED"):
+            guard.check_scope_authorization(policy, self.scope, self.rows, self.diffs, [self.cid])
+        for scope in policy["scopes"]:
+            altered = copy.deepcopy(policy)
+            altered["scopes"][scope]["allowedCarFieldPaths"] = [["referenceLinks"]]
+            with self.subTest(scope=scope), self.assertRaises(guard.ApprovalError):
+                guard.parse_approval_policy(guard.encoded(altered))
+        for field, value in (
+            ("allowedBlockCodes", ["VERIFIED_FIELD", "SAFETY_TYPE_CHANGED"]),
+            ("allowedInfoCodes", ["CATALOG"]), ("allowedCatalogMetadata", ["updatedAt"]),
+            ("allowedCarFieldPaths", [["referenceLinks"], ["hardware"]]),
+            ("allowedCarFieldPaths", [["evidenceImages"]]), ("maxAffectedCars", True), ("maxAffectedCars", 2),
+            ("maxAffectedCars", None), ("allowImageChanges", True), ("allowCarAdditions", True),
+            ("allowCarReorder", True), ("allowCarRemovals", True),
+        ):
+            mixed = copy.deepcopy(self.base_policy)
+            mixed["scopes"][self.scope][field] = value
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(
+                    guard.ApprovalError, "APPROVAL_POLICY_INVALID"):
+                guard.parse_approval_policy(guard.encoded(mixed))
+
+    def test_exact_append_only_and_no_unrelated_change(self):
+        args = dict(all_changes=self.rows, struct_diffs=self.diffs, affected_cars=[self.cid],
+                    catalog_hashes=self.pins["catalogs"], image_manifest=self.images, evidence_refs=self.refs)
+
+        def check(**overrides):
+            guard.check_scope_authorization(self.base_policy, self.scope, **{**args, **overrides})
+
+        with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+            check()
+        with patch.object(guard, "SYLPHY_SPEC_PINS", self.pins):
+            check()
+            for change in (
+                dict(affected_cars=[]), dict(affected_cars=["other"]), dict(affected_cars=[self.cid, "other"]),
+                dict(catalog_hashes=None), dict(catalog_hashes=self.pins["catalogs"][::-1]),
+                dict(all_changes=[]), dict(all_changes=self.rows * 2), dict(struct_diffs=[]),
+                dict(struct_diffs=self.diffs * 2), dict(all_changes=[dict(self.rows[0], block=1)]),
+                dict(all_changes=[dict(self.rows[0], target="other")]),
+                dict(struct_diffs=[dict(self.diffs[0], path=["other"])]),
+                dict(struct_diffs=[dict(self.diffs[0], before=None)]),
+                dict(all_changes=[*self.rows, {"code": "IMAGE_ADDED", "block": False}]),
+                dict(image_manifest=None), dict(image_manifest=[]), dict(evidence_refs=None),
+                dict(evidence_refs=self.refs[:1]), dict(evidence_refs=self.refs[::-1]),
+                dict(evidence_refs=[self.refs[0], dict(self.refs[1], summary="changed")]),
+            ):
+                with self.subTest(arg=list(change)), self.assertRaises(guard.ApprovalError):
+                    check(**change)
+            a, b, spec = self.diffs[0]["after"]
+            for links in (
+                [b, a, spec], [a, spec], [a, b, spec, spec], [a, dict(b, label="changed"), spec],
+                [a, b, dict(spec, url=spec["url"] + "?tracking=yes")],
+                [a, b, dict(spec, url=spec["url"].replace("14th", "15th"))],
+                [a, b, dict(spec, type="other")], [a, b, dict(spec, label="different")],
+                [a, b, dict(spec, extra=True)], [a, b, True],
+            ):
+                with self.subTest(links=links), self.assertRaises(guard.ApprovalError):
+                    check(all_changes=[dict(self.rows[0], after=links)], struct_diffs=[dict(self.diffs[0], after=links)])
+
+    def test_temporary_registry_and_signed_git_transition(self):
+        policy = guard.encoded(self.base_policy)
+        with tempfile.TemporaryDirectory(prefix="atlas-synthetic-spec-") as temp:
+            folder = Path(temp)
+            key, public = self._make_key_and_signer(folder, self.principal)
+            fixture = TrustedApprovalEndToEnd()
+            fixture.base_files = self.files
+            fixture.guard_source = Path(guard.__file__).read_bytes()
+            with fixture._bare_repo(policy, public) as (_, _, env, make, _), patch.dict(os.environ, env, clear=True):
+                base = make("base", self.files[guard.CATALOG])
+                catalog = self.after[guard.CATALOG]
+                head = make("link", catalog, [base])
+                old = guard.read_snapshot(base)
+                modes = guard.git_file_modes(base, *guard.DATA_PATHS)
+
+                def prepare(rev=head, registration=policy):
+                    return guard.build_approval_payload(
+                        old, guard.read_snapshot(rev), modes, guard.git_file_modes(rev, *guard.DATA_PATHS),
+                        registration, approver_id=self.principal, scope_name=self.scope,
+                        reason="Synthetic test", evidence_refs=self.refs, ttl_hours=1)[0]
+
+                def verify(bundle, rev=head, keys=public):
+                    new = guard.read_snapshot(rev)
+                    return guard.verify_approval(
+                        old, new, modes, guard.git_file_modes(rev, *guard.DATA_PATHS), guard.compare(old, new),
+                        policy_bytes=policy, pubkeys_bytes=keys, bundle_raw=bundle)
+
+                with patch.object(guard, "SYLPHY_SPEC_PINS", self.pins):
+                    with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_SCOPE_DENIED"):
+                        prepare(registration=guard.encoded(dict(self.base_policy, approvers={})))
+                    with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_REGISTRY_INVALID"):
+                        prepare(registration=policy + b"\n")
+                    payload = prepare()
+                    self.assertEqual(payload["blockingCodeCounts"], {"VERIFIED_FIELD": 1})
+                    self.assertEqual((payload["allDiffCount"], payload["structuralDiffCount"]), (1, 1))
+                    bundle = self._sign(key, guard.encoded(payload), folder)
+                    self.assertTrue(verify(bundle)["verified"])
+                    self.assertTrue(verify(bundle, make("merge", catalog, [base, head]))["verified"])
+                    with self.assertRaises(guard.ApprovalError):
+                        verify(None)
+                    with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_REGISTRY_INVALID"):
+                        verify(bundle, keys=public + b"\n")
+                    for other, code in (
+                        (make("extra", catalog, [base], extra={"README.md": b"edit"}), "DISALLOWED_CHANGE"),
+                        (make("policy", catalog, [base], p_bytes=policy + b"\n"), "DISALLOWED_CHANGE"),
+                        (make("image", catalog, [base], img_overrides={"public/images/x.webp": b"x"}), "DISALLOWED_CHANGE"),
+                        (make("whitespace", catalog + b"\n", [base]), "DISALLOWED_CHANGE"),
+                        (make("mode", catalog, [base], cat_mode="100755"), "INVALID_FILE_MODE"),
+                        (make("unrelated", catalog), "BASE_MISMATCH"),
+                    ):
+                        with self.subTest(rev=other), self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_" + code):
+                            prepare(other)
+                        with self.subTest(rev=other), self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_" + code):
+                            verify(bundle, other)
+                    changed = self._sign(key, guard.encoded(dict(payload, evidenceRefs=self.refs[::-1])), folder)
+                    with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                        verify(changed)
+                with self.assertRaisesRegex(guard.ApprovalError, "APPROVAL_DISALLOWED_CHANGE"):
+                    verify(bundle)
