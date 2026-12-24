@@ -209,6 +209,18 @@
       "allowCarRemovals": false,
       "allowCarReorder": false,
       "allowImageChanges": false
+    },
+    "verified-rav4-photo-20261224": {
+      "description": "Only the pinned fifth RAV4 photo, its gallery entry and two ordered evidence references reviewed on 2026-12-24.",
+      "maxAffectedCars": 1,
+      "allowedBlockCodes": ["VERIFIED_FIELD"],
+      "allowedInfoCodes": ["IMAGE_ADDED"],
+      "allowedCatalogMetadata": [],
+      "allowedCarFieldPaths": [["evidenceImages"]],
+      "allowCarAdditions": false,
+      "allowCarRemovals": false,
+      "allowCarReorder": false,
+      "allowImageChanges": true
     }
   },
   "wholeCarVerification": {
@@ -222,7 +234,8 @@
       "ciasi-assist-note-correction",
       "ciasi-d19-1016-model-correction",
       "verified-config-20261219",
-      "verified-camry-20261220"
+      "verified-camry-20261220",
+      "verified-rav4-photo-20261224"
     ]
   }
 }
