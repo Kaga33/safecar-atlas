@@ -221,6 +221,18 @@
       "allowCarRemovals": false,
       "allowCarReorder": false,
       "allowImageChanges": true
+    },
+    "verified-sylphy-spec-20261225": {
+      "description": "Only append the reviewed 14th-generation Sylphy manufacturer specification link with two ordered official references.",
+      "maxAffectedCars": 1,
+      "allowedBlockCodes": ["VERIFIED_FIELD"],
+      "allowedInfoCodes": [],
+      "allowedCatalogMetadata": [],
+      "allowedCarFieldPaths": [["referenceLinks"]],
+      "allowCarAdditions": false,
+      "allowCarRemovals": false,
+      "allowCarReorder": false,
+      "allowImageChanges": false
     }
   },
   "wholeCarVerification": {
@@ -235,7 +247,8 @@
       "ciasi-d19-1016-model-correction",
       "verified-config-20261219",
       "verified-camry-20261220",
-      "verified-rav4-photo-20261224"
+      "verified-rav4-photo-20261224",
+      "verified-sylphy-spec-20261225"
     ]
   }
 }
