@@ -39,9 +39,12 @@ async function buildApp(flag: string | undefined) {
   expect(Array.from(modules).some(id => /workbench\/(team|components\/TeamDesk)/.test(id))).toBe(false);
   expect(modules.has('data/cars.json')).toBe(false);
   expect(assets.has('_headers')).toBe(true);
-  expect(assets.has('images/cars/toyota-corolla-2019.webp')).toBe(true);
-  expect(assets.has('images/cars/buick-gl8-phev-2024.webp')).toBe(false);
-  expect(assets.has('images/cars/rox-01-2023.webp')).toBe(false);
+  expect(assets.has('images/cars/toyota-corolla-2019-illustration.webp')).toBe(true);
+  expect(assets.has('images/cars/toyota-corolla-2019.webp')).toBe(false);
+  for (const id of ['buick-gl8-phev-2024', 'rox-01-2023']) {
+    expect(assets.has('images/cars/' + id + '.webp')).toBe(false);
+    expect(assets.has('images/cars/' + id + '-illustration.webp')).toBe(false);
+  }
   expect(code.join('\n')).not.toMatch(/\/api\/drafts|\/api\/members|\/auth\/callback|CLIENT_SECRET/);
   return { modules, js: code.join('\n') };
 }

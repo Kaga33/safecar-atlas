@@ -197,7 +197,7 @@ it('人工投稿无报告时保留来源，卡片、详情和对比均不推断�
 
 describe('车型图片的适用范围', () => {
   it('原档案封面只作参考，无封面时标注通用轮廓，保留原资料来源标识', () => {
-    const car = find('honda-civic-2023');
+    const car = { ...find('honda-civic-2023'), id: 'example-reference' };
     const normal = card(car);
     const outline = card({ ...car, imageUrl: null });
     expect(normal).toContain('车型参考图');
@@ -206,7 +206,8 @@ describe('车型图片的适用范围', () => {
     expect(outline).toContain('通用轮廓示意');
     expect(outline).not.toContain('车型参考图');
     expect(card(find('haval-big-dog-2026'))).toContain('alt="哈弗 大狗"');
-    for (const id of ['haval-big-dog-2026', 'toyota-corolla-l-18-hev']) {
+    for (const id of ['haval-big-dog-2026', 'toyota-corolla-l-18-hev', 'vw-lavida-xr-2023',
+      'li-auto-l6-2024', 'li-auto-l9-2026', 'nio-es8-2025', 'audi-q6l-e-tron-2025']) {
       const cover = card(find(id));
       expect(cover).toContain('AI 生成示意图');
       expect(cover).toContain('/images/cars/' + id + '-illustration.webp');
