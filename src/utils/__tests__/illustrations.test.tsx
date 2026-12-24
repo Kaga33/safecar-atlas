@@ -11,12 +11,14 @@ import type { CarModel } from '../../types/car';
 const find = (id: string) => active.cars.find(car => car.id === id)!;
 const toyota = find('toyota-corolla-l-18-hev');
 const haval = find('haval-big-dog-2026');
+const reviewed = active.cars.filter(car => carCover(car).kind === 'illustration');
+const unlisted = (car: CarModel) => ({ ...car, id: car.id + '-other' });
 const render = (car: CarModel) => renderToStaticMarkup(<CarSilhouette compact car={car} />);
 
 describe('已核准的主站插画封面', () => {
-  it('只有两个准确的档案编号使用插画，保留原档案与资料图', () => {
-    expect(active.cars.filter(c => carCover(c).kind === 'illustration').map(c => c.id).sort())
-      .toEqual([haval.id, toyota.id]);
+  it('按核准的档案编号使用独立插画，保留原档案与资料图', () => {
+    expect(reviewed).toHaveLength(155);
+    expect(new Set(reviewed.map(car => carCover(car).sha256)).size).toBe(reviewed.length);
     expect(toyota.imageUrl).toBeNull();
     expect(haval.imageUrl).toBe('/images/cars/haval-big-dog-2026.webp');
     const files = publicImages(active.cars);
@@ -25,8 +27,9 @@ describe('已核准的主站插画封面', () => {
       for (const evidence of car.evidenceImages ?? [])
         expect(files.has(evidence.url.split('?')[0].slice(1))).toBe(true);
     }
-    for (const car of [toyota, haval]) {
+    for (const car of reviewed) {
       const cover = carCover(car);
+      if (car.imageUrl) expect(files.has(car.imageUrl.split('?')[0].slice(1))).toBe(false);
       const path = 'images/cars/' + car.id + '-illustration.webp';
       expect(cover.url).toBe('/' + path);
       expect(files.has(path)).toBe(true);
@@ -37,7 +40,7 @@ describe('已核准的主站插画封面', () => {
   });
 
   it('主卡和原档案查询分别标明插画、普通参考图与缺图轮廓', () => {
-    for (const car of [toyota, haval]) {
+    for (const car of reviewed) {
       const markup = render(car);
       expect(markup).toContain('AI 生成示意图');
       expect(markup).toContain('src="' + carCover(car).url + '"');
@@ -45,12 +48,12 @@ describe('已核准的主站插画封面', () => {
       expect(markup).not.toContain('车型参考图');
       expect(markup).not.toContain('通用轮廓示意');
     }
-    for (const car of [find('haval-big-dog-plus-2026'), find('toyota-corolla-2019')]) {
+    for (const car of [unlisted(find('haval-big-dog-plus-2026')), unlisted(find('toyota-corolla-2019'))]) {
       expect(carCover(car)).toEqual({ kind: 'reference', url: car.imageUrl });
       expect(render(car)).toContain('车型参考图');
       expect(render(car)).not.toContain('AI 生成示意图');
     }
-    const unknown = { ...toyota, id: toyota.id + '-other' };
+    const unknown = unlisted(toyota);
     expect(render(unknown)).toContain('通用轮廓示意');
     expect(publicImages([unknown]).size).toBe(0);
   });
@@ -58,7 +61,23 @@ describe('已核准的主站插画封面', () => {
   it('拒绝串图和替换，普通封面不参与插画核对', () => {
     expect(() => checkIllustrations([haval], () => carCover(toyota).sha256!)).toThrow(haval.id);
     expect(() => checkIllustrations([toyota], () => '0'.repeat(64))).toThrow(toyota.id);
-    checkIllustrations([find('haval-big-dog-plus-2026')], () => { throw Error('不应读取普通封面'); });
+    checkIllustrations([unlisted(haval)], () => { throw Error('不应读取普通封面'); });
+  });
+
+  it('同车系不同年款或版本保持各自的封面，陌生编号不借用插画', () => {
+    for (const [a, b] of [
+      ['vw-lavida-xr-2023', 'vw-lavida-pro-2026'],
+      ['haval-big-dog-2026', 'haval-big-dog-plus-2026'],
+      ['toyota-corolla-l-18-hev', 'toyota-corolla-2019'],
+      ['vw-sagitar-s-2026', 'vw-sagitar-l-2026'],
+    ]) {
+      const car = find(a);
+      const other = find(b);
+      expect(carCover(car).kind).toBe('illustration');
+      expect(carCover(other).kind).toBe('illustration');
+      expect(() => checkIllustrations([car], () => carCover(other).sha256!)).toThrow(a);
+      expect(carCover(unlisted(car))).toEqual({ kind: 'reference', url: car.imageUrl });
+    }
   });
 
   it('首图预取与实际卡片一致，未核验投稿不会触发预取', () => {
