@@ -27,7 +27,6 @@ from workbench_server.config import (
 from workbench_server.http_server import build_config_from_cli_args, create_workbench_server
 from workbench_server.service import WorkbenchService
 from workbench_server.tests.fixtures import REAL_REPO_ROOT, create_synthetic_repo
-from workbench_server.tests.test_ai_candidates import _make_bundle, _make_ready_count_item
 from workbench_server.tests.test_workbench_e2e import HttpTestClient, ORIGIN
 
 
@@ -397,29 +396,6 @@ class LocalTokenAuthTest(unittest.TestCase):
         )
         self.assertEqual(st_upd, 200)
         self.assertEqual(sub_v2["version"], 2)
-
-        # Import Stage 08 AI candidate bundle & dispose item as adopted_to_form
-        bundle = _make_bundle(
-            base_commit=self.base_commit,
-            car_id=target_car["id"],
-            items=[_make_ready_count_item(count=7)],
-        )
-        st_imp, imp_res, _ = contrib.json(
-            "POST",
-            f"/api/workbench/submissions/{sub_id}/ai-candidates",
-            json_body=bundle,
-            idempotency_key="lt-ai-imp-1",
-        )
-        self.assertEqual(st_imp, 201)
-        item_pk = imp_res["batch"]["items"][0]["itemPk"]
-        st_disp, disp_res, _ = contrib.json(
-            "POST",
-            f"/api/workbench/submissions/{sub_id}/ai-candidates/{item_pk}/dispose",
-            json_body={"disposition": "adopted_to_form", "note": "已对照原件核实"},
-            idempotency_key="lt-ai-disp-1",
-        )
-        self.assertEqual(st_disp, 200)
-        self.assertEqual(disp_res["item"]["disposition"], "adopted_to_form")
 
         # Submit for review
         st_sub, submitted, _ = contrib.json(

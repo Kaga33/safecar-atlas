@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime
 from functools import cache
 import hashlib
 import json
@@ -28,7 +28,6 @@ DATA_PATHS = (CATALOG, IMAGES, VERSIONS)
 SITE = "https://www.safecar.dpdns.org/"
 INITIAL = "9827e9cd0e247e1fcfec129e329d495dcb02342e"
 GIT_SUBPROCESS_TIMEOUT_SECONDS = 60
-UTC_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 # GitHub PR label applied by repo maintainers after reviewing high-risk diffs.
 HIGH_RISK_REVIEW_LABEL = "maintainer-approved-high-risk"
@@ -983,15 +982,6 @@ def display(
                   encoded([row["target"], row["path"]]).decode(),
                   _brief_value(row, "before"), "->", _brief_value(row, "after"))
     return exit_code
-
-
-def _parse_utc_timestamp(value: object, field_name: str) -> datetime:
-    if not isinstance(value, str) or not UTC_TS_RE.fullmatch(value):
-        raise ValueError(f"invalid UTC timestamp for {field_name}")
-    dt = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    if dt.strftime("%Y-%m-%dT%H:%M:%SZ") != value:
-        raise ValueError(f"non-canonical timestamp for {field_name}")
-    return dt
 
 
 def _expand_dict_leaves(obj: dict, path: tuple[str, ...], side: str):

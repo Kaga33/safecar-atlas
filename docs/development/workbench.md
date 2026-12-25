@@ -1,43 +1,10 @@
-# 本机工作台与离线候选
+# 本机工作台与运行维护
 
 [开发指南](../../DEVELOPMENT.md) · [当前交接](../HANDOFF.md)
 
 本机回环、[团队服务](team.md)和[正式版本](versions.md)分开操作。切换工作树或提交前，先核实绑定与未结稿。
 
-## 7.6 阶段 08 离线 AI 辅助提取与本地工作台并排人工采纳
-
-阶段 08 采用「仓外离线提取 + 本地工作台只读并排人工采纳」模式。`workbench_server/` 继续保持 **100% 离线、零外网请求、零模型 API Key**；所有 AI 输出均被限制在只读独立层，绝不自动写入草稿、绝不自动提交、绝不解锁 `car.safetyProfile`、也绝不进入公开导出包（`MANUAL_PR_SUMMARY.json` 与 `src/data/cars.json` 候选快照）。
-
-### 仓外离线提取流水线（零 Key / `dsh` 回放优先）
-
-在仓库外部私有目录（例如 `D:\Temp\stage08-run`）准备脱敏切片与 `manifest.jsonl` 后，依次执行：
-
-```text
-# 1. 校验仓外目录与当前动态基线，按页分流（text_ok / visual_icon_table / scan_image_pdf / garbled_font_map）
-#    并为每个 text_ok 题目生成独立单题无状态提示文件 prompts/<questionId>.json
-py -3 -I -B -X utf8 scripts/ai_extract_pipeline.py prepare D:\Temp\stage08-run
-
-# 2. 使用 dsh 等本地离线工具逐题独立会话生成脱敏 JSON 答案，存入 D:\Temp\stage08-run\replay\<questionId>.json
-#    再以默认离线模式执行闭合 Schema 校验与规则降级（单题失败自动转 manual_required，不中断整批）
-py -3 -I -B -X utf8 scripts/ai_extract_pipeline.py run D:\Temp\stage08-run --model dsh-deepseek --adapter replay
-
-# 3. 打包并独立复验脱敏只读候选包（Stage08CandidateBundleV1，<= 1 MiB，<= 200 条，全量 review.status="pending"）
-py -3 -I -B -X utf8 scripts/ai_extract_pipeline.py pack D:\Temp\stage08-run --out D:\Temp\stage08-bundle.json
-```
-
-> 当前协作规则仅允许仓外离线提取。使用离线回放或手动录入，保持联网选项关闭。脚本提供的其他适配器不属于当前授权范围。
-
-### 本地贡献者工作台导入与并排人工采纳
-
-1. 在本地工作台打开可编辑草稿（`draft` / `changes_requested` / `validation_failed` / `stale_conflict`）后，点击默认折叠的 **「导入 AI 候选包（可选）」**，选择本地 `.json` 文件或粘贴候选包 JSON。
-2. 工作台后端通过 `POST /api/workbench/submissions/<id>/ai-candidates` 调用 `scripts/ai_extract_pipeline.py::validate_stage08_bundle` 执行零信任二次复验（校验闭合 Schema、重复键、非有限数、≤1 MiB、≤200 条、目标车型一致、`review.status == "pending"`、规则降级完整性与 `safe_text` 隐私/路径/密钥过滤），存入独立辅助表 `ai_candidate_batches` / `ai_candidate_items`，并在 `review_events` 哈希链中记录脱敏摘要。若候选包 `baseCommit` 与当前工作台基线不一致，面板将显示醒目的基线差异警示。
-3. 人工对照原文页码、章节与逐字摘录逐条核对：
-   - 仅当 `status === "ready"`、无 `ruleFlags` 且结论明确时，允许点击 **「采纳到表单」** 将可映射字段（气囊数量、全系标配/未配备布尔项、侧气帘形态）填入前端 `draftCar` 并标为未保存（`isDirty=true`）；**绝不自动保存或提交**，仍须人工复核后手动保存草稿、提交冻结并走双人防自审与 `validate_cars.py` + `catalog_guard.py` 门禁。
-   - 凡触发规则降级、`partial` 部分配置、视觉/扫描/乱码分流页（`visual_icon_table` / `scan_image_pdf` / `garbled_font_map`）或高敏只读字段（`crashTests`、`crashTests.domesticDiffNote`、`blindSpotWarning`、`safetyProfile`），一键回填按钮自动禁用，仅提供原文/页码参考与 **「已人工直填」** / **「忽略」** 处置记录。
-
-### 无 AI / 断网 / 不可用时的纯人工回退
-
-无 AI 候选包、未配置模型、断网、限流或遇到扫描/图标/乱码 PDF 时，直接保持候选面板折叠或忽略面板，工作台 100% 退化为既有纯人工录入、证据图上传、双人审核与受控导出流程，零阻断、零报错。
+> 阶段 06/08 离线 AI 提取脚本与本机工作台 AI 候选面板已于 P1-PR3 退役移除；本机工作台仅保留纯人工录入、证据图脱敏存档、双人防自审与受控仓外导出。
 
 ### 本机一键启动与一次性令牌登录（仅限回环地址）
 
@@ -56,7 +23,7 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py
 需要双击启动时，可让仓外快捷方式调用同一脚本并附加 `--open-browser`。后端健康检查通过后，由 [Vite](https://v6.vite.dev/config/server-options#server-open) 绑定指定回环端口，再打开固定的 `/workbench`。端口占用时不改端口。不要把令牌写入命令行、文件、剪贴板脚本或网址。默认启动和 `--check` 均不自动打开浏览器。
 
 - 启动器默认使用仓外运行目录 `<仓库父目录>/.safecar-atlas-workbench-runtime`（可通过 `--runtime-dir` 指定其他仓外非符号链接目录，拒绝仓内路径与非回环地址），在内存中生成 256-bit 一次性随机令牌并通过后端子进程私有环境变量 `SAFECAR_LOCAL_WORKBENCH_TOKEN` 传递（后端读取后立即从进程环境移除，绝不传入 CLI 参数、不暴露给 Vite、不落盘）。已有运行库的绑定提交或模式不符时停止启动。保留原库，在新基线上开始新工作可用 `--per-commit`。
-- 在浏览器打开终端输出的 URL（默认 `http://127.0.0.1:5173/workbench`，若指定 `--vite-port 80` 则自动省略 `:80` 为 `http://127.0.0.1/workbench`），在「本机一次性令牌登录」卡片中选择 `local_contributor`（贡献者，起草/上传证据/采纳 AI 候选/提交审核）或 `local_maintainer`（维护者/审核员，复核他人提交/导出仓外候选包/控制写开关），粘贴终端打印的一次性令牌即可登录。本机账号分离在审计日志与导出 `MANUAL_PR_SUMMARY.json` 中明确记为 `local_token_account_separation` 且 `realIdentityTwoPersonVerified=false`（绝不伪装为真人双人认证）。
+- 在浏览器打开终端输出的 URL（默认 `http://127.0.0.1:5173/workbench`，若指定 `--vite-port 80` 则自动省略 `:80` 为 `http://127.0.0.1/workbench`），在「本机一次性令牌登录」卡片中选择 `local_contributor`（贡献者，起草/上传证据/提交审核）或 `local_maintainer`（维护者/审核员，复核他人提交/导出仓外候选包/控制写开关），粘贴终端打印的一次性令牌即可登录。本机账号分离在审计日志与导出 `MANUAL_PR_SUMMARY.json` 中明确记为 `local_token_account_separation` 且 `realIdentityTwoPersonVerified=false`（绝不伪装为真人双人认证）。
 - **严格单次消费**：令牌仅通过常量时间比对校验（60 秒内超过 5 次失败触发 `429 TOO_MANY_ATTEMPTS`），**首次成功登录后立即在服务端作废**（再次复用返回 `401 TOKEN_ALREADY_USED`），前端同步清空输入框且绝不写入 `localStorage`/`sessionStorage`。如需切换另一枚本机账号或重新登录，按 `Ctrl+C` 安全停止并重启启动脚本即可获取新的一次性令牌。
 
 ### 本机写入与中断恢复
@@ -68,7 +35,7 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py
 - **离开编辑页**　有未保存的车型改动、待上传图片、图注、来源说明、审核意见或核对勾选时，返回主站或通过页内后退离开工作台会要求确认。刷新或关闭页面时，浏览器可能不提示。查看「全局审核历史」后返回可继续填写。切单、新建或重读前先处理原单输入。操作进行中请等待结果。
 - **附件和审核意见**　保存正文不会上传附件。送审或重新绑定版本前，确认是否放弃未上传的内容。送审成功再撤回时，如需要图片须重新选择。释放审核前核对尚未提交的意见与勾选。审核快照过期时，先保留意见，再确认重读原单。
 - **输入类型**　标题、说明、审核理由和图片类别等字段按文本校验。协作者清单填写字符串数组。图片随稿关联的 `autoAttach` 只接受布尔值。收到输入校验错误时先修正字段，勿将字符串 `"false"` 当作关闭关联。
-- **写入结果不明**　保留当前页面和输入，先核对原单。同一登录页面原样重试支持重放的稿件、图片、AI 处置、报告线索或版本请求时，沿用未确认的请求编号。改动内容、动作或目标会另计请求。刷新、关闭或换账号后先查原单，勿盲目重复创建。收起错误提示不会重发，也不会清除重试编号。正文、图片、令牌和未确认编号不存入浏览器持久存储。未确认的写入不会在后台自动重发。
+- **写入结果不明**　保留当前页面和输入，先核对原单。同一登录页面原样重试支持重放的稿件、图片、报告线索或版本请求时，沿用未确认的请求编号。改动内容、动作或目标会另计请求。刷新、关闭或换账号后先查原单，勿盲目重复创建。收起错误提示不会重发，也不会清除重试编号。正文、图片、令牌和未确认编号不存入浏览器持久存储。未确认的写入不会在后台自动重发。
 - **版本申请**　首次手动保存成功后，继续编辑会触发自动保存。已有草稿的保存请求失败或回执不完整时，本次编辑暂停自动保存。先核对原申请，再预览并手动保存。收到有效回执后，后续修改恢复自动保存。提交审核仍需单独确认。在「主站版本预览」内从对比返回，先回到版本列表，再返回申请。预览使用本机候选包，会留下生成包的审计记录，不增加申请修订。浏览器历史只保存导航标记。
 - **已写入但读取失败**　回执只确认该次修订。同一会话中，较早的列表或旧修订不能覆盖已确认的较新结果。先刷新列表并核对最新修订。图片变更已确认时用「重新读取图片变更」，无需再上传或删除。开关状态不明时用「重新读取开关状态」，确认后再决定是否切换。导出另按[导出回执](#本机候选包的导出结果)核对。
 - **进程中断**　[本机服务](../../workbench_server/service.py)在追加审计记录的同一数据库事务中登记待同步项。恢复时核对审计链、外部锚点、已提交事件、回执和目标。新记录还用[请求摘要](../../workbench_server/audit.py)核对重试编号及请求内容。旧记录只能核对当时留存的字段。恢复写入开关前核对库内值和审计事件。已有运行库缺少开关时保持禁写。历史失配且缺少待同步记录、回执冲突或核对失败时保持冻结。保留现场，人工核对完整副本，不得手工推进锚点、删除待办或重建空库来跳过检查。
@@ -85,7 +52,7 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py
 
 ### 工作台全面大白话中文化与展示红线（PR #21）
 
-- **集中映射层与契约隔离**：工作台前端展示文案统一收敛于 `src/workbench/zhLabels.ts`（涵盖字段中文名、审核状态、阻断/校验错误码、AI 候选状态与分流标签、审计事件与结构差异描述），底层 HTTP API 字段名、枚举值与 JSON 载荷 **100% 保持不变**，严禁因中文化修改接口契约。
+- **集中映射层与契约隔离**：工作台前端展示文案统一收敛于 `src/workbench/zhLabels.ts`（涵盖字段中文名、审核状态、阻断/校验错误码、审计事件与结构差异描述），底层 HTTP API 字段名、枚举值与 JSON 载荷 **100% 保持不变**，严禁因中文化修改接口契约。
 - **自由文本防误译红线**：`formatEnumStringZh` 仅允许对显式白名单字段路径执行枚举翻译；所有自由文本字段（如 `price.note`、`groupAdvice.oneLiner`、`dataSourceNote`、`keywords` 等）严禁套用枚举映射，必须原样透传，避免将英文车型名或说明词误译。
 - **`before` 侧防串读红线**：`formatImageObjectZh` 渲染变更前（`side === 'before'`）快照时严禁回查新草稿（`draftCar`）中的图片元数据，确保改动前后的真实差异不被掩盖。
 - **确定性北京时间**：`formatBeijingTime` 固定按 UTC+8 计算时间戳展示，不依赖宿主机时区或浏览器 Locale，保障跨设备与单测断言一致。

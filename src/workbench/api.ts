@@ -3,10 +3,6 @@ import { versionSourceIssue } from './versionPreview';
 import { powerNames } from '../utils/versionRelease';
 import type { CarModel } from '../types/car';
 import type {
-  AiActionableDisposition,
-  AiCandidateImportResponse,
-  AiCandidateItem,
-  AiCandidateListResponse,
   AuditChainVerification,
   EvidenceAssetSummary,
   ExportResult,
@@ -691,59 +687,4 @@ export function fetchAuditHistory(
     ? `/api/workbench/submissions/${encodeURIComponent(submissionId)}/audit`
     : '/api/workbench/audit';
   return requestJson(url, { signal });
-}
-
-export function fetchAiCandidates(
-  submissionId: string,
-  signal?: AbortSignal,
-): Promise<AiCandidateListResponse> {
-  return requestJson<AiCandidateListResponse>(
-    `/api/workbench/submissions/${encodeURIComponent(submissionId)}/ai-candidates`,
-    { signal },
-  );
-}
-
-export function importAiCandidates(
-  csrfToken: string,
-  submissionId: string,
-  rawBundleJson: string,
-  signal?: AbortSignal,
-): Promise<AiCandidateImportResponse> {
-  return requestJson<AiCandidateImportResponse>(
-    `/api/workbench/submissions/${encodeURIComponent(submissionId)}/ai-candidates`,
-    {
-      method: 'POST',
-      csrfToken,
-      retry: { prefix: 'ai-import', matches: data => data.submissionId === submissionId &&
-        data.batch?.submissionId === submissionId && nonempty(data.batch.batchId) && nonempty(data.targetCarId) &&
-        data.batch.carId === data.targetCarId && Array.isArray(data.batch.items) &&
-        data.batch.itemCount === data.batch.items.length &&
-        data.batch.items.every(item => nonempty(item?.itemPk) && item.batchId === data.batch.batchId) },
-      signal,
-      rawBody: rawBundleJson,
-    },
-  );
-}
-
-export function disposeAiCandidate(
-  csrfToken: string,
-  submissionId: string,
-  itemPk: string,
-  payload: {
-    disposition: AiActionableDisposition;
-    note?: string;
-  },
-  signal?: AbortSignal,
-): Promise<{ submissionId: string; item: AiCandidateItem }> {
-  return requestJson<{ submissionId: string; item: AiCandidateItem }>(
-    `/api/workbench/submissions/${encodeURIComponent(submissionId)}/ai-candidates/${encodeURIComponent(itemPk)}/dispose`,
-    {
-      method: 'POST',
-      csrfToken,
-      retry: { prefix: `ai-dispose-${payload.disposition}`, matches: data =>
-        data.submissionId === submissionId && data.item?.itemPk === itemPk && data.item.disposition === payload.disposition },
-      signal,
-      body: payload,
-    },
-  );
 }

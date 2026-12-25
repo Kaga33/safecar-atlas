@@ -11,16 +11,13 @@ import {
   clearPendingWrites,
   createSubmission,
   deleteEvidence,
-  disposeAiCandidate,
   exportSubmission,
   WorkbenchApiError,
-  fetchAiCandidates,
   fetchAuditHistory,
   fetchBaseCatalog,
   fetchHealth,
   fetchSession,
   getSubmission,
-  importAiCandidates,
   listSubmissions,
   loginLocal,
   loginWithLocalToken,
@@ -34,12 +31,6 @@ import {
   uploadEvidence,
   validQueue,
 } from './api';
-import {
-  AiCandidatePanel,
-  applyAiCandidateToDraft,
-  canAdoptCandidateToForm,
-  readAdoptableFieldValue,
-} from './components/AiCandidatePanel';
 import { AuditHistoryTimeline } from './components/AuditHistoryTimeline';
 import { CarDraftEditor } from './components/CarDraftEditor';
 import { EvidencePanel } from './components/EvidencePanel';
@@ -51,9 +42,7 @@ import { StructuredDiffView } from './components/StructuredDiffView';
 import {
   classifyDiffGroup,
   createBlankNewCarDraft,
-  hasConflictingStandardCurtainTag,
   materializeDraftToCarModel,
-  removeConflictingStandardCurtainTag,
 } from './formHints';
 import {
   canReadSubmission,
@@ -64,8 +53,6 @@ import {
 } from './stateHelpers';
 import {
   EDITABLE_STATUS_SET,
-  type AiCandidateItem,
-  type AiCandidateListResponse,
   type AuditChainVerification,
   type CarDraftModel,
   type ReviewEventRecord,
@@ -78,7 +65,6 @@ import {
 import {
   PLAIN_STATUS_LABELS,
   formatApiErrorZh,
-  formatFieldPathZh,
   formatRoleLabel,
   type FormattedApiError,
 } from './zhLabels';
@@ -197,12 +183,6 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
   const [globalAuditEvents, setGlobalAuditEvents] = useState<ReviewEventRecord[]>([]);
   const [auditVerification, setAuditVerification] = useState<AuditChainVerification | null>(null);
 
-  // Stage 08 read-only AI candidates state (collapsed by default when empty)
-  const [aiCandidates, setAiCandidates] = useState<AiCandidateListResponse | null>(null);
-  const [aiPanelExpanded, setAiPanelExpanded] = useState(false);
-  const [aiPanelError, setAiPanelError] = useState<FormattedApiError | null>(null);
-  const [adoptingFieldKeys, setAdoptingFieldKeys] = useState<ReadonlySet<string>>(() => new Set());
-
   const [busy, setBusy] = useState(false);
   const [bannerError, setBannerError] = useState<FormattedApiError | null>(null);
   const [bannerInfo, setBannerInfo] = useState<string | null>(null);
@@ -222,31 +202,9 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
   const selectSeqRef = useRef(0);
   const bootstrapSeqRef = useRef(0);
   const healthSeqRef = useRef(0);
-  const aiCandidatesReqSeqRef = useRef(0);
-  const adoptingFieldCountsRef = useRef<Map<string, number>>(new Map());
   const draftCarRef = useRef<CarDraftModel | null>(draftCar);
   draftCarRef.current = draftCar;
   const activeBusyTokensRef = useRef<Set<number>>(new Set());
-
-  const clearAdoptingFields = useCallback(() => {
-    adoptingFieldCountsRef.current.clear();
-    setAdoptingFieldKeys(new Set());
-  }, []);
-
-  const lockAdoptingField = useCallback((fieldKey: string) => {
-    const counts = adoptingFieldCountsRef.current;
-    counts.set(fieldKey, (counts.get(fieldKey) ?? 0) + 1);
-    setAdoptingFieldKeys(new Set(counts.keys()));
-  }, []);
-
-  const unlockAdoptingField = useCallback((fieldKey: string, reqEpoch: number) => {
-    if (reqEpoch !== sessionEpochRef.current) return;
-    const counts = adoptingFieldCountsRef.current;
-    const next = (counts.get(fieldKey) ?? 0) - 1;
-    if (next <= 0) counts.delete(fieldKey);
-    else counts.set(fieldKey, next);
-    setAdoptingFieldKeys(new Set(counts.keys()));
-  }, []);
 
   const replaceDraftCar = useCallback((next: CarDraftModel | null) => {
     draftCarRef.current = next;
@@ -348,13 +306,8 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
     setPendingEvidence(null);
     setGlobalAuditEvents(clean.globalAuditEvents);
     setAuditVerification(clean.auditVerification);
-    aiCandidatesReqSeqRef.current += 1;
-    clearAdoptingFields();
-    setAiCandidates(null);
-    setAiPanelExpanded(false);
-    setAiPanelError(null);
     setEditorInstanceKey((k) => k + 1);
-  }, [clearAdoptingFields, replaceDraftCar, setSession]);
+  }, [replaceDraftCar, setSession]);
 
   const runWithUnsavedGuard = useCallback(
     (label: string, action: () => void) => {
@@ -553,35 +506,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
         setIsDirty(false);
         setPendingSwitchAction(null);
         setCheckedDiffGroups({});
-        const aiReqSeq = ++aiCandidatesReqSeqRef.current;
-        clearAdoptingFields();
-        setAiCandidates(null);
-        setAiPanelExpanded(false);
-        setAiPanelError(null);
         setEditorInstanceKey((k) => k + 1);
-
-        // Best-effort read-only load of imported AI candidates; never blocks manual editing if absent/unavailable.
-        void fetchAiCandidates(detail.id, ctx.signal).then(
-          (candRes) => {
-            if (
-              aiReqSeq !== aiCandidatesReqSeqRef.current ||
-              !isTrackedRequestValid(ctx, {
-                requireSubmissionMatch: true,
-                requestSeq: selSeq,
-                latestSeq: selectSeqRef.current,
-              })
-            ) {
-              return;
-            }
-            setAiCandidates(candRes);
-            if (candRes.batches.length > 0) {
-              setAiPanelExpanded(true);
-            }
-          },
-          () => {
-            // Gracefully degrade to pure manual workflow without surfacing errors.
-          },
-        );
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         if (!isTrackedRequestValid(ctx, { requestSeq: selSeq, latestSeq: selectSeqRef.current })) return;
@@ -591,7 +516,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
         endTrackedRequest(ctx);
       }
     },
-    [applyDetail, beginTrackedRequest, clearAdoptingFields, endTrackedRequest, isTrackedRequestValid,
+    [applyDetail, beginTrackedRequest, endTrackedRequest, isTrackedRequestValid,
       pendingEvidence, replaceDraftCar, selectedSubmission],
   );
 
@@ -751,11 +676,6 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
       setPendingSwitchAction(null);
       setLastExport(null);
       setBannerError(null);
-      aiCandidatesReqSeqRef.current += 1;
-      clearAdoptingFields();
-      setAiCandidates(null);
-      setAiPanelExpanded(false);
-      setAiPanelError(null);
       setEditorInstanceKey((k) => k + 1);
     });
   };
@@ -773,11 +693,6 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
       setPendingSwitchAction(null);
       setLastExport(null);
       setBannerError(null);
-      aiCandidatesReqSeqRef.current += 1;
-      clearAdoptingFields();
-      setAiCandidates(null);
-      setAiPanelExpanded(false);
-      setAiPanelError(null);
       setEditorInstanceKey((k) => k + 1);
     });
   };
@@ -1116,183 +1031,6 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
     }
   };
 
-  const handleImportAiCandidates = async (rawBundleJson: string): Promise<boolean> => {
-    if (!session?.csrfToken || !selectedSubmission) return false;
-    const targetSubId = selectedSubmission.id;
-    const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
-    setAiPanelError(null);
-    try {
-      const imported = await importAiCandidates(session.csrfToken, targetSubId, rawBundleJson, ctx.signal);
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return false;
-      // Invalidate any earlier in-flight GET /ai-candidates, render imported batch immediately,
-      // and trigger a version-guarded full refresh so pre-existing historical batches & mismatch warnings are never missed.
-      const refreshSeq = ++aiCandidatesReqSeqRef.current;
-      setAiCandidates((prev) => {
-        const rest = (prev?.batches ?? []).filter((b) => b.batchId !== imported.batch.batchId);
-        const batches = [imported.batch, ...rest];
-        return {
-          submissionId: imported.submissionId,
-          targetCarId: imported.targetCarId,
-          activeBaseCommit: imported.activeBaseCommit,
-          baseCommitMismatch: batches.some((b) => b.baseCommitMismatch),
-          batches,
-        };
-      });
-      setAiPanelExpanded(true);
-      setBannerInfo(
-        imported.baseCommitMismatch
-          ? `已导入 AI 候选包（${imported.batch.itemCount} 条），注意：候选包基线与当前工作台基线不一致`
-          : `已导入 AI 候选包（${imported.batch.itemCount} 条），请逐条人工核对原文后按需采纳`,
-      );
-      void fetchAiCandidates(targetSubId, ctx.signal).then(
-        (freshList) => {
-          if (
-            refreshSeq !== aiCandidatesReqSeqRef.current ||
-            !isTrackedRequestValid(ctx, { requireSubmissionMatch: true })
-          ) {
-            return;
-          }
-          setAiCandidates(freshList);
-          if (freshList.batches.length > 0) {
-            setAiPanelExpanded(true);
-          }
-        },
-        () => {
-          if (
-            refreshSeq !== aiCandidatesReqSeqRef.current ||
-            !isTrackedRequestValid(ctx, { requireSubmissionMatch: true })
-          ) {
-            return;
-          }
-          setAiPanelError({
-            message: '新批次已导入，但刷新完整历史批次列表失败，可稍后重新打开草稿查看历史批次。',
-          });
-        },
-      );
-      return true;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return false;
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return false;
-      setAiPanelError(formatApiErrorZh(err, '导入 AI 候选包失败'));
-      return false;
-    } finally {
-      endTrackedRequest(ctx);
-    }
-  };
-
-  const applyDisposedItemUpdate = useCallback((updatedItem: AiCandidateItem) => {
-    aiCandidatesReqSeqRef.current += 1;
-    setAiCandidates((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        batches: prev.batches.map((b) =>
-          b.batchId !== updatedItem.batchId
-            ? b
-            : {
-                ...b,
-                items: b.items.map((it) => (it.itemPk === updatedItem.itemPk ? updatedItem : it)),
-              },
-        ),
-      };
-    });
-  }, []);
-
-  const handleAdoptAiCandidateToForm = async (item: AiCandidateItem, note: string) => {
-    const startDraft = draftCarRef.current ?? draftCar;
-    if (!session?.csrfToken || !selectedSubmission || !startDraft) return;
-    if (!canAdoptCandidateToForm(item)) {
-      setAiPanelError({ message: '该条候选不满足一键回填条件，请对照原文手工填写或标记忽略' });
-      return;
-    }
-    const fieldKey = item.target.fieldKey;
-    const initialFieldValue = readAdoptableFieldValue(startDraft, fieldKey);
-    const targetSubId = selectedSubmission.id;
-    const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
-    lockAdoptingField(fieldKey);
-    setAiPanelError(null);
-    try {
-      const res = await disposeAiCandidate(
-        session.csrfToken,
-        targetSubId,
-        item.itemPk,
-        { disposition: 'adopted_to_form', note },
-        ctx.signal,
-      );
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-
-      // Merge ONLY the single target field onto the latest draft via functional update; preserve concurrent human edits.
-      const latestDraft = draftCarRef.current;
-      const hasFieldConflict =
-        latestDraft !== null &&
-        !Object.is(readAdoptableFieldValue(latestDraft, fieldKey), initialFieldValue);
-      const previewApplied = !hasFieldConflict && latestDraft ? applyAiCandidateToDraft(latestDraft, item) : null;
-      if (!hasFieldConflict && previewApplied) {
-        draftCarRef.current = previewApplied.nextDraft;
-      }
-      setDraftCar((prev) => {
-        if (!prev) return prev;
-        if (!Object.is(readAdoptableFieldValue(prev, fieldKey), initialFieldValue)) {
-          return prev;
-        }
-        const applied = applyAiCandidateToDraft(prev, item);
-        return applied ? applied.nextDraft : prev;
-      });
-      setIsDirty(true);
-      applyDisposedItemUpdate(res.item);
-      if (hasFieldConflict) {
-        setAiPanelError({
-          message: `采纳冲突已保留人工修改：等待期间「${formatFieldPathZh(fieldKey)}」已被手工修改，表单已保留你当前的输入值，未用 AI 建议覆盖。`,
-        });
-      } else {
-        setBannerInfo(
-          previewApplied?.hint ??
-            `已将 AI 建议填入「${formatFieldPathZh(fieldKey)}」并标为未保存，请核对后手动保存草稿`,
-        );
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      setAiPanelError(formatApiErrorZh(err, '记录采纳处置失败'));
-    } finally {
-      unlockAdoptingField(fieldKey, ctx.reqEpoch);
-      endTrackedRequest(ctx);
-    }
-  };
-
-  const handleDisposeAiCandidate = async (
-    item: AiCandidateItem,
-    disposition: 'ignored' | 'manual_filled',
-    note: string,
-  ) => {
-    if (!session?.csrfToken || !selectedSubmission) return;
-    const targetSubId = selectedSubmission.id;
-    const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
-    setAiPanelError(null);
-    try {
-      const res = await disposeAiCandidate(
-        session.csrfToken,
-        targetSubId,
-        item.itemPk,
-        { disposition, note },
-        ctx.signal,
-      );
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      applyDisposedItemUpdate(res.item);
-      setBannerInfo(
-        disposition === 'manual_filled'
-          ? '已标记该条 AI 建议为「已人工直填」'
-          : '已忽略该条 AI 建议',
-      );
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      setAiPanelError(formatApiErrorZh(err, '记录人工处置失败'));
-    } finally {
-      endTrackedRequest(ctx);
-    }
-  };
-
   const handleOpenGlobalAudit = async () => {
     if (session?.user?.role !== 'admin') return;
     setActiveTab('global-audit');
@@ -1621,16 +1359,10 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
                     </div>
                   )}
                   {draftCar ? (
-                    <fieldset disabled={!!awaitingEvidence || (busy && adoptingFieldKeys.size === 0)}
+                    <fieldset disabled={!!awaitingEvidence || busy}
                       className="min-w-0 space-y-4">
-                      <div
-                        className={
-                          aiPanelExpanded
-                            ? 'grid grid-cols-1 xl:grid-cols-12 gap-4 items-start'
-                            : 'space-y-3'
-                        }
-                      >
-                        <div className={aiPanelExpanded ? 'xl:col-span-7' : ''}>
+                      <div className="space-y-3">
+                        <div>
                           {((editorMode === 'new_edit' && hasVersions) ||
                             (editorMode === 'existing_sub' && boundVersion)) &&
                             <p className="bg-white p-3 text-sm">原车资料仅供对照。单版本候选只取新增关键词和改动的价格数值，不沿用原车数据。</p>}
@@ -1701,7 +1433,6 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
                             busy={busy}
                             isDirty={isDirty}
                             onInputIssue={(issue) => setIncompleteEditor(issue ? editorInstanceKey : null)}
-                            lockedFieldKeys={adoptingFieldKeys}
                             onChangeTitle={(v) => {
                               setDraftTitle(v);
                               setIsDirty(true);
@@ -1724,30 +1455,6 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
                                 selectedSubmission.status === 'validation_failed')
                             }
                             isNewDraft={editorMode !== 'existing_sub'}
-                          />
-                        </div>
-
-                        <div className={aiPanelExpanded ? 'xl:col-span-5' : ''}>
-                          <AiCandidatePanel
-                            key={`ai-${selectedSubmission?.id ?? editorMode}-${sessionEpoch}`}
-                            submissionId={editorMode === 'existing_sub' ? (selectedSubmission?.id ?? null) : null}
-                            batches={aiCandidates?.batches ?? []}
-                            baseCommitMismatch={aiCandidates?.baseCommitMismatch ?? false}
-                            editable={isDraftEditable && editorMode === 'existing_sub'}
-                            busy={busy}
-                            serverError={aiPanelError?.message ?? null}
-                            serverErrorTechnicalCode={aiPanelError?.technicalCode ?? null}
-                            expanded={aiPanelExpanded}
-                            onExpandedChange={setAiPanelExpanded}
-                            onImport={handleImportAiCandidates}
-                            onAdoptToForm={handleAdoptAiCandidateToForm}
-                            onDispose={handleDisposeAiCandidate}
-                            hasConflictingCurtainTag={hasConflictingStandardCurtainTag(draftCar)}
-                            onRemoveConflictingCurtainTag={() => {
-                              replaceDraftCar(removeConflictingStandardCurtainTag(draftCar));
-                              setIsDirty(true);
-                              setBannerInfo('已从本地草稿移除冲突的「标配侧气帘」标签，请核对后手动保存草稿');
-                            }}
                           />
                         </div>
                       </div>

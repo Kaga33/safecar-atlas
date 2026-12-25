@@ -223,6 +223,7 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
       if (!controller.signal.aborted) setBusy(false);
     }
   }
+  // 仅对首次手动保存建档后的本机版本草稿启用防丢自动保存；绝不自动送审或写入正式目录。
   useEffect(() => {
     if (!record || !editable || !dirty || busy || failed || autoSavePaused) return;
     const timer = window.setTimeout(() => { void act('save', 'automatic'); }, 1800);
@@ -365,8 +366,8 @@ function VersionDialog({ catalog, car, row, imported, admin, csrf, device, close
       <p role="status" className="text-[13px] font-semibold empty:hidden">{busy ? '处理中…' : dirty && !failed ? '尚未保存' : notice}</p>
       {editable && <p className="text-xs text-[var(--text-secondary)]">
         {autoSavePaused ? '自动保存已暂停。请先核对原申请，再预览并手动保存。' :
-          preview && !failed && view.issue || (record ? '停止输入后自动保存。送审前请核对版本及来源。' :
-          preview ? '首次手动保存后开启自动保存。提交审核需另行确认。' : '预览后可手动保存草稿，预览不会提交审核。')}
+          preview && !failed && view.issue || (record ? '停止输入后自动保存本机草稿（不自动送审）。送审前请核对版本及来源。' :
+          preview ? '首次手动保存建档后开启本机草稿自动保存。提交审核需另行确认。' : '预览后可手动保存草稿，预览不会提交审核。')}
       </p>}
       <div className="flex flex-wrap gap-1 empty:hidden">
         {!reading && <>

@@ -33,7 +33,7 @@
 13. **未知价格与未知气囊兼容**：`formatMsrp` 兼容单一指导价与 `0`（展示为 `待补充`，缺价车型不命中特定预算段且在升降序排序中置底）；`airbags.testedCount <= 0` 时展示 `未知`，避免误触发低配减配红字警示或 PK 优胜标。
 14. **NCAP 星级与 IIHS 奖项语义色**：`getNcapStarStyle` 与 IIHS 奖项徽章按评级分色（`5★+`/`TSP+` 深绿金框、`5★`/`TSP` 绿标、`4★` 琥珀黄、`3★` 橙、`1★/2★` 红、`None` 中性灰），严禁写死单一绿色。
 15. **五态未知配置与 Euro NCAP 分规程展示（阶段 04）**：`hardwareDisplay.ts` 严格区分「已标配 / 选装或高配 / 确认未配备 / 待核实 / 不适用」五态语义，防止将历史脚本占位 `0`/`false` 误展示为确认未配备或在 PK 矩阵误判优胜；`crashReportDisplay.ts` 按规程区分展示 Euro NCAP 2023–2025 年成绩与 2026 年新四维指标（不将 2026 规程误标为旧综合分），并配合 `OverseasNotice.tsx` 强化海外国产差异提示。
-16. **四端统一的公开文本安全校验（PR #16）**：`scripts/catalog_guard.py`、`scripts/validate_cars.py`、`scripts/trial_contract.py` 与 `src/utils/fieldEvidence.ts` 统一允许公开说明文本中出现合法的带空格斜杠（如 `A / B`），但继续严格拦截本地路径前缀（`/foo`、`../`、`~/`）及 Windows 盘符，防止隐私或本机路径泄漏进公开目录。
+16. **跨端统一的公开文本安全校验（PR #16 / P1-PR2）**：`scripts/shared_rules.json`、`scripts/shared_rules.py`（供 `catalog_guard.py` 与 `validate_cars.py` 共享）与 `src/utils/fieldEvidence.ts` 统一允许公开说明文本中出现合法的带空格斜杠（如 `A / B`），但继续严格拦截本地路径前缀（`/foo`、`../`、`~/`）及 Windows 盘符，防止隐私或本机路径泄漏进公开目录。
 
 ### 官网顶部的两项更新日期
 

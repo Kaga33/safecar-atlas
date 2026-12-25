@@ -447,8 +447,6 @@ jobs:
                       subprocess.run(cmd, stdin=subprocess.DEVNULL, env=env, check=True, timeout=300)
                   else:
                       subprocess.run(cmd, input=source, env=env, check=True, timeout=300)
-                  if version_path in paths:
-                      raise SystemExit("VERSION_RELEASE_PENDING")
 
           try:
               gate(os.environ["BASE_SHA"], os.environ["TARGET_SHA"])

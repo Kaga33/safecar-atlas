@@ -19,8 +19,8 @@
 | 处理问卷、核对署名 | [指定编号预览与整批登记](docs/development/review.md#61-腾讯问卷纠错补录标准操作防误合并防错车防脑补) | [同车比对](docs/development/team.md#问卷初审同车比对与署名) |
 | 比较目录、备份、恢复或准备发布 | [数据保护与发布边界](docs/development/protection.md) | [检查工作流](.github/workflows/ci.yml) |
 | 复核待核验整车或更正已核验车型资料 | [高风险变更分级护栏](docs/development/approvals.md) | [可信比较](docs/development/protection.md#71-版本对比)、[发布边界](docs/development/protection.md#74-发布边界) |
-| 处理本机草稿、离线候选与导出 | [本机工作台](docs/development/workbench.md) | [自检、缺库处理与输入保护](docs/development/workbench.md#本机写入与中断恢复)、[导出待确认和回执](docs/development/workbench.md#本机候选包的导出结果)、[人工采纳](docs/development/team.md#从团队采纳到本机发布前复核) |
-| 开发版本查询、申请或回读 | [版本与快照](docs/development/versions.md) | [草稿重试与预览返回](docs/development/workbench.md#本机写入与中断恢复)、[正式版本停发与演练](docs/development/release.md) |
+| 处理本机草稿、导出与运行维护 | [本机工作台](docs/development/workbench.md) | [自检、缺库处理与输入保护](docs/development/workbench.md#本机写入与中断恢复)、[导出待确认和回执](docs/development/workbench.md#本机候选包的导出结果)、[人工采纳](docs/development/team.md#从团队采纳到本机发布前复核) |
+| 开发版本查询、申请或回读 | [版本与快照](docs/development/versions.md) | [草稿重试与预览返回](docs/development/workbench.md#本机写入与中断恢复)、[常规版本快照发布指南](docs/development/release.md) |
 | 换机、恢复团队库或更换目录 | [持久表、账号代次、历史修订与未结稿](docs/development/team.md#协作列表与恢复演练) | [本机日志与审计恢复](docs/development/workbench.md#本机写入与中断恢复)、[公开项目备份](docs/development/protection.md#73-备份与恢复演练) |
 | 维护团队服务、稿件、图片与登录 | [团队工作台](docs/development/team.md) | [写入恢复](docs/development/team.md#写入回执和断网恢复)、[运维检查](docs/development/team.md#已有环境的代码更新) |
 | 查旧条款或还原某次操作 | [规范归档](DEVELOPMENT-ARCHIVE.md) | [交接归档](docs/HANDOFF-ARCHIVE.md)中的日期、提交和适用范围 |
@@ -74,10 +74,6 @@
 
 ### 本机工作台
 
-- <a name="76-阶段-08-离线-ai-辅助提取与本地工作台并排人工采纳"></a>[7.6 阶段 08 离线 AI 辅助提取与本地工作台并排人工采纳](docs/development/workbench.md#76-阶段-08-离线-ai-辅助提取与本地工作台并排人工采纳)
-- <a name="仓外离线提取流水线零-key--dsh-回放优先"></a>[仓外离线提取流水线（零 Key / `dsh` 回放优先）](docs/development/workbench.md#仓外离线提取流水线零-key--dsh-回放优先)
-- <a name="本地贡献者工作台导入与并排人工采纳"></a>[本地贡献者工作台导入与并排人工采纳](docs/development/workbench.md#本地贡献者工作台导入与并排人工采纳)
-- <a name="无-ai--断网--不可用时的纯人工回退"></a>[无 AI / 断网 / 不可用时的纯人工回退](docs/development/workbench.md#无-ai--断网--不可用时的纯人工回退)
 - <a name="本机一键启动与一次性令牌登录仅限回环地址"></a>[本机一键启动与一次性令牌登录（仅限回环地址）](docs/development/workbench.md#本机一键启动与一次性令牌登录仅限回环地址)
 - <a name="本机候选包的导出结果"></a>[本机候选包的导出结果](docs/development/workbench.md#本机候选包的导出结果)
 - <a name="工作台全面大白话中文化与展示红线pr-21"></a>[工作台全面大白话中文化与展示红线（PR #21）](docs/development/workbench.md#工作台全面大白话中文化与展示红线pr-21)
@@ -92,25 +88,9 @@
 - <a name="710-阶段-07-b5--主站只读加载与整包回退本地实现"></a>[7.10 阶段 07-B.5 · 主站只读加载与整包回退（本地实现）](docs/development/versions.md#710-阶段-07-b5--主站只读加载与整包回退本地实现)
 - <a name="711-阶段-07-b6a--工作台正式版本回读本地实现"></a>[7.11 阶段 07-B.6a · 工作台正式版本回读（本地实现）](docs/development/versions.md#711-阶段-07-b6a--工作台正式版本回读本地实现)
 
-### 版本演练
+### 版本发布
 
-- <a name="712-阶段-07-b6b--版本发布演练与停发条件仓外验证"></a>[7.12 阶段 07-B.6b · 版本发布演练与停发条件（仓外验证）](docs/development/release.md#712-阶段-07-b6b--版本发布演练与停发条件仓外验证)
-- <a name="713-阶段-07-b6c--负责人本人审核与离线签发职责已确定仓外演练"></a>[7.13 阶段 07-B.6c · 负责人本人审核与离线签发（职责已确定，仓外演练）](docs/development/release.md#713-阶段-07-b6c--负责人本人审核与离线签发职责已确定仓外演练)
-- <a name="714-阶段-07-b6d--首次版本登记专用授权校验本地实现未启用"></a>[7.14 阶段 07-B.6d · 首次版本登记专用授权校验（本地实现，未启用）](docs/development/release.md#714-阶段-07-b6d--首次版本登记专用授权校验本地实现未启用)
-- <a name="715-阶段-07-b6e--双版本审批与投递控制本地合成演练"></a>[7.15 阶段 07-B.6e · 双版本审批与投递控制（本地合成演练）](docs/development/release.md#715-阶段-07-b6e--双版本审批与投递控制本地合成演练)
-- <a name="716-阶段-07-b6g--跨环境撤销可信回执与恢复方案及仓外合成演练"></a>[7.16 阶段 07-B.6g · 跨环境撤销、可信回执与恢复（方案及仓外合成演练）](docs/development/release.md#716-阶段-07-b6g--跨环境撤销可信回执与恢复方案及仓外合成演练)
-- <a name="状态由谁决定"></a>[状态由谁决定](docs/development/release.md#状态由谁决定)
-- <a name="可信回执"></a>[可信回执](docs/development/release.md#可信回执)
-- <a name="异常恢复顺序"></a>[异常恢复顺序](docs/development/release.md#异常恢复顺序)
-- <a name="717-阶段-07-b6h--两份记录同时回退的检测仓外合成"></a>[7.17 阶段 07-B.6h · 两份记录同时回退的检测（仓外合成）](docs/development/release.md#717-阶段-07-b6h--两份记录同时回退的检测仓外合成)
-- <a name="718-阶段-07-b6i--正式接入前的服务与验收选择仅方案"></a>[7.18 阶段 07-B.6i · 正式接入前的服务与验收选择（仅方案）](docs/development/release.md#718-阶段-07-b6i--正式接入前的服务与验收选择仅方案)
-- <a name="负责人实际操作"></a>[负责人实际操作](docs/development/release.md#负责人实际操作)
-- <a name="服务选型与最小权限"></a>[服务选型与最小权限](docs/development/release.md#服务选型与最小权限)
-- <a name="免费预算和维护工作"></a>[免费预算和维护工作](docs/development/release.md#免费预算和维护工作)
-- <a name="接入顺序与验收标准"></a>[接入顺序与验收标准](docs/development/release.md#接入顺序与验收标准)
-- <a name="719-阶段-07-b6j--本地可信回执与执行权限隔离演练"></a>[7.19 阶段 07-B.6j · 本地可信回执与执行权限隔离演练](docs/development/release.md#719-阶段-07-b6j--本地可信回执与执行权限隔离演练)
-- <a name="谁可以请求什么"></a>[谁可以请求什么](docs/development/release.md#谁可以请求什么)
-- <a name="取证和一次性记录"></a>[取证和一次性记录](docs/development/release.md#取证和一次性记录)
+- [常规版本快照发布指南](docs/development/release.md)
 
 ### 团队工作台
 

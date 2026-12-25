@@ -19,7 +19,6 @@ from workbench_server.errors import WorkbenchError
 from workbench_server.exporter import compute_bundle_dir_manifest_sha256
 from workbench_server.service import WorkbenchService
 from workbench_server.tests.fixtures import build_new_unverified_car_payload, create_synthetic_repo, make_webp_bytes
-from workbench_server.tests.test_ai_candidates import _make_bundle
 
 
 class AnchorRecovery(unittest.TestCase):
@@ -178,20 +177,6 @@ class AnchorRecovery(unittest.TestCase):
         ), wrong_result=lambda r: dict(r, submissionVersion=image["submissionVersion"]))
         self.assertEqual(deleted, dict(deleted=True, assetId=image["assetId"], submissionVersion=3))
 
-    def test_existing_candidate_receipts_match_batch_and_disposition(self):
-        draft = self.create()
-        bundle = json.dumps(_make_bundle(base_commit=self.base, car_id=self.car_id))
-        imported = self.interrupted("import_ai_candidates", lambda: self.service.import_ai_candidates(
-            self.author, submission_id=draft["id"], raw_bytes=bundle, idempotency_key="import",
-        ), wrong_result=lambda r: dict(r, batch=dict(r["batch"], batchId="other")))
-        item = imported["batch"]["items"][0]
-        result = self.interrupted("dispose_ai_candidate", lambda: self.service.dispose_ai_candidate(
-            self.author, submission_id=draft["id"], item_pk=item["itemPk"], disposition="ignored",
-            idempotency_key="ignore",
-        ), wrong_result=lambda r: dict(r, item=item))
-        self.assertEqual(result["item"]["disposition"], "ignored")
-        self.assertEqual(self.service.get_submission(self.author, draft["id"])["version"], draft["version"])
-
     def test_receipt_binding_does_not_expose_the_request_key(self):
         private_key = "private-replay-key-7fea"
         draft = self.create(private_key)
@@ -200,7 +185,7 @@ class AnchorRecovery(unittest.TestCase):
         self.assertNotIn(private_key, json.dumps(draft))
         self.assertEqual(self.create(private_key), draft)
 
-    def test_legacy_evidence_and_candidate_receipts_without_request_binding(self):
+    def test_legacy_evidence_receipts_without_request_binding(self):
         # Generate the previous on-disk event shape before hashing, leaving history immutable.
         def append_legacy_event(*args, **kwargs):
             kwargs.pop("replay_request")
@@ -209,7 +194,6 @@ class AnchorRecovery(unittest.TestCase):
         draft = self.create()
         sid = draft["id"]
         raw = make_webp_bytes()
-        bundle = json.dumps(_make_bundle(base_commit=self.base, car_id=self.car_id))
         with patch("workbench_server.service.append_review_event_in_tx", side_effect=append_legacy_event):
             image = self.interrupted("upload_evidence", lambda: self.service.upload_evidence(
                 self.author, submission_id=sid, raw_bytes=raw, caption="旧版合成图",
@@ -217,16 +201,10 @@ class AnchorRecovery(unittest.TestCase):
             self.interrupted("delete_evidence", lambda: self.service.delete_evidence(
                 self.author, submission_id=sid, asset_id=image["assetId"], expected_version=2,
                 idempotency_key="delete"), after_file=True)
-            imported = self.interrupted("import_ai_candidates", lambda: self.service.import_ai_candidates(
-                self.author, submission_id=sid, raw_bytes=bundle, idempotency_key="import"))
-            item = imported["batch"]["items"][0]
-            self.interrupted("dispose_ai_candidate", lambda: self.service.dispose_ai_candidate(
-                self.author, submission_id=sid, item_pk=item["itemPk"], disposition="ignored",
-                idempotency_key="ignore"), after_file=True)
         current = self.service.get_submission(self.author, sid)
         self.assertEqual(current["version"], 3)
         self.assertEqual(current["evidenceAssets"], [])
-        self.assertEqual(self.counts(), (5, 0, 5))
+        self.assertEqual(self.counts(), (3, 0, 3))
 
     def test_pending_export_request_must_match_before_sync(self):
         approved = self.review(self.submit(self.create()))

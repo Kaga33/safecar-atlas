@@ -160,12 +160,11 @@ def rebind(service, conn, session, body, snapshot, now):
     versions.check_scope(conn, base, car, body["versionId"], body["mappingRevision"], snapshot)
     versions.claim_draft(conn, sid, session)
     payload = json.loads(row["payload_json"])
-    # Do not silently transfer evidence, AI suggestions or protected fields to another version.
+    # Do not silently transfer evidence or protected fields to another version.
     allowed = {"keywords", "price", "dataSourceNote", "referenceLinks", "groupAdvice"}
     def fixed(value):
         return {k: v for k, v in value.items() if k not in allowed}
     if (encoded(fixed(_preserve_base_numeric_repr(payload, car))) != encoded(fixed(car))
-            or conn.execute("SELECT 1 FROM ai_candidate_batches WHERE submission_id=?", (sid,)).fetchone()
             or conn.execute("SELECT 1 FROM evidence_assets WHERE submission_id=? AND deleted=0", (sid,)).fetchone()):
         versions.conflict("REBIND_PROTECTED")
     validate_car_payload_strict(payload, kind="edit_car", target_car_id=cid, base_car=car,

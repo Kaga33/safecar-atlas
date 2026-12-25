@@ -1,7 +1,7 @@
 import { act, createElement, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  changeVersion, clearPendingWrites, createSubmission, deleteEvidence, fetchBaseCatalog, fetchHealth, fetchSession, importAiCandidates,
+  changeVersion, clearPendingWrites, createSubmission, deleteEvidence, fetchBaseCatalog, fetchHealth, fetchSession,
   listReportLeads, pendingReports, previewMapping, receiveReportLead, reviewTransition, sendReportLead,
   submitDraft, toggleKillSwitch, updateDraft, uploadEvidence, validQueue, versionRequests,
   type Proposal, type VersionRequest, type WorkbenchApiError,
@@ -178,11 +178,9 @@ describe('本机只在同一次操作结果未确认时复用请求编号', () =
     expect(keys[6]).not.toBe(keys[1]);
   });
 
-  it('AI 原文、修订、动作和上传内容参与核对，重新创建请求信号不改变编号', async () => {
+  it('修订、动作和上传内容参与核对，重新创建请求信号不改变编号', async () => {
     const keys = service();
     const attempts = [
-      () => importAiCandidates('actor', '1', '{"test":1}'),
-      () => importAiCandidates('actor', '1', '{"test":2}'),
       () => submitDraft('actor', '1', 3),
       () => reviewTransition('actor', '1', 'withdraw', 3, new AbortController().signal),
       () => uploadEvidence('actor', '1', { expectedVersion: 3, imageBase64: 'YQ==', caption: '合成', category: 'other' }),

@@ -1,12 +1,19 @@
 # SafeCar Atlas 当前交接
-> **2026-12-26 合入进展**　#108、#117–#122 已依次合入主线，PR 与主线 CI 均已通过。#120 已清理旧审批策略及公钥。#123 基于 `09f242b`，下方旧分支名、提交和本地状态仅记录准备时的情况。
+> **2026-12-26 合入进展**　#108、#117–#123 已按序合入。#120 已清理旧审批文件。#123 经补充兼容修复后通过 PR 校验，合并提交为 `4e8b9fb`。下方原提交号和本地状态仅记录准备时的情况。
+
+## 2026-12-25 P1-PR3：止损移除零产出子系统（07-B 跨云演练与阶段 06/08 离线 AI 流水线，本地待审）
+
+基于 `p1-pr2-shared-rules-ssot`（`2235e30`）在独立本地分支 `p1-pr3-prune-zero-output` 完成，未推送、未部署；`src/data/`、`public/images/`、`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub` 零改动。
+
+- **Q4=4a（移除 07-B 跨云演练与冗余门禁，保留主站能力）**：删除 `workbench_server/version_release.py` 及 `workbench_server/tests/test_version_release.py`，移除 `scripts/version_catalog.py`、`scripts/catalog_guard.py`、`workbench_server/service.py` 与 `.github/workflows/ci.yml` 中仅用于跨云演练/专用门禁的残留代码，将 `docs/development/release.md` 7.12–7.19 精简为[常规版本快照发布指南](development/release.md)；**完整保留前端 `VersionBrowser` 与 `versions.json` 静态加载器**以及 `VERSION_*` 护栏。
+- **Q5=5a（彻底移除阶段 06/08 离线 AI 提取流水线）**：删除 `scripts/trial_contract.py`、`scripts/trial_extract.py`、`scripts/trial_score.py`、`scripts/ai_extract_pipeline.py`、`workbench_server/ai_candidates.py`、`src/workbench/components/AiCandidatePanel.tsx` 及全部对应测试文件；清理 `workbench_server/{db,http_server,service,version_exchange}.py` 与 `src/workbench/{WorkbenchApp,api,types}` 中的 AI 候选接口/路由/状态，同步更新 `AGENTS.md`（明确普通车型草稿仅手动保存、国内版本申请草稿仅首次手动保存建档后于本机草稿库启用防丢自动保存且绝不自动送审的边界）、`DEVELOPMENT.md`、`src/workbench/components/VersionPanel.tsx` 与相关专题文档。
 
 ## 2026-12-26 P1-PR2：跨端规则单一事实来源与 `safetyProfile` 冻结去重（本地待审）
 
 基于 `p1-pr1-ci-test-cleanup`（`42bd105`）在独立本地分支 `p1-pr2-shared-rules-ssot` 完成，未推送、未部署；`src/data/`、`public/images/`、`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub` 零改动。
 
 - **共享规则**　官方报告、来源和公开文本规则集中在 `scripts/shared_rules.json` 与 `scripts/shared_rules.py`。公开文本仅在检查时进行 NFKC 归一化并统一大小写，保留原文。正则不依赖后顾断言，拦截 `accessToken`、`clientSecret` 等复合敏感字段。Python 和 TypeScript 各 12 项专项测试及类型检查通过，共用文本向量覆盖 58 例，包括用户目录和带盘符的正斜杠路径。
-- **#123 过渡兼容**　首次 CI 中，阶段 06/08 的调用方仍经 `trial_contract.v1` 访问共享规则，导致 51 个错误。本次在 `validate_cars.py` 转出七个现有函数，校验逻辑仍只维护在 `shared_rules.py`。P1-PR3 移除调用方时同步清理这七个入口。
+- **#123 过渡兼容**　首次 CI 中阶段 06/08 的调用方缺少共享校验函数。修复提交 `1b92ee8` 补齐七个入口，纯净克隆的 410 项脚本测试通过。P1-PR3 随旧调用方一起清理这些临时入口，底层规则仍由 `shared_rules.py` 维护。
 - **`safetyProfile` 冻结观察与隔离兼容**：按 Q4=4a 保留前端类型定义、只读解析展示与 `PROFILE_PROTECTED_CHANGE` 硬红线，严格阻断包括待核验车型新增在内的任何 `safetyProfile` 写入（不再留纯待审定位信息例外），去除 `catalog_guard.py` 与 `validate_cars.py` 双份手写校验，并在 `catalog.md` / `protection.md` 同步冻结口径；适配 `.github/workflows/ci.yml`（过渡期兼容旧基线）、`workbench_server/rules_engine.py` 与 `scripts/backup_catalog.py` 白名单。
 
 ## 2026-12-25 P1-PR1：CI 瘦身与历史 161 车排序哈希解绑（本地待审）
