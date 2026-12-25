@@ -1,5 +1,13 @@
 # SafeCar Atlas 当前交接
 
+## 2026-12-25 P0-PR1：文档归档规则、备份白名单与本机命令减负（本地待审）
+
+基于本地分支 `codex/audit-site-20261225`（`5ae5a38`，其父提交为 PR #108 `1bee46a`）在独立分支 `p0-pr1-docs-allowlist` 完成本地准备，未推送、未部署、未改动 `src/data/`、`public/images/`、审批策略或 `.github/workflows/ci.yml`。
+
+- **备份白名单放宽**：`scripts/backup_catalog.py` 移除 `PUBLIC_FILES` 中逐篇硬编码的 10 个 `docs/development/*.md` 条目，改由安全正则 `docs/development/[a-z0-9-]+\.md` 统一放行，继续拦截子目录、大写后缀、备份后缀与根目录未登记 `.md`。
+- **文档规则与测试减负**：`scripts/tests/test_documentation.py` 移除对 `HANDOFF-ARCHIVE.md` / `DEVELOPMENT-ARCHIVE.md` 的逐字节 SHA-256 锁死测试，保留团队恢复表同步校验并升级专题白名单与核心文档相对链接校验；`AGENTS.md` 明确历史追溯以 Git 提交为准，允许数据 PR 同步更新 `docs/HANDOFF.md`（配套 CI 规则随 P0-PR2 落地），并将 Windows 本机日常 Python 命令由 `py -3 -I -B -X utf8` 放宽为 `py -3 -B -X utf8`（同步更新 `DEVELOPMENT.md` 与 `project.md` / `protection.md` / `catalog.md`）。
+- **待合入顺序**：PR #108（`1bee46a`）→ `codex/audit-site-20261225`（`5ae5a38`）→ 本分支 `p0-pr1-docs-allowlist` → 随后推进 P0-PR2（审批机制去离线私钥化、清理 5 个一次性历史 scope、放宽 CI 路径与测试条数门槛）。
+
 ## 2026-12-25 主站安全响应头与首屏容错整理（本地待审）
 
 基于 [PR #108](https://github.com/Kaga33/safecar-atlas/pull/108)（`1bee46a`）在本地分支 `codex/audit-site-20261225` 整理完成，未推送、未部署、未改动 `src/data/`、`public/images/`、审批策略或 CI。

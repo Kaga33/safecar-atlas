@@ -32,10 +32,6 @@ PUBLIC_FILES = {
     "scripts/discontinued_blacklist.json", "scripts/requirements-test.txt",
     "scripts/trusted_approvers.pub", CATALOG, VERSIONS,
     "DEVELOPMENT-ARCHIVE.md", "docs/HANDOFF-ARCHIVE.md",
-    "docs/development/project.md", "docs/development/catalog.md", "docs/development/site.md",
-    "docs/development/review.md", "docs/development/protection.md", "docs/development/approvals.md",
-    "docs/development/workbench.md", "docs/development/versions.md", "docs/development/release.md",
-    "docs/development/team.md",
 }
 RESTORE_REQUIRED = {CATALOG, "scripts/validate_cars.py", "scripts/discontinued_blacklist.json"}
 
@@ -43,7 +39,8 @@ RESTORE_REQUIRED = {CATALOG, "scripts/validate_cars.py", "scripts/discontinued_b
 def allowed(name):
     check_path(name)
     return name in PUBLIC_FILES or bool(re.fullmatch(
-        r"src/(?:components/|utils/(?:__tests__/)?|types/|config/)?[\w.-]+\.(?:ts|tsx|css)"
+        r"docs/development/[a-z0-9-]+\.md"
+        r"|src/(?:components/|utils/(?:__tests__/)?|types/|config/)?[\w.-]+\.(?:ts|tsx|css)"
         r"|src/workbench/(?:(?:components|__tests__)/)?[A-Za-z0-9_][\w.-]*\.(?:ts|tsx|css)"
         r"|workbench_server/(?:tests/)?[A-Za-z0-9_][\w-]*\.py"
         r"|scripts/(?:tests/)?[\w-]+\.py"

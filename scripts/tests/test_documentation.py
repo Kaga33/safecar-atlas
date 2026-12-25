@@ -1,5 +1,4 @@
-"""Guard the original manuals and their inclusion in offline backups."""
-from hashlib import sha256
+"""Guard documentation index consistency, links, and offline backup allowlist."""
 from pathlib import Path
 import re
 import sys
@@ -30,34 +29,37 @@ class Documentation(unittest.TestCase):
         self.assertIn("$teamCheck --check-catalog $catalogHash $sourceCopy", chapter)
         self.assertNotIn("--remote", chapter)
 
-    def test_first_archive_keeps_complete_git_blobs(self):
-        # Add later entries above the snapshot. Never regenerate these digests on update.
-        snapshots = {
-            "docs/HANDOFF-ARCHIVE.md": (
-                "docs/HANDOFF.md", "2141505cb37922dfc079afbe8c049dd63b101e92e2697bde6a962155799f8665"),
-            "DEVELOPMENT-ARCHIVE.md": (
-                "DEVELOPMENT.md", "0dd10c88c822566b9c11d25cb92c8327b859e67302aad7fc875ab39f54f106a5"),
-        }
-        for path, (source, digest) in snapshots.items():
-            with self.subTest(path=path):
-                data = (ROOT / path).read_bytes().replace(b"\r\n", b"\n")
-                marker = (f"<!-- 2026-12-20 | 3a34594a32d0be7f0909aaad22c3c5afefd50d44:{source}"
-                          f" | UTF-8 LF | SHA-256 {digest} -->\n\n").encode()
-                self.assertEqual(data.count(marker), 1)
-                self.assertEqual(sha256(data.partition(marker)[2]).hexdigest(), digest)
-
-    def test_topics_are_indexed_and_backed_up_by_exact_path(self):
+    def test_topics_are_indexed_and_allowed_by_safe_regex(self):
         index = (ROOT / "DEVELOPMENT.md").read_text(encoding="utf-8")
-        topics = set(re.findall(r"\]\((docs/development/[a-z-]+\.md)(?:#[^)]*)?\)", index))
-        registered = {p for p in backup_catalog.PUBLIC_FILES if p.startswith("docs/development/")}
+        topics = set(re.findall(r"\]\((docs/development/[a-z0-9-]+\.md)(?:#[^)]*)?\)", index))
+        on_disk = {p.relative_to(ROOT).as_posix() for p in (ROOT / "docs/development").glob("*.md")}
         self.assertTrue(topics)
-        self.assertEqual(topics, registered)
+        self.assertEqual(topics, on_disk)
         for path in topics | {"docs/HANDOFF-ARCHIVE.md", "DEVELOPMENT-ARCHIVE.md"}:
             with self.subTest(path=path):
                 self.assertTrue((ROOT / path).is_file())
                 self.assertTrue(backup_catalog.allowed(path))
-        for path in ("docs/development/private.md", "docs/development/team.md.bak",
-                     "docs/development/local/team.md", "docs/HANDOFF-ARCHIVE-old.md",
-                     "DEVELOPMENT-DRAFT.md", "docs/development/team.MD"):
+        self.assertTrue(backup_catalog.allowed("docs/development/new-topic-01.md"))
+        for path in (
+            "docs/development/team.md.bak",
+            "docs/development/local/team.md",
+            "docs/development/team.MD",
+            "docs/development/Upper.md",
+            "docs/development/bad name.md",
+            "docs/HANDOFF-ARCHIVE-old.md",
+            "DEVELOPMENT-DRAFT.md",
+            "CLAUDE.md",
+        ):
             with self.subTest(path=path):
                 self.assertFalse(backup_catalog.allowed(path))
+
+    def test_core_doc_relative_links_exist(self):
+        link_re = re.compile(r"\]\((?!https?://|mailto:|#)([^)\s#]+)")
+        for rel in ("AGENTS.md", "DEVELOPMENT.md", "README.md", "docs/HANDOFF.md"):
+            doc = ROOT / rel
+            text = doc.read_text(encoding="utf-8")
+            for target in link_re.findall(text):
+                with self.subTest(doc=rel, target=target):
+                    resolved = (doc.parent / target).resolve()
+                    self.assertTrue(resolved.is_relative_to(ROOT.resolve()))
+                    self.assertTrue(resolved.exists())
