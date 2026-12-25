@@ -1,5 +1,21 @@
 # SafeCar Atlas 当前交接
 
+## 2026-12-26 P0-PR2：方案 A 高风险护栏重构、死代码清理与 CI 减负（本地待审）
+
+基于 `p0-pr1-docs-allowlist`（`1444c1a`）在独立本地分支 `p0-pr2-guard-simplify` 完成，未推送、未部署；严格遵守过渡期隔离规则，**零触碰** `src/data/`、`public/images/`、`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub`。
+
+- **高风险护栏重构（方案 A）**：`scripts/catalog_guard.py` 清理 5 个已失效一次性硬编码 scope（`D19_TRIM`、`CONFIG_20261219`、`CAMRY_20261220`、`RAV4_PHOTO`、`SYLPHY_SPEC`）以及全套离线 Ed25519 签验 / `CATALOG_APPROVAL_BUNDLE` 传输链路；保留完整的高风险 diff 检测，显式区分为**硬红线（`HARD_REDLINE_CODES`，始终阻断）**与**人工复核项（`MANUAL_REVIEW_CODES`，默认阻断，经站长核对 `--summary-file` 生成的 GitHub Actions Job Summary 前后对照表后，确认无未解决的 `changes_requested` 后在最新提交上添加 PR 标签 `maintainer-approved-high-risk` 放行）**。Job Summary 按「硬红线 → 人工复核 → 常规变更」优先展示，超过 80 行时按类别分别统计未展开项（严禁将人工复核或硬红线误标为常规差异），并对长字段截断提供提示及 `--json` 全量核对指引。
+- **单站长 PR 标签最新提交绑定校验**：`.github/workflows/ci.yml` 以只读 `GITHUB_TOKEN`（`contents: read`、`issues: read`、`pull-requests: read`）在 `pull_request` 上核对：① `maintainer-approved-high-risk` 标签存在且最新 `labeled` 事件由具备仓库 `admin` 或 `maintain` 权限的账号触发（受限 Fork PR 返回 403 时仅允许个人仓库所有者账号本身兜底）；② `synchronize` 一律失效并阻断，且最新 `labeled` 必须发生在当前 `head.sha` 进入时间线之后、其后无任何 `committed`/`head_ref_force_pushed`/`base_ref_changed`/`base_ref_force_pushed`/`reopened`/`unlabeled` 变更事件（若打标后推送新提交须复核后移除并重打标签）。
+- **单站长复核**　无需自审 `APPROVED`。审查提交、编辑与撤销均触发重新检查。逐页核对每位审查人的有效决定，未解决的 `changes_requested` 或无法读取审查记录时，标签不能放行人工复核项。
+- **合并 P0-PR2 前必须核验的 GitHub 分支保护清单**：① `main` 禁止直推（所有变更必须走 PR）；② 强制要求 CI 检查 `validate-test-build` 通过（建议开启要求同步最新主线）；③ 管理员同样受分支保护约束（禁止 `--admin` 绕过与自动合并）；④ 禁止对 `main` 强推或删除分支。详见 [docs/development/approvals.md](development/approvals.md)。
+- **本地验证**　护栏测试 72 项与文档测试 3 项通过。审查状态及标签以合成 API 响应验证，GitHub 实际分支保护和远端 CI 仍需合入前核实。
+- **清理离线审批辅助与测试**：移除 `review_verified_corrections.py`、`preview_car_verification.py`、`review_car_verification.py` 及其 5 个离线签验测试文件，精简 `test_catalog_guard.py` 中已废弃的离线签验用例并补齐方案 A 分级门禁、标签提交绑定离线单测与 >80 条人工复核项 Job Summary 回归测试；`workbench_server/rules_engine.py` 解除对 `scripts/approval_policy.json` 的强依赖。
+- **CI 门禁减负**：`.github/workflows/ci.yml` 移除 `CATALOG_APPROVAL_BUNDLE` Secret 与历史一次性 bootstrap 分支，允许数据 PR 同步包含 `docs/HANDOFF.md`，并在 `pull_request` 监听 `labeled`/`unlabeled` 事件以支持标签放行；取消刚性 `SCRIPTS_MIN_TESTS` / 子套件精确条数下限（保留全绿、非空、无非预期跳过）。同步更新 `docs/development/approvals.md`、`protection.md`、`AGENTS.md` 与 `DEVELOPMENT.md`。
+- **后续收尾（P0-PR3 联动清单）**：待 PR #108 → `codex/audit-site-20261225` → `p0-pr1-docs-allowlist` → 本分支 `p0-pr2-guard-simplify` 顺序合入 `main` 后，再在独立 P0-PR3 中清理已停用的 `scripts/approval_policy.json`、`scripts/trusted_approvers.pub` 并删除 GitHub 仓库残留的 `CATALOG_APPROVAL_BUNDLE` Secret；**删除此两文件时必须同步更新以下 3 处引用**：
+  1. `scripts/tests/test_catalog_guard.py`（`test_private_and_unsafe_names` 与 `test_backup_and_restore_includes_approval_policy_and_pubkeys`，含备份与恢复断言）
+  2. `workbench_server/tests/fixtures.py`（合成测试仓库复制列表）
+  3. `scripts/backup_catalog.py`（`PUBLIC_FILES` 白名单条目）
+
 ## 2026-12-25 P0-PR1：文档归档规则、备份白名单与本机命令减负（本地待审）
 
 基于本地分支 `codex/audit-site-20261225`（`5ae5a38`，其父提交为 PR #108 `1bee46a`）在独立分支 `p0-pr1-docs-allowlist` 完成本地准备，未推送、未部署、未改动 `src/data/`、`public/images/`、审批策略或 `.github/workflows/ci.yml`。
@@ -52,4 +68,4 @@
 ## 未结事项与授权
 
 - 正式团队服务上次交接为第 16 版，沿用原协作目录与手机入口。真实成员登录、互审、实体手机、问卷去重、署名与回执仍需验收。换目录将影响旧稿。操作前另获许可，核对在编、待审稿及未结上传，做好停写、独立加密备份和隔离恢复。采纳与官网收录逐项核对。
-- [专项权限](development/approvals.md#当前登记与适用范围)及[整车核验](development/approvals.md#整车核验与单车签发)各限原用途。历史签名不可复用。通用审批与正式版本签发仍关闭，`data-rollback` 冻结。此次未获授权变更车型、发布团队服务、迁移数据库或更改权限。
+- 高风险数据复核自 P0-PR2 起按[方案 A 分级护栏](development/approvals.md)执行，硬红线始终阻断，人工复核项由站长核对 Job Summary 与原始依据，在最新提交上添加 `maintainer-approved-high-risk` 标签。无需自审 `APPROVED`，若仍有未解决的 `changes_requested` 审查意见则禁止放行。正式版本签发仍关闭，`data-rollback` 冻结。此次未获授权变更车型、发布团队服务、迁移数据库、推送远端或更改平台权限。

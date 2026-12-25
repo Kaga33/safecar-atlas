@@ -10,14 +10,14 @@
 
 ## 2. 路径、白名单与 PR 隔离门禁
 
-- **PR 职责隔离**：纯代码 / 纯文档 PR 严禁触碰 `src/data/` 与 `public/images/`；数据 PR 严禁混入业务代码、CI 或策略文件，但**允许同步更新 `docs/HANDOFF.md`** 记录本次变更与验收（对应 CI 规则随 P0-PR2 同步放行，落地前以现行 CI 为准）；过渡期内阶段 03-C 注册 PR 仍仅限 `scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub`。
+- **PR 职责隔离**：纯代码 / 纯文档 PR 严禁触碰 `src/data/` 与 `public/images/`；数据 PR 严禁混入业务代码、CI 或脚本，但**允许同步更新 `docs/HANDOFF.md`** 记录本次变更与验收。
 - **`backup_catalog.allowed()` 白名单约束**：`docs/development/` 下小写连字符 `.md` 专题（`docs/development/[a-z0-9-]+\.md`）已通过安全正则放行，无需逐篇登记 `PUBLIC_FILES`；新增其他受追踪文件类型前仍须核验 `scripts/backup_catalog.py::allowed()`，禁止在仓内随意新建未登记的根目录 `.md`（如 `CLAUDE.md`）、临时目录或运行库。
 - **隐私与仓外隔离**：问卷收件（默认 `../.safecar-atlas-survey-inbox/`）、工作台运行目录（默认 `../.safecar-atlas-workbench-runtime`）、原始附件、AI 原件切片、凭据、私有备份、一次性令牌及审核身份严禁入库或进入构建产物；公开文档严禁写入本机私有绝对路径。
 
 ## 3. 数据、AI 与工作台安全红线
 
 - **零幻觉与零自动入库**：禁止 AI 编造安全数据；未知不等于未配备，手册提及、单一送测与海外车型均不能单独证明国内全系标配。不得擅自更换公开 ID、删除历史碰撞报告、覆盖已核验数据或继承核验状态；禁止将候选目录复制到正式目录。
-- **阶段 08 / 工作台只读边界**　AI 提取仅限仓外离线执行并经本地工作台只读并排人工采纳，绝不自动保存、自动提交或解锁 `safetyProfile`。03-C 通用审批及正式版本签发保持关闭（这两类均为 0 把可用公钥）。[专项勘误](docs/development/approvals.md#当前登记与适用范围)与[整车核验](docs/development/approvals.md#整车核验与单车签发)各限原用途，禁止互借或用于工作台。整车须另行逐车签发。`data-rollback` 冻结，离线审批私钥永不接触 AI 或 CI。
+- **阶段 08 / 工作台只读边界与高风险复核**：AI 提取仅限仓外离线执行并经本地工作台只读并排人工采纳，绝不自动保存、自动提交或解锁 `safetyProfile`。高风险数据变更由 `scripts/catalog_guard.py` 分级护栏守护（硬红线始终阻断；人工复核项由站长核对 Job Summary 与原始依据，在最新提交上添加 `maintainer-approved-high-risk` 标签。无需自审 `APPROVED`，若仍有未解决的 `changes_requested` 审查意见则禁止放行，详见[高风险复核规则](docs/development/approvals.md)）。正式版本签发保持关闭，`data-rollback` 冻结。
 - **关键实现防踩坑**：数值等价比较须严格排除 `bool`（`True != 1`、`False != 0`）与非有限数（`NaN`/`Inf`）；`src/workbench/zhLabels.ts` 仅白名单枚举翻译，自由文本严禁套用枚举映射且 `before` 侧严禁回查新草稿元数据；短气帘（`curtainType === "short"`）永久禁止挂 `standard-curtain-airbag` 标签。
 
 ## 4. 治理权限与本机命令约定

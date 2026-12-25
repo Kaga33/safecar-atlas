@@ -43,8 +43,7 @@ class VersionProtection(unittest.TestCase):
         cls.data = dict(data, cars=[car])
         cls.image = "public" + car["imageUrl"]
         cls.files = {name: (ROOT / name).read_bytes() for name in (
-            GUARD, RULE, guard.APPROVAL_POLICY_PATH, guard.APPROVAL_PUBKEYS_PATH,
-            "scripts/validate_cars.py", "scripts/discontinued_blacklist.json")}
+            GUARD, RULE, "scripts/validate_cars.py", "scripts/discontinued_blacklist.json")}
         cls.files.update(guard.git_files(guard.INITIAL, cls.image))
         cls.files[guard.CATALOG] = guard.encoded(cls.data)
         cls.row = dict(carId=car["id"], seriesId=car["id"], seriesName="合成归组",
@@ -131,7 +130,7 @@ class VersionProtection(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertIn(b"VERSION_RELEASE_PENDING", log)
         for path in (guard.CATALOG, self.image, "README.md", "src/App.tsx", RULE,
-                     ".github/workflows/ci.yml", guard.APPROVAL_POLICY_PATH):
+                     ".github/workflows/ci.yml", "docs/HANDOFF.md"):
             rev = self.fixture(self.ready, {V: self.payload, path: b"synthetic"})
             with self.subTest(path=path):
                 rc, log = self.gate(self.ready, rev)
@@ -172,7 +171,7 @@ class VersionProtection(unittest.TestCase):
             with patch("builtins.print"):
                 for left, right in ((before, snap), (snap, before)):
                     self.assertEqual(guard.display(left, right, guard.compare(left, right), False,
-                                                   approval_result={"verified": True}), 1)
+                                                   allow_manual_review=True), 1)
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 for name, blob in {**self.files, V: self.payload}.items():

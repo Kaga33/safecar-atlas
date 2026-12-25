@@ -186,8 +186,7 @@ def rehearse(folder, rev):
             raise ValueError("restored record or image mismatch")
         # Only execute code verified byte-for-byte against the operator's trusted revision.
         subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "scripts/validate_cars.py"],
-                       check=True, cwd=dest, stdin=subprocess.DEVNULL, timeout=180,
-                       env={k: v for k, v in os.environ.items() if k != "CATALOG_APPROVAL_BUNDLE"})
+                       check=True, cwd=dest, stdin=subprocess.DEVNULL, timeout=180)
         print("RESTORE_PASS", len(trusted), "files", summary(restored), "archive", meta["archive"])
 
 

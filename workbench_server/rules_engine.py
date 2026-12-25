@@ -34,9 +34,52 @@ VERSIONS = "src/data/versions.json"
 TRUSTED_RULE_FILES = (
     "scripts/catalog_guard.py",
     "scripts/validate_cars.py",
-    "scripts/approval_policy.json",
     "scripts/discontinued_blacklist.json",
 )
+
+# Verified-car safety fields that the local workbench routes to maintainer high-risk review
+# rather than immediate policy_redline (still hard-blocked from low-risk v1 export).
+_WORKBENCH_VERIFIED_SAFETY_PATHS = frozenset({
+    ("hardware", "airbags", "baseCount"),
+    ("hardware", "airbags", "testedCount"),
+    ("hardware", "airbags", "curtainStandard"),
+    ("hardware", "airbags", "curtainType"),
+    ("hardware", "airbags", "knee"),
+    ("hardware", "airbags", "center"),
+    ("hardware", "airbags", "rearSide"),
+    ("hardware", "airbags", "note"),
+    ("hardware", "activeSafety", "aebStandard"),
+    ("hardware", "activeSafety", "l2Standard"),
+    ("hardware", "activeSafety", "blindSpotWarning"),
+    ("hardware", "seatbelts", "front", "type"),
+    ("hardware", "seatbelts", "front", "dlt"),
+    ("hardware", "seatbelts", "front", "trimWarning"),
+    ("hardware", "seatbelts", "front", "note"),
+    ("hardware", "seatbelts", "rear", "type"),
+    ("hardware", "seatbelts", "rear", "dlt"),
+    ("hardware", "seatbelts", "rear", "trimWarning"),
+    ("hardware", "seatbelts", "rear", "note"),
+    ("hardware", "bodyStructure", "highStrengthSteelRatio"),
+    ("hardware", "bodyStructure", "hotFormedSteelRatio"),
+    ("hardware", "bodyStructure", "frontBumperMaterial"),
+    ("hardware", "bodyStructure", "rearBumperMaterial"),
+    ("hardware", "batterySafety"),
+    ("hardware", "batterySafety", "chemistry"),
+    ("hardware", "batterySafety", "packProtection"),
+    ("hardware", "batterySafety", "cellSupplier"),
+    ("hardware", "batterySafety", "note"),
+    ("safetyTags",),
+    ("groupAdvice", "oneLiner"),
+    ("groupAdvice", "consensusLevel"),
+    ("groupAdvice", "recommendedTrim"),
+    ("groupAdvice", "highlights"),
+    ("groupAdvice", "pitfalls"),
+})
+_WORKBENCH_VERIFIED_SAFETY_BLOCK_CODES = frozenset({
+    "VERIFIED_FIELD",
+    "SAFETY_FIELD_REMOVED",
+    "SAFETY_TYPE_CHANGED",
+})
 
 # Exact schema whitelist matching src/types/car.ts and scripts/validate_cars.py.
 ALLOWED_CAR_KEYS = frozenset({
@@ -179,7 +222,6 @@ def _minimal_subprocess_env() -> dict[str, str]:
 def _git_in_repo(repo_root: Path, *args: str, stdin: bytes | None = None) -> bytes:
     env = _minimal_subprocess_env()
     env["GIT_TERMINAL_PROMPT"] = "0"
-    env.pop("CATALOG_APPROVAL_BUNDLE", None)
     kwargs: dict[str, Any] = {
         "cwd": str(repo_root),
         "stdout": subprocess.PIPE,
@@ -579,8 +621,6 @@ class TrustedRulesEngine:
         self._materialized_paths: dict[str, Path] = self._materialize_verified_rules()
         # 3) Load catalog_guard exclusively from the materialized verified file.
         self._guard = self._load_trusted_catalog_guard()
-        self._policy_bytes = self._trusted_rule_bytes["scripts/approval_policy.json"]
-        self._policy = self._guard.parse_approval_policy(self._policy_bytes)
 
     @staticmethod
     def _read_rules_from_git_commit(repo_root: Path, rev: str) -> dict[str, bytes]:
@@ -1015,41 +1055,37 @@ class TrustedRulesEngine:
             return "validation_failed", ["未检测到任何实质性车型或证据变更"], []
 
         if blocking_changes:
-            never_set = set(self._policy["neverApprovableBlockCodes"]) | {"PROFILE_PROTECTED_CHANGE"}
-            never_hits = sorted({row["code"] for row in blocking_changes if row["code"] in never_set})
-            if never_hits:
+            hard_redlines = getattr(self._guard, "HARD_REDLINE_CODES", frozenset())
+            blocking_code_set = {row["code"] for row in blocking_changes}
+            redline_hits = sorted(blocking_code_set & (hard_redlines | {"PROFILE_PROTECTED_CHANGE"}))
+            if redline_hits:
                 return (
                     "policy_redline",
-                    [f"命中 catalog_guard 策略永久红线（不可经 03-C 签批）：{', '.join(never_hits)}"],
+                    [f"命中 catalog_guard 策略硬红线：{', '.join(redline_hits)}"],
                     [],
                 )
 
-            matching_scopes: list[str] = []
-            scope_errors: list[str] = []
-            for scope_name in sorted(self._guard.ACTIVE_SCOPES):
-                try:
-                    self._guard.check_scope_authorization(
-                        self._policy, scope_name, all_changes, struct_diffs, affected_cars
-                    )
-                    matching_scopes.append(scope_name)
-                except self._guard.ApprovalError as exc:
-                    scope_errors.append(f"{scope_name}: {exc.code}")
-
-            if matching_scopes:
+            info_ok = all(row["code"] in ("CATALOG", "SAFETY") for row in all_changes if not row["block"])
+            block_ok = blocking_code_set.issubset(_WORKBENCH_VERIFIED_SAFETY_BLOCK_CODES)
+            struct_ok = len(affected_cars) <= 5 and all(
+                (sdiff.get("kind") == "metadata" and sdiff.get("path") == ["updatedAt"])
+                or (sdiff.get("kind") == "car_field" and tuple(sdiff.get("path") or ()) in _WORKBENCH_VERIFIED_SAFETY_PATHS)
+                for sdiff in struct_diffs
+            )
+            if info_ok and block_ok and struct_ok:
                 return (
                     "awaiting_03c",
                     [
-                        f"命中高风险门禁（{', '.join(sorted({r['code'] for r in blocking_changes}))}），"
-                        f"整笔变更落入 03-C 范围 {', '.join(matching_scopes)}；"
-                        "人工审核不等于 03-C 密码学签名审批，首版硬阻塞禁止导出发布"
+                        f"命中高风险人工复核门禁（{', '.join(sorted(blocking_code_set))}），"
+                        "仅涉及已核验车型的安全配置或共识说明；首版工作台暂停直接导出，请走人工复核 PR 流程"
                     ],
-                    matching_scopes,
+                    ["verified-safety-correction"],
                 )
 
             return (
                 "policy_redline",
                 [
-                    f"命中高风险门禁（{', '.join(sorted({r['code'] for r in blocking_changes}))}）且超出全部 03-C 允许范围（{'; '.join(scope_errors)}）"
+                    f"命中高风险门禁（{', '.join(sorted(blocking_code_set))}）且超出安全配置人工复核范围"
                 ],
                 [],
             )
