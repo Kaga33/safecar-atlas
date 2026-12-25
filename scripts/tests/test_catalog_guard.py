@@ -111,6 +111,8 @@ class WorkflowGate(unittest.TestCase):
         if args[0] == "ls-tree":
             if args[2:] == (self.base, "--", guard.VERSIONS):
                 return b""
+            if args[2:] == (self.base, "--", "scripts/shared_rules.py", "scripts/shared_rules.json"):
+                return b""
             return b"".join(f"100644 blob {'a' * 40}\t{name}\0".encode() for name in args[4:])
         if args[0] == "show":
             if args[1] == self.base + ":" + self.policy:
@@ -406,8 +408,13 @@ class IsolatedGitGate(unittest.TestCase):
                 return git("mktree", body="".join(lines).encode())
 
             def fixture(label, parents=(), policy=Path(guard.__file__).read_bytes(), extra=None, catalog_obj=None):
+                scripts_dir = Path(guard.__file__).resolve().parent
                 content = {
-                    "scripts": {"catalog_guard.py": policy},
+                    "scripts": {
+                        "catalog_guard.py": policy,
+                        "shared_rules.py": (scripts_dir / "shared_rules.py").read_bytes(),
+                        "shared_rules.json": (scripts_dir / "shared_rules.json").read_bytes(),
+                    },
                     "src": {"data": {"cars.json": guard.encoded(data if catalog_obj is None else catalog_obj)}},
                 }
                 for path, blob in (extra or {}).items():
@@ -960,6 +967,8 @@ class Baseline(unittest.TestCase):
         self.assertEqual(other["jsonSha256"], self.old["jsonSha256"])
 
     def test_private_and_unsafe_names(self):
+        self.assertTrue(backup.allowed("scripts/shared_rules.json"))
+        self.assertTrue(backup.allowed("scripts/shared_rules.py"))
         self.assertTrue(backup.allowed("scripts/requirements-test.txt"))
         for name in ("inbox/1.csv", ".env", ".git/config", "private.key", ".edgeone/token",
                      "public/images/cars/a.csv", "src/data/private.json", "scripts/private.zip",
@@ -1342,15 +1351,39 @@ class ProfileGuard(unittest.TestCase):
                          "0234d3ff7ea1e957d54bc013681f7a6d76f4ef12e17898ce82b1e25f32b6a0d6")
         for item in snap["cars"].values():
             self.assertEqual(item["sha256"], hashlib.sha256(guard.encoded(item["record"])).hexdigest())
-        for args in (["verify"], ["compare", "HEAD"]):
-            result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-", *args],
-                                    input=Path(guard.__file__).read_bytes(), capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
+        # Running from <stdin> without materialized shared rules fails closed.
+        stdin_res = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-", "verify"],
+                                   input=Path(guard.__file__).read_bytes(), capture_output=True)
+        self.assertNotEqual(stdin_res.returncode, 0)
+        # Running materialized files in isolated -I mode succeeds cleanly.
+        scripts_dir = Path(guard.__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            for fname in ("catalog_guard.py", "shared_rules.py", "shared_rules.json"):
+                (tmp_dir / fname).write_bytes((scripts_dir / fname).read_bytes())
+            for args in (["verify"], ["compare", "HEAD"]):
+                result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8",
+                                         str(tmp_dir / "catalog_guard.py"), *args], capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
         for path in ["src/utils/fieldEvidence.ts", "src/components/FieldEvidenceDetails.tsx",
-                     "scripts/tests/test_validate_cars.py", "src/utils/__tests__/fieldEvidence.test.ts"]:
+                     "scripts/tests/test_validate_cars.py", "src/utils/__tests__/fieldEvidence.test.ts",
+                     "scripts/shared_rules.json", "scripts/shared_rules.py",
+                     "scripts/tests/public_text_vectors.json"]:
             self.assertTrue(backup.allowed(path))
 
+        # Verify single source of truth across Python modules and absence of cross-language \b word boundaries.
+        import shared_rules as shared_mod
+        import validate_cars as validator_mod
+        import version_catalog as version_mod
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from workbench_server import config as wb_config
+        self.assertEqual(guard.REPORT_PATHS, validator_mod.REPORT_PATHS)
+        self.assertEqual(guard.PROFILE_HOSTS, validator_mod.PROFILE_HOSTS)
+        self.assertEqual(version_mod.SOURCE_HOSTS, frozenset(wb_config.DEFAULT_ALLOWED_REFERENCE_DOMAINS))
+        self.assertNotIn(r"\b", shared_mod.SHARED_RULES["publicTextForbiddenPattern"])
+
     def test_pending_increment_and_bulk_edges(self):
+        # Frozen safetyProfile (Q4=4a): adding safetyProfile even to unverified cars is always blocked.
         for size, limit in [(161, 9), (300, 10)]:
             cars = [dict(self.car, id=f"car-{i}") for i in range(size)]
             for car in cars:
@@ -1360,8 +1393,9 @@ class ProfileGuard(unittest.TestCase):
                 cars[i]["safetyProfile"] = self.p
                 if i + 1 in (1, limit - 1, limit):
                     diff = guard.compare(old, self.snap(cars))
-                    self.assertEqual([x["code"] for x in diff if x["block"]],
-                                     [] if i + 1 < limit else ["BULK_SAFETY"])
+                    blocked_codes = [x["code"] for x in diff if x["block"]]
+                    expected = ["PROFILE_PROTECTED_CHANGE"] * (i + 1) + ([] if i + 1 < limit else ["BULK_SAFETY"])
+                    self.assertEqual(blocked_codes, expected)
                     self.assertEqual(sum(x["code"] == "SAFETY" for x in diff), i + 1)
 
     def test_new_car_verified_and_conclusions(self):
@@ -1399,7 +1433,7 @@ class ProfileGuard(unittest.TestCase):
         p["sources"]["s-b"] = copy.deepcopy(p["sources"]["s-a"])
         p["sources"]["s-b"]["subject"]["versionId"] = "v-2"
         p["versions"]["v-2"] = dict(p["versions"]["v-1"], basisSourceIds=["s-b"])
-        self.assertNotIn("PROFILE_PROTECTED_CHANGE", [r["code"] for r in guard.compare(old, self.snap())])
+        self.protected(old)
         with patch.dict(p, currentVersionId="v-2"):
             self.protected(old)
         with patch.dict(p["sources"]["s-b"], review={"status": "checked", "checkedAt": "2026-02-01"}):
@@ -1441,43 +1475,18 @@ class ProfileGuard(unittest.TestCase):
         self.assertTrue(any(r["path"] == "safetyProfile.claims.hardware.airbags.knee" for r in rows))
 
     def test_public_text_spaced_slash_and_path_boundaries(self):
-        allowed = [
-            "Side chest / pelvis airbag",
-            "Side head airbag Side chest / pelvis airbag Centre airbag",
-            "Isofix / i-Size",
-            "标配 / 选装",
-            "标配/选装",
-            "前排 / 后排",
-            "2024 / 2025",
-            "标配\u3000/\u3000选装",
-            "Side\u00a0/\u00a0pelvis",
-        ]
+        vectors = json.loads(
+            (Path(__file__).resolve().parent / "public_text_vectors.json").read_text(encoding="utf-8")
+        )
+        allowed = vectors["allowed"]
+        blocked = vectors["blocked"]
+        for must_block in ("token信息", "preview版", "assetId编号"):
+            self.assertIn(must_block, blocked)
         for text in allowed:
             with self.subTest(allowed=text):
                 guard._public_text(text)
                 with patch.dict(self.p["sources"]["s-a"]["locator"], {"excerpt": text}):
                     self.snap()
-        blocked = [
-            "/",
-            "/ a",
-            "a /",
-            "a / /",
-            "/etc/passwd",
-            "see /etc/passwd",
-            " /Users/alice/report.pdf",
-            "see /Users/alice/report.pdf",
-            " /private/secret",
-            "see /private/a",
-            "//server/share",
-            "see //server/share",
-            "../secret",
-            "see ../a",
-            " ./local.json",
-            "./local.json",
-            "see ./local.json",
-            "C:\\Users\\alice\\doc.pdf",
-            "file:///C:/a",
-        ]
         for text in blocked:
             with self.subTest(blocked=text):
                 with self.assertRaises(ValueError):

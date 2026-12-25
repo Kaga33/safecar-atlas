@@ -8,52 +8,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 import re
 import unicodedata
 from urllib.parse import unquote, urlsplit
 
-# Exact public host spellings from the reference list at introduction.
+# Loaded from sibling scripts/shared_rules.json (single source of truth).
 # Never import configuration or additional demo domains from the candidate tree.
-SOURCE_HOSTS = frozenset((
-    "www.ciasi.org.cn",
-    "ciasi.org.cn",
-    "www.c-ncap.org.cn",
-    "c-ncap.org.cn",
-    "www.iihs.org",
-    "iihs.org",
-    "www.euroncap.com",
-    "euroncap.com",
-    "www.miit.gov.cn",
-    "www.samr.gov.cn",
-    "www.catarc.ac.cn",
-    "www.autohome.com.cn",
-    "www.dongchedi.com",
-    "www.yiche.com",
-    "www.bydauto.com.cn",
-    "www.lixiang.com",
-    "www.nio.com",
-    "www.xiaopeng.com",
-    "www.xiaomiev.com",
-    "www.tesla.cn",
-    "www.tesla.com",
-    "www.volvocars.com",
-    "www.vw.com.cn",
-    "www.faw-vw.com",
-    "www.svw-volkswagen.com",
-    "www.toyota.com.cn",
-    "www.honda.com.cn",
-    "www.geely.com",
-    "www.chery.cn",
-    "www.changan.com.cn",
-    "www.gwm.com.cn",
-    "www.zeekrlife.com",
-    "www.aito.auto",
-    "www.im-motors.com",
-    "www.avatr.com",
-    "www.leapmotor.com",
-    "www.deepal.com.cn",
-    "www.lynkco.com",
-))
+_SHARED_RULES = json.loads(Path(__file__).with_name("shared_rules.json").read_text(encoding="utf-8"))
+SOURCE_HOSTS = frozenset(
+    _SHARED_RULES["agencySourceHosts"]
+    + _SHARED_RULES["officialEvidenceHosts"][:3]
+    + _SHARED_RULES["mediaSourceHosts"]
+    + _SHARED_RULES["officialEvidenceHosts"][3:]
+)
 SCHEMA = "SafeCarVersionCatalogV1"
 IDENTITY = ("modelYear", "generation", "power", "trim")
 MAPPING = {"carId", "seriesId", "seriesName", "versionId", "market", "sourceIds", *IDENTITY}

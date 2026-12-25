@@ -29,7 +29,8 @@ py -3 -B -X utf8 scripts/validate_cars.py
 - 删除、身份改变、已有碰撞成绩变化、已核验记录修改、核验变化及原图替换均会拦截。改动已有车型安全字段达到 10 台或原总数的 5%，或至少 5 台同一字段改成同一空值、否定值或零时也会拦截。低于阈值仍输出变化。通过检查不代表真实配置已经核实。
 - 报告重排计入上述批量统计。数字零包括 `0`、`0.0` 和 `-0.0`。布尔否定、删除、null、空字符串、空数组、空对象分别统计。可空比例的 null 不代表零，清除已有电池安全对象需复核。
 - **数值等价比较口径（PR #21）**：`scripts/catalog_guard.py` 通过 `_json_values_equal` 与 `_is_numeric_formatting_only` 将有限非布尔 `int`/`float` 的等值表示（如 `75.0 == 75`、`-0.0 == 0`）视为语义相等（仅当重算规范化 `jsonSha256` 严格匹配双方快照时归为 `FORMATTING`，不触发 `UNEXPLAINED_JSON_CHANGE` 或假字段差异），同时**严格排除 `bool`**（保证 `True != 1`、`False != 0`）与非有限数（`NaN`/`Inf`）。`workbench_server/rules_engine.py` 配套通过 `_preserve_base_numeric_repr` 在编辑既有车型时保留未改动数值字段的基线数字表示，防止浏览器 `JSON.stringify` 将 `75.0` 序列化为 `75` 制造假差异。
-- **`safetyProfile` 独立保护（阶段 05）**：任何针对 `CarModel.safetyProfile` 的未授权变更均触发独立阻断码 `PROFILE_PROTECTED_CHANGE`，归属硬红线（`HARD_REDLINE_CODES`），不纳入人工复核白名单、始终阻断。
+- **共享规则单一事实来源（P1-PR2）**：四机构官方报告路径正则（`REPORT_PATHS`）、官方证据与来源域名白名单、公开文本违禁/空泛表述正则以及 `safetyProfile` 校验逻辑统一收敛至 `scripts/shared_rules.json` 与 `scripts/shared_rules.py`，由 `catalog_guard.py`、`validate_cars.py`、`version_catalog.py`、`workbench_server/config.py` 与前端 `src/utils/fieldEvidence.ts` 共同读取，消除多端手写拷贝，并纳入 `scripts/backup_catalog.py` 备份白名单。
+- **`safetyProfile` 独立保护与冻结观察（阶段 05 / P1-PR2）**：`CarModel.safetyProfile` 当前处于**冻结观察期**（保留既有字段定义与前端只读展示，暂不新增业务写入，不再保留待核验车型新增纯待审定位信息的例外）；任何新增、修改、删除或关联依赖变更继续触发硬红线 `PROFILE_PROTECTED_CHANGE` 并始终阻断。
 - 新的安全事实必须有人工确认和原始依据。高风险变更按[第 7.5 节](approvals.md#75-高风险变更分级护栏与站长人工复核方案-a)区分硬红线（始终阻断）与人工复核项（默认阻断）。站长须核对 Job Summary 与原始依据，在最新提交上添加 `maintainer-approved-high-risk` 标签。无需自审 `APPROVED`，若仍有未解决的 `changes_requested` 审查意见则禁止放行。不要修改保护程序或基线来绕过。
 
 ### 7.2 隔离候选
