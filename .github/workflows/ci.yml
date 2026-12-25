@@ -447,21 +447,20 @@ jobs:
               raise SystemExit("CATALOG_GATE_ERROR") from None
           PY
 
-      - name: Test protection logic and isolated collectors (stdlib)
-        run: python -I -B -X utf8 -m unittest discover -s scripts/tests -v
-
       - name: Validate cars.json data and assets
         run: python -I -B -X utf8 scripts/validate_cars.py
 
-      - name: Run offline parser and WebP tests in isolated venv
+      - name: Run Python test suites in isolated venv
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
         run: |
           python -I -B -X utf8 -m venv "$RUNNER_TEMP/test-venv"
           "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 -m pip install \
             --disable-pip-version-check --no-deps --require-hashes --only-binary=:all: \
             -r scripts/requirements-test.txt
           "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 -m pip check
-          "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 - <<'OFFLINE_PY'
-          import os, sys, unittest
+          TMPDIR="$RUNNER_TEMP" "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 - <<'PY_TESTS'
+          import os, sys, tempfile, unittest
           import bs4, httpx
           from PIL import Image, features
 
@@ -469,41 +468,33 @@ jobs:
               raise SystemExit("Expected isolated UTF-8 Python runtime")
           if not features.check("webp"):
               raise SystemExit("Pillow WebP codec unavailable")
+          if not os.path.samefile(tempfile.gettempdir(), os.environ["RUNNER_TEMP"]):
+              raise SystemExit("Python tests require runner temporary storage")
 
-          suite = unittest.defaultTestLoader.discover("scripts/tests")
-          result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if result.expectedFailures:
+          scripts_suite = unittest.defaultTestLoader.discover("scripts/tests")
+          scripts_result = unittest.TextTestRunner(verbosity=2).run(scripts_suite)
+          if scripts_result.expectedFailures:
               raise SystemExit(
-                  f"Unexpected expectedFailures: {[case.id() for case, _ in result.expectedFailures]}"
+                  f"Unexpected expectedFailures: {[case.id() for case, _ in scripts_result.expectedFailures]}"
               )
-          if not result.wasSuccessful() or result.testsRun == 0:
+          if not scripts_result.wasSuccessful() or scripts_result.testsRun == 0:
               raise SystemExit(1)
 
           expected_skips = set() if os.name == "nt" else {"test_sync_guards.Isolated.test_junction"}
-          actual_skips = {case.id() for case, _ in result.skipped}
+          actual_skips = {case.id() for case, _ in scripts_result.skipped}
           if actual_skips != expected_skips:
               raise SystemExit(f"Unexpected skipped tests: actual={sorted(actual_skips)} expected={sorted(expected_skips)}")
           print(
-              f"OFFLINE_TESTS_PASS total={result.testsRun} skipped={sorted(actual_skips)} "
+              f"SCRIPTS_TESTS_PASS total={scripts_result.testsRun} skipped={sorted(actual_skips)} "
               f"bs4={bs4.__version__} httpx={httpx.__version__} pillow={Image.__version__}"
           )
-          OFFLINE_PY
 
-      - name: Run workbench tests in isolated venv
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: |
-          TMPDIR="$RUNNER_TEMP" "$RUNNER_TEMP/test-venv/bin/python" -I -B -X utf8 - <<'WORKBENCH_PY'
-          import os, tempfile, unittest
-
-          if not os.path.samefile(tempfile.gettempdir(), os.environ["RUNNER_TEMP"]):
-              raise SystemExit("Workbench tests require runner temporary storage")
-          suite = unittest.defaultTestLoader.discover("workbench_server/tests")
-          result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.expectedFailures or result.skipped or result.testsRun == 0:
+          wb_suite = unittest.defaultTestLoader.discover("workbench_server/tests")
+          wb_result = unittest.TextTestRunner(verbosity=2).run(wb_suite)
+          if not wb_result.wasSuccessful() or wb_result.expectedFailures or wb_result.skipped or wb_result.testsRun == 0:
               raise SystemExit("Expected passing workbench tests with no skips or expected failures")
-          print(f"WORKBENCH_TESTS_PASS total={result.testsRun} skipped=[]")
-          WORKBENCH_PY
+          print(f"WORKBENCH_TESTS_PASS total={wb_result.testsRun} skipped=[]")
+          PY_TESTS
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

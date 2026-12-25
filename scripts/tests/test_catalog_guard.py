@@ -124,6 +124,7 @@ class WorkflowGate(unittest.TestCase):
         self.assertNotRegex(text, r"(?i)\bsecrets\b")
         self.assertNotIn("SCRIPTS_MIN_TESTS", text)
         self.assertNotIn("ssh-keygen", text)
+        self.assertEqual(text.count("scripts/tests"), 1)
         self.assertIn("labeled", text)
         self.assertIn("unlabeled", text)
         self.assertIn("issues: read", text)
