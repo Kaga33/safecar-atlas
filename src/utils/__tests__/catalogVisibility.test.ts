@@ -4,6 +4,7 @@ import { testedConfigurations } from '../testedConfigurations';
 import raw from '../../data/cars.json';
 import type { CarCatalogData, CarModel } from '../../types/car';
 import { earlyStylesheet, firstCover, publicImages, sharedEvidenceUrls } from '../../config/publicCatalog';
+import { carCover } from '../../config/illustrations';
 import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from '../carFilters';
 import { isActiveCar } from '../catalogVisibility';
 
@@ -77,17 +78,17 @@ describe('在售车型与原始档案', () => {
     expect(isActiveCar({ ...et, id: 'exeed-et5' })).toBe(true);
   });
 
-  it('只预取默认排序下第一张可见已核验卡片的原图，保留图片版本', () => {
+  it('只预取默认首张已核验卡片的选定封面，普通图保留版本参数', () => {
     const first = filterAndSortCars(active.cars, DEFAULT_FILTERS).find(isVerifiedCar)!;
     const hidden = { ...first, id: 'exeed-sterra-et-2024', pinPriority: 9999 };
-    const cover = { ...first, imageUrl: '/images/cars/example.webp?v=3' };
-    expect(firstCover(full.cars)).toEqual(first.imageUrl);
+    const cover = { ...first, id: 'example-reference', imageUrl: '/images/cars/example.webp?v=3' };
+    expect(firstCover(full.cars)).toBe(carCover(first).url ?? undefined);
     expect(firstCover([hidden, cover])).toBe(cover.imageUrl);
     expect(firstCover([hidden])).toBeUndefined();
     expect(firstCover(active.cars.filter((car) => !isVerifiedCar(car)))).toBeUndefined();
     for (const imageUrl of [null, 'https://example.com/car.webp', '/images/cars/a.webp?invalid=1',
       '/images/cars/a.webp?v=3</script>']) {
-      expect(firstCover([{ ...first, imageUrl }])).toBeUndefined();
+      expect(firstCover([{ ...cover, imageUrl }])).toBeUndefined();
     }
   });
 
@@ -128,7 +129,7 @@ describe('在售车型与原始档案', () => {
   });
 
   it('在售图片按文件去重，保留版本参数和在用的共享图片', () => {
-    const car = { ...full.cars[0], imageUrl: '/images/cars/common.webp?v=2', evidenceImages: [] };
+    const car = { ...full.cars[0], id: 'example-reference', imageUrl: '/images/cars/common.webp?v=2', evidenceImages: [] };
     expect([...publicImages([car, { ...car, imageUrl: '/images/cars/common.webp' }])])
       .toEqual(['images/cars/common.webp']);
     expect(car.imageUrl).toBe('/images/cars/common.webp?v=2');
