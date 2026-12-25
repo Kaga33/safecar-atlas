@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "validate": "python scripts/validate_cars.py"
+    "validate": "node -e \"const win = process.platform === 'win32'; require('node:child_process').execFileSync(win ? 'py' : 'python3', [...(win ? ['-3'] : []), '-I', '-B', '-X', 'utf8', 'scripts/validate_cars.py'], { stdio: 'inherit' })\""
   },
   "dependencies": {
     "react": "^19.1.0",

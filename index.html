@@ -95,6 +95,12 @@
             } else {
               status.textContent = '正在加载页面…';
             }
+            const showRetry = (message) => {
+              if (!panel.isConnected) return;
+              status.textContent = message;
+              panel.querySelector('a').hidden = false;
+            };
+            const slow = setTimeout(() => showRetry('加载时间较长，请检查网络。'), 10000);
             if (panel.dataset.css) {
               const style = document.createElement('link');
               style.id = 'catalog-style';
@@ -102,13 +108,17 @@
               style.crossOrigin = 'anonymous';
               style.fetchPriority = 'high';
               style.href = panel.dataset.css;
+              // A cached failure can fire before the application module starts.
+              const failed = () => {
+                clearTimeout(slow);
+                showRetry('页面样式加载失败。');
+              };
+              style.addEventListener('error', failed, { once: true });
+              style.addEventListener('load', () => {
+                if (!getComputedStyle(document.documentElement).getPropertyValue('--bg-canvas').trim()) failed();
+              }, { once: true });
               document.head.append(style);
             }
-            setTimeout(() => {
-              if (!panel.isConnected) return;
-              status.textContent = '加载时间较长，请检查网络。';
-              panel.querySelector('a').hidden = false;
-            }, 10000);
           })();
         </script>
       </div>

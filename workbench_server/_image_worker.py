@@ -146,8 +146,9 @@ def main() -> int:
         _write_frame({"ok": True, "width": width, "height": height}, webp_bytes)
     except _WorkerError as exc:
         _write_frame({"ok": False, "status": exc.status, "code": exc.code, "message": exc.message})
-    except Exception as exc:
-        _write_frame({"ok": False, "status": 500, "code": "SANITIZE_VERIFY_FAILED", "message": str(exc)})
+    except Exception:
+        _write_frame({"ok": False, "status": 500, "code": "SANITIZE_VERIFY_FAILED",
+                      "message": "Image sanitization failed"})
     return 0
 
 

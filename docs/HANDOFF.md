@@ -1,5 +1,13 @@
 # SafeCar Atlas 当前交接
 
+## 2026-12-25 主站安全响应头与首屏容错整理（本地待审）
+
+基于 [PR #108](https://github.com/Kaga33/safecar-atlas/pull/108)（`1bee46a`）在本地分支 `codex/audit-site-20261225` 整理完成，未推送、未部署、未改动 `src/data/`、`public/images/`、审批策略或 CI。
+
+- **主站安全与首屏**：`edgeone.json`、`vercel.json`、`public/_headers` 统一补全全路径安全响应头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Content-Security-Policy`），`edgeone.json` 安装命令改用 `npm ci`；`src/config/publicCatalog.ts` 为公开生产包注入首屏内联脚本与样式的 SHA-256 CSP；`index.html` 在样式表加载失败或空白时立即显示重试提示；新增 `src/utils/__tests__/publicSecurity.test.ts`。
+- **工具与工作台**：`package.json` 的 `validate` 脚本适配 Windows/POSIX 跨平台运行；`workbench_server/_image_worker.py` 脱敏未预期异常文案；`src/workbench/WorkbenchApp.tsx` 在存在未保存输入时对主动切换账号或退出增加确认提示，并补齐前后端单测。
+- **待合入顺序**：先由负责人在 GitHub 确认并合入 PR #108（`1bee46a`），再审阅推送本分支并在主站部署后复核响应头、缓存与移动端首屏加载。以下保留 `1bee46a` 原交接基线。
+
 更新于 2026-12-25。接手先读[协作规则](../AGENTS.md)，核对当前工作树、主线和本次授权，再按[任务索引](../DEVELOPMENT.md#任务索引)查阅。早期工作树可能仍停在文档拆分前。下列记录不授予后续发布权限。
 
 ## 当前基线和发布顺序
