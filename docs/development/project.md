@@ -35,7 +35,7 @@ py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.ru
 | `src/utils/useDialogFocus.ts` | 抽屉与弹窗的焦点陷阱、无障碍键盘关闭与焦点还原 Hook |
 | `src/components/HeaderBar.tsx` | 单行顶栏、碰撞评级与来源说明浮层、「提交车型 / 纠错」按钮 |
 | `src/components/FilterBar.tsx` | 搜索框、排序菜单、多维芯片筛选及移动端折叠抽屉 |
-| `src/components/CarSilhouette.tsx` | 白底实车图 `mix-blend-multiply` 正片叠底融合与无图工程蓝图降级、右上角来源印记 |
+| `src/components/CarSilhouette.tsx` | 区分核准插画、普通参考图与通用轮廓，缺图时保留轮廓。选图见[插画清单](../../src/config/illustrations.ts) |
 | `src/components/SafetyMetaBadges.tsx` | 群内共识徽章、数据来源印记徽章、DLT 动态锁舌徽章、星级格式化与语义配色（`getNcapStarStyle`） |
 | `src/components/GradeBadge.tsx` | 六级碰撞评级徽章（`G+`/`G`/`A`/`M`/`P`/`N/A`） |
 | `src/components/HardwareDetails.tsx` | 详情抽屉与未测聚焦态硬件规格、五态配置语义与侧气帘形态分项展示组件 |

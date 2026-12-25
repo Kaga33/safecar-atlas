@@ -14,7 +14,7 @@
 - **来源印记与未测车型支持**：区分「权威实测」「同系配置推演」「群友共创 · 暂无实测」，未测车型自动切换为硬件参数聚焦态。
 - **多机构切换与海外差异警示**：支持 `C-IASI`、`C-NCAP`、`IIHS`、`Euro-NCAP` 多机构报告 Tab 切换；`IIHS` / `Euro-NCAP` 自动叠加海外版国产差异警示。
 - **约束安全带独立模块与证据图预览**：详情抽屉与多车 PK 矩阵严格按「前排 / 后排」分开对比约束类型与 `DLT` 动态锁舌；详情抽屉支持展示群友实拍/白车身证据图（点击全屏 Lightbox 放大）与按人分项的贡献者署名。
-- **实车图正片叠底与工程蓝图兜底**：`public/images/cars/` 白底左前 45° 官图自动融入冷灰工程方格底纹，缺图时降级为正交车身蓝图线稿。
+- **车型封面**。已核准的插画标注「AI 生成示意图」，普通参考图标注「车型参考图」，缺图时显示「通用轮廓示意」。判断安全配置请核对车型资料图、厂家配置表和报告。
 - **快捷纠错闭环**：详情抽屉提供「本车纠错 / 补录（自动带ID）」入口；后台原始 CSV 与附件 ZIP 可通过 `scripts/import_survey_csv.py` 逐条校验配对，仅生成只读待审核清单与人工确认清理清单，绝不自动删除原始文件。
 
 ## 项目规范文档
@@ -127,7 +127,7 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py --per-commit --open-browser
 - 三个机构采集脚本及抓图脚本默认仅预览。显式使用 `--candidate-dir` 可导出到仓库外的全新目录，所有候选需人工核对。
 - 在仓库根目录执行 `py -3 -I -B -X utf8 scripts/catalog_guard.py compare HEAD` 检查未提交变化。已提交的分支使用可信基础提交代替 HEAD。高风险变更默认拒绝。
 - **问卷纠错解析与只读清理清单**：将腾讯问卷原始导出 CSV 与附件 ZIP 放入默认仓外收件目录 `../.safecar-atlas-survey-inbox/`（脚本显式拒绝仓内路径，亦可用 `--inbox-dir` 指定其他仓外目录），先运行 `py -3 -I -B -X utf8 scripts/import_survey_csv.py "../.safecar-atlas-survey-inbox/<file>.csv"` 生成逐条待审核清单；人工审核入库后再执行 `py -3 -I -B -X utf8 scripts/import_survey_csv.py "../.safecar-atlas-survey-inbox/<file>.csv" --mark-processed --cleanup` 标记已处理编号并仅输出只读「待人工确认清理清单」，脚本绝不自动删除原始文件。
-- **实车白底官图**：将左前 45° **纯白底（`#FFFFFF`）**图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），严禁直接入库带实景背景的实拍图（需先抠图铺纯白底并去水印），填 `null` 或加载失败时自动降级为工程蓝图；也可按[图片规范](./docs/development/catalog.md#4-车型参考图与证据图)中的命令约定使用 `scripts/fetch_car_images.py` 从有驾（备用汽车之家 / Bing）抓取并转为白底 WebP（支持 `--id` 定向重抓、`--source` 选源、`--limit N`、`--delay-min`/`--delay-max` 与 `--force`）。
+- **图片与授权**。普通参考图保留原档案的 `imageUrl`。AI 插画按车型编号和文件摘要单独核准，先提交图片，再单独更新展示清单。涉及配置的资料图逐张核对版本、来源、使用权限和署名。原件留在仓外，详见[图片规范](./docs/development/catalog.md#4-车型参考图与证据图)。
 - **提交/纠错表单外链**：统一在 [src/config/links.ts](./src/config/links.ts) 中修改 `SUBMISSION_FORM_URL`。
 
 ## 群内分享直达链接

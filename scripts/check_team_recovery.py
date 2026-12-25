@@ -181,7 +181,13 @@ def stored_json(raw):
     raise Mismatch("稿件修订或问卷记录格式异常")
 
 
-def check_reviewer(action, actor, author, kind, generation, payload, previous):
+def valid_generation(value, current=2**53 - 1):
+    # A later disable/re-enable cannot invalidate history. A future grant or
+    # review, on the other hand, cannot have been issued by this snapshot.
+    return type(value) is int and 1 <= value <= current < 2**53
+
+
+def check_reviewer(action, actor, author, kind, generation, payload, previous, generations):
     # Only a peer action records review_generation (migration 4). The owner
     # can resolve another author's peer review directly, never take it over.
     if actor in (author, "owner"):
@@ -189,7 +195,7 @@ def check_reviewer(action, actor, author, kind, generation, payload, previous):
             raise Mismatch("稿件修订的接手或审核代次异常")
         return None
     if (action == "archive" or kind != "edit_car" or "images" in payload
-            or type(generation) is not int or not 1 <= generation < 2**53):
+            or not valid_generation(generation, generations.get(actor, 0))):
         raise Mismatch("稿件修订的编辑互审范围或代次异常")
     current = (actor, generation)
     if action == "takeover":
@@ -200,7 +206,7 @@ def check_reviewer(action, actor, author, kind, generation, payload, previous):
     return current
 
 
-def check_draft_steps(db):
+def check_draft_steps(db, generations):
     # A copied inconsistency can hide an unfinished draft in BOTH snapshots.
     # Check every step, not just the visible head or last 80 revisions.
     columns = {row[1] for row in db.execute("PRAGMA table_info(revisions)")}
@@ -216,9 +222,20 @@ def check_draft_steps(db):
         payload = stored_json(raw)
         if (not isinstance(payload, dict) or not isinstance(payload.get("title"), str)
                 or not payload["title"].strip() or not isinstance(payload.get("note"), str)
+                or (action in ("submit", "accept") and not payload["note"].strip())
                 or not isinstance(payload.get("fields"), dict)):
             raise Mismatch("稿件修订内容不完整")
-        reviewer = check_reviewer(action, actor, author, kind, generation, payload, reviewer)
+        if kind == "report" and action == "save":
+            # A report tip has no index. Corrections are bound to the same
+            # report throughout the draft, even across withdrawal or return.
+            fields = payload["fields"]
+            index = fields.get("reportIndex")
+            if "reportIndex" in fields and (type(index) not in (int, float)
+                                              or not 0 <= index < 2**53 or index != int(index)):
+                raise Mismatch("稿件修订的报告编号异常")
+            if previous_payload is not None and index != previous_payload["fields"].get("reportIndex"):
+                raise Mismatch("稿件修订改换了原报告或申请类型")
+        reviewer = check_reviewer(action, actor, author, kind, generation, payload, reviewer, generations)
         if action != "save":
             try:
                 if not _json_values_equal(previous_payload, payload):
@@ -228,22 +245,25 @@ def check_draft_steps(db):
         previous_status, previous_payload = status, payload
 
 
-def check_survey_steps(db):
+def check_survey_steps(db, generations):
     # Mirror surveyDecision's append-only rounds. Only the latest opinion
     # per person in this round can be cited. An independent decision cites 0.
     suggestions = {}
     points = []
     closed = False
-    for rev, actor, action, context, raw, based_on, brief in db.execute("""
-            SELECT r.rev,r.actor,r.action,r.context,r.picks,r.based_on,b.brief
+    for rev, actor, generation, action, context, raw, based_on, brief in db.execute("""
+            SELECT r.rev,r.actor,r.generation,r.action,r.context,r.picks,r.based_on,b.brief
             FROM survey_reviews r JOIN survey_briefs b USING(number) ORDER BY r.number,r.rev"""):
+        if not valid_generation(generation, generations.get(actor, 0)):
+            raise Mismatch("问卷审核的账号代次异常")
         if rev == 1:
             suggestions.clear()
             closed = False
             source = stored_json(brief)
             points = source.get("points") if isinstance(source, dict) else None
             if not isinstance(points, list) or not 1 <= len(points) <= 16 or not all(
-                    isinstance(point, dict) for point in points):
+                    isinstance(point, dict) and point.get("scope") in ("missing", "limited", "reference", "comparable")
+                    for point in points):
                 raise Mismatch("问卷审核缺少原核对项")
         picks = stored_json(raw)
         suggest = action in ("suggest_yes", "suggest_no")
@@ -285,8 +305,16 @@ def check_history(db):
     if db.execute("""SELECT 1 FROM survey_reviews GROUP BY number
                   HAVING MIN(rev)<>1 OR MAX(rev)<>COUNT(*) OR MAX(typeof(rev)<>'integer') LIMIT 1""").fetchone():
         raise Mismatch("问卷审核修订不连续，请核对副本")
-    check_draft_steps(db)
-    check_survey_steps(db)
+    generations = dict(db.execute("SELECT id,generation FROM members"))
+    if any(not valid_generation(value) for value in generations.values()):
+        raise Mismatch("成员账号代次数值异常")
+    for member, generation in db.execute("""
+            SELECT member,generation FROM survey_readers
+            UNION ALL SELECT member,generation FROM gallery_readers"""):
+        if not valid_generation(generation, generations.get(member, 0)):
+            raise Mismatch("问卷或图库授权的账号代次数值异常")
+    check_draft_steps(db, generations)
+    check_survey_steps(db, generations)
 
 
 def verify(source, restored):

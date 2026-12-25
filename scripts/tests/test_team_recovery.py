@@ -182,6 +182,55 @@ class TestTeamRecovery(unittest.TestCase):
                 for db in (self.source, self.restored):
                     db.rollback()
 
+    def test_blank_note_is_allowed_only_until_submission(self):
+        self.restore()
+        for db in (self.source, self.restored):
+            db.execute("DELETE FROM revisions WHERE rev=2")
+            db.execute("UPDATE revisions SET payload=json_set(payload,'$.note','  ')")
+        self.assertEqual(recovery.verify(self.source, self.restored)["revisions"], 1)
+        for db in (self.source, self.restored):
+            append_step(db, "submit", "submitted")
+            append_step(db, "start", "reviewing", "owner")
+            append_step(db, "accept", "accepted", "owner")
+        self.assert_recovery_stops("稿件修订")
+
+    def test_report_save_cannot_switch_between_clues_or_corrections_or_change_report(self):
+        self.restore()
+        for db in (self.source, self.restored):
+            db.execute("DELETE FROM gallery_files")
+            db.execute("DELETE FROM revisions WHERE rev=2")
+            db.execute("UPDATE revisions SET kind='report'")
+            append_step(db, "save", "draft")
+            append_step(db, "submit", "submitted")
+            append_step(db, "start", "reviewing", "owner")
+            append_step(db, "accept", "accepted", "owner")
+            db.commit()
+        for first, later, valid in (
+            ({}, {}, True), ({"reportIndex": 0}, {"reportIndex": 0}, True),
+            ({}, {"reportIndex": 0}, False), ({"reportIndex": 0}, {}, False),
+            ({"reportIndex": 0}, {"reportIndex": False}, False),
+            ({"reportIndex": 1}, {"reportIndex": 2}, False),
+            ({"reportIndex": None}, {"reportIndex": None}, False),
+            ({"reportIndex": -1}, {"reportIndex": -1}, False),
+        ):
+            with self.subTest(first=first, later=later):
+                for db in (self.source, self.restored):
+                    for selector, fields in (("rev=1", first), ("rev>1", later)):
+                        data = {**PAYLOAD, "fields": {"agency": "IIHS", "reportUrl": "source", **fields}}
+                        db.execute("UPDATE revisions SET payload=? WHERE " + selector, (json.dumps(data),))
+                if valid:
+                    self.assertEqual(recovery.verify(self.source, self.restored)["revisions"], 5)
+                else:
+                    self.assert_recovery_stops("稿件修订")
+
+    def test_unknown_point_scope_cannot_support_a_survey_decision(self):
+        self.restore()
+        for scope in (None, "", "unknown", [], 0):
+            with self.subTest(scope=scope):
+                for db in (self.source, self.restored):
+                    db.execute("UPDATE survey_briefs SET brief=?", (json.dumps({"points": [{"scope": scope}]}),))
+                self.assert_recovery_stops("问卷")
+
     def test_author_cannot_accept_and_only_saving_can_change_payload(self):
         self.restore()
         for db in (self.source, self.restored):
@@ -258,6 +307,31 @@ class TestTeamRecovery(unittest.TestCase):
             append_step(db, "accept", "accepted", "peer", 3)
             db.execute("UPDATE members SET generation=4,active=0 WHERE id='peer'")
         self.assertEqual(recovery.verify(self.source, self.restored)["revisions"], 5)
+
+    def test_peer_review_cannot_close_a_draft_with_a_future_generation_in_both_copies(self):
+        add_reviewer(self.source)
+        append_step(self.source, "start", "reviewing", "peer", 5)
+        append_step(self.source, "accept", "accepted", "peer", 5)
+        self.restore()
+        self.assert_recovery_stops("稿件修订")
+        for db in (self.source, self.restored):
+            db.execute("UPDATE members SET generation=6,active=0 WHERE id='peer'")
+        self.assertEqual(recovery.verify(self.source, self.restored)["revisions"], 4)
+
+    def test_generations_are_bounded_by_each_member_even_in_identical_copies(self):
+        self.restore()
+        for table, where, value in (
+            ("members", "id='two'", 0), ("members", "id='two'", 2**53), ("members", "id='two'", 3.5),
+            ("survey_reviews", "rev=1", 5), ("survey_reviews", "rev=2", 2),
+            ("survey_reviews", "rev=1", -1), ("survey_reviews", "rev=1", 1.5),
+            ("survey_readers", "number=1", 4), ("gallery_readers", "member='two'", 5),
+        ):
+            with self.subTest(table=table, where=where, value=value):
+                for db in (self.source, self.restored):
+                    db.execute(f"UPDATE {table} SET generation=? WHERE {where}", (value,))
+                self.assert_recovery_stops("代次")
+                for db in (self.source, self.restored):
+                    db.rollback()
 
     def test_other_peer_must_take_over_before_accepting_owner_draft(self):
         add_reviewer(self.source)

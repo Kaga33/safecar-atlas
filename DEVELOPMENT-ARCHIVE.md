@@ -1,5 +1,49 @@
 > **历史开发规范，按需查阅。** 请从[现行开发指南](DEVELOPMENT.md)选择专题。下方记录仅用于还原当时约定，执行前核对现行规则和授权。按[收尾与归档](AGENTS.md#5-收尾与归档)在分隔线之前补充旧条文、日期、变更依据和现行链接。
 
+## 2026-12-25 团队副本的审核记录核对
+
+原版本 `f39da4a`。依据[团队投稿的写入条件](src/workbench/teamWorker.ts)、[问卷核对项](src/workbench/teamSurvey.ts)及[合成恢复用例](scripts/tests/test_team_recovery.py)，明确[团队副本核对](docs/development/team.md#协作列表与恢复演练)中两份相同副本也须满足的条件。见[任务索引](DEVELOPMENT.md#任务索引)。
+
+原 `docs/development/team.md`
+
+````text
+- **稿件**　逐次核对[允许的进度变化](../../src/workbench/teamContract.ts)、原作者和操作人。只有保存可以改动建议内容，提交、接手与审核等动作须保持内容一致。数字等值比较不混用布尔值。
+````
+
+原 `docs/development/team.md`
+
+````text
+- **问卷**　按[审核轮次](../../src/workbench/teamSurveyStore.ts)核对站长决定与编辑建议。引用建议时须对应本轮该编辑的最新意见，核对范围及逐项选择都须一致。退回后另起一轮，独立决定不引用旧意见。当前授权不能证明当时的权限。
+````
+
+原 `DEVELOPMENT.md`
+
+````text
+| 换机、恢复团队库或更换目录 | [持久表、历史修订与未结稿](docs/development/team.md#协作列表与恢复演练) | [本机日志与审计恢复](docs/development/workbench.md#本机写入与中断恢复)、[公开项目备份](docs/development/protection.md#73-备份与恢复演练) |
+````
+
+## 2026-12-25 统一插画说明和项目入口
+
+以下内容取自 `caff829`。依据 [#110](https://github.com/Kaga33/safecar-atlas/pull/110) 与[插画展示规范](docs/development/catalog.md#4-车型参考图与证据图)，同步[使用说明](README.md)和[组件索引](docs/development/project.md#目录与文件职责)。原始参考图、插画与资料图各有用途。
+
+原 `README.md`
+
+````text
+- **实车图正片叠底与工程蓝图兜底**：`public/images/cars/` 白底左前 45° 官图自动融入冷灰工程方格底纹，缺图时降级为正交车身蓝图线稿。
+````
+
+原 `README.md`
+
+````text
+- **实车白底官图**：将左前 45° **纯白底（`#FFFFFF`）**图片放入 `public/images/cars/` 并在 JSON 中填写 `imageUrl`（如 `"/images/cars/li-auto-l6-2024.webp"`），严禁直接入库带实景背景的实拍图（需先抠图铺纯白底并去水印），填 `null` 或加载失败时自动降级为工程蓝图；也可按[图片规范](./docs/development/catalog.md#4-车型参考图与证据图)中的命令约定使用 `scripts/fetch_car_images.py` 从有驾（备用汽车之家 / Bing）抓取并转为白底 WebP（支持 `--id` 定向重抓、`--source` 选源、`--limit N`、`--delay-min`/`--delay-max` 与 `--force`）。
+````
+
+原 `docs/development/project.md`
+
+````text
+| `src/components/CarSilhouette.tsx` | 白底实车图 `mix-blend-multiply` 正片叠底融合与无图工程蓝图降级、右上角来源印记 |
+````
+
 ## 2026-12-25 轩逸官方配置表专项登记
 
 原文来自 `fbfaa62` 上已补记荣放单图发布的本地文档，尚未独立提交。依据[规则 #114](https://github.com/Kaga33/safecar-atlas/pull/114)与[登记 #115](https://github.com/Kaga33/safecar-atlas/pull/115)，更新[任务索引](DEVELOPMENT.md#任务索引)和[登记范围](docs/development/approvals.md#当前登记与适用范围)。新增[轩逸单链接限制](docs/development/approvals.md#轩逸官方配置表单链接专项规则)，原五项的权限不变。
@@ -31,6 +75,23 @@
 ````text
 先核对可信基线中策略的 `approvers`、公钥清单及比较器。策略列出可定义的范围，只有登记到审批人且通过对应规则校验的范围才可使用。下表按登记批次列出历史边界。`d260b51` 的 V1 策略为同一把 Ed25519 公钥登记前三项，后续[独立登记](https://github.com/Kaga33/safecar-atlas/pull/96)在 `1b0f478` 增加第四项。早期检出不含后续权限。每次以实际可信基线为准。
 ````
+
+## 2026-12-24 插画展示范围更新
+
+原版本 `fbfaa62`。负责人核准了第二批独立插画，见[图片变更](https://github.com/Kaga33/safecar-atlas/pull/109)与[展示清单](https://github.com/Kaga33/safecar-atlas/pull/110)。保留原先两款的核准记录。现行范围按[精确编号和文件摘要](src/config/illustrations.ts)核对，仍分开审查图片与代码。
+
+原路径 [docs/development/catalog.md](docs/development/catalog.md#4-车型参考图与证据图)，见[现行图片规范](docs/development/catalog.md#4-车型参考图与证据图)。
+
+````text
+   **独立插画封面**。先以图片 PR 新增 WebP，另以展示代码 PR 在 [插画清单](../../src/config/illustrations.ts) 中按精确公开 ID 和文件 SHA-256 登记。当前只核准卡罗拉 L 1.8L 双擎和 2026 款哈弗大狗。构建只输出公开车型选中的封面，核准文件缺失或内容不符时停止。旧图和原 `imageUrl` 保留在档案中，插画加载失败回到通用轮廓。既有 `IMAGE_REPLACED`、`IMAGE_REMOVED` 和核验保护继续生效。
+````
+
+原路径 [DEVELOPMENT.md](DEVELOPMENT.md)，见[任务索引](DEVELOPMENT.md#任务索引)。
+
+````text
+| 录入车型、报告或图片 | [字段、模板与图片](docs/development/catalog.md) | [候选隔离](docs/development/protection.md#72-隔离候选)、[四组验收](docs/development/review.md#62-发布前四组硬性验收标准scriptsvalidate_carspy) |
+````
+
 
 ## 2026-12-23 运行库残留检查与指定编号收件
 

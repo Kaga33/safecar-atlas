@@ -13,7 +13,7 @@
 | 这次要做什么 | 先读 | 同时核对 |
 | --- | --- | --- |
 | 本地启动、定位实现或执行测试 | [工程结构与命令](docs/development/project.md) | [运行入口](README.md) |
-| 录入车型、报告或图片 | [字段、模板与图片](docs/development/catalog.md) | [候选隔离](docs/development/protection.md#72-隔离候选)、[四组验收](docs/development/review.md#62-发布前四组硬性验收标准scriptsvalidate_carspy) |
+| 录入车型、报告或图片 | [字段、模板与图片](docs/development/catalog.md) | [候选隔离](docs/development/protection.md#72-隔离候选)、[插画核准与展示](docs/development/catalog.md#4-车型参考图与证据图)、[四组验收](docs/development/review.md#62-发布前四组硬性验收标准scriptsvalidate_carspy) |
 | 改主站、检索或在售目录 | [展示和筛选](docs/development/site.md) | [界面设计](DESIGN.md)、[前端复测](docs/development/review.md#62-发布前四组硬性验收标准scriptsvalidate_carspy) |
 | 处理问卷、核对署名 | [指定编号预览与整批登记](docs/development/review.md#61-腾讯问卷纠错补录标准操作防误合并防错车防脑补) | [同车比对](docs/development/team.md#问卷初审同车比对与署名) |
 | 比较目录、备份、恢复或准备发布 | [数据保护与发布边界](docs/development/protection.md) | [检查工作流](.github/workflows/ci.yml) |
@@ -21,7 +21,7 @@
 | 更正已核验车辆、追加资料图或来源链接、复核审批范围 | [专项与签发限制](docs/development/approvals.md) | [可信比较](docs/development/protection.md#71-版本对比)、[荣放单图限制](docs/development/approvals.md#荣放单张资料图专项规则)、[轩逸单链接限制](docs/development/approvals.md#轩逸官方配置表单链接专项规则)、所选基线的策略和公钥 |
 | 处理本机草稿、离线候选与导出 | [本机工作台](docs/development/workbench.md) | [自检、缺库处理与输入保护](docs/development/workbench.md#本机写入与中断恢复)、[导出待确认和回执](docs/development/workbench.md#本机候选包的导出结果)、[人工采纳](docs/development/team.md#从团队采纳到本机发布前复核) |
 | 开发版本查询、申请或回读 | [版本与快照](docs/development/versions.md) | [草稿重试与预览返回](docs/development/workbench.md#本机写入与中断恢复)、[正式版本停发与演练](docs/development/release.md) |
-| 换机、恢复团队库或更换目录 | [持久表、历史修订与未结稿](docs/development/team.md#协作列表与恢复演练) | [本机日志与审计恢复](docs/development/workbench.md#本机写入与中断恢复)、[公开项目备份](docs/development/protection.md#73-备份与恢复演练) |
+| 换机、恢复团队库或更换目录 | [持久表、账号代次、历史修订与未结稿](docs/development/team.md#协作列表与恢复演练) | [本机日志与审计恢复](docs/development/workbench.md#本机写入与中断恢复)、[公开项目备份](docs/development/protection.md#73-备份与恢复演练) |
 | 维护团队服务、稿件、图片与登录 | [团队工作台](docs/development/team.md) | [写入恢复](docs/development/team.md#写入回执和断网恢复)、[运维检查](docs/development/team.md#已有环境的代码更新) |
 | 查旧条款或还原某次操作 | [规范归档](DEVELOPMENT-ARCHIVE.md) | [交接归档](docs/HANDOFF-ARCHIVE.md)中的日期、提交和适用范围 |
 
