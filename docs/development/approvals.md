@@ -10,7 +10,7 @@
 
 ### 当前登记与适用范围
 
-先核对可信基线中策略的 `approvers`、公钥清单及比较器。策略列出可定义的范围，只有登记到审批人且通过对应规则校验的范围才可使用。下表按登记批次列出历史边界。`d260b51` 的 V1 策略为同一把 Ed25519 公钥登记前三项，后续[独立登记](https://github.com/Kaga33/safecar-atlas/pull/96)在 `1b0f478` 增加第四项。早期检出不含后续权限。每次以实际可信基线为准。
+先核对可信基线中策略的 `approvers`、公钥清单及比较器。策略列出可定义的范围，只有登记到审批人且通过对应规则校验的范围才可使用。下表按登记批次列出历史边界。`d260b51` 的 V1 策略为同一把 Ed25519 公钥登记前三项，后续[独立登记](https://github.com/Kaga33/safecar-atlas/pull/96)在 `1b0f478` 增加第四项。[荣放单图登记](https://github.com/Kaga33/safecar-atlas/pull/112)在 `0ed124b` 为原公钥追加第五项。[轩逸单链接登记](https://github.com/Kaga33/safecar-atlas/pull/115)在 `828c49b` 追加第六项。早期检出不含后续权限。每次以实际可信基线为准。
 
 | 已登记范围 | 允许核对的差异 |
 | --- | --- |
@@ -18,6 +18,8 @@
 | `ciasi-d19-1016-model-correction` | 只对应零跑 D19 中保研 1016 号报告送测型号中多出的一个 F。比较器固定更正前后目录摘要与字段值。已更正，不能复用于新目录或其他车 |
 | `verified-config-20261219` | 仅限[三车配置更正](#三车配置更正专项规则)。轩逸 7 项、朗逸新锐 5 项、卡罗拉 2 项须与固定目录、完整差异、图片清单和十条有序依据一起匹配，不得拆分或追加 |
 | `verified-camry-20261220` | 仅限[第九代凯美瑞](#第九代凯美瑞单车更正规则)指定三项和四条有序依据，须核实本次基线已登记且完整匹配。不得沿用三车批次或扩大范围 |
+| `verified-rav4-photo-20261224` | 仅限[荣放第五张资料图](#荣放单张资料图专项规则)，同一批次须同时匹配指定图片、图库追加和两项有序依据 |
+| `verified-sylphy-spec-20261225` | 仅限[第 14 代轩逸](#轩逸官方配置表单链接专项规则)在原两条报告后追加指定的东风日产配置表，须完整匹配两项有序依据 |
 
 中保研登记及更正见 [#25](https://github.com/Kaga33/safecar-atlas/pull/25)、[#44](https://github.com/Kaga33/safecar-atlas/pull/44) 和[已完成的 D19 勘误](https://github.com/Kaga33/safecar-atlas/pull/45)。三车更正的[专项规则](https://github.com/Kaga33/safecar-atlas/pull/88)与[独立登记](https://github.com/Kaga33/safecar-atlas/pull/89)分开合入。两项通用范围均无登记审批人。正式版本签发无专用登记，保留 `VERSION_RELEASE_PENDING`。禁止将专项登记用于工作台、车型核验、指导价、其他安全配置或版本申请，也不得代替负责人离线签发。
 
@@ -60,6 +62,22 @@ py -3 -I -B -X utf8 scripts/review_verified_corrections.py $trustedCommit $exter
 - 仅限 `toyota-camry-2024` 的 `hardware.airbags.curtainType`、`hardware.airbags.note` 和 `groupAdvice.oneLiner` 三项，三项一起复核。仅允许三条 `VERIFIED_FIELD`，不得出现附加字段、目录日期、顺序、图片或其他变更。制作和验签均核对前后车型文件的完整字节、规范差异、独立结构差异、图片清单和四条有序依据。目录或依据变化就停止，重新复核。
 - 依据以[广汽丰田气囊布局](https://gcloudfile.gac-toyota.com.cn/library/CarComp/camry9.pdf#page=23)和[配置表](https://gcloudfile.gac-toyota.com.cn/library/CarComp/camry9.pdf#page=25)核对气帘。按[中汽测评](https://www.c-ncap.org.cn/evaluation/f5c3d0c569a3ff5ab10a741b4794e8bb)的 2024 年双擎 2.0HG 尊贵版记录，正面 50% MPDB 试验中前排假人「胸腹部」得 1.496/4 分。与[美国 IIHS 测评](https://www.iihs.org/ratings/vehicle/toyota/camry-4-door-sedan/2026)分开表述，不由钢材强度推定设计动机或柱碰结果。历史报告不变。
 - 登记数为零时不能签发。登记须负责人单独批准，另走独立登记 PR。签发时只用届时的可信主线和候选提交，负责人本人离线保管和操作私钥。核对单、签名材料和身份留在仓外。不得自动提交、合并或登记回执。
+
+### 荣放单张资料图专项规则
+
+[专项比较](https://github.com/Kaga33/safecar-atlas/pull/111)与[独立登记](https://github.com/Kaga33/safecar-atlas/pull/112)分别合入。以当次可信主线核对登记。只有 `verified-rav4-photo-20261224` 可为以下变更使用 `allowImageChanges`。
+
+- 仅限 `toyota-rav4-gen6-20`。完整保留原四图及顺序，在末尾追加指定四驱豪华版展车参数牌及原署名。牌面未标年款，车型配置、价格、核验和报告均保持不变。
+- 签前与验签均检查基线是候选的祖先，策略和公钥取自基线。整个 Git 差异只能包含 `src/data/cars.json` 内的 `evidenceImages` 追加和相应的一个新 WebP 文件，分别对应一项 `VERIFIED_FIELD` 和一项 `IMAGE_ADDED`。同时匹配前后目录原始字节、完整变更、独立结构差异、全量图片清单及两项有序依据的摘要。
+- 由负责人核对完整清单并按[离线审批步骤](#负责人离线审批操作步骤人工补偿控制)本人签发。目录、图片、依据、署名或提交变化时重新复核。其他图片及工作台稿件不能沿用此范围。
+
+### 轩逸官方配置表单链接专项规则
+
+[规则 #114](https://github.com/Kaga33/safecar-atlas/pull/114)与[登记 #115](https://github.com/Kaga33/safecar-atlas/pull/115)分开合入。仅 `verified-sylphy-spec-20261225` 可批准本批单链接变化。
+
+- Git 差异仅允许 `src/data/cars.json`。在 `nissan-sylphy-2024` 的 `referenceLinks` 末尾追加[东风日产第 14 代轩逸 1.6L CVT 配置表](https://www.dongfeng-nissan.com.cn/car/sylphy-14th/detail)，类型为 `official-spec`。中保研、IIHS 原链接及顺序保持不变。只允许一项 `VERIFIED_FIELD`，图片、署名、报告、配置、价格、核验状态和其他车型均不变。
+- 准备和验签均核对基线是候选的祖先，策略与公钥来自可信基线。逐项比对前后目录的原始字节、全部差异、独立结构差异、图片清单和两项有序依据的摘要。依据依次为[该代车型页](https://www.dongfeng-nissan.com.cn/car/sylphy-14th)与上面的配置表。
+- 负责人按[离线审批步骤](#负责人离线审批操作步骤人工补偿控制)核对并签发。不得沿用荣放等其他专项的签名。此范围不授权转载图片、推广到其他代际或据此推断气帘长度、安全带预紧级数与材料强度。
 
 ### 安全边界与投递契约
 - **可信基线**。除历史初始化外，比较器从 BASE_SHA 取得。仅在 BASE 为 3b6b572755dfcaaf26cd096172ad9f2393077a29 时允许本次引导。实际变更集合必须恰好为工作流列出的八个文件，均须存在且为 100644 普通 blob，审核人映射须为空，公钥文件仅含注释与空行。引导执行旧 BASE 比较器，负责人还需独立审查全部八个文件。

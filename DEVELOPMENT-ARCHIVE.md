@@ -1,5 +1,37 @@
 > **历史开发规范，按需查阅。** 请从[现行开发指南](DEVELOPMENT.md)选择专题。下方记录仅用于还原当时约定，执行前核对现行规则和授权。按[收尾与归档](AGENTS.md#5-收尾与归档)在分隔线之前补充旧条文、日期、变更依据和现行链接。
 
+## 2026-12-25 轩逸官方配置表专项登记
+
+原文来自 `fbfaa62` 上已补记荣放单图发布的本地文档，尚未独立提交。依据[规则 #114](https://github.com/Kaga33/safecar-atlas/pull/114)与[登记 #115](https://github.com/Kaga33/safecar-atlas/pull/115)，更新[任务索引](DEVELOPMENT.md#任务索引)和[登记范围](docs/development/approvals.md#当前登记与适用范围)。新增[轩逸单链接限制](docs/development/approvals.md#轩逸官方配置表单链接专项规则)，原五项的权限不变。
+
+原 `DEVELOPMENT.md` 任务索引条目
+
+````text
+| 更正已核验车辆、追加资料图或复核审批范围 | [专项与签发限制](docs/development/approvals.md) | [可信比较](docs/development/protection.md#71-版本对比)、[荣放单图限制](docs/development/approvals.md#荣放单张资料图专项规则)、所选基线的策略和公钥 |
+````
+
+原 `docs/development/approvals.md` 登记说明
+
+````text
+先核对可信基线中策略的 `approvers`、公钥清单及比较器。策略列出可定义的范围，只有登记到审批人且通过对应规则校验的范围才可使用。下表按登记批次列出历史边界。`d260b51` 的 V1 策略为同一把 Ed25519 公钥登记前三项，后续[独立登记](https://github.com/Kaga33/safecar-atlas/pull/96)在 `1b0f478` 增加第四项。[荣放单图登记](https://github.com/Kaga33/safecar-atlas/pull/112)在 `0ed124b` 为原公钥追加第五项。早期检出不含后续权限。每次以实际可信基线为准。
+````
+
+## 2026-12-25 荣放单张资料图专项登记
+
+原版本 `fbfaa62`。依据[专项检查](https://github.com/Kaga33/safecar-atlas/pull/111)和[单独登记](https://github.com/Kaga33/safecar-atlas/pull/112)，在[任务索引](DEVELOPMENT.md#任务索引)及[审批范围](docs/development/approvals.md#当前登记与适用范围)补入[荣放单张资料图限制](docs/development/approvals.md#荣放单张资料图专项规则)。原四项授权、公钥与整车用途均保留。
+
+原路径 [DEVELOPMENT.md](DEVELOPMENT.md)。
+
+````text
+| 更正已核验车辆或复核审批范围 | [专项与签发限制](docs/development/approvals.md) | [可信比较](docs/development/protection.md#71-版本对比)、所选基线的策略和公钥 |
+````
+
+原路径 [docs/development/approvals.md](docs/development/approvals.md)。
+
+````text
+先核对可信基线中策略的 `approvers`、公钥清单及比较器。策略列出可定义的范围，只有登记到审批人且通过对应规则校验的范围才可使用。下表按登记批次列出历史边界。`d260b51` 的 V1 策略为同一把 Ed25519 公钥登记前三项，后续[独立登记](https://github.com/Kaga33/safecar-atlas/pull/96)在 `1b0f478` 增加第四项。早期检出不含后续权限。每次以实际可信基线为准。
+````
+
 ## 2026-12-23 运行库残留检查与指定编号收件
 
 原版本 `1a8fdac07133c02b55f28c9f9bb529fce7e43b67`。仓外合成演练发现，仅有暂存图片或导出包时，原检查仍会允许新建空库。依据[本机服务的恢复检查](workbench_server/tests/test_runtime_recovery.py)与[启动器测试](scripts/tests/test_start_local_workbench.py)补明停机核对条件。另按 `847954b` 中的限定收件说明和[当前问卷脚本](scripts/import_survey_csv.py)，在[问卷处理](docs/development/review.md#61-腾讯问卷纠错补录标准操作防误合并防错车防脑补)增补指定编号的人工预览步骤，保留原有整批校验和状态登记规则。

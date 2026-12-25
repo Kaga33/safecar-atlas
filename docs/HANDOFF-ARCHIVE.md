@@ -2,6 +2,45 @@
 
 **常查记录**　[荣放与凯美瑞](#当前交接--第六代荣放已发布凯美瑞仅准备专项规则) · [三车更正](#前次交接--三车-14-项已发布工作台已支持广汽丰田配置链接) · [图片与回执](#前次交接--团队图片站长编辑与发布回执) · [问卷和署名](#上一阶段--团队问卷初审贡献登记与发布准备) · [版本演练等早期记录](#历史记录以下待办以顶部为准)
 
+## 2026-12-25 轩逸配置表链接上线前的交接
+
+原 `docs/HANDOFF.md` 开头来自 `fbfaa62` 上补记荣放发布的独立本地文档。依据[规则 #114](https://github.com/Kaga33/safecar-atlas/pull/114)、[登记 #115](https://github.com/Kaga33/safecar-atlas/pull/115)、[数据 #116](https://github.com/Kaga33/safecar-atlas/pull/116)及官网回读，当前状态见[本次发布](HANDOFF.md#第-14-代轩逸配置表)和[荣放记录](HANDOFF.md#车型资料待人工复核)。并行插画交接仍单独保留。
+
+````text
+2026-12-23 更新。先读[协作规则](../AGENTS.md)与[任务索引](../DEVELOPMENT.md#任务索引)。[提交前的交接与勘误](HANDOFF-ARCHIVE.md#2026-12-23-提交复核前的集成状态)说明旧版缺库检查的范围。[此前交接](HANDOFF-ARCHIVE.md#2026-12-22-主线对齐前的工作台和文档交接)保留荣放发布证据、旧工作树和备份。历史许可不延续。
+
+> **2026-12-25 发布进展**　当前主线 `5b94e1e` 已发布[荣放第 5 张资料图](#车型资料待人工复核)。官网显示网站更新 2026-12-24、车型数据更新 2026-12-25。下文各阶段基线按记录日期理解。
+````
+
+## 2026-12-25 荣放资料图本人签发前的记录
+
+原路径 [docs/HANDOFF.md](HANDOFF.md)，来自 `fbfaa62` 上单图登记完成时的仓外准备交接。此后负责人本人签发，授权本批临时投递和验收后清除。依据[纯数据 PR #113](https://github.com/Kaga33/safecar-atlas/pull/113)和[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/51629813141)更新[当前交接](HANDOFF.md#车型资料待人工复核)。以下保留签发前的原文。
+
+````text
+- **2026-12-24 问卷图片复核**　按[主线 63ad9f1](https://github.com/Kaga33/safecar-atlas/commit/63ad9f17f7eea3f37cbaf21beedc83f031c521fa)核对 7 份问卷的 27 张原件和私有核对图。5 张的主要内容已由[荣放现有 4 张资料图](https://www.safecar.dpdns.org/?car=toyota-rav4-gen6-20)涵盖，13 张保留原出处供查证，8 张待补车型或来源依据。仅 1 张荣放四驱豪华版展车参数牌确认了展示、裁切、转码与署名，已从本机原件制作仓外候选，牌面未标年款。
+- **2026-12-25 荣放单图登记**　负责人已确认按原署名收录此图并授权继续。已将[规则 #111](https://github.com/Kaga33/safecar-atlas/pull/111) 和[登记 #112](https://github.com/Kaga33/safecar-atlas/pull/112)分别手动合入 `1f5d20f`、`0ed124b`。[前者主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/51622471693)与[后者主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/51624415956)均通过，两个主线归档各 588 个文件隔离恢复通过。登记仅给现有负责人追加[指定单图范围](development/approvals.md#荣放单张资料图专项规则)，原公钥、整车用途与历史授权保留。两次合入均未改正式数据。官网首页、5 个构建资源及荣放 4 张图与发布包一致。
+- **待本人离线签发**　基于 `0ed124b` 的本地独立数据提交 `33f16b2` 只新增该车第 5 张资料图及一张 WebP。未推送、未签发、未投递临时凭证，未改问卷或工作台。待签材料与完整差异已在仓外逐项复核，未签时可信门禁返回 `APPROVAL_MISSING`。主线、提交、资料、依据或有效期有变化时重新核对。签名后按[合并前复核](development/approvals.md#harden-01-合并前强制人工复核)验签、单独投递数据 PR 并核验主线和官网，最后清除当次临时凭证。保留[前序测试差异](HANDOFF-ARCHIVE.md#2026-12-25-荣放资料图规则合入前的记录)。
+- **本机候选验收**　Windows 工作台 156 项通过。脚本 434 项中 1 项因缺少符号链接权限报错、另 1 项跳过，在登记分支亦可复现。隔离 Linux 检出运行同一批 434 项，仅跳过 Windows 目录联接，后者在 Windows 通过。四组车型校验、类型检查、前端 451 项和生产构建通过。保留原两条指导价提醒和体积提示。210 张打包图片与提交一致。Chromium、Firefox 和 WebKit 在 360、390 及 1440 像素宽度共 9 组检查通过，含署名、大图、原尺寸与翻页，未测实体手机。
+````
+
+## 2026-12-25 荣放资料图规则合入前的记录
+
+原路径 [docs/HANDOFF.md](HANDOFF.md)，原版本为 `fbfaa62` 上的本地复核记录。负责人随后授权继续登记、签发准备和单图发布流程。[规则 #111](https://github.com/Kaga33/safecar-atlas/pull/111) 与[单图登记 #112](https://github.com/Kaga33/safecar-atlas/pull/112)分别手动合入，见[当前交接](HANDOFF.md#车型资料待人工复核)和[适用范围](development/approvals.md#荣放单张资料图专项规则)。以下保留合入前的原始交接。
+
+````text
+- **收录已确认，尚未发布**　负责人同意按原署名追加上述一张参数牌。[规则 PR #111](https://github.com/Kaga33/safecar-atlas/pull/111) 基于 `63ad9f1`，仅含[专项比较及测试](https://github.com/Kaga33/safecar-atlas/commit/ff428121f7b4f08fdd902386662f0dcdc2f47ec4)和[补全合成测试样本](https://github.com/Kaga33/safecar-atlas/commit/beb83019b5f3acbdf1237e76ed6b81bb148ad4c8)。`verified-rav4-photo-20261224` 仅匹配这张图在原四图末尾追加的完整差异和两项有序依据。仓外成图匹配，11 组额外改动均被拒绝。主线和集成分支 `fbfaa62` 分别通过隔离车型校验和 4 项专项测试。主线页面仅在本机模拟第 5 张图，三款浏览器在 390 与 1440 像素均可见署名、图注和大图，未测实体手机。
+- **2026-12-25 专项复测**　[最新 CI](https://github.com/Kaga33/safecar-atlas/actions/runs/51619724437) 通过。离线脚本 434 项仅跳过 Windows 目录联接，工作台 156 项、前端 451 项、类型检查和构建通过。Windows 目录保护 128 项与工作台 156 项通过。本机 WSL 的 Python 3.14 在原主线和本分支均遇到回执测试模拟终端报错，关闭彩色输出后离线套件通过。工作台超大请求测试在两端均出现过连接中断，最新 WSL 复测仍有这 1 项错误，Windows 和 GitHub CI 均通过。
+- **授权止于 PR 检查**　未合并，未改公钥、登记、工作台、问卷状态或正式目录，官网仍为 4 张。若继续，须复核当次主线与完整差异，分别办理规则合入、[独立登记与负责人离线签发](development/approvals.md#安全边界与投递契约)、独立数据发布及官网验收。参见[收录决定前的复核](HANDOFF-ARCHIVE.md#2026-12-24-荣放资料图专项复核前的记录)。
+````
+
+## 2026-12-24 荣放资料图专项复核前的记录
+
+原路径 [docs/HANDOFF.md](HANDOFF.md)，基于 `fbfaa62` 的本地问卷复核记录。负责人随后确认收录这一张资料图，并仅授权提交、推送专项规则和测试、建立 [PR #111](https://github.com/Kaga33/safecar-atlas/pull/111) 与跟进检查。以下保留收录确认前被替换的原文，进度见[当前交接](HANDOFF.md#车型资料待人工复核)。
+
+````text
+- **尚未发布**　主线与集成分支 `fbfaa62` 分别在隔离副本中仅追加这张图，车型校验通过，既有图片、核验状态与碰撞报告未变。主线页面仅在本机内存模拟第 5 张图，Chromium、Firefox 和 WebKit 在 390 与 1440 像素宽度均能查看原署名、图注和大图，未测实体手机。已核验车型的 `evidenceImages` 变更触发 `VERIFIED_FIELD`，现有六项[审批范围](development/approvals.md#当前登记与适用范围)均不适用。待负责人决定是否另启专项审核。未改正式数据、工作台记录、问卷状态或审批登记。
+````
+
 ## 2026-12-23 提交复核前的集成状态
 
 原路径 [docs/HANDOFF.md](HANDOFF.md)，本地版本 `1a8fdac07133c02b55f28c9f9bb529fce7e43b67`，分支 `codex/atlas-integrated-20261222`。依据合成目录复测、[问卷收件范围](development/review.md#61-腾讯问卷纠错补录标准操作防误合并防错车防脑补)与本轮提交、推送、提 PR 和跟进检查的授权，更新[当前状态](HANDOFF.md#当前基线和发布顺序)和[授权范围](HANDOFF.md#未结事项与授权)。以下仅保留被替换的原文。
