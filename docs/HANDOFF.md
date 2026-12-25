@@ -1,6 +1,13 @@
 # SafeCar Atlas 当前交接
 > **2026-12-26 合入进展**　#108（`22933b6`）、#117（`1317061`）、#118（`64955d8`）、#119（`166648d`）已合入主线，PR 与主线 CI 均已通过。本次 P0-PR3 从 #119 的合并提交清理旧审批文件。下方各阶段的本地状态和原提交号仅记录准备时的情况。
 
+## 2026-12-25 公开沉淀银灰车型插画规范与提示词模板（本地待审）
+
+基于 `p0-pr2-guard-simplify`（`d8d484d`）在独立本地分支 `docs/illustration-spec` 完成纯文档补充，未推送、未部署；`src/data/`、`public/images/` 及任何第三方图片/离线工具包均零入库、零改动。
+
+- **新增专题文档**：[docs/development/illustrations.md](development/illustrations.md) 整理银灰工程图鉴插画的核心视觉口径（3:2 横幅纯白纸面、左前 45° 车头朝左、车宽 80%–86%、石墨排线、深灰透光玻璃、车底软影、全车无标无字无背景）、审校流程、五套标准提示词模板（01 Flow 直接绘制 / 02 交给 agent 全流程 / 03 另开对话盲认 / 04 对照目标图复审 / 05 局部修正）以及 `600×400` WebP 与 `src/config/illustrations.ts` 上架衔接；第三方参考图、原件、试稿及离线 HTML 工具包继续留在仓外。
+- **自动发现路由**：在 [DEVELOPMENT.md](../DEVELOPMENT.md#任务索引) 新增「制作、重绘、编写提示词或审校车型插画」路由，并在 [DESIGN.md](../DESIGN.md) 与 [docs/development/catalog.md](development/catalog.md#4-车型参考图与证据图) 补齐交叉引用；新文档自动命中 P0-PR1 放宽后的 `docs/development/[a-z0-9-]+\.md` 备份白名单正则，无需修改 `scripts/backup_catalog.py`。
+
 ## 2026-12-26 P0-PR2：方案 A 高风险护栏重构、死代码清理与 CI 减负（本地待审）
 
 基于 `p0-pr1-docs-allowlist`（`1444c1a`）在独立本地分支 `p0-pr2-guard-simplify` 完成，未推送、未部署；严格遵守过渡期隔离规则，**零触碰** `src/data/`、`public/images/`、`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub`。
