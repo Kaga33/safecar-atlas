@@ -1,4 +1,13 @@
 {
+  "offSaleInChina": [
+    "byd-song-plus-dmi-2024",
+    "hongqi-hs7-2023",
+    "rox-01-2023",
+    "byd-seal-2023",
+    "li-auto-l7-2023",
+    "byd-sealion-07-2024",
+    "exeed-sterra-et-2024"
+  ],
   "reportPaths": {
     "C-IASI": [
       "www.ciasi.org.cn",

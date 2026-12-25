@@ -274,6 +274,13 @@ export function materialize(
   check(!car.price.msrpMax || car.price.msrpMin <= car.price.msrpMax, '指导价下限不能大于上限');
   return car;
 }
+
+export function newCarCurtainIssue(fields: Payload['fields']): string {
+  return fields['hardware.airbags.curtainType'] === 'full' && fields['hardware.airbags.curtainStandard'] !== true
+    ? '完整气帘须有明确的全系标配依据。未核实时请将气帘形态保留为待核实。'
+    : '';
+}
+
 export function validatePayload(
   kind: Kind,
   target: string,
@@ -334,6 +341,11 @@ export function validatePayload(
       Object.keys(identity).every((k) => Object.hasOwn(fields, k)) && car.brand.trim() && car.model.trim(),
       '新车型请明确填写品牌、车型、能源和车身形式',
     );
+    // Keep incomplete drafts readable and editable, including older submissions returned for correction.
+    if (submit && purpose === 'write') {
+      const issue = newCarCurtainIssue(fields);
+      check(!issue, issue);
+    }
   }
   const safe = fieldsFor(kind, car);
   check(!submit || Object.keys(safe).length > 0 || !!photos, '未修改车型资料，请补充后再提交');

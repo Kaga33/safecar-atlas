@@ -34,6 +34,7 @@ PUBLIC_FILES = {
     "DEVELOPMENT-ARCHIVE.md", "docs/HANDOFF-ARCHIVE.md",
     "scripts/shared_rules.json",
     "scripts/tests/public_text_vectors.json",
+    "scripts/tests/team_patch_vectors.json",
 }
 RESTORE_REQUIRED = {CATALOG, "scripts/validate_cars.py", "scripts/discontinued_blacklist.json"}
 

@@ -854,7 +854,7 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect(await detail(id)).not.toHaveProperty('peerReview');
       expect((await by(peer, id, 2, 'start')).status).toBe(409);
     });
-    it('硬件建议需要本人额外范围，撤销后不能继续，交叉采纳仍整单禁止普通下载', async () => {
+    it('硬件建议需要本人额外范围，撤销后不能继续，交叉采纳后站长可导出脱敏变更单', async () => {
       db.exec(surveyMigration + galleryMigration + reviewMigration);
       grantReview(editor, peer);
       const fields = { ...payload.fields, 'hardware.airbags.note': '合成说明',
@@ -872,7 +872,11 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect((await by(peer, id, 3, 'return', { reason: '核对' })).status).toBe(403);
       env.TEAM_PEER_REVIEW = expanded;
       expect((await by(peer, id, 3, 'accept', { ...decision, checked: Object.keys(fields) })).ok).toBe(true);
-      expect((await send('owner', '/api/review-file', { id, rev: 4, base })).status).toBe(409);
+      const reviewResp = await send('owner', '/api/review-file', { id, rev: 4, base });
+      expect(reviewResp.status).toBe(200);
+      const { contents } = await reviewResp.json();
+      expect(JSON.parse(contents)).toMatchObject({ schema: 'SafeCarTeamReviewV1', kind: 'edit_car', fields });
+      expect(contents).not.toMatch(/author|reason|title/);
     });
   });
   describe('团队图片、站长编辑与旧目录回执', () => {
@@ -1581,7 +1585,11 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       const result = await owner(8, 'accept', { reason: '核对', checked });
       expect(result.status).toBe(200);
       expect(await result.json()).toMatchObject({ item: { rev: 9, kind: 'report', payload: changed, status: 'accepted' } });
-      expect((await send('owner', '/api/review-file', { id: row.id, rev: 9, base })).status).toBe(409);
+      const exported = await send('owner', '/api/review-file', { id: row.id, rev: 9, base });
+      expect(exported.status).toBe(200);
+      expect(JSON.parse((await exported.json()).contents)).toMatchObject({
+        schema: 'SafeCarTeamReviewV1', kind: 'report', target: current.id, fields: changed.fields,
+      });
       expect(current).toEqual(original);
     });
   });
@@ -1597,7 +1605,7 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       return { id: row.id, rev: 4, base };
     }
     const path = '/api/review-file';
-    it('编辑可提交前后排通用选项，采纳后仅保留这两项且仍不能下载普通复核单', async () => {
+    it('编辑可提交前后排通用选项，采纳后站长可导出脱敏变更单且不改写原档', async () => {
       const sample = structuredClone(car);
       const target = 'example-general-pretensioner';
       sample.id = target;
@@ -1614,7 +1622,11 @@ describe('团队工作台 · 账号权限和修订记录', () => {
         const saved = await (await send(editor, '/api/drafts?id=' + request.id)).json();
         expect(saved.item.payload.fields).toEqual(fields);
         expect(saved.item.status).toBe('accepted');
-        expect((await send('owner', path, request)).status).toBe(409);
+        const exported = await send('owner', path, request);
+        expect(exported.status).toBe(200);
+        expect(JSON.parse((await exported.json()).contents)).toMatchObject({
+          schema: 'SafeCarTeamReviewV1', kind: 'edit_car', target, fields,
+        });
         expect(original('edit_car', target)).toEqual(originalCar);
       } finally {
         const index = catalog.indexOf(sample);
@@ -1651,6 +1663,63 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect(await (await send('owner', path, request)).json()).toEqual(result);
       expect(revisions()).toEqual(before);
     });
+    it('新车完整气帘标配未知时保留草稿并拒绝送审，旧单须退回补证才能采纳导出', async () => {
+      const id = uid();
+      const target = 'car-' + id.replaceAll('-', '');
+      const fields = { brand: '合成', model: '新车', energyType: 'ev', bodyType: 'suv',
+        'hardware.airbags.curtainType': 'full' };
+      const proposal = { ...payload, fields };
+      const row = action(id, 0, 'save', { kind: 'new_car', target, payload: proposal });
+      expect((await create(row)).status).toBe(200);
+      expect((await create(action(id, 1, 'submit'))).status).toBe(400);
+      const saved = await (await send(editor, '/api/drafts?id=' + id)).json();
+      expect(saved.item).toMatchObject({ status: 'draft', rev: 1 });
+      expect(saved.item.payload.fields).toEqual(fields);
+
+      // Simulate an uncorrected submission made before the new validation rule.
+      db.prepare('INSERT INTO revisions ' +
+        '(id,rev,base,target,kind,author,actor,action,status,payload,reason,operation,fingerprint,updated) ' +
+        'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,unixepoch())').run(
+        id, 2, base, target, 'new_car', editor, editor, 'submit', 'submitted', JSON.stringify(proposal), '', uid(), 'legacy');
+      const review = (rev: number, op: string, extra: object = {}) =>
+        send('owner', '/api/drafts', action(id, rev, op, extra));
+      expect((await review(2, 'start')).status).toBe(200);
+      expect((await review(3, 'accept', { reason: '核对', checked: Object.keys(fields) })).status).toBe(400);
+      expect((await review(3, 'return', { reason: '请核实气帘标配情况' })).status).toBe(200);
+      const fixed = { ...fields, 'hardware.airbags.curtainStandard': true };
+      expect((await create(action(id, 4, 'save', { payload: { ...payload, fields: fixed } }))).status).toBe(200);
+      expect((await create(action(id, 5, 'submit'))).status).toBe(200);
+      expect((await review(6, 'start')).status).toBe(200);
+      expect((await review(7, 'accept', { reason: '已核实', checked: Object.keys(fixed) })).status).toBe(200);
+      const exported = await send('owner', path, { id, rev: 8, base });
+      expect(exported.status).toBe(200);
+      expect(JSON.parse((await exported.json()).contents).fields).toEqual(fixed);
+    });
+    it('新车型导出使用与申请 UUID 无关的占位 target，不泄露原 UUID、去连字符 UUID 及派生代号', async () => {
+      const reqId = uid();
+      const stripped = reqId.replaceAll('-', '');
+      const fields = { brand: '合成品牌', model: '合成新车', energyType: 'ev', bodyType: 'suv' };
+      const body = { id: reqId, rev: 0, base, operation: uid(), action: 'save', kind: 'new_car',
+        target: 'car-' + stripped, payload: { ...payload, fields } };
+      expect((await create(body)).status).toBe(200);
+      expect((await create(action(reqId, 1, 'submit'))).status).toBe(200);
+      expect((await send('owner', '/api/drafts', action(reqId, 2, 'start'))).status).toBe(200);
+      const acceptReq = action(reqId, 3, 'accept', { reason: '确认采纳新车提案', checked: Object.keys(fields) });
+      expect((await send('owner', '/api/drafts', acceptReq)).status).toBe(200);
+      const response = await send('owner', path, { id: reqId, rev: 4, base });
+      expect(response.status).toBe(200);
+      const { contents } = await response.json();
+      expect(JSON.parse(contents)).toMatchObject({
+        schema: 'SafeCarTeamReviewV1',
+        catalogSha256: base,
+        kind: 'new_car',
+        target: 'new-car-proposal',
+        fields,
+      });
+      expect(contents).not.toContain(reqId);
+      expect(contents).not.toContain(stripped);
+      expect(contents).not.toContain('SC-' + stripped.slice(0, 8).toUpperCase());
+    });
     it('只允许站长核对当前目录的已采纳申请', async () => {
       const row = draft();
       await create(row);
@@ -1666,15 +1735,19 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect((await send('owner', path, { ...newer, rev: 2 })).status).toBe(409);
       expect((await send('owner', path, { ...newer, base: 'f'.repeat(64) })).status).toBe(409);
     });
-    it('已核验车型、退出目录的旧车与掺入安全配置的申请整份停止', async () => {
+    it('安全配置与已核验车更正均开放脱敏变更单导出，退出公开目录的旧车仍禁止导出', async () => {
       const mixed = await accept(car.id, { ...payload.fields, 'hardware.airbags.note': '合成专项建议' });
       const protectedCar = await accept(catalog.find((c) => c.verificationStatus !== 'unverified')!.id);
       const retired = await accept('exeed-sterra-et-2024');
-      for (const request of [mixed, protectedCar, retired]) {
+      for (const request of [mixed, protectedCar]) {
         const response = await send('owner', path, request);
-        expect(response.status).toBe(409);
-        expect(await response.json()).not.toHaveProperty('contents');
+        expect(response.status).toBe(200);
+        const body = await response.json();
+        expect(body.contents).not.toMatch(/非公开的审核意见|author/);
       }
+      const retiredResp = await send('owner', path, retired);
+      expect(retiredResp.status).toBe(409);
+      expect(await retiredResp.json()).not.toHaveProperty('contents');
     });
   });
   it('未配置或云端指向本地登录时拒绝运行，登录要求同源', async () => {

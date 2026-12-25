@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { digest } from '../teamAuth';
-import { catalog, teamBase, type Entry } from '../teamContract';
-import { publicationGuide, transferContents, transferIssue } from '../teamTransfer';
+import { catalog, teamBase, validatePayload, type Entry } from '../teamContract';
+import { NEW_CAR_EXPORT_TARGET, publicationGuide, transferContents, transferIssue } from '../teamTransfer';
 import { readTeamReview } from '../components/TeamImport';
+import { isActiveCar } from '../../utils/catalogVisibility';
 import type { ReportTarget } from '../api';
 
 vi.hoisted(() => {
@@ -82,20 +84,86 @@ describe('团队复核单与本机草稿隔离', () => {
       }
     }
   });
-  it('有附图时整单留在团队核对，资料图和仅供核对的图片分开提示', () => {
+  it('有附图时变更单仅导出脱敏字段不含图片，资料图和仅供核对的图片分开提示；纯图片单不导 JSON 变更单', () => {
     const picture = { category:'other' as const, usage:'proof' as const, photo:crypto.randomUUID(),
       caption:'核对图', source:'资料说明' };
     const proof:Entry={ ...item, payload:{...item.payload,images:[picture]} };
     const suggestion:Entry={ ...item, payload:{...item.payload,images:[{...picture,usage:'gallery'}]} };
     expect(publicationGuide(proof)).toContain('仅供核对');
-    expect(publicationGuide({...proof,kind:'version'})).toContain('人工登记');
+    expect(publicationGuide({...proof,kind:'version'})).toContain('附图不随变更单导出');
     expect(publicationGuide(suggestion)).toContain('资料图复核包');
-    for (const entry of [proof,suggestion]) expect(()=>transferContents(entry)).toThrow();
+    for (const entry of [proof, suggestion]) {
+      const raw = transferContents(entry);
+      expect(raw).not.toContain('images');
+      expect(raw).not.toContain(picture.photo);
+    }
+    const imageOnly: Entry = { ...item, payload: { ...item.payload, fields: {}, images: [picture] } };
+    expect(transferIssue(imageOnly)).toContain('未修改车型字段');
+    expect(() => transferContents(imageOnly)).toThrow();
   });
-  it('旧修订、未采纳、受保护内容和专项线索不能走普通传递', () => {
-    for (const patch of [{ base: 'another' }, { status: 'reviewing' }, { kind: 'new_car' },
-      { kind: 'version' }, { kind: 'report' }, { payload: { ...item.payload,
-        fields: { ...fields, 'hardware.airbags.baseCount': 4 } } }] as Partial<Entry>[]) {
+  it('站长可导出安全配置、已核验车更正、新车与报告变更单且不含隐私，但仍拦截旧修订、未采纳与已退市车', () => {
+    const safety = transferContents({
+      ...item,
+      payload: { ...item.payload, fields: { 'price.note': 'unknown', 'hardware.airbags.baseCount': 4 } },
+    });
+    expect(JSON.parse(safety)).toMatchObject({ schema: 'SafeCarTeamReviewV1', kind: 'edit_car', target: car.id });
+    expect(safety).not.toMatch(/私有|编辑署名|private/);
+
+    const verifiedCar = catalog.find((c) => c.verificationStatus === 'community-verified')!;
+    const verifiedRaw = transferContents({
+      ...item,
+      target: verifiedCar.id,
+      payload: { ...item.payload, fields: { 'price.note': '已核验车备注修订' } },
+    });
+    expect(JSON.parse(verifiedRaw)).toMatchObject({ kind: 'edit_car', target: verifiedCar.id });
+
+    const reqUuid = '12345678-9abc-4def-8012-3456789abcde';
+    const strippedUuid = reqUuid.replaceAll('-', '');
+    const newCarId = 'car-' + strippedUuid;
+    const newCarRaw = transferContents({
+      ...item,
+      id: reqUuid,
+      kind: 'new_car',
+      target: newCarId,
+      payload: {
+        ...item.payload,
+        fields: { brand: '合成', model: '新车', energyType: 'ev', bodyType: 'suv' },
+      },
+    });
+    expect(JSON.parse(newCarRaw)).toMatchObject({ kind: 'new_car', target: NEW_CAR_EXPORT_TARGET });
+    expect(newCarRaw).not.toContain(reqUuid);
+    expect(newCarRaw).not.toContain(strippedUuid);
+    expect(newCarRaw).not.toContain('SC-' + strippedUuid.slice(0, 8).toUpperCase());
+
+    // B5 visibility contract: new car landed with verificationSource='community-submission' is visible in active catalog.
+    expect(isActiveCar({
+      id: 'synth-brand-new-2026',
+      verificationStatus: 'unverified',
+      verificationSource: 'community-submission',
+      crashTests: [],
+    })).toBe(true);
+    expect(isActiveCar({
+      id: 'synth-brand-new-2026',
+      verificationStatus: 'unverified',
+      crashTests: [],
+    })).toBe(false);
+
+    const reportRaw = transferContents({
+      ...item,
+      kind: 'report',
+      payload: {
+        ...item.payload,
+        fields: { agency: 'C-IASI', reportUrl: 'https://www.ciasi.org.cn/products/show-906.html' },
+      },
+    });
+    expect(JSON.parse(reportRaw)).toMatchObject({ kind: 'report', target: car.id });
+
+    for (const patch of [
+      { base: 'another' },
+      { status: 'reviewing' },
+      { target: 'exeed-sterra-et-2024' },
+      { kind: 'version' },
+    ] as Partial<Entry>[]) {
       expect(transferIssue({ ...item, ...patch })).toBeTruthy();
       expect(() => transferContents({ ...item, ...patch })).toThrow();
     }
@@ -163,6 +231,105 @@ describe('团队复核单与本机草稿隔离', () => {
       const altered = { ...result, fields, sha256: await digest(file) };
       await expect(readTeamReview(local, file, altered)).rejects.toThrow();
       expect(() => transferContents({ ...item, kind: 'version', payload: { ...item.payload, fields } })).toThrow();
+    }
+  });
+
+  it('B4 跨端共用合成测试向量：团队校验与本机 apply_team_patch.py 接受/拒绝完全一致', () => {
+    const vectors = JSON.parse(readFileSync('scripts/tests/team_patch_vectors.json', 'utf8')) as {
+      allowedHosts: string[];
+      targets: {
+        linkCarId: string;
+        curtainCarId: string;
+        reports: Record<string, { carId: string; reportIndex: number }>;
+      };
+      existingTargets: { name: string; kind: 'edit_car' | 'report'; carId: string; fields?: Record<string, unknown>; issue?: string; expect: 'accept' | 'reject' }[];
+      newCarCurtains: { name: string; fields: Record<string, unknown>; expect: 'accept' | 'reject' }[];
+      referenceLinks: { name: string; link: { type: string; label: string; url: string }; expect: 'accept' | 'reject' }[];
+      safetyTags: { name: string; removeStandardCurtain: boolean; extraFields: Record<string, unknown>; expect: 'accept' | 'reject' }[];
+      reportCorrections: { name: string; agency: string; useOriginalTestedTrim?: boolean; fix: Record<string, unknown>; expect: 'accept' | 'reject' }[];
+    };
+    const hosts = vectors.allowedHosts;
+    for (const vec of vectors.existingTargets) {
+      const target = catalog.find(c => c.id === vec.carId)!;
+      const report = target.crashTests[0];
+      const fields = vec.kind === 'report'
+        ? { reportIndex: 0, agency: report.agency, reportUrl: report.reportUrl,
+            'fix.testedTrim': report.testedTrim + '（合成修正）' }
+        : vec.fields ?? { 'price.note': '合成价格说明更新' };
+      // Historical entries and unknowns stay readable even when direct export is disallowed.
+      const payload = validatePayload(vec.kind, target.id, { ...item.payload, fields }, true, hosts);
+      const transfer = () => transferContents({ ...item, kind: vec.kind, target: target.id, payload });
+      if (vec.expect === 'accept') {
+        expect(JSON.parse(transfer()), vec.name).toMatchObject({ kind: vec.kind, target: target.id });
+      } else {
+        expect(transfer, vec.name).toThrow(vec.issue ?? '退出公开目录');
+        expect(publicationGuide({ ...item, kind: vec.kind, target: target.id, payload })).not.toContain('可导出');
+      }
+    }
+    const newTarget = 'car-' + 'a'.repeat(32);
+    const identity = { brand: '合成', model: '新车', energyType: 'ev', bodyType: 'suv' };
+    for (const vec of vectors.newCarCurtains) {
+      const payload = { ...item.payload, fields: { ...identity, ...vec.fields } };
+      const submit = () => validatePayload('new_car', newTarget, payload, true, hosts);
+      const transfer = () => transferContents({ ...item, kind: 'new_car', target: newTarget, payload });
+      if (vec.expect === 'accept') {
+        expect(submit, vec.name).not.toThrow();
+        expect(JSON.parse(transfer()).fields, vec.name).toEqual(payload.fields);
+      } else {
+        expect(submit, vec.name).toThrow(/气帘/);
+        expect(transfer, vec.name).toThrow(/气帘/);
+        if (vec.fields['hardware.airbags.curtainStandard'] == null) {
+          expect(() => validatePayload('new_car', newTarget, payload, false, hosts), vec.name).not.toThrow();
+          expect(() => validatePayload('new_car', newTarget, payload, true, hosts, 'stored'), vec.name).not.toThrow();
+        }
+      }
+    }
+
+    const linkCar = catalog.find(c => c.id === vectors.targets.linkCarId)!;
+    for (const vec of vectors.referenceLinks) {
+      const payload = {
+        title: '向量测试',
+        note: '合成依据',
+        fields: { referenceLinks: [...linkCar.referenceLinks, vec.link] },
+      };
+      if (vec.expect === 'accept') {
+        expect(() => validatePayload('edit_car', linkCar.id, payload, true, hosts), vec.name).not.toThrow();
+      } else {
+        expect(() => validatePayload('edit_car', linkCar.id, payload, true, hosts), vec.name).toThrow();
+      }
+    }
+
+    const curtainCar = catalog.find(c => c.id === vectors.targets.curtainCarId)!;
+    for (const vec of vectors.safetyTags) {
+      const fields: Record<string, unknown> = { ...vec.extraFields };
+      if (vec.removeStandardCurtain) {
+        fields.safetyTags = curtainCar.safetyTags.filter(t => t !== 'standard-curtain-airbag');
+      }
+      const payload = { title: '向量测试', note: '合成依据', fields };
+      if (vec.expect === 'accept') {
+        expect(() => validatePayload('edit_car', curtainCar.id, payload, true, hosts), vec.name).not.toThrow();
+      } else {
+        expect(() => validatePayload('edit_car', curtainCar.id, payload, true, hosts), vec.name).toThrow();
+      }
+    }
+
+    for (const vec of vectors.reportCorrections) {
+      const info = vectors.targets.reports[vec.agency];
+      const reportCar = catalog.find(c => c.id === info.carId)!;
+      const rep = reportCar.crashTests[info.reportIndex];
+      const fields: Record<string, unknown> = {
+        reportIndex: info.reportIndex,
+        agency: rep.agency,
+        reportUrl: rep.reportUrl,
+        ...vec.fix,
+      };
+      if (vec.useOriginalTestedTrim) fields['fix.testedTrim'] = rep.testedTrim;
+      const payload = { title: '向量测试', note: '合成依据', fields };
+      if (vec.expect === 'accept') {
+        expect(() => validatePayload('report', reportCar.id, payload, true, hosts), vec.name).not.toThrow();
+      } else {
+        expect(() => validatePayload('report', reportCar.id, payload, true, hosts), vec.name).toThrow();
+      }
     }
   });
 });

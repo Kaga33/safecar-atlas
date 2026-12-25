@@ -1,0 +1,292 @@
+{
+  "allowedHosts": [
+    "www.miit.gov.cn",
+    "www.toyota.com.cn"
+  ],
+  "targets": {
+    "linkCarId": "leapmotor-c16-2024",
+    "curtainCarId": "toyota-corolla-2019",
+    "reports": {
+      "C-IASI": { "carId": "toyota-corolla-2019", "reportIndex": 0 },
+      "C-NCAP": { "carId": "li-auto-l6-2024", "reportIndex": 1 },
+      "Euro-NCAP": { "carId": "geely-galaxy-e5-2024", "reportIndex": 0 },
+      "IIHS": { "carId": "volvo-xc60-2024", "reportIndex": 0 }
+    }
+  },
+  "existingTargets": [
+    { "name": "retired model keeps its history", "kind": "edit_car", "carId": "byd-song-plus-dmi-2024", "expect": "reject" },
+    { "name": "retired report cannot be changed", "kind": "report", "carId": "byd-song-plus-dmi-2024", "expect": "reject" },
+    { "name": "unpublished batch record", "kind": "edit_car", "carId": "buick-gl8-phev-2024", "expect": "reject" },
+    { "name": "active submitted model without a report", "kind": "edit_car", "carId": "toyota-corolla-l-18-hev", "expect": "accept" },
+    { "name": "unknown existing airbag", "kind": "edit_car", "carId": "li-auto-l6-2024", "fields": { "hardware.airbags.knee": null }, "expect": "reject", "issue": "未核实" },
+    { "name": "unknown existing count", "kind": "edit_car", "carId": "li-auto-l6-2024", "fields": { "hardware.airbags.baseCount": null }, "expect": "reject", "issue": "未核实" },
+    { "name": "unknown existing active safety", "kind": "edit_car", "carId": "li-auto-l6-2024", "fields": { "hardware.activeSafety.aebStandard": null }, "expect": "reject", "issue": "未核实" },
+    { "name": "explicit zero and false are not unknown", "kind": "edit_car", "carId": "li-auto-l6-2024", "fields": { "hardware.airbags.baseCount": 0, "hardware.airbags.center": false }, "expect": "accept" },
+    { "name": "active report correction", "kind": "report", "carId": "leapmotor-c16-2024", "expect": "accept" }
+  ],
+  "newCarCurtains": [
+    { "name": "full without coverage", "fields": { "hardware.airbags.curtainType": "full" }, "expect": "reject" },
+    { "name": "full with unknown coverage", "fields": { "hardware.airbags.curtainStandard": null, "hardware.airbags.curtainType": "full" }, "expect": "reject" },
+    { "name": "full with nonstandard coverage", "fields": { "hardware.airbags.curtainStandard": false, "hardware.airbags.curtainType": "full" }, "expect": "reject" },
+    { "name": "full with explicit standard coverage", "fields": { "hardware.airbags.curtainStandard": true, "hardware.airbags.curtainType": "full" }, "expect": "accept" },
+    { "name": "unknown shape and coverage", "fields": {}, "expect": "accept" }
+  ],
+  "referenceLinks": [
+    {
+      "name": "allowed official host link",
+      "link": {
+        "type": "official-spec",
+        "label": "工信部目录页",
+        "url": "https://www.miit.gov.cn/example/spec"
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "allowed gac-toyota numeric specs link",
+      "link": {
+        "type": "official-spec",
+        "label": "广汽丰田配置表",
+        "url": "https://www.gac-toyota.com.cn/specs/4"
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "gac-toyota rejects a full-width digit after ASCII digit",
+      "link": {
+        "type": "official-spec",
+        "label": "广汽丰田全角配置表编号",
+        "url": "https://www.gac-toyota.com.cn/specs/1０"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "allowed gac-toyota encoded model query link",
+      "link": {
+        "type": "official-spec",
+        "label": "广汽丰田威兰达配置表",
+        "url": "https://www.gac-toyota.com.cn/specs?car=%E5%A8%81%E5%85%B0%E8%BE%BE"
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "codex-counterexample-1 unapproved external domain",
+      "link": {
+        "type": "official-spec",
+        "label": "未收录外域",
+        "url": "https://evil.example/specs/car-1"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "gac-toyota wrong link type rejected",
+      "link": {
+        "type": "other",
+        "label": "广汽丰田非配置表类型",
+        "url": "https://www.gac-toyota.com.cn/specs/4"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "gac-toyota extra query param rejected",
+      "link": {
+        "type": "official-spec",
+        "label": "广汽丰田多余参数",
+        "url": "https://www.gac-toyota.com.cn/specs?car=威兰达&extra=1"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "allowed host with query string rejected",
+      "link": {
+        "type": "official-spec",
+        "label": "含查询参数",
+        "url": "https://www.miit.gov.cn/example?page=1"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "allowed host with fragment rejected",
+      "link": {
+        "type": "official-spec",
+        "label": "含锚点",
+        "url": "https://www.miit.gov.cn/example#sec"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "allowed host with dotdot path rejected",
+      "link": {
+        "type": "official-spec",
+        "label": "路径穿越",
+        "url": "https://www.miit.gov.cn/a/%2e%2e/b"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "allowed host root path only rejected",
+      "link": {
+        "type": "official-spec",
+        "label": "首页地址",
+        "url": "https://www.miit.gov.cn/"
+      },
+      "expect": "reject"
+    }
+  ],
+  "safetyTags": [
+    {
+      "name": "codex-counterexample-2 strip standard-curtain-airbag without curtain conflict",
+      "removeStandardCurtain": true,
+      "extraFields": {},
+      "expect": "reject"
+    },
+    {
+      "name": "allow stripping standard-curtain-airbag when changing curtainType to short",
+      "removeStandardCurtain": true,
+      "extraFields": {
+        "hardware.airbags.curtainType": "short"
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "allow stripping standard-curtain-airbag when setting curtainStandard false and high-trim-only",
+      "removeStandardCurtain": true,
+      "extraFields": {
+        "hardware.airbags.curtainStandard": false,
+        "hardware.airbags.curtainType": "high-trim-only"
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "reject short curtain without removing standard-curtain-airbag",
+      "removeStandardCurtain": false,
+      "extraFields": {
+        "hardware.airbags.curtainType": "short"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "reject curtainStandard true with curtainType none",
+      "removeStandardCurtain": false,
+      "extraFields": {
+        "hardware.airbags.curtainStandard": true,
+        "hardware.airbags.curtainType": "none"
+      },
+      "expect": "reject"
+    }
+  ],
+  "reportCorrections": [
+    {
+      "name": "codex-counterexample-3 cross-agency ncapScores.stars on C-IASI",
+      "agency": "C-IASI",
+      "fix": {
+        "fix.ncapScores.stars": 5
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "cross-agency domesticDiffNote on C-IASI rejected",
+      "agency": "C-IASI",
+      "fix": {
+        "fix.domesticDiffNote": "国产差异"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "invalid C-IASI grade rejected",
+      "agency": "C-IASI",
+      "fix": {
+        "fix.summary.occupantSafety": "S"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "no-op C-IASI testedTrim rejected",
+      "agency": "C-IASI",
+      "useOriginalTestedTrim": true,
+      "fix": {},
+      "expect": "reject"
+    },
+    {
+      "name": "valid C-IASI grade and testedTrim correction accepted",
+      "agency": "C-IASI",
+      "fix": {
+        "fix.testedTrim": "2026款标准送测版（合成复核）",
+        "fix.summary.crashworthinessAndRepair": "A"
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "Euro-NCAP 5.5 stars rejected",
+      "agency": "Euro-NCAP",
+      "fix": {
+        "fix.ncapScores.stars": 5.5
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "C-NCAP stars out of range rejected",
+      "agency": "C-NCAP",
+      "fix": {
+        "fix.ncapScores.stars": 6
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "C-NCAP rate over 100 rejected",
+      "agency": "C-NCAP",
+      "fix": {
+        "fix.ncapScores.overallRate": 100.5
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "C-NCAP rate with 5 decimal places rejected",
+      "agency": "C-NCAP",
+      "fix": {
+        "fix.ncapScores.overallRate": 88.12345
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "C-NCAP bool rate rejected",
+      "agency": "C-NCAP",
+      "fix": {
+        "fix.ncapScores.overallRate": true
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "C-NCAP valid 5.5 stars and rate accepted",
+      "agency": "C-NCAP",
+      "fix": {
+        "fix.ncapScores.stars": 5.5,
+        "fix.ncapScores.overallRate": 91.25
+      },
+      "expect": "accept"
+    },
+    {
+      "name": "IIHS invalid award rejected",
+      "agency": "IIHS",
+      "fix": {
+        "fix.iihsSummary.award": "GOLD"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "IIHS cross-agency reportUrl rejected",
+      "agency": "IIHS",
+      "fix": {
+        "fix.reportUrl": "https://www.ciasi.org.cn/products/show-906.html"
+      },
+      "expect": "reject"
+    },
+    {
+      "name": "IIHS valid domesticDiffNote accepted",
+      "agency": "IIHS",
+      "fix": {
+        "fix.domesticDiffNote": "美规送测配置与国内版本气囊存在差异（合成复核）"
+      },
+      "expect": "accept"
+    }
+  ]
+}
