@@ -12,7 +12,7 @@ import {
   agencyName, comparableGradeIds, comparisonReport, euroFields, euroProtocol, officialReport,
 } from '../utils/crashReportDisplay';
 import {
-  activeFields, airbagCount, airbagFields, baseAirbagCount, isTestedPrice, otdText, percentage, positive,
+  activeFields, airbagCount, airbagFields, baseAirbagCount, formatOtd, isTestedPrice, percentage, positive,
   priceLabel, reviewed, visibleCounts, type HardwareField,
 } from '../utils/hardwareDisplay';
 import { useDialogFocus } from '../utils/useDialogFocus';
@@ -37,6 +37,8 @@ interface CompareRow {
   bestIds?: Set<string>;
   span?: (car: CarModel) => number;
   render: (car: CarModel) => ReactNode;
+  // Use the full cell below the comparison badge, even on narrow screens.
+  renderBelow?: (car: CarModel) => ReactNode;
 }
 
 const missingReport = '未收录该机构报告';
@@ -374,12 +376,13 @@ export function CompareModal({
         return reviewed(car) && !isTestedPrice(car.price) && positive(msrpMin) && positive(msrpMax) && msrpMin < msrpMax
           ? msrpMin : null;
       }, 'min'),
-      render: car => {
+      render: car => <p>{priceLabel(car.price)}</p>,
+      renderBelow: car => {
         const price = formatMsrp(car.price);
+        const otd = formatOtd(car.price);
         return <>
-          <p>{priceLabel(car.price)}</p>
           <strong className="font-mono-num">{price.rangeText}{price.hasUnit && ' 万'}</strong>
-          <p>{otdText(car.price)}</p>
+          {otd && <p>{otd.label} <span className="inline-block max-w-full font-mono-num">{otd.amount}</span></p>}
           <PriceNote car={car} />
         </>;
       },
@@ -601,6 +604,7 @@ export function CompareModal({
                               </span>
                             )}
                           </div>
+                          {row.renderBelow?.(car)}
                         </td>
                       );
                     })}
