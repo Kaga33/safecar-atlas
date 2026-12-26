@@ -48,6 +48,7 @@ export function editorMode(me: Identity, api: RequestTeam, preview: boolean) {
       // A simulated queue must never be mistaken for a live inventory.
       if (preview) delete v.roundup;
       if (record(v.item)) {
+        delete v.item.independentlyAccepted;
         delete v.item.canRecord;
         delete v.item.peerReview;
         delete v.item.peerTakeover;

@@ -117,7 +117,8 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
     setBusy(true);setError('');setMessage('');markBusy(true);
     try{
       const fresh=await api<{item:Entry}>('drafts?id='+item.id);
-      check(fresh.item?.status==='accepted' && fresh.item.id===item.id && fresh.item.rev===item.rev &&
+      check(fresh.item?.status==='accepted' && fresh.item.independentlyAccepted===true &&
+        fresh.item.id===item.id && fresh.item.rev===item.rev &&
         fresh.item.base===teamBase && fresh.item.target===item.target &&
         JSON.stringify(fresh.item.payload.images)===JSON.stringify(changes),'记录已变化，请刷新');
       const files:FileRow[]=[];
@@ -141,7 +142,8 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
   const meta= pending && pending.index!==undefined;
   const fresh=pending && !meta && !pending.photo;
   const permit=edit && allowed;
-  const exporting=admin && item.status==='accepted' && changes.some(c=>c.usage==='gallery');
+  const exporting=admin && item.status==='accepted' && item.independentlyAccepted===true &&
+    changes.some(c=>c.usage==='gallery');
   const changeField=(v:Partial<GalleryProposal>)=>{if(pending)setPending({...pending,...v});setConfirmed(false);setError('');};
   return <section className={box}>
     <div className="flex flex-wrap items-center justify-between gap-2">

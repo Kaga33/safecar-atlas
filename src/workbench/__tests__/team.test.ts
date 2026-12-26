@@ -732,7 +732,49 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect((await by(first, id, 7, 'accept', decision)).status).toBe(403);
       expect((await by(other, id, 7, 'accept', decision)).status).toBe(400);
       expect((await by(other, id, 7, 'accept', { ...decision, checked: Object.keys(revised.fields) })).ok).toBe(true);
-      expect((await send('owner', '/api/review-file', { id, rev: 8, base })).status).toBe(409);
+      expect((await send('owner', '/api/review-file', { id, rev: 7, base })).status).toBe(409);
+      const file = await send('owner', '/api/review-file', { id, rev: 8, base });
+      expect(file.status).toBe(200);
+      expect(JSON.parse((await file.json()).contents).fields).toEqual(revised.fields);
+    });
+    it('站长投稿仅在他人采纳后可导出，导出不改原稿，也不给编辑发布权限', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(peer);
+      const fields = { keywords: [...car.keywords, '合成检索词'] };
+      const id = await submitted({ payload: { ...payload, fields } }, 'owner');
+      const file = (rev: number, who = 'owner') => send(who, '/api/review-file', { id, rev, base });
+      expect((await file(2)).status).toBe(409);
+      expect((await by(peer, id, 2, 'start')).ok).toBe(true);
+      const checked = { ...decision, checked: ['keywords'] };
+      expect((await by('owner', id, 3, 'accept', checked)).status).toBe(403);
+      expect((await by('owner', id, 3, 'accept', { ...checked, ownerEdit: true })).status).toBe(403);
+      expect((await file(3)).status).toBe(409);
+      expect((await by(peer, id, 3, 'accept', checked)).ok).toBe(true);
+      const revisions = () => db.prepare('SELECT * FROM revisions WHERE id=? ORDER BY rev').all(id);
+      const before = revisions();
+      delete env.TEAM_PEER_REVIEW;
+      expect(await detail(id, 'owner')).toMatchObject({ independentlyAccepted: true, author: 'owner', rev: 4 });
+      const list = await (await send('owner', '/api/drafts?filter=accepted&roundup=1')).json();
+      expect(list.items[0].batch).toEqual({ keys: ['keywords'], independent: true });
+      expect((await file(4, peer)).status).toBe(403);
+      expect((await file(4, editor)).status).toBe(403);
+      expect((await file(3)).status).toBe(409);
+      const contents = JSON.stringify({
+        schema: 'SafeCarTeamReviewV1', catalogSha256: base, kind: 'edit_car', target: car.id, fields,
+      });
+      const response = await file(4);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ contents, sha256: await digest(contents) });
+      expect(revisions()).toEqual(before);
+      expect(db.prepare('SELECT * FROM team_publications').all()).toEqual([]);
+      // A display status alone is insufficient, even for an otherwise valid accepted revision.
+      for (const [actor, author, action] of [
+        ['owner', 'owner', 'accept'], [peer, peer, 'accept'], [peer, 'owner', 'start'], [editor, 'owner', 'accept'],
+      ]) {
+        db.prepare('UPDATE revisions SET actor=?,author=?,action=? WHERE id=? AND rev=4').run(actor, author, action, id);
+        expect(await detail(id, 'owner')).not.toHaveProperty('independentlyAccepted');
+        expect((await file(4)).status).toBe(409);
+      }
     });
     it('撤回和开审互斥，站长开审后他人不能接手', async () => {
       db.exec(surveyMigration + galleryMigration + reviewMigration);
@@ -779,7 +821,7 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       const result = await (await by(peer,id,4,'accept',decision)).json();
       expect(result.history.slice(0,3).map((r: { action: string }) => r.action)).toEqual(['accept','takeover','start']);
       expect(result.item).toMatchObject({ author: 'owner', rev: 5, status: 'accepted' });
-      expect((await send('owner','/api/review-file',{ id, rev: 5, base })).status).toBe(409);
+      expect((await send('owner','/api/review-file',{ id, rev: 5, base })).status).toBe(200);
     });
     it('站长自投时原审核人停用，须由另一编辑重新开审，授权恢复竞态不能抢审', async () => {
       db.exec(surveyMigration + galleryMigration + reviewMigration);
@@ -1144,13 +1186,14 @@ describe('团队工作台 · 账号权限和修订记录', () => {
         ]) expect((await record({ ...request, ...extra })).status).toBe(409);
         expect(records()).toEqual([]);
       });
-      it('只认独立采纳的最后修订，禁止站长本人投稿登记', async () => {
+      it('只认独立采纳的最后修订，站长或编辑自审均不允许登记', async () => {
         db.exec(reviewMigration);
         env.TEAM_RECEIPT_SNAPSHOT = base;
         const request = await historical();
         for (const [status, op, actor, author, expected] of [
           ['accepted', 'save', 'owner', editor, 409], ['reviewing', 'accept', 'owner', editor, 409],
-          ['accepted', 'accept', editor, editor, 409], ['accepted', 'accept', editor, 'owner', 403],
+          ['accepted', 'accept', editor, editor, 409], ['accepted', 'accept', 'owner', 'owner', 409],
+          ['accepted', 'accept', editor, 'owner', 409], // Last row disagrees with the actual review round.
         ] as const) {
           db.prepare('UPDATE revisions SET status=?,action=?,actor=?,author=? WHERE rev=?')
             .run(status, op, actor, author, request.rev);
@@ -1158,6 +1201,43 @@ describe('团队工作台 · 账号权限和修订记录', () => {
           expect((await record(request)).status).toBe(expected);
         }
         expect(records()).toEqual([]);
+      });
+      it('站长可为他人采纳的本人稿件登记，仅在换目录后按实际收录项登记一次', async ({ onTestFinished }) => {
+        db.exec(reviewMigration);
+        grantReview(peer);
+        const sample = { ...structuredClone(car), id: 'owner-receipt-fixture' };
+        catalog.push(sample);
+        onTestFinished(() => {
+          const index = catalog.indexOf(sample);
+          if (index >= 0) catalog.splice(index, 1);
+        });
+        const fields = { keywords: [...sample.keywords, '合成检索词'] };
+        const row = { ...draft(), target: sample.id, payload: { ...payload, fields }, ownerEdit: true };
+        const { id } = row;
+        expect((await post('owner', row)).ok).toBe(true);
+        expect((await post('owner', action(id, 1, 'submit', { ownerEdit: true }))).ok).toBe(true);
+        expect((await post(peer, action(id, 2, 'start'))).ok).toBe(true);
+        expect((await post(peer, action(id, 3, 'accept', { reason: '合成意见', checked: ['keywords'] }))).ok).toBe(true);
+        const marks = [{ key: 'keywords', decision: 'same' }];
+        const request = { id, rev: 4, source, snapshot: base, carId: sample.id, confirmed: true, marks };
+        env.TEAM_RECEIPT_SNAPSHOT = base;
+        expect(await detail(id)).not.toHaveProperty('canRecord');
+        expect((await record(request)).status).toBe(409);
+        db.prepare('UPDATE revisions SET base=? WHERE id=?').run(source, id);
+        expect((await record(request)).status).toBe(400);
+        sample.keywords = fields.keywords;
+        const revisions = () => db.prepare('SELECT * FROM revisions WHERE id=? ORDER BY rev').all(id);
+        const before = revisions();
+        expect((await send('owner', '/api/review-file', { id, rev: 4, base })).status).toBe(409);
+        expect(await detail(id, peer)).not.toHaveProperty('canRecord');
+        expect((await record(request, peer)).status).toBe(403);
+        expect(await detail(id)).toHaveProperty('canRecord', true);
+        expect((await record({ ...request, confirmed: false })).status).toBe(400);
+        expect((await record(request)).ok).toBe(true);
+        expect((await record(request)).status).toBe(409);
+        expect((await detail(id)).receipt.marks).toEqual(marks);
+        expect(records()).toHaveLength(1);
+        expect(revisions()).toEqual(before);
       });
       it('两个窗口只能新增一次，损坏的明细不能展示或覆盖', async () => {
         db.exec(reviewMigration);

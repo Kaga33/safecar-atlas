@@ -45,6 +45,7 @@ async function openDesk(
   kind: Entry['kind'] = 'edit_car',
   fields?: Payload['fields'],
   target = car.id,
+  ownerPost?: 'reviewing' | 'accepted' | 'unconfirmed',
 ) {
   const dom = installFakeDom();
   const { createRoot } = await import('react-dom/client');
@@ -85,13 +86,20 @@ async function openDesk(
         : payload,
     status: admin ? 'reviewing' : 'draft',
   };
+  if (ownerPost) {
+    item.author = 'owner';
+    item.name = '站长';
+    item.status = ownerPost === 'reviewing' ? 'reviewing' : 'accepted';
+    item.rev = item.status === 'accepted' ? 4 : 3;
+    if (ownerPost === 'accepted') item.independentlyAccepted = true;
+  }
   const writes: { action: string; rev: number; payload?: Payload; operation: string }[] = [];
   let listReads = 0;
   const api: RequestTeam = async <T>(path: string, body?: unknown) => {
     if (path === 'drafts?gallery=access' && !body) return {allowed:true} as T;
     if (path.startsWith('drafts?offset=')) {
       if (listReads++ && fault === 'bad-list') return {} as T;
-      const { payload: _payload, reason: _reason, authorActive: _active, ...card } = item;
+      const { payload: _payload, reason: _reason, authorActive: _active, independentlyAccepted: _accepted, ...card } = item;
       return { items: [card], more: false } as T;
     }
     if (!body && listReads === 1 && dirty.current && fault === 'bad-field') {
@@ -126,6 +134,10 @@ async function openDesk(
     }
     const history = Array.from({ length: item.rev }, (_, i): Revision => {
       const rev = item.rev - i;
+      if (ownerPost) {
+        const action = (['save', 'submit', 'start', 'accept'] as const)[rev - 1];
+        return { rev, action, name: rev < 3 ? '站长' : '审核编辑', reason: '', updated: 1 };
+      }
       const action =
         admin && rev === 3
           ? 'start'
@@ -164,6 +176,33 @@ async function openDesk(
     throw e;
   }
 }
+
+describe('站长投稿的发布核对', () => {
+  it('他人采纳后回到站长视角核对变更单，仍须人工确认来源', async () => {
+    const { container, all, button, click, writes, close } = await openDesk(true, undefined, 'edit_car', undefined, car.id, 'accepted');
+    try {
+      expect(container.textContent).toContain('你的投稿已由其他成员采纳');
+      expect(button('导出脱敏变更单').disabled).toBe(true);
+      expect(all('button').map(b => b.textContent)).not.toContain('确认采纳');
+      await click(button('← 协作列表'));
+      expect(container.textContent).toContain('核对变更单');
+      expect(container.textContent).not.toContain('交由他人核对');
+      expect(writes).toEqual([]);
+    } finally { await close(); }
+  });
+  it.each([
+    [true, 'reviewing', '不能自审'],
+    [true, 'unconfirmed', '无法确认由其他成员采纳'],
+    [false, 'accepted', '仅可查看'],
+  ] as const)('站长视角 %s，%s 时不显示发布或自审入口', async (admin, state, message) => {
+    const { container, all, writes, close } = await openDesk(admin, undefined, 'edit_car', undefined, car.id, state);
+    try {
+      expect(container.textContent).toContain(message);
+      expect(all('button').map(b => b.textContent).join(' ')).not.toMatch(/导出脱敏变更单|确认采纳|退回修改/);
+      expect(writes).toEqual([]);
+    } finally { await close(); }
+  });
+});
 
 describe('已有测试修正 · 编辑与审核', () => {
   const source = catalog.find(c => c.crashTests.some(test => test.agency === 'IIHS') && c.crashTests.length > 1)!;

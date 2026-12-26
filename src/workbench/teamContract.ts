@@ -60,6 +60,7 @@ export type Entry = Card & {
   imagesRestricted?: boolean;
   peerReview?: true;
   peerTakeover?: true;
+  independentlyAccepted?: true;
   canRecord?: true;
   receipt?: import('./teamReleaseCheck').ReceiptNotes;
 };
