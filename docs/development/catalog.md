@@ -237,7 +237,7 @@
    - **Windows 下查看参数**。在项目根目录运行下方只读帮助。指定 `--id` 可定位单车，`--source` 指定来源，`--limit` 限制数量。默认跳过已有图，`--force` 重新生成候选。使用 `--candidate-dir` 时指定独立仓外目录，不将候选目录复制进正式目录。
 
      ```powershell
-     py -3 -I -B -X utf8 -c "import runpy,sys;sys.path.insert(0,'scripts');runpy.run_path('scripts/fetch_car_images.py',run_name='__main__')" --help
+     py -3 -B -X utf8 scripts/fetch_car_images.py --help
      ```
 
 5. **静态图片缓存**。`public/images/` 下的静态图片不带文件名哈希。[edgeone.json](../../edgeone.json)、[public/_headers](../../public/_headers) 和 [vercel.json](../../vercel.json) 为 `/images/*` 配置 `Cache-Control: public, max-age=0, must-revalidate`。同名替换涉及 `IMAGE_REPLACED` 保护，不能直接覆盖。将来如有获准的图片更新流程，还须核对文件名和查询版本（例如 `?v=2`），并检查浏览器和边缘缓存实际返回的文件摘要。

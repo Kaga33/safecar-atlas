@@ -8,10 +8,10 @@
 2. 对照本次授权、`git worktree list`、`git status --short --branch` 和相关提交核实工作树、基线及最新状态。保留他人未提交修改，在独立分支工作。交接中的建议、历史许可和旧待办均不自动授权下一步。
 3. 遇到意外数据变化、可信基线缺失或恢复失败时，立即停止并说明影响。
 
-## 2. 路径、白名单与 PR 隔离硬门禁
+## 2. 路径、白名单与 PR 隔离门禁
 
-- **PR 绝对隔离**：纯代码 / 纯文档 PR 严禁触碰 `src/data/` 与 `public/images/`；纯数据 PR 严禁混入代码、文档、CI 或策略文件；阶段 03-C 注册 PR 仅限 `scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub`。
-- **`backup_catalog.allowed()` 白名单硬约束**：新增任何受追踪文件前须先核验 `scripts/backup_catalog.py::allowed()`，禁止在仓内随意新建未登记的 `.md`（如 `CLAUDE.md`）、脚本、临时目录或运行库。
+- **PR 职责隔离**：纯代码 / 纯文档 PR 严禁触碰 `src/data/` 与 `public/images/`；数据 PR 严禁混入业务代码、CI 或策略文件，但**允许同步更新 `docs/HANDOFF.md`** 记录本次变更与验收（对应 CI 规则随 P0-PR2 同步放行，落地前以现行 CI 为准）；过渡期内阶段 03-C 注册 PR 仍仅限 `scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub`。
+- **`backup_catalog.allowed()` 白名单约束**：`docs/development/` 下小写连字符 `.md` 专题（`docs/development/[a-z0-9-]+\.md`）已通过安全正则放行，无需逐篇登记 `PUBLIC_FILES`；新增其他受追踪文件类型前仍须核验 `scripts/backup_catalog.py::allowed()`，禁止在仓内随意新建未登记的根目录 `.md`（如 `CLAUDE.md`）、临时目录或运行库。
 - **隐私与仓外隔离**：问卷收件（默认 `../.safecar-atlas-survey-inbox/`）、工作台运行目录（默认 `../.safecar-atlas-workbench-runtime`）、原始附件、AI 原件切片、凭据、私有备份、一次性令牌及审核身份严禁入库或进入构建产物；公开文档严禁写入本机私有绝对路径。
 
 ## 3. 数据、AI 与工作台安全红线
@@ -22,13 +22,11 @@
 
 ## 4. 治理权限与本机命令约定
 
-- **严禁越权与绕过**：未经负责人明确批准，不得提交、Push、合并、部署、启用 03-C、变更平台权限或清理原始资料。**永久禁止**自动合并 PR、使用 `--admin` 绕过分支保护、降低 `.github/workflows/ci.yml` 测试下限（现行 `310 / 83`）、修改可信基线或用破坏性 Git 操作验证恢复。
-- **本机命令约定**：Windows 下 Python 一律使用 `py -3 -I -B -X utf8`（防写入 `__pycache__` 污染工作区），Node 命令使用 `npm.cmd`。
+- **严禁越权与绕过**：未经负责人明确批准，不得提交、Push、合并、部署、启用 03-C、变更平台权限或清理原始资料。**永久禁止**自动合并 PR、使用 `--admin` 绕过分支保护、修改可信基线或用破坏性 Git 操作验证恢复。
+- **本机命令约定**：Windows 下日常执行 Python 使用 `py -3 -B -X utf8`（禁写 `__pycache__` 并固定 UTF-8，无需强制 `-I` 以免阻断同目录脚本导入）；CI 仍继续使用隔离虚拟环境与 `-I -B -X utf8`。Node 命令使用 `npm.cmd`。
 
-## 5. 收尾与归档
+## 5. 收尾与交接
 
 - **每阶段收尾**先做范围相关测试和可信版本差异检查（含 `git diff --check`）。更新[当前交接](docs/HANDOFF.md)，保留日期、基线、实际改动、验证与未验项、未结风险和下一步。分清本地、合入和线上验收，跨阶段未结事项继续留在首页。完成后等待下一阶段授权。
-- **更新交接时**先将被替换的记录原文放入[交接归档](docs/HANDOFF-ARCHIVE.md)，标明日期、范围和依据，再精简首页。首次归档已收录的原文不重复复制。遇并行交接先核对并保留双方记录，禁止覆盖新进展。
-- **长期规则改变时**先在[规范归档](DEVELOPMENT-ARCHIVE.md)保留被替换的条文、变更依据和后继链接，再更新对应专题及[任务索引](DEVELOPMENT.md)。只维护一份现行细则，临时试验和进度写入交接。阶段切换或入口变长时合并重复说明，保留有效限制、例外、验收条件和证据。
-- **保留原文**时，在相应归档的首次快照分隔线之前按时间倒序插入，标明日期、原路径和版本。旧记录有误时另附勘误。原文含同名标题或跨目录链接时，用长于正文内围栏的代码围栏保留原文，块外另给可点击的来源和现行链接。
-- **归档后**核对原文、相对链接、锚点及备份白名单，运行 `py -3 -I -B -X utf8 -m unittest discover -s scripts/tests -p test_documentation.py`。私密材料仍留在仓外。数据或登记变更的交接按第 2 节另走文档变更。
+- **历史追溯以 Git 提交为准**：不再要求每次更新交接或规范时手工将旧原文搬运进[交接归档](docs/HANDOFF-ARCHIVE.md)或[规范归档](DEVELOPMENT-ARCHIVE.md)，也不再维护逐字节 SHA-256 归档锁。现有两份归档文件仅作为历史快照只读参考保留；更新交接或长期规范时直接保持首页与专题简明、唯一、无矛盾即可，遇并行交接须合并保留双方有效进展。
+- **收尾核对**相对链接、专题索引及备份白名单，运行 `py -3 -B -X utf8 -m unittest discover -s scripts/tests -p test_documentation.py`。私密材料仍留在仓外。

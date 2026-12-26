@@ -9,15 +9,15 @@
 - **核心技术栈**：React 19 + TypeScript 5.8（严格模式）+ Vite 6 + Tailwind CSS v4。公开主站为纯静态构建，启用本机工作台时另需回环后端。
 - **常用命令（Windows PowerShell 注意使用 `npm.cmd`）**：
   - `npm.cmd run dev`：启动本地 Vite 开发服务
-  - `py -3 -I -B -X utf8 scripts/validate_cars.py` 在 Windows 上直接执行全库数据与核验检查，使用与 `npm run validate` 相同的脚本。
+  - `py -3 -B -X utf8 scripts/validate_cars.py` 在 Windows 上直接执行全库数据与核验检查，使用与 `npm run validate` 相同的脚本。
   - `npm.cmd run typecheck`：执行 `tsc --noEmit` 类型检查
   - `npm.cmd test` 运行 Vitest，覆盖检索、PK、URL、硬件与碰撞展示、字段证据和工作台前端。各阶段实测数量见[当前交接](../HANDOFF.md)与[历史验收记录](../HANDOFF-ARCHIVE.md)。
   - `npm.cmd run build`：执行 `tsc --noEmit && vite build` 生成 `dist/`。没有正式版本目录时主站构建无需 Python。存在 `src/data/versions.json` 时须按 [7.10](versions.md#710-阶段-07-b5--主站只读加载与整包回退本地实现) 调用隔离的 Python 3 生成版本快照。
 
-Windows 命令遵循 [AGENTS.md](../../AGENTS.md)，在对应工作树根目录使用 `npm.cmd` 和 `py -3 -I -B -X utf8`。各专题以 `python` 开头的示例用于说明其他环境下的参数。隔离模式不会自动加载脚本同目录的模块。对依赖同目录模块的备份、采集及抓图脚本，可在已核对的工作树中显式指定 `scripts` 目录。例如只查看备份帮助时使用以下命令。
+Windows 日常命令遵循 [AGENTS.md](../../AGENTS.md)，在对应工作树根目录使用 `npm.cmd` 和 `py -3 -B -X utf8`（禁写字节码且固定 UTF-8，可直接导入 `scripts/` 同目录模块，无需强制 `-I`；CI 环境仍保留 `-I -B -X utf8`）。各专题以 `python` 开头的示例用于说明其他环境下的参数。例如查看备份脚本帮助可直接运行：
 
 ```powershell
-py -3 -I -B -X utf8 -c "import runpy,sys; sys.path.insert(0,'scripts'); runpy.run_module('backup_catalog',run_name='__main__',alter_sys=True)" --help
+py -3 -B -X utf8 scripts/backup_catalog.py --help
 ```
 
 ### 目录与文件职责

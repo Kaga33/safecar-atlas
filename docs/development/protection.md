@@ -11,13 +11,13 @@
 从仓库根目录运行，使用 Git 和 Python 3.10+。保护工具只依赖标准库。将下列命令中的 BASE 替换为经确认的完整 Git 提交。检查已提交的分支时不要把当前分支 HEAD 当作变更前版本。
 
 ```text
-py -3 -I -B -X utf8 scripts/catalog_guard.py snapshot BASE
-py -3 -I -B -X utf8 scripts/catalog_guard.py snapshot BASE --full
-py -3 -I -B -X utf8 scripts/catalog_guard.py compare BASE
-py -3 -I -B -X utf8 scripts/catalog_guard.py compare BASE HEAD --json
-py -3 -I -B -X utf8 scripts/catalog_guard.py verify BASE
-py -3 -I -B -X utf8 -m unittest discover -s scripts/tests -v
-py -3 -I -B -X utf8 scripts/validate_cars.py
+py -3 -B -X utf8 scripts/catalog_guard.py snapshot BASE
+py -3 -B -X utf8 scripts/catalog_guard.py snapshot BASE --full
+py -3 -B -X utf8 scripts/catalog_guard.py compare BASE
+py -3 -B -X utf8 scripts/catalog_guard.py compare BASE HEAD --json
+py -3 -B -X utf8 scripts/catalog_guard.py verify BASE
+py -3 -B -X utf8 -m unittest discover -s scripts/tests -v
+py -3 -B -X utf8 scripts/validate_cars.py
 ```
 
 - `snapshot` 生成概要，`--full` 输出完整记录、核验信息、关联和链接。Git 原始摘要与工作区字节摘要可能因 CRLF 不同，规范化 JSON 摘要保留数组顺序。输出清单不要提交。
@@ -79,11 +79,11 @@ python scripts/sync_ciasi.py --limit 1 --candidate-dir D:\Temp\safecar-review-ne
 ### 7.3 备份与恢复演练
 
 ```text
-py -3 -I -B -X utf8 scripts/backup_catalog.py backup BACKUP_ROOT --ref BASE
-py -3 -I -B -X utf8 scripts/backup_catalog.py restore-check BACKUP_FOLDER --ref BASE
+py -3 -B -X utf8 scripts/backup_catalog.py backup BACKUP_ROOT --ref BASE
+py -3 -B -X utf8 scripts/backup_catalog.py restore-check BACKUP_FOLDER --ref BASE
 ```
 
-BACKUP_ROOT 为仓库外本地目录。第二条命令使用第一条输出的新目录。只归档可信提交中的已允许项目文件。文档归档、专题及其新增路径须逐一核对[备份白名单](../../scripts/backup_catalog.py)并运行[文档检查](../../scripts/tests/test_documentation.py)，禁止放开整个目录。遇新增文件类型，先人工检查允许清单。归档不含 Git 历史、未提交修改、私人资料目录、运行依赖或云配置。代码内不得包含密钥。另行保存可信提交和归档摘要，同盘备份无法应对整盘损坏。
+BACKUP_ROOT 为仓库外本地目录。第二条命令使用第一条输出的新目录。只归档可信提交中的已允许项目文件。`docs/development/` 下的小写连字符 `.md` 专题通过安全正则纳入[备份白名单](../../scripts/backup_catalog.py)，新增专题同步更新[开发指南](../../DEVELOPMENT.md)索引并运行[文档检查](../../scripts/tests/test_documentation.py)即可；其他新增文件类型仍须先人工核对允许清单。归档不含 Git 历史、未提交修改、私人资料目录、运行依赖或云配置。代码内不得包含密钥。另行保存可信提交和归档摘要，同盘备份无法应对整盘损坏。
 
 项目备份和问卷附件仅接收普通存储或 DEFLATE 压缩的非加密 ZIP。按实际读取量核对声明长度和限额，项目备份还要逐文件对照可信提交。独立加密保存时另用外层加密容器。操作目录须由本人控制且无并发写入。私有输入和输出应与所有 Git 工作树隔离，路径逐段检查链接、重解析点和多处引用的文件，保留原件。另见[团队库恢复](team.md#协作列表与恢复演练)和[本机运行库](workbench.md#本机写入与中断恢复)。
 
