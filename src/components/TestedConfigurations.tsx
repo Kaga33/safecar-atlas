@@ -20,7 +20,7 @@ export function TestedConfigurations({ cars, initialQuery, open }: {
   const [limit, show] = useState(pageSize);
   const rows = useMemo(() => testedConfigurations(cars), [cars]);
   const years = useMemo(() => Array.from(new Set(rows.map(r => r.report.testYear))), [rows]);
-  const matches = useMemo(() => matchConfigurations(rows, query, agency, year), [rows, query, agency, year]);
+  const matches = useMemo(() => matchConfigurations(rows, query, agency, year, cars), [rows, query, agency, year, cars]);
   const count = new Set(matches.map(r => r.car.id)).size;
   function reset() {
     search(''); select(''); choose(''); show(pageSize);

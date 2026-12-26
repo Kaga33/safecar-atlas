@@ -1,7 +1,8 @@
-import { Children, isValidElement, type ReactNode } from 'react';
+import { act, Children, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { cars, originalCars } from './catalogCohort';
+import { FakeEvent, installFakeDom } from '../../workbench/__tests__/domTestHarness';
 import { GENERAL_PRETENSIONER, type CarModel, type CrashTestRecord } from '../../types/car';
 import { CarCard, CarSummary } from '../../components/CarCard';
 import { CarDetailDrawer } from '../../components/CarDetailDrawer';
@@ -414,16 +415,100 @@ describe('卡片到抽屉', () => {
 });
 
 describe('筛选和 PK', () => {
+  it('三车对比只在横向操作结束后对齐两列，保留纵向阅读位置和浏览器快捷键', async () => {
+    const dom = installFakeDom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    vi.useFakeTimers();
+    Object.assign(window, { setTimeout, clearTimeout });
+    try {
+      await act(async () => root.render(<CompareModal open cars={cars.slice(0, 3)} onClose={noop} onRemoveCar={noop} />));
+      const table = Object.assign(dom.container.querySelector('table')!.parentElement!, {
+        clientWidth: 320, scrollWidth: 438, scrollLeft: 0, scrollTop: 620,
+      });
+      const scroll = (x: number) => act(() => {
+        table.scrollLeft = x;
+        table.dispatchEvent(new FakeEvent('scroll'));
+      });
+      const key = (key: string, altKey = false) => {
+        const event = Object.assign(new FakeEvent('keydown', { bubbles: true, cancelable: true }), { key, altKey });
+        table.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      table.dispatchEvent(Object.assign(new FakeEvent('touchstart'), { touches: [{}] }));
+      scroll(80);
+      vi.advanceTimersByTime(500);
+      expect(table.scrollLeft).toBe(80);
+      table.dispatchEvent(Object.assign(new FakeEvent('touchend'), { touches: [] }));
+      vi.advanceTimersByTime(500);
+      expect(table.scrollLeft).toBe(118);
+      for (const x of [95, 72, 49, 26]) {
+        scroll(x);
+        table.dispatchEvent(new FakeEvent('scrollend'));
+        vi.advanceTimersByTime(35);
+        expect(table.scrollLeft).toBe(x);
+      }
+      vi.advanceTimersByTime(500);
+      expect(table.scrollLeft).toBe(0);
+      expect(key('ArrowRight')).toBe(true);
+      expect(table.scrollLeft).toBe(118);
+      expect(key('ArrowLeft', true)).toBe(false);
+      expect(table.scrollLeft).toBe(118);
+      expect(key('ArrowLeft')).toBe(true);
+      expect(table.scrollLeft).toBe(0);
+      expect(table.scrollTop).toBe(620);
+    } finally {
+      await act(async () => root.unmount());
+      vi.useRealTimers();
+      dom.cleanup();
+    }
+  });
+
+  it('卡片、详情与对比同时标出送测车指导价，保留原注和金额精度', () => {
+    const sample = { ...find('vw-lavida-xr-2023'), price: {
+      msrpMin: 10.999, msrpMax: 10.999,
+      note: '中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）',
+    } };
+    for (const view of [card(sample), drawer(sample), compare(sample, find('toyota-camry-2024'))]) {
+      expect(text(view)).toMatch(/送测车指导价\s*10\.999 万/);
+      expect(text(view)).toContain(sample.price.note);
+    }
+  });
+
+  it('即使区间有上下限且两台车都已核验，送测车价格也不参与标优', () => {
+    const a = { ...find('vw-lavida-pro-2026'), price: { msrpMin: 12, msrpMax: 14 } };
+    const b = { ...a, id: 'sample-price', price: { msrpMin: 14, msrpMax: 16 } };
+    const row = (car: CarModel) => compare(car, b).split('指导价</th>')[1].split('</tr>')[0];
+    expect(row(a)).toContain('>优<');
+    const note = 'C-NCAP 送测车型官方指导价（全系区间及终端行情待群友补充）';
+    expect(row({ ...a, price: { ...a.price, note } })).not.toContain('>优<');
+  });
+
+  it('仅在预算和价格排序时说明当前结果中送测车价格的范围', () => {
+    const view = (changes: Partial<typeof DEFAULT_FILTERS>, count = 2) =>
+      text(render(<FilterBar filters={{ ...DEFAULT_FILTERS, ...changes }} gaps={[]} resultCount={3}
+        verifiedResultCount={1} testedPriceCount={count} totalCount={5}
+        onChange={noop} onReset={noop} onOpenDetail={noop} />));
+    expect(view({})).not.toContain('送测车指导价');
+    expect(view({ priceRange: '10-15' })).toContain('预算 10-15万，按已收录指导价匹配');
+    expect(view({ priceRange: '10-15' })).toContain('2 台仅收录送测车指导价');
+    expect(view({ priceRange: '10-15' }, 0)).not.toContain('送测车指导价');
+    for (const sortBy of ['price-asc', 'price-desc'] as const) {
+      expect(view({ sortBy })).toContain('2 台仅收录送测车指导价');
+      expect(view({ sortBy })).toContain('指导价的下限排序');
+    }
+  });
+
   it('折叠缺项提供独立计数与入口，含多标签 AND', () => {
     const filters = { ...DEFAULT_FILTERS, safetyTags: ['standard-aeb', 'standard-curtain-airbag'] as CarModel['safetyTags'] };
     const view = (pool: CarModel[]) => render(<FilterBar filters={filters} gaps={getFilterGaps(pool, filters)}
       resultCount={filterAndSortCars(pool, filters).length} verifiedResultCount={3}
       totalCount={pool.length} onChange={noop} onReset={noop} onOpenDetail={noop} />);
     const html = view(originalCars);
-    expect(view(cars)).toContain('当前符合 ' + filterAndSortCars(cars, filters).length + ' 台｜另有 ' +
+    expect(text(view(cars))).toContain('当前符合 ' + filterAndSortCars(cars, filters).length + ' 台｜另有 ' +
       getFilterGaps(cars, filters).length + ' 台');
     expect(html).toContain('按档案标签筛选');
-    expect(html).toContain('当前符合 14 台｜另有 145 台');
+    expect(text(html)).toContain('当前符合 14 台｜另有 145 台');
     expect(html).toContain('查看资料不足车型');
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(3);
   });

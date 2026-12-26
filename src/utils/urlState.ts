@@ -116,16 +116,21 @@ export function writeUrlState(
     compareOpen: boolean;
   },
   mode: 'push' | 'replace',
-): void {
-  if (typeof window === 'undefined') return;
+): boolean {
+  if (typeof window === 'undefined') return false;
   const nextRelative = buildRelativeUrl(state);
-  const currentRelative = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  if (nextRelative === currentRelative) return;
-
-  if (mode === 'push') {
-    window.history.pushState({ safecarOverlay: true }, '', nextRelative);
-  } else {
-    window.history.replaceState(null, '', nextRelative);
+  const current = () => window.location.pathname + window.location.search + window.location.hash;
+  if (nextRelative === current()) return false;
+  try {
+    if (mode === 'push') {
+      window.history.pushState({ safecarOverlay: true }, '', nextRelative);
+    } else {
+      window.history.replaceState(null, '', nextRelative);
+    }
+    // Some embedded browsers silently ignore writes. Never pop an entry we did not add.
+    return current() === nextRelative;
+  } catch {
+    return false;
   }
 }
 

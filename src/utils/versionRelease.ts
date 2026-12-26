@@ -1,6 +1,7 @@
 import type { CarModel } from '../types/car';
 import { buildSeries, type VersionMapping, type Power, type Series } from '../workbench/versionContract';
 import { brandAliases, carTitle } from '../workbench/carDirectory';
+import { isVersionTerm, modelSearchTerms, modelSearchText } from './modelSearch';
 
 export const powerNames: Record<Power, string> = {
   ICE: '燃油 ICE', HEV: '油混 HEV', PHEV: '插混 PHEV', REEV: '增程 REEV', BEV: '纯电 BEV', unknown: '待核实',
@@ -78,8 +79,9 @@ export function versionDirectory(cars: CarModel[], mappings: VersionMapping[]) {
 export type DirectoryRow = ReturnType<typeof versionDirectory>[number]['rows'][number];
 export function matchVersions(directory: ReturnType<typeof versionDirectory>, powers: Power[], query: string,
   candidate?: Candidate) {
-  const tokens = query.normalize('NFKC').toLowerCase().trim().split(/\s+/);
-  return directory.flatMap(({ rows, series }) => {
+  const names = directory.map(({ series }) => modelSearchText(titleOf(series)));
+  const tokens = modelSearchTerms(query, names);
+  return directory.flatMap(({ rows, series }, index) => {
     const matches = rows.filter(({ v, terms }) => {
       if (powers.length && !powers.includes(v.power)) return false;
       const haystack = [...terms, v.trim, powerNames[v.power], v.power === 'REEV' ? 'EREV' : '',
@@ -88,9 +90,9 @@ export function matchVersions(directory: ReturnType<typeof versionDirectory>, po
       return tokens.every(t => {
         if (/^\d{4}款?$/.test(t)) return v.modelYear !== 'unknown' && parseInt(t, 10) === v.modelYear;
         if (t === 'erev') return v.power === 'REEV';
-        if (/^(ice|hev|phev|reev|bev|燃油|油混|插混|增程|纯电)$/.test(t))
+        if (isVersionTerm(t))
           return powerNames[v.power].toLowerCase().split(' ').includes(t);
-        return haystack.includes(t);
+        return names[index].includes(t) || haystack.includes(t);
       });
     });
     return matches.length ? [{ series, rows: matches }] : [];

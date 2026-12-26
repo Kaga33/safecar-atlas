@@ -59,7 +59,7 @@ describe('静态主站响应头和首屏', () => {
 
   it.each(['error', 'empty', 'slow', 'loaded'])('样式请求 %s 时保留搜索词并正确显示重试', result => {
     const status = { textContent: '' };
-    const retry = { hidden: true };
+    const retry = { hidden: true, addEventListener: vi.fn() };
     const input = { value: '', parentElement: { hidden: true }, addEventListener: vi.fn() };
     const panel = {
       isConnected: true, dataset: { css: '/assets/index-test.css' },
@@ -69,7 +69,7 @@ describe('静态主站响应头和首屏', () => {
     const link = { addEventListener: (name: string, cb: () => void) => { listeners[name] = cb; } };
     let timer: (() => void) | undefined;
     runInNewContext(boot, {
-      document: { getElementById: () => panel, createElement: () => link, head: { append() {
+      document: { getElementById: () => panel, querySelectorAll: () => [], createElement: () => link, head: { append() {
         expect(listeners.error).toBeTypeOf('function');
       } } },
       location: { pathname: '/', search: '' },
@@ -86,5 +86,53 @@ describe('静态主站响应头和首屏', () => {
     expect(input.value).toBe('荣放');
     expect(retry.hidden).toBe(result === 'loaded');
     expect(status.textContent).toContain(result === 'loaded' ? '正在加载' : result === 'slow' ? '时间较长' : '样式加载失败');
+  });
+
+  it.each(['dependency', 'entry', 'both', 'all', 'recovered'])('脚本故障 %s 只在手动重试时刷新站内资源', async result => {
+    const status = { textContent: '' };
+    const retry = { hidden: true, addEventListener: vi.fn() };
+    const input = { value: '荣放', parentElement: { hidden: true }, addEventListener: vi.fn() };
+    const panel = {
+      isConnected: true, dataset: {},
+      querySelector: (q: string) => q === 'input' ? input : q === 'a' ? retry : status,
+    };
+    const asset = (path: string, rel = 'modulepreload') => ({
+      rel, getAttribute: (attr: string) => attr === (rel ? 'href' : 'src') ? path : null, addEventListener: vi.fn(),
+    });
+    const entry = asset('/assets/index-App.js', '');
+    const data = asset('/assets/cars-data-Cars.js');
+    const vendor = asset('/assets/vendor-React.js');
+    const other = [asset('https://example.org/code.js'), asset('/assets/other.js'), asset('/assets/index-x.js?test')];
+    const fetch = vi.fn(async () => new Response('not executable'));
+    const reload = vi.fn();
+    runInNewContext(boot, {
+      document: { getElementById: () => panel, querySelectorAll: () => [entry, data, vendor, ...other] },
+      location: { pathname: '/', search: '', reload }, fetch, AbortController, setTimeout, clearTimeout,
+    });
+    for (const file of other) expect(file.addEventListener).not.toHaveBeenCalled();
+    if (result !== 'entry') data.addEventListener.mock.calls[0][1]();
+    if (result === 'all') vendor.addEventListener.mock.calls[0][1]();
+    if (result !== 'dependency') entry.addEventListener.mock.calls[0][1]();
+    expect(status.textContent).toContain('页面加载失败');
+    expect(retry.hidden).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    const click = retry.addEventListener.mock.calls[0][1];
+    const event = { preventDefault: vi.fn() };
+    await click({ ...event, ctrlKey: true });
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    const first = click(event);
+    if (result === 'recovered') panel.isConnected = false;
+    await Promise.all([first, click(event)]);
+    expect(fetch).toHaveBeenCalledTimes(result === 'dependency' ? 1 : 3);
+    const options = { mode: 'same-origin', cache: 'reload', redirect: 'error' };
+    if (result !== 'dependency') {
+      expect(fetch).toHaveBeenCalledWith('/assets/index-App.js', expect.objectContaining({ ...options, method: 'GET' }));
+      expect(fetch).toHaveBeenCalledWith('/assets/vendor-React.js',
+        expect.objectContaining({ ...options, method: result === 'all' ? 'GET' : 'HEAD' }));
+    }
+    expect(fetch).toHaveBeenCalledWith('/assets/cars-data-Cars.js',
+      expect.objectContaining({ ...options, method: result === 'entry' ? 'HEAD' : 'GET' }));
+    expect(input.value).toBe('荣放');
+    expect(reload).toHaveBeenCalledTimes(result === 'recovered' ? 0 : 1);
   });
 });

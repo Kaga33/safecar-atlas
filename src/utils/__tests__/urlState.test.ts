@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildRelativeUrl, buildShareUrl, parseUrlState, pruneCatalogUrl } from '../urlState';
+import { buildRelativeUrl, buildShareUrl, parseUrlState, pruneCatalogUrl, writeUrlState } from '../urlState';
 
 const originalWindow = globalThis.window;
 
@@ -35,6 +35,22 @@ afterEach(() => {
 
 describe('urlState parsing and URL builders', () => {
   const validIds = new Set(['car-a', 'car-b', 'car-c', 'car-d']);
+
+  it('只有真正改变地址的历史写入才算成功，忽略或拒绝时允许页内关闭', () => {
+    mockWindowUrl('https://example.test/?from=wx#top');
+    const pushState = vi.fn().mockImplementationOnce(() => { throw Error('restricted'); })
+      .mockImplementationOnce(() => {}).mockImplementationOnce(() => { window.location.search = '?from=wx&car=car-b'; });
+    const replaceState = vi.fn(() => { throw Error('restricted'); });
+    Object.assign(window, { history: { pushState, replaceState } });
+    const detail = { carId: 'car-b', compareIds: [], compareOpen: false };
+    expect(writeUrlState(detail, 'push')).toBe(false);
+    expect(writeUrlState(detail, 'push')).toBe(false);
+    expect(writeUrlState(detail, 'push')).toBe(true);
+    expect(writeUrlState(detail, 'push')).toBe(false);
+    expect(pushState).toHaveBeenCalledTimes(3);
+    expect(pushState).toHaveBeenLastCalledWith({ safecarOverlay: true }, '', '/?from=wx&car=car-b#top');
+    expect(writeUrlState({ ...detail, carId: null }, 'replace')).toBe(false);
+  });
 
   it('旧链接只去除失效车型，保留历史标记、其余对比项和其他参数', () => {
     mockWindowUrl('https://example.test/?from=wx&car=gone&compare=car-b,gone,car-a#top');

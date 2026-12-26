@@ -159,6 +159,12 @@ export function publicCatalog(): Plugin {
         "const l=document.createElement('link');l.rel='preload';l.as='image';l.href=" +
         JSON.stringify(cover) + ";document.head.append(l)}");
       const tags: HtmlTagDescriptor[] = [];
+      // A failed import stays in the browser's module map. Record the emitted
+      // filename for an explicit retry, without preloading this optional chunk.
+      const versions = Object.values(ctx.bundle ?? {}).find(item => item.type === 'chunk' &&
+        item.isDynamicEntry && item.moduleIds.some(id => id.endsWith('/src/components/VersionBrowser.tsx')));
+      if (versions) tags.push({ tag: 'meta',
+        attrs: { name: 'atlas-version-browser', content: '/' + versions.fileName } });
       // frame-ancestors belongs in the HTTP header. The build-specific hashes
       // travel with the HTML, before any preload or script, even during a rollout.
       if (ctx.bundle && !localWorkbench) {

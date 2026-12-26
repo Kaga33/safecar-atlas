@@ -5,7 +5,7 @@ import {
   DEFAULT_FILTERS, filterAndSortCars, formatMsrp, getBestNumberIds, getBestSeatbeltIds, getFilterGaps,
 } from '../carFilters';
 import {
-  airbagText, batteryEvidence, dltEvidence, hardwareEvidence, otdText, percentage, priceLabel,
+  airbagText, batteryEvidence, dltEvidence, hardwareEvidence, isTestedPrice, otdText, percentage, priceLabel,
 } from '../hardwareDisplay';
 
 const sample = () => structuredClone(cars[0]);
@@ -203,6 +203,32 @@ describe('U4–U6 / P1 数值、适用性和整行判优', () => {
     expect(batteryEvidence(car)?.reason).toBe('电池资料待核实');
     car.energyType = 'ice';
     expect(batteryEvidence(car)?.reason).toContain('冲突');
+  });
+
+  it('只认明确的送测车价格原注，单价、区间和核验状态都不决定来源', () => {
+    const price = { msrpMin: 11.98, msrpMax: 11.98 };
+    const note = '中保研送测车（2019款 D-4T 先锋版）官方指导价 11.98 万元；全系指导价区间及终端行情待群友补充';
+    expect(priceLabel({ ...price, note })).toBe('送测车指导价');
+    expect(isTestedPrice({ ...price, note: note.replace('11.98', '16.98') })).toBe(false);
+    for (const template of [
+      '中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）',
+      'C-NCAP 送测车型官方指导价（全系区间及终端行情待群友补充）',
+    ]) {
+      expect(isTestedPrice({ ...price, note: template })).toBe(true);
+      expect(isTestedPrice({ ...price, msrpMax: 15, note: template })).toBe(true);
+      for (const min of [0, NaN, Infinity, 19]) {
+        expect(isTestedPrice({ ...price, msrpMin: min, note: template })).toBe(false);
+      }
+      expect(isTestedPrice({ ...price, note: '原注已撤销：' + template })).toBe(false);
+    }
+    expect(priceLabel({ ...price, note: '送测车指导价未披露，另有终端优惠' })).toBe('记录指导价');
+    expect(priceLabel({ ...price, msrpMax: 16, note: '全系指导价，送测车另计' })).toBe('指导价');
+  });
+
+  it('万元保留到元，不把相近的两个价格显示为同一金额', () => {
+    expect(formatMsrp({ msrpMin: 10.999, msrpMax: 10.999 }).rangeText).toBe('10.999');
+    expect(formatMsrp({ msrpMin: 18.5288, msrpMax: 18.53 }).rangeText).toBe('18.5288–18.53');
+    expect(formatMsrp({ msrpMin: 12, msrpMax: 12 }).rangeText).toBe('12.00');
   });
 
   it('双零、单边、记录指导价与有序有限落地价', () => {
