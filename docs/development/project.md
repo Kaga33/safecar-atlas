@@ -49,11 +49,9 @@ py -3 -B -X utf8 scripts/backup_catalog.py --help
 | `workbench_server/` | 100% 离线单机审核工作台后端（`http_server.py`、`service.py`、`rules_engine.py`、`ai_candidates.py`、`auth.py`、`config.py`、`db.py`、`evidence.py`、`exporter.py`、`audit.py` 及 `workbench_server/tests/`；零上游写凭据、零外网请求） |
 | `public/images/cars/` | 主站车型参考图，按公开目录引用打包 WebP。图片来源与许可另行核对 |
 | `public/images/evidence/<car-id>/` | 审核通过的群友实拍/白车身证据图（去水印、去 EXIF、转 WebP，详情抽屉缩略图+Lightbox 展示） |
-| `scripts/catalog_guard.py` | 阶段 0/03/05 可信版本快照、结构差异比对、高风险阻断与离线 Ed25519 审批验签引擎（纯标准库） |
+| `scripts/catalog_guard.py` | 可信版本快照、结构差异比对、两级护栏与 Job Summary 摘要（纯标准库） |
 | `scripts/backup_catalog.py` | 可信提交公开白名单（`allowed()`）、仓外备份归档与隔离恢复演练脚本（纯标准库） |
 | `scripts/candidate_output.py` | 机构采集与抓图脚本统一的仓外隔离候选目录输出模块 |
-| `scripts/approval_policy.json` | 阶段 03-C 人工审批策略。按[登记与适用范围](approvals.md#当前登记与适用范围)核对当次可信提交，专项权限不得扩用 |
-| `scripts/trusted_approvers.pub` | 可信审批公钥清单。通用审批和正式版本签发均无可用公钥 |
 | `scripts/trial_contract.py` / `trial_extract.py` / `trial_score.py` | 阶段 06 离线 AI 资料提取契约、试验提取与五项硬门槛盲测评分台（纯标准库） |
 | `scripts/ai_extract_pipeline.py` | 阶段 08 仓外离线 AI 提取、按页四态分流、规则降级与 `Stage08CandidateBundleV1` 候选包打包/校验流水线（纯标准库） |
 | `scripts/start_local_workbench.py` | 阶段 07 本机回环启动器，支持只读预检、按提交隔离、打开浏览器及 256-bit 一次性随机令牌 |
@@ -65,7 +63,7 @@ py -3 -B -X utf8 scripts/backup_catalog.py --help
 | `scripts/discontinued_blacklist.json` | 国内已停售/品牌退市/换代淘汰旧款黑名单，同步与验收脚本自动跳过 |
 | `scripts/import_survey_csv.py` | 腾讯问卷原始导出 CSV 解析、逐条核验、`=Hyperlink` 提取、歧义提醒与只读清理清单脚本（默认仓外收件目录） |
 | `scripts/validate_cars.py` | 全库四组硬性验收脚本 |
-| `scripts/tests/` | 脚本与保护核心自动化测试集（含标准库回归、离线解析/WebP、03-C 审批、阶段 06/08 与启动器单测） |
+| `scripts/tests/` | 脚本与保护核心自动化测试集（含标准库回归、离线解析/WebP、分级护栏、阶段 06/08 与启动器单测） |
 | `src/utils/__tests__/` | 前端核心工具与视图单元测试（`carFilters`、`crashReportDisplay`、`fieldEvidence`、`hardwareDisplay`、`safetyViews`、`urlState`） |
 | `scripts/requirements-test.txt` | 离线解析与 WebP 回归测试所需的最小第三方依赖锁文件（精确版本 + wheel SHA-256 哈希，供 CI 隔离虚拟环境使用） |
 | `.github/workflows/ci.yml` | GitHub Actions 自动校验（可信基础版本比较、标准库保护回归、`validate_cars.py`、隔离虚拟环境 `scripts/tests` 与 `workbench_server/tests` 离线测试、`typecheck`、`test` 与 `build`） |
