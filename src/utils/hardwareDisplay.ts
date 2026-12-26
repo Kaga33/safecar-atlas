@@ -184,7 +184,18 @@ export function percentage(value: number | null | undefined, missing = '暂无�
     ? `${value}%` : missing;
 }
 
+// Only the explicit catalog notes below identify a tested vehicle's price.
+// A single value, a report, or a passing mention of a test cannot establish that scope.
+export function isTestedPrice({ msrpMin, msrpMax, note }: PriceInfo) {
+  if (!positive(msrpMin) || !positive(msrpMax) || msrpMin > msrpMax || !note) return false;
+  if (note === '中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）' ||
+      note === 'C-NCAP 送测车型官方指导价（全系区间及终端行情待群友补充）') return true;
+  const sample = /^中保研送测车（[^（）\r\n]+）官方指导价 (\d+(?:\.\d+)?) 万元；全系指导价区间及终端行情待群友补充$/.exec(note);
+  return !!sample && msrpMin === msrpMax && Number(sample[1]) === msrpMin;
+}
+
 export function priceLabel(price: PriceInfo) {
+  if (isTestedPrice(price)) return '送测车指导价';
   return positive(price.msrpMin) && price.msrpMin === price.msrpMax ? '记录指导价' : '指导价';
 }
 

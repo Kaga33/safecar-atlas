@@ -241,7 +241,7 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
                   {!reviewed(car) && '待复核原注 · '}{rearNote}
                 </p>
               )}
-              {spec.trimWarning && <p className="text-[var(--overseas-warn-fg)]">安全带低配差异 · {spec.trimWarning}</p>}
+              {spec.trimWarning && <p className="leading-relaxed text-[var(--overseas-warn-fg)]">安全带低配差异 · {spec.trimWarning}</p>}
             </div>
           );
         })}

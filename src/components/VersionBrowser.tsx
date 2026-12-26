@@ -3,6 +3,7 @@ import { loadPublicVersions, publicManifest, type PublicVersions } from '../util
 import type { VersionNavigation } from '../utils/versionNavigation';
 import type { CarModel, CrashTestRecord } from '../types/car';
 import { CarSummary } from './CarCard';
+import { VersionDialog } from './VersionDialog';
 import type { Power, VersionMapping, Series } from '../workbench/versionContract';
 import {
   type Candidate, type DirectoryRow, type Version, powerNames, priceNames, sameVersion, titleOf,
@@ -247,7 +248,6 @@ type Source = { snapshot?: PublicVersions; mappings?: never; candidate?: never }
 
 export default function VersionBrowser({ cars, mappings = empty, candidate, navigation, onDetail, snapshot }:
   BrowserProps & Source) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const returnButton = useRef<HTMLButtonElement>(null);
   const previous = useRef<HTMLElement | null>(null);
@@ -277,17 +277,6 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
   useEffect(() => {
     if (page === 'compare' && !showCompare) back();
   }, [page, showCompare, back]);
-  useEffect(() => {
-    if (!visible) return;
-    const node = dialog.current!;
-    const locked = document.body.classList.contains('overflow-hidden');
-    document.body.classList.add('overflow-hidden');
-    node.showModal();
-    return () => {
-      node.close();
-      if (!locked) document.body.classList.remove('overflow-hidden');
-    };
-  }, [visible]);
   useLayoutEffect(() => {
     if (!visible) return;
     const frame = requestAnimationFrame(() => {
@@ -323,7 +312,7 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
     previous.current = null;
     showTests(tests);
   }
-  return <dialog ref={dialog} onCancel={e => { e.preventDefault(); back(); }} aria-label="按版本查找"
+  return <VersionDialog visible={visible} back={back}
     className="m-auto h-dvh max-h-dvh w-full max-w-[1360px] bg-[var(--bg-canvas)] text-[var(--text-primary)] backdrop:bg-black/40 min-[87rem]:h-[94dvh] min-[87rem]:rounded">
     <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-sm tabular-nums [overflow-wrap:anywhere]">
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] pl-4 sm:pl-6">
@@ -421,5 +410,5 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
         </button>
       </footer>}
     </div>
-  </dialog>;
+  </VersionDialog>;
 }
