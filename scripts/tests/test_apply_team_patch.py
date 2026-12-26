@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import apply_team_patch as patcher
 import backup_catalog as backup
+import prepare_team_gallery as gallery
 
 
 def _make_temp_repo(base_dir: Path) -> tuple[Path, str]:
@@ -29,6 +30,7 @@ def _make_temp_repo(base_dir: Path) -> tuple[Path, str]:
         "scripts/validate_cars.py",
         "scripts/external_paths.py",
         "scripts/apply_team_patch.py",
+        "scripts/team_catalog.py",
         "scripts/discontinued_blacklist.json",
         "src/data/cars.json",
     ):
@@ -89,6 +91,7 @@ class ApplyTeamPatchTests(unittest.TestCase):
 
     def test_backup_allowlist_covers_apply_script_test_and_vectors(self):
         self.assertTrue(backup.allowed("scripts/apply_team_patch.py"))
+        self.assertTrue(backup.allowed("scripts/team_catalog.py"))
         self.assertTrue(backup.allowed("scripts/tests/test_apply_team_patch.py"))
         self.assertTrue(backup.allowed("scripts/tests/team_patch_vectors.json"))
 
@@ -118,6 +121,58 @@ class ApplyTeamPatchTests(unittest.TestCase):
         self.assertEqual(edited["price"]["note"], "合成价格说明更新")
         self.assertEqual(edited["hardware"]["airbags"]["note"], "合成气囊核对说明")
         self.assertEqual(edited["verificationStatus"], "unverified")
+
+    def test_team_catalog_accepts_only_unchanged_car_from_matching_ancestor(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            repo, original = _make_temp_repo(folder)
+            def git(*args):
+                return subprocess.check_output(["git", "-c", "user.name=Test", "-c",
+                    "user.email=test@example.invalid", *args], cwd=repo).decode().strip()
+            ref = git("rev-parse", "HEAD")
+            path = repo / "src/data/cars.json"
+            data = json.loads(path.read_bytes())
+            target = next(c for c in data["cars"] if c.get("evidenceImages") and patcher._is_active_car(c))
+            other = next(c for c in data["cars"] if c["id"] != target["id"])
+            other["price"]["note"] = "合成其他车型变更"
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            git("commit", "-qam", "unrelated vehicle only")
+            current = path.read_bytes()
+            common = {"catalogSha256": original, "target": target["id"], "kind": "edit_car"}
+            patch_file = self._write_patch("review.json", dict(common, schema="SafeCarTeamReviewV1",
+                                                               fields={"price.note": "核对当前车型"}))
+            self.assertEqual(patcher.run_apply(patch_file, repo_root=repo, dry_run=True, source_ref=ref), 0)
+            price = target["price"]["msrpMin"]
+            target["price"]["msrpMin"] = float(price)
+            patcher.review_catalog(common, json.dumps(data).encode(), repo, ref)
+            target["price"]["msrpMin"] = False
+            with self.assertRaisesRegex(ValueError, "已变化"):
+                patcher.review_catalog(common, json.dumps(data).encode(), repo, ref)
+            target["price"]["msrpMin"] = price
+            with self.assertRaisesRegex(ValueError, "摘要不匹配"):
+                patcher.review_catalog(common, current, repo, git("rev-parse", "HEAD"))
+            with self.assertRaisesRegex(ValueError, "已变化"):
+                patcher.review_catalog(dict(common, target=other["id"]), current, repo, ref)
+            for kind in ("version", "report", "new_car"):
+                with self.assertRaisesRegex(ValueError, "仅支持|只支持"):
+                    patcher.review_catalog(dict(common, kind=kind), current, repo, ref)
+
+            img = target["evidenceImages"][0]
+            doc = dict(common, schema="SafeCarGalleryReviewV1", proposals=[dict(
+                original=img["url"], category="other", source=img.get("source", ""), caption="合成图注")])
+            source = self._write_patch("review-gallery.json", doc)
+            output = folder / "preview"
+            self.assertEqual(gallery.prepare(source, output, root=repo, source_ref=ref), (1, 0))
+            review = json.loads((output / "REVIEW.json").read_bytes())
+            self.assertEqual(review["catalogSha256"], original)
+            self.assertNotEqual(review["currentCatalogSha256"], original)
+            self.assertEqual(path.read_bytes(), current)
+            self.assertEqual(json.loads(source.read_bytes()), doc)
+            (repo / ("public" + img["url"])).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "图片已变化"):
+                gallery.prepare(source, folder / "blocked", root=repo, source_ref=ref)
+            with self.assertRaisesRegex(ValueError, "图片已变化"):
+                patcher.review_catalog(common, self.orig_cars_bytes, repo, ref)
 
     def test_apply_verified_car_correction_surfaces_manual_review_notice(self):
         patch_file = self._write_patch("edit_verified.json", {
@@ -555,7 +610,7 @@ class ApplyTeamPatchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._run(inside, dry_run=True)
 
-        # 2. Stale catalogSha256 rejected unless --allow-stale-catalog
+        # 2. Stale catalogSha256 rejected without a matching source commit.
         stale = self._write_patch("stale.json", {
             "schema": "SafeCarTeamReviewV1",
             "catalogSha256": "0" * 64,

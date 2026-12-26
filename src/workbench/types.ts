@@ -7,19 +7,22 @@ import type {
 
 export type WorkbenchRole = 'contributor' | 'admin';
 
-export type WorkbenchStatus =
-  | 'draft'
-  | 'submitted'
-  | 'changes_requested'
-  | 'human_rejected'
-  | 'human_approved_low_risk_ready'
-  | 'human_approved_blocked_v1_paused'
-  | 'human_approved_blocked_awaiting_03c'
-  | 'human_approved_blocked_policy_redline'
-  | 'validation_failed'
-  | 'stale_conflict'
-  | 'exporting_manual_pr'
-  | 'exported_for_manual_pr';
+// Keep stored status codes stable for old drafts, even after the approval process changes.
+export const WORKBENCH_STATUSES = [
+  'submitted',
+  'draft',
+  'changes_requested',
+  'human_approved_low_risk_ready',
+  'human_approved_blocked_v1_paused',
+  'human_approved_blocked_awaiting_03c',
+  'human_approved_blocked_policy_redline',
+  'stale_conflict',
+  'validation_failed',
+  'human_rejected',
+  'exporting_manual_pr',
+  'exported_for_manual_pr',
+] as const;
+export type WorkbenchStatus = (typeof WORKBENCH_STATUSES)[number];
 
 export type WorkbenchRiskClass =
   | 'low_risk_ready'
@@ -226,21 +229,6 @@ export interface ExportResult {
     maxCumulativeExportedCars: number;
   };
 }
-
-export const STATUS_LABELS: Record<WorkbenchStatus, string> = {
-  draft: '草稿中',
-  submitted: '待人工审核',
-  changes_requested: '退回修改',
-  human_rejected: '已驳回',
-  human_approved_low_risk_ready: '人工通过 · 低风险可导出',
-  human_approved_blocked_v1_paused: '人工通过 · 首版暂停发布（硬阻塞）',
-  human_approved_blocked_awaiting_03c: '人工通过 · 待03-C正式签名（硬阻塞）',
-  human_approved_blocked_policy_redline: '人工通过 · 策略永久红线（硬阻塞）',
-  validation_failed: '校验未通过',
-  stale_conflict: '基线漂移 · 需重提重审',
-  exporting_manual_pr: '导出待确认',
-  exported_for_manual_pr: '已导出受控候选包',
-};
 
 export const BLOCKED_STATUS_SET = new Set<WorkbenchStatus>([
   'human_approved_blocked_v1_paused',

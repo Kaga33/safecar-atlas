@@ -139,22 +139,18 @@ export const DLT_VALUE_LABELS: Record<string, string> = {
   unknown: '待核实',
 };
 
-export const RISK_CLASS_LABELS: Record<string, string> = {
-  low: '低风险（复核通过后可导出）',
+export const RISK_CLASS_SHORT_LABELS: Record<WorkbenchRiskClass, string> = {
   low_risk_ready: '低风险（复核通过后可导出）',
-  v1_paused: '涉及核心安全/共识字段（首版仅可人工复核，暂缓自动发布）',
-  high: '高风险（需正式双人复核签名）',
-  awaiting_03c: '高风险（需正式双人复核签名）',
-  policy_redline: '触发保护红线（禁止导出）',
-  validation_failed: '资料校验未通过（需修正）',
+  v1_paused: '仅供复核（本机暂缓导出）',
+  awaiting_03c: '高风险（本机不可导出）',
+  policy_redline: '超出本机导出范围',
+  validation_failed: '校验未通过',
 };
 
-export const RISK_CLASS_SHORT_LABELS: Record<WorkbenchRiskClass, string> = {
-  low_risk_ready: '低风险可导出',
-  v1_paused: '涉及核心安全/共识（首版暂缓发布）',
-  awaiting_03c: '高风险（待正式复核签名）',
-  policy_redline: '触发保护红线',
-  validation_failed: '校验未通过',
+export const RISK_CLASS_LABELS: Record<string, string> = {
+  ...RISK_CLASS_SHORT_LABELS,
+  low: RISK_CLASS_SHORT_LABELS.low_risk_ready,
+  high: RISK_CLASS_SHORT_LABELS.awaiting_03c,
 };
 
 export function formatRiskClassLabel(riskClass: string | null | undefined): string {
@@ -901,24 +897,19 @@ export function formatDiffValueDetailZh(
 export function formatRiskReasonZh(reason: string): string {
   const trimmed = reason.trim();
 
-  const safetyMatch = /^修改安全字段\s+([^\s（(]+)(?:（[^）]*）)?$/.exec(trimmed);
-  if (safetyMatch) {
-    return `修改了「${formatFieldPathZh(safetyMatch[1])}」（首版暂缓自动发布）`;
-  }
-
-  const nonWhitelistMatch = /^修改非首版白名单字段\s+([^\s（(]+)(?:（[^）]*）)?$/.exec(trimmed);
-  if (nonWhitelistMatch) {
-    return `修改了「${formatFieldPathZh(nonWhitelistMatch[1])}」（首版暂缓自动发布）`;
+  const fieldMatch = /^修改(?:安全|非首版白名单)字段\s+([^\s（(]+)(?:（[^）]*）)?$/.exec(trimmed);
+  if (fieldMatch) {
+    return `修改了「${formatFieldPathZh(fieldMatch[1])}」`;
   }
 
   const crashMatch = /^新增或变更碰撞报告\s+'([^']+)'/.exec(trimmed);
   if (crashMatch) {
-    return '新增或调整了碰撞测试报告（首版暂缓自动发布）';
+    return '新增或调整了碰撞测试报告';
   }
 
   const addCarMatch = /^新增车型\s+'([^']+)'/.exec(trimmed);
   if (addCarMatch) {
-    return `新增待核验车型提案「${addCarMatch[1]}」（首版暂缓自动发布）`;
+    return `新增待核验车型提案「${addCarMatch[1]}」`;
   }
 
   const delCarMatch = /^删除车型\s+'([^']+)'/.exec(trimmed);
@@ -928,23 +919,25 @@ export function formatRiskReasonZh(reason: string): string {
 
   const metaMatch = /^修改目录元数据\s+([^\s（(]+)/.exec(trimmed);
   if (metaMatch) {
-    return `修改了「${formatFieldPathZh(metaMatch[1], 'catalog')}」（首版暂缓自动发布）`;
+    return `修改了「${formatFieldPathZh(metaMatch[1], 'catalog')}」`;
   }
 
   if (trimmed.includes('catalog_guard 0 BLOCK') && trimmed.includes('validate_cars PASS')) {
-    return '仅修改了待核验车型的基础资料或新增合规证据，全部规则校验均已通过，经双人复核后可导出候选包';
+    return '只修改了待核验车型的基础资料或新增合规证据，已通过规则检查。';
   }
 
   if (trimmed.startsWith('数据契约或 validate_cars.py 校验未通过')) {
     return trimmed.replace('数据契约或 validate_cars.py 校验未通过', '资料格式或规则校验未通过');
   }
 
-  if (trimmed.includes('命中 catalog_guard 策略永久红线')) {
-    return '涉及受保护红线字段（如删除既有记录或修改锁定身份），系统已拦截导出';
+  // Old records retain their original rule descriptions. Only translate generated risk reasons.
+  if (trimmed.startsWith('命中 catalog_guard 策略永久红线') || trimmed.startsWith('命中 catalog_guard 策略硬红线')) {
+    return '变更触及硬红线，请先修正。';
   }
-
-  if (trimmed.includes('人工审核不等于 03-C 密码学签名审批')) {
-    return '涉及已核验车型或高风险字段变更：人工内容复核不等于正式双人签名放行，首版暂不支持直接导出';
+  if (/^命中高风险(?:人工复核)?门禁/.test(trimmed) || trimmed.startsWith('人工审核不等于 03-C')) {
+    return trimmed.includes('超出')
+      ? '变更超出本机可处理的安全配置范围。'
+      : '涉及已核验车型或受保护字段的变更。';
   }
 
   return trimmed
@@ -1134,18 +1127,27 @@ export function formatAuditReasonZh(
   return evt.reason;
 }
 
-export const AUDIT_STATUS_LABELS: Record<string, string> = {
-  draft: '草稿',
-  submitted: '待审核',
+export const PLAIN_STATUS_LABELS: Record<WorkbenchStatus, string> = {
+  draft: '草稿中',
+  submitted: '待人工审核',
   changes_requested: '退回修改',
   human_rejected: '已驳回',
-  human_approved_low_risk_ready: '审核通过（可导出）',
-  human_approved_blocked_v1_paused: '审核通过（首版暂缓发布）',
-  human_approved_blocked_awaiting_03c: '审核通过（待正式签名）',
-  human_approved_blocked_policy_redline: '审核通过（红线拦截）',
+  human_approved_low_risk_ready: '人工复核通过 · 低风险可导出',
+  human_approved_blocked_v1_paused: '复核通过 · 本机暂缓导出',
+  human_approved_blocked_awaiting_03c: '复核通过 · 高风险不可导出',
+  human_approved_blocked_policy_redline: '复核通过 · 超出本机导出范围',
   validation_failed: '校验未通过',
-  stale_conflict: '底表已更新',
+  stale_conflict: '底表已更新 · 需重新提交审核',
   exporting_manual_pr: '导出待确认',
+  exported_for_manual_pr: '已导出候选包',
+};
+
+export const AUDIT_STATUS_LABELS: Record<string, string> = {
+  ...PLAIN_STATUS_LABELS,
+  draft: '草稿',
+  submitted: '待审核',
+  human_approved_low_risk_ready: '审核通过（可导出）',
+  stale_conflict: '底表已更新',
   exported_for_manual_pr: '已记录导出操作',
   true: '已开启',
   false: '已关闭',
@@ -1166,34 +1168,7 @@ export function formatAuditStatusFlowZh(
   return `${fromText} → ${toText}`;
 }
 
-export const PLAIN_STATUS_LABELS: Record<WorkbenchStatus, string> = {
-  draft: '草稿中',
-  submitted: '待人工审核',
-  changes_requested: '退回修改',
-  human_rejected: '已驳回',
-  human_approved_low_risk_ready: '人工复核通过 · 低风险可导出',
-  human_approved_blocked_v1_paused: '人工复核通过 · 首版暂缓发布',
-  human_approved_blocked_awaiting_03c: '人工复核通过 · 待正式复核签名',
-  human_approved_blocked_policy_redline: '人工复核通过 · 触发保护红线',
-  validation_failed: '校验未通过',
-  stale_conflict: '底表已更新 · 需重新提交审核',
-  exporting_manual_pr: '导出待确认',
-  exported_for_manual_pr: '已导出候选包',
-};
-
-const AI_REASON_MESSAGES: Record<string, string> = {
-  CROSS_CAR_CANDIDATE: '该 AI 候选包对应的是其他车型，请先切换到对应车型草稿后再导入',
-  BUNDLE_TOO_LARGE: '候选包体积超出 1 MB 上限，无法导入',
-  EMPTY_BUNDLE: '候选包内容为空，请确认文件完整后重试',
-  MALFORMED_JSON: '候选包文件格式不正确，无法解析',
-  DUPLICATE_JSON_KEY: '候选包中存在重复字段，已拒绝导入',
-  PRIVATE_OR_UNSAFE_TEXT: '候选包包含不合规或敏感文本（如本机路径、联系方式等），已拒绝导入',
-  NON_PENDING_REVIEW: '候选包中的条目必须为待人工核对状态，已拒绝导入',
-  SCHEMA_VALIDATION_FAILED: '候选包格式不符合规范，请确认来源文件是否正确',
-  UNDOWNGRADED_RULE_FLAGS: '候选包中存在未按规则降级的风险条目，已拒绝导入',
-  INVALID_ITEMS_COUNT: '候选包条目数量超出限制（最多 200 条）',
-  NON_FINITE_NUMBER: '候选包包含无效数值，已拒绝导入',
-};
+export const SELF_REVIEW_NOTICE = '你参与了这份稿件的编辑，请交给未参与编辑的审核员复核。';
 
 const API_ERROR_MESSAGES: Record<string, string> = {
   WRITE_UNCONFIRMED: '暂时无法确认操作结果。请保留本页输入，先核对原单。若需重试，请在本页用相同内容重试。',
@@ -1207,14 +1182,14 @@ const API_ERROR_MESSAGES: Record<string, string> = {
   UNAUTHENTICATED: '登录状态已失效，请重新登录',
   FORBIDDEN: '当前账号没有执行该操作的权限',
   IDOR_FORBIDDEN: '你没有权限编辑或查看这条草稿记录',
-  SELF_REVIEW_FORBIDDEN: '为确保双人核验，不能审核自己参与编辑的提交，请切换其他审核员账号',
+  SELF_REVIEW_FORBIDDEN: SELF_REVIEW_NOTICE,
   VERSION_CONFLICT: '记录已更新，请保留当前输入并刷新核对最新版本',
   REVIEW_BUSY: '已有审核员开审，请刷新查看最新状态。',
   BASE_RECHECK_FAILED: '无法核对原基线、车型身份或摘要，请检查来源文件。',
   TEAM_FILE_INVALID: '复核单格式、车型或范围不符，请从已采纳的普通修订或国内版本申请重新下载。',
   TEAM_CATALOG_CHANGED: '团队与本机的车型目录不同，请对照最新档案重新复核。',
   TEAM_CHECK_FAILED: '未通过正式目录校验或涉及受保护字段，已停止交接。',
-  REBIND_PROTECTED: '含安全改动、证据图或 AI 候选的草稿不能直接换版本，请保留原稿并另建草稿。',
+  REBIND_PROTECTED: '含受保护字段改动或证据图的草稿不能直接换版本，请保留原稿并另建草稿。',
   VERSION_SOURCE_INVALID: '请核对来源，使用受支持的小写域名和完整的 HTTPS 详情页，不带端口、参数或片段。',
   VERSION_DUPLICATE: '这个车系已有相同的年款、代际、动力和配置组合，请核对已登记版本。',
   VERSION_IDENTITY_CHANGED: '纠错只能补齐待核实项或更新来源。新版本请另行登记，原资料有误请联系站长复核。',
@@ -1227,7 +1202,7 @@ const API_ERROR_MESSAGES: Record<string, string> = {
   CAR_IDENTIFIER_CONFLICT: '系统分配的编号发生冲突，请保留填写内容并联系管理员。',
   VERSION_EXPORT_BLOCKED: '当前版本资料暂不支持按整车导出。',
   STALE_CONFLICT: '底表车型资料已更新，请重新核对草稿并重新提交审核',
-  HIGH_RISK_RELEASE_BLOCKED: '本提交涉及高风险或首版暂缓发布字段，系统已拦截导出',
+  HIGH_RISK_RELEASE_BLOCKED: '本机仅可导出已复核通过的低风险候选包。',
   LOCKED_FIELD: '该字段由系统红线锁定，当前模式下不允许修改',
   UNKNOWN_FIELD: '提交内容包含未识别的字段，请刷新页面后重试',
   UNTRUSTED_DOMAIN: '该外链域名不在官方与权威测评备案白名单内，请更换合规来源链接',
@@ -1243,7 +1218,6 @@ const API_ERROR_MESSAGES: Record<string, string> = {
   QUOTA_EXCEEDED: '已达到单次防拆单累计导出上限，请先合入已有候选包后再继续',
   CSRF_INVALID: '页面安全校验已过期，请刷新页面后重试',
   ORIGIN_INVALID: '请求来源地址校验未通过，请通过本地工作台页面正常访问',
-  INVALID_CANDIDATE: 'AI 候选包校验未通过，请确认文件完整且与当前车型匹配',
   ADOPTION_NOT_ALLOWED: '该条 AI 建议不满足一键回填条件，请对照原文手工填写',
   INVALID_DISPOSITION_NOTE: '核对说明格式不合规或包含敏感内容，请修改后重试',
   NOT_FOUND: '未找到对应记录，请刷新列表后重试',
@@ -1266,22 +1240,8 @@ export function formatApiErrorZh(err: unknown, fallback = '操作失败，请稍
     const reasonCode =
       err.details && typeof err.details.reasonCode === 'string' ? err.details.reasonCode : undefined;
     const technicalCode = reasonCode ? `${err.code}:${reasonCode}` : err.code;
-    if (reasonCode && Object.hasOwn(AI_REASON_MESSAGES, reasonCode)) {
-      return {
-        message: AI_REASON_MESSAGES[reasonCode],
-        technicalCode,
-        rawMessage: err.message,
-      };
-    }
-    if (Object.hasOwn(API_ERROR_MESSAGES, err.code)) {
-      return {
-        message: API_ERROR_MESSAGES[err.code],
-        technicalCode,
-        rawMessage: err.message,
-      };
-    }
     return {
-      message: fallback,
+      message: ownLabel(API_ERROR_MESSAGES, err.code, fallback),
       technicalCode,
       rawMessage: err.message,
     };

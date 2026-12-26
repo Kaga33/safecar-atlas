@@ -17,7 +17,6 @@ import {
   hasConflictingStandardCurtainTag,
   removeConflictingStandardCurtainTag,
   validateCarDraftHints,
-  gacToyotaSpecIssue,
   validateReferenceUrlHint,
 } from '../formHints';
 import type { CarDraftModel } from '../types';
@@ -174,7 +173,7 @@ export function CarDraftEditor({
   const hasCurtainTagConflict = hasConflictingStandardCurtainTag(car);
 
   const handleAddReferenceLink = () => {
-    const urlErr = validateReferenceUrlHint(newLinkUrl) || gacToyotaSpecIssue(newLinkUrl, newLinkType);
+    const urlErr = validateReferenceUrlHint(newLinkUrl, newLinkType);
     if (urlErr) {
       setNewLinkError(urlErr);
       return;
@@ -254,7 +253,7 @@ export function CarDraftEditor({
           className="p-2.5 rounded-[2px] bg-[#FFFBEB] border border-[#FCD34D] text-xs text-[#78350F] font-medium"
         >
           {team ? '修改尚未保存，请先保存再提交审核。' :
-            <>当前修改尚未保存。请先点击「{isNewDraft ? '创建并保存草稿' : '保存草稿更新'}」，再上传或移除证据图{isNewDraft ? '、导入 AI 候选包' : ''}或提交审核。</>}
+            <>请先点击「{isNewDraft ? '创建并保存草稿' : '保存草稿更新'}」，再处理证据图或提交审核。</>}
         </div>
       )}
       {!team && !readOnly && isNewDraft && !isDirty && (
@@ -262,7 +261,7 @@ export function CarDraftEditor({
           data-testid="wb-save-first-hint"
           className="p-2.5 rounded-[2px] bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E3A8A] font-medium"
         >
-          点击「创建并保存草稿」后，可上传证据图片或导入 AI 候选包。
+          点击「创建并保存草稿」后，可上传证据图片。
         </div>
       )}
 
@@ -282,11 +281,11 @@ export function CarDraftEditor({
           </strong>
         ) : isVerifiedCar ? (
           <strong>
-            已核验车型提示：修改已核验车型属于高风险变更，人工复核通过后仍需正式双人复核签名，不支持直接导出。
+            修改已核验车型属于高风险变更，本机不能导出。如需发布，请另提数据 PR 交站长核对。
           </strong>
         ) : (
           <strong>
-            未绑定细分版本的待核验车型可修订价格、关键词、资料说明、合规外链和证据图，双人复核后可导出候选包。细分版本、核心安全硬件和群内共识暂缓导出。碰撞报告只读，请单独提交线索。
+            未绑定细分版本的待核验车型可修订价格、关键词、资料说明、合规外链和证据图，由未参与编辑的审核员复核后可导出候选包。细分版本、核心安全硬件和群内共识暂缓导出。碰撞报告只读，请单独提交线索。
           </strong>
         )}
       </div>

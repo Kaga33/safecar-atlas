@@ -100,13 +100,18 @@ class TeamReview(unittest.TestCase):
                      {"referenceLinks": [{"label": "测试", "type": "other", "url": "https://invalid.example/manual"}]}):
             self.post(self.packet(fields={"price.note": "合成资料", **more}), 400)
 
-    def test_gac_toyota_official_specs_roundtrip_in_an_ordinary_review_only(self):
+    def test_official_specs_roundtrip_in_an_ordinary_review_only(self):
         target = "synth-unverified-suv-2026"
         original = next(row for row in self.initial["cars"] if row["id"] == target)
         old = original["referenceLinks"]
         self.assertTrue(old)
         prefix = "https://www.gac-toyota.com.cn/specs"
         urls = [prefix + suffix for suffix in ("/4", "?car=威兰达", "?car=%E5%A8%81%E5%85%B0%E8%BE%BE")]
+        urls.extend([
+            "https://m.svw-volkswagen.com/carconfig/newsummary?customSeriesCode=4f8d6618005ec93a&customSubCode=2027_0",
+            "https://vw.faw-vw.com/#/CarParamDetails?vsid=27",
+            "https://operate-static.ftms.com.cn/operate/fae9230d-a028-42bc-9255-1c0340d570db.pdf",
+        ])
         links = [*old, *[dict(type="official-spec", label="配置表", url=url) for url in urls]]
         raw = self.packet(target=target, fields={
             "price.note": "第一行\n第二行", "keywords": ["🚘" * 40], "referenceLinks": links,
@@ -119,6 +124,8 @@ class TeamReview(unittest.TestCase):
             self.assertEqual(self.post(raw, 409)["error"]["code"], "BASE_RECHECK_FAILED")
         for url in urls:
             self.post(self.version_packet(sourceUrl=url), 400)
+            self.post(self.packet(fields={"referenceLinks": [
+                dict(type="official-spec", label="来源", url=url + "&token=invalid")]}), 400)
             for kind in ("other", "ciasi"):
                 self.post(self.packet(fields={"referenceLinks": [dict(type=kind, label="来源", url=url)]}), 400)
         for url in (prefix + "?car=威兰达&a=1", prefix + "/4?car=威兰达", prefix + "?car=%E5%A8",

@@ -1088,18 +1088,13 @@ class TrustedRulesEngine:
             if info_ok and block_ok and struct_ok:
                 return (
                     "awaiting_03c",
-                    [
-                        f"命中高风险人工复核门禁（{', '.join(sorted(blocking_code_set))}），"
-                        "仅涉及已核验车型的安全配置或共识说明；首版工作台暂停直接导出，请走人工复核 PR 流程"
-                    ],
+                    ["修改了已核验车型的安全配置或共识说明。"],
                     ["verified-safety-correction"],
                 )
 
             return (
                 "policy_redline",
-                [
-                    f"命中高风险门禁（{', '.join(sorted(blocking_code_set))}）且超出安全配置人工复核范围"
-                ],
+                ["变更超出本机可处理的安全配置范围。"],
                 [],
             )
 

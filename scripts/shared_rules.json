@@ -26,6 +26,13 @@
       "(/ratings/vehicle/[a-z0-9._~-]+/[a-z0-9._~-]+/[0-9]{4})/?"
     ]
   },
+  "officialSpecRoutes": {
+    "www.gac-toyota.com.cn": "/specs(?:/[1-9][0-9]{0,5}|\\?car=([^&#?\\s]+))",
+    "m.svw-volkswagen.com": "/carconfig/(?:newsummary|newconfigurator)\\?customSeriesCode=[0-9a-f]{16}&customSubCode=[1-9][0-9]{3}_[0-9]{1,2}",
+    "vw.faw-vw.com": "/#/CarParamDetails\\?vsid=[1-9][0-9]{0,5}",
+    "operate-static.ftms.com.cn": "/operate/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.pdf"
+  },
+  "officialSpecModelPattern": "[A-Za-z0-9\u3400-\u9fff][A-Za-z0-9\u3400-\u9fff +.-]{0,39}",
   "agencySourceHosts": [
     "www.ciasi.org.cn",
     "ciasi.org.cn",

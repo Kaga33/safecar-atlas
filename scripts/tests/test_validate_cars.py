@@ -492,6 +492,18 @@ class CatalogValidationTests(SyntheticCarFixture, unittest.TestCase):
                 with self.subTest(key=key, value=value), patch.dict(target, {key: value}):
                     self.rejects("[Group1]")
 
+    def test_model_hash_route_is_an_official_spec_not_a_homepage_or_report(self):
+        url = "https://vw.faw-vw.com/#/CarParamDetails?vsid=27"
+        link = {"type": "official-spec", "label": "配置总览", "url": url}
+        self.car.update(referenceLinks=[link])
+        self.assertEqual(self._run_validate(self.car), [])
+        for change in ({"type": "other"}, {"url": url + "&token=x"},
+                       {"url": url.replace("CarParamDetails", "Other")}, {"url": url.split("#")[0]}):
+            with self.subTest(change=change), patch.dict(link, change):
+                self.rejects("referenceLink")
+        self.car.update(crashTests=[dict(self.ciasi, reportUrl=url)])
+        self.rejects("reportUrl")
+
     def test_links_need_a_host_and_report_ids_are_unique_per_vehicle(self):
         link = {"type": "official-spec", "label": "示例", "url": "https://www.gac-toyota.com.cn/specs?car=威兰达"}
         self.car.update(referenceLinks=[link], crashTests=[self.ciasi, self.cncap])

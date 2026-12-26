@@ -13,7 +13,7 @@ import type {
   WorkbenchSessionState,
 } from './types';
 import { getWorkbenchApiBase } from './workbenchSwitch';
-import { STATUS_LABELS, type WorkbenchStatus } from './types';
+import { BLOCKED_STATUS_SET, WORKBENCH_STATUSES, type WorkbenchStatus } from './types';
 import { isBundleName } from './exportReceipt';
 
 export class WorkbenchApiError extends Error {
@@ -87,8 +87,8 @@ function sameJson(received: unknown, sent: unknown): boolean {
 
 function validSummary(item: SubmissionSummary) {
   return nonempty(item?.id) && nonempty(item.targetCarId) && positiveInt(item.version) &&
-    (item.kind === 'edit_car' || item.kind === 'new_car') && typeof item.status === 'string' &&
-    Object.hasOwn(STATUS_LABELS, item.status) && strings(item.participantUserIds) && strings(item.blockingCodes) &&
+    (item.kind === 'edit_car' || item.kind === 'new_car') && WORKBENCH_STATUSES.includes(item.status) &&
+    strings(item.participantUserIds) && strings(item.blockingCodes) &&
     typeof item.title === 'string' && typeof item.summaryNote === 'string' && nonempty(item.authorId);
 }
 
@@ -651,8 +651,7 @@ export function reviewSubmission(
     csrfToken,
     retry: submissionCheck(`review-${payload.action}`, submissionId, payload.expectedVersion,
       payload.action === 'request_changes' ? ['changes_requested'] : payload.action === 'reject' ? ['human_rejected'] :
-        ['human_approved_low_risk_ready', 'human_approved_blocked_v1_paused', 'human_approved_blocked_awaiting_03c',
-          'human_approved_blocked_policy_redline', 'validation_failed']),
+        ['human_approved_low_risk_ready', ...BLOCKED_STATUS_SET, 'validation_failed']),
     signal,
     body: payload,
   });

@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 import unicodedata
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 _RULES_PATH = Path(__file__).with_name("shared_rules.json")
 SHARED_RULES = json.loads(_RULES_PATH.read_text(encoding="utf-8"))
@@ -32,6 +32,29 @@ SOURCE_HOSTS: frozenset[str] = frozenset(ALLOWED_REFERENCE_DOMAINS)
 PUBLIC_TEXT_FORBIDDEN_RE = re.compile(SHARED_RULES["publicTextForbiddenPattern"])
 PUBLIC_TEXT_VAGUE_RE = re.compile(SHARED_RULES["publicTextVaguePattern"])
 EVIDENCE_URL_FORBIDDEN_PATH_RE = re.compile(SHARED_RULES["evidenceUrlForbiddenPathPattern"], re.I)
+
+
+def official_spec_url(url: str) -> bool | None:
+    """Match the raw OEM route. Other domains still need ordinary reference validation."""
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        return None
+    pattern = SHARED_RULES["officialSpecRoutes"].get(host)
+    if pattern is None:
+        return None
+    prefix = f"https://{host}"
+    match = re.fullmatch(pattern, url[len(prefix):]) if url.startswith(prefix) else None
+    if not match:
+        return False
+    # Only the GAC Toyota model name may be percent-encoded.
+    if not match.lastindex:
+        return True
+    try:
+        model = unquote(match[1], errors="strict")
+    except UnicodeDecodeError:
+        return False
+    return model == model.strip() and bool(re.fullmatch(SHARED_RULES["officialSpecModelPattern"], model))
 
 
 def report_key(test: dict) -> str:

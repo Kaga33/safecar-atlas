@@ -1,5 +1,7 @@
 import type { CarModel } from '../types/car';
 import type { CarDraftModel, WorkbenchDiffChange } from './types';
+import sharedRules from '../../scripts/shared_rules.json';
+import { versionSourceIssue } from './versionPreview';
 
 /**
  * Advisory client-side form hints & full-value diff formatters.
@@ -168,24 +170,11 @@ export function materializeDraftToCarModel(draft: CarDraftModel): {
   };
 }
 
-// This manufacturer identifies its configuration table by model. Other URL
-// types (including report and version sources) retain their own restrictions.
-export function gacToyotaSpecIssue(url: string, type: string): string | undefined {
-  if (!url.startsWith('https://www.gac-toyota.com.cn/')) return undefined;
-  if (type !== 'official-spec') return '广汽丰田配置页请选择「官方配置表」。';
-  if (/^https:\/\/www\.gac-toyota\.com\.cn\/specs\/[1-9][0-9]{0,5}$/.test(url)) return '';
-  const match = /^https:\/\/www\.gac-toyota\.com\.cn\/specs\?car=([^&#?\s]+)$/.exec(url);
-  if (match) {
-    try {
-      const model = decodeURIComponent(match[1]);
-      if (/^[A-Za-z0-9\u3400-\u9fff][A-Za-z0-9\u3400-\u9fff +.-]{0,39}$/.test(model) &&
-          model === model.trim()) return '';
-    } catch { /* Incomplete encoding. Keep the input so it can be corrected. */ }
-  }
-  return '请从广汽丰田官网复制具体车型的配置表链接。保留 car 车型参数，去掉额外参数和井号。';
-}
+const specRoutes = new Map(Object.entries(sharedRules.officialSpecRoutes)
+  .map(([host, route]) => [host, new RegExp('^' + route + '$')]));
+const specModel = new RegExp('^' + sharedRules.officialSpecModelPattern + '$');
 
-export function validateReferenceUrlHint(rawUrl: string): string | null {
+export function validateReferenceUrlHint(rawUrl: string, type?: string, hosts?: readonly string[]): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '链接不能为空';
   if (trimmed !== rawUrl) return '链接不能包含首尾空格';
@@ -213,15 +202,32 @@ export function validateReferenceUrlHint(rawUrl: string): string | null {
   if (parsed.port && parsed.port !== '443') {
     return '仅支持标准网站链接，请勿包含自定义端口号';
   }
-  if (parsed.pathname === '' || parsed.pathname === '/') {
-    return '请填写具体报告或参数页地址，不能仅填站点首页';
-  }
   for (const [k] of parsed.searchParams.entries()) {
     if (SENSITIVE_PARAMS.has(k.toLowerCase())) {
       return `链接包含敏感参数 ${k}，请清除后填写`;
     }
   }
-  return null;
+  const route = specRoutes.get(host);
+  if (route) {
+    if (type !== 'official-spec') return '厂商配置页请选择「官方配置表」。';
+    // Match the original URL, including any query or hash. Only GAC Toyota encodes a model name.
+    const prefix = 'https://' + host;
+    const match = rawUrl.startsWith(prefix) && route.exec(rawUrl.slice(prefix.length));
+    if (match) {
+      if (!match[1]) return null;
+      try {
+        const model = decodeURIComponent(match[1]);
+        if (model === model.trim() && specModel.test(model)) return null;
+      } catch { /* Incomplete encoding. Keep the input so it can be corrected. */ }
+    }
+    return host === 'www.gac-toyota.com.cn'
+      ? '请从广汽丰田官网复制具体车型的配置表链接。保留 car 车型参数，去掉额外参数和井号。'
+      : '请复制厂商官网的具体车型配置表链接，去掉额外参数。';
+  }
+  if (parsed.pathname === '' || parsed.pathname === '/') {
+    return '请填写具体报告或参数页地址，不能仅填站点首页';
+  }
+  return hosts ? versionSourceIssue(rawUrl, hosts) || null : null;
 }
 
 export function validateCarDraftHints(car: CarDraftModel, kind: 'edit_car' | 'new_car'): string[] {
@@ -289,7 +295,7 @@ export function validateCarDraftHints(car: CarDraftModel, kind: 'edit_car' | 'ne
     pushHint('侧气帘非全系标配时，不能保留「标配侧气帘」标签');
   }
   for (const lk of car.referenceLinks) {
-    const err = validateReferenceUrlHint(lk.url);
+    const err = validateReferenceUrlHint(lk.url, lk.type);
     if (err) {
       hints.push(`外链「${lk.label || lk.url}」：${err}`);
     }

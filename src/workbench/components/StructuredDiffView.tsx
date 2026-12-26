@@ -119,7 +119,7 @@ export function StructuredDiffView({
         </span>
       </div>
 
-      {submission.riskReasons.length > 0 && (
+      {(submission.riskReasons.length > 0 || isBlocked) && (
         <div
           data-testid="wb-risk-banner"
           className={`p-3 rounded-[2px] border-l-[3px] text-xs leading-relaxed space-y-1 ${
@@ -130,18 +130,12 @@ export function StructuredDiffView({
                 : 'bg-[#FFFBEB] border-l-[#D97706] text-[#78350F]'
           }`}
         >
-          <div className="font-bold">
-            {submission.riskClass === 'low_risk_ready' &&
-              '低风险变更：经双人人工复核通过后可导出纯数据候选包'}
-            {submission.riskClass === 'v1_paused' &&
-              '涉及核心安全/共识字段（首版仅可人工复核，暂缓自动发布）'}
-            {submission.riskClass === 'awaiting_03c' &&
-              '高风险变更（需正式双人复核签名）：人工内容复核不等于密码学签名放行，本工作台不提供直接放行或签名入口'}
-            {submission.riskClass === 'policy_redline' &&
-              '触发保护红线：禁止导出或绕过安全保护规则'}
-            {submission.riskClass === 'validation_failed' &&
-              '资料格式或规则校验未通过，请按提示修正后重新提交'}
-          </div>
+          {isBlocked && (
+            <p className="font-bold">正式变更须单独提交数据 PR。站长逐项核对原始依据与差异，硬红线不能放行。</p>
+          )}
+          {submission.riskClass === 'validation_failed' && (
+            <p className="font-bold">资料格式或规则校验未通过，请按提示修正后重新提交。</p>
+          )}
           <ul className="list-disc pl-4 space-y-0.5">
             {submission.riskReasons.map((r) => (
               <li key={r}>{formatRiskReasonZh(r)}</li>
@@ -296,7 +290,7 @@ export function StructuredDiffView({
                 <div className="break-all">差异摘要 SHA-256: {submission.frozenDiffSha256}</div>
               )}
               {submission.eligible03cScopes.length > 0 && (
-                <div>匹配 03-C 策略范围：{submission.eligible03cScopes.join(', ')}</div>
+                <div>原复核分类：{submission.eligible03cScopes.join(', ')}</div>
               )}
             </div>
 

@@ -134,6 +134,10 @@ describe('本机只在同一次操作结果未确认时复用请求编号', () =
     expect(validQueue({ items: [item], total: 0 }, item)).toBe(false);
     expect(validQueue({ items: [previous], total: 1 }, item)).toBe(false);
     expect(validQueue({ items: [{ ...item, status: 'submitted' }], total: 1 }, item)).toBe(false);
+    expect(validQueue({ items: [{ ...item, status: 'human_approved_blocked_awaiting_03c' }], total: 1 })).toBe(true);
+    for (const status of ['constructor', '__proto__', 'unknown', ['draft']]) {
+      expect(validQueue({ items: [{ ...item, status } as SubmissionSummary], total: 1 })).toBe(false);
+    }
     expect(validQueue({ items: [item], total: 1 }, item)).toBe(true);
     expect(validQueue({ items: [], total: 0 }, item)).toBe(true);
   });

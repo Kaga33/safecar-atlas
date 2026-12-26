@@ -322,9 +322,12 @@ def _unique_pairs(pairs):
     return result
 
 
-def _reference_url(url: str) -> bool:
+def _reference_url(url: str, *, official_spec: bool = False) -> bool:
     if not isinstance(url, str) or re.search(r"[\s\x00-\x1f\x7f\\]", url):
         return False
+    spec = _SHARED["official_spec_url"](url)
+    if spec is not None:
+        return official_spec and spec
     try:
         parsed = urlsplit(url)
         host = parsed.hostname
@@ -634,7 +637,7 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
                 errors.append(f"[Group1] {cid}: invalid referenceLink type {lk.get('type')}")
             if not isinstance(lk.get("label"), str) or not lk["label"].strip():
                 errors.append(f"[Group1] {cid}: referenceLink label must be a non-empty string")
-            if not _reference_url(lk.get("url")):
+            if not _reference_url(lk.get("url"), official_spec=lk.get("type") == "official-spec"):
                 errors.append(f"[Group1] {cid}: homepage/invalid referenceLink url")
 
         for index, img in enumerate(c.get("evidenceImages", [])):

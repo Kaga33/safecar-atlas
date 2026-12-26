@@ -2,7 +2,6 @@
 
 import argparse
 import base64
-from hashlib import sha256
 import io
 import json
 from pathlib import Path
@@ -12,10 +11,11 @@ import sys
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+from catalog_guard import CATALOG, digest, loads_strict
 from external_paths import external_path
+from team_catalog import review_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
-CATALOG = "src/data/cars.json"
 CATEGORIES = {"airbag", "seatbelt", "body-structure", "spec-sheet", "other"}
 MAX_FILE = 368640
 MAX_PACKAGE = 6_000_000
@@ -27,30 +27,17 @@ def require(ok, message="资料图复核包格式不正确"):
         raise ValueError(message)
 
 
-def unique(pairs):
-    result = {}
-    for key, value in pairs:
-        require(key not in result, "复核包含重复字段")
-        result[key] = value
-    return result
-
-
-def invalid_number(_):
-    raise ValueError("复核包含非法数值")
-
-
 def parse(content):
     require(0 < len(content) <= MAX_PACKAGE)
-    return json.loads(content.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid_number)
+    try:
+        return loads_strict(content)
+    except ValueError:
+        raise ValueError("无法解析复核包，请核对格式、重复字段和数值") from None
 
 
 def safe_text(v, limit):
     require(isinstance(v, str) and v and v == v.strip() and len(v.encode("utf-16-le")) <= limit * 2 and
             not UNSAFE.search(v), "请核对图注与来源，勿包含个人信息、网址或路径")
-
-
-def digest(data):
-    return sha256(data).hexdigest()
 
 
 def encoded_photo(row):
@@ -102,7 +89,7 @@ def checklist(doc, catalog_bytes, public_id=None):
     require(doc["catalogSha256"] == digest(catalog_bytes), "目录版本已变化，请回到原申请重新核对")
     rows, target = doc["proposals"], doc["target"]
     require(type(rows) is list and 1 <= len(rows) <= 12 and isinstance(target, str))
-    cars = {c["id"]: c for c in json.loads(catalog_bytes)["cars"]}
+    cars = {c["id"]: c for c in loads_strict(catalog_bytes)["cars"]}
     if doc["kind"] == "new_car":
         require(re.fullmatch(r"car-[0-9a-f]{32}", target) and public_id and public_id not in cars
                 and not re.fullmatch(r"car-[0-9a-f]{32}", public_id), "新车请先核对独立公开编号，再用 --public-id 指定")
@@ -145,7 +132,7 @@ def checklist(doc, catalog_bytes, public_id=None):
             "assets": {k: digest(v) for k, v in assets.items()}}, assets
 
 
-def prepare(source, output, public_id=None, root=ROOT):
+def prepare(source, output, public_id=None, root=ROOT, source_ref=None):
     root = root.resolve()
     source = external_path(source, root, allow_parent_steps=True)
     output = external_path(output, root, allow_parent_steps=True)
@@ -154,7 +141,12 @@ def prepare(source, output, public_id=None, root=ROOT):
     catalog = subprocess.check_output(["git", "--no-replace-objects", "show", "HEAD:" + CATALOG],
                                       cwd=root, stderr=subprocess.DEVNULL).replace(b"\r\n", b"\n")
     require((root / CATALOG).read_bytes().replace(b"\r\n", b"\n") == catalog, "本地目录与提交不一致")
-    review, assets = checklist(parse(source.read_bytes()), catalog, public_id)
+    doc = parse(source.read_bytes())
+    require(type(doc) is dict and {"catalogSha256", "kind", "target"} <= doc.keys())
+    original = review_catalog(doc, catalog, root, source_ref)
+    review, assets = checklist(doc, original, public_id)
+    if original != catalog:
+        review["currentCatalogSha256"] = digest(catalog)
     require(all(not (root / "public/images/evidence" / review["target"] / k).exists() for k in assets),
             "已有同名文件，请核对")
     output.mkdir(mode=0o700)
@@ -174,9 +166,10 @@ def main():
     parser.add_argument("package", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--public-id")
+    parser.add_argument("--source-ref", help="核对协作目录原提交，仅允许沿用未变车型的资料图")
     args = parser.parse_args()
     try:
-        count, files = prepare(args.package, args.output, args.public_id)
+        count, files = prepare(args.package, args.output, args.public_id, source_ref=args.source_ref)
     except (UnicodeError, json.JSONDecodeError):
         print("无法解析复核包，请重新下载", file=sys.stderr)
         return 1

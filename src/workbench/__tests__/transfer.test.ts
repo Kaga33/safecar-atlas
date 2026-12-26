@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { digest } from '../teamAuth';
 import { catalog, teamBase, validatePayload, type Entry } from '../teamContract';
-import { NEW_CAR_EXPORT_TARGET, publicationGuide, transferContents, transferIssue } from '../teamTransfer';
+import { NEW_CAR_EXPORT_TARGET, publicationGuide, reviewCommand, transferContents, transferIssue } from '../teamTransfer';
+import { releaseText } from '../teamPublication';
 import { readTeamReview } from '../components/TeamImport';
 import { isActiveCar } from '../../utils/catalogVisibility';
 import type { ReportTarget } from '../api';
@@ -41,6 +42,22 @@ async function transfer() {
 }
 
 describe('团队复核单与本机草稿隔离', () => {
+  it('只为已有车型修订提示原目录提交，原申请和历史回执不代表官网当前状态', () => {
+    expect(reviewCommand('edit_car', 'fields')).not.toContain('--source-ref');
+    expect(reviewCommand('new_car', 'fields')).toContain('--public-id <公开编号> --dry-run');
+    vi.stubGlobal('__TEAM_SOURCE_REF__', 'a'.repeat(40));
+    try {
+      expect(reviewCommand('edit_car', 'fields')).toContain('--source-ref ' + 'a'.repeat(40) + ' --dry-run');
+      expect(reviewCommand('edit_car', 'gallery')).toContain('--source-ref ' + 'a'.repeat(40));
+      for (const kind of ['new_car', 'version', 'report'] as const) {
+        expect(reviewCommand(kind, 'fields')).toContain('逐项核对');
+      }
+      expect(publicationGuide({ ...item, base: 'b'.repeat(64) })).toContain('原目录');
+      expect(releaseText({ outcome: 'listed', carId: car.id })).toContain('登记时');
+    } finally {
+      vi.stubGlobal('__TEAM_SOURCE_REF__', '');
+    }
+  });
   it('只能通过展示的原值和建议建立独立草稿，原始车、报告和状态保持不变', async () => {
     const { raw, result } = await transfer();
     expect(raw).not.toMatch(/私有|编辑署名|private|crashTests/);
@@ -90,7 +107,9 @@ describe('团队复核单与本机草稿隔离', () => {
     const proof:Entry={ ...item, payload:{...item.payload,images:[picture]} };
     const suggestion:Entry={ ...item, payload:{...item.payload,images:[{...picture,usage:'gallery'}]} };
     expect(publicationGuide(proof)).toContain('仅供核对');
-    expect(publicationGuide({...proof,kind:'version'})).toContain('附图不随变更单导出');
+    expect(publicationGuide({ ...proof, kind: 'version' })).toContain('四项资料');
+    expect(publicationGuide({ ...proof, kind: 'version', payload: { ...proof.payload, fields: version } }))
+      .toContain('附图不随变更单导出');
     expect(publicationGuide(suggestion)).toContain('资料图复核包');
     for (const entry of [proof, suggestion]) {
       const raw = transferContents(entry);

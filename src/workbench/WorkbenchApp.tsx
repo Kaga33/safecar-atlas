@@ -1195,7 +1195,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
                     htmlFor="wb-local-token-account"
                     className="block text-xs font-semibold text-[var(--text-primary)]"
                   >
-                    本机账号（保留双人防自审规则）
+                    本机账号（不能审核自己参与编辑的稿件）
                   </label>
                   <select
                     id="wb-local-token-account"

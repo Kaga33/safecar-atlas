@@ -16,7 +16,7 @@ import sys
 import threading
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from .config import DEFAULT_ALLOWED_REFERENCE_DOMAINS
+from .config import DEFAULT_ALLOWED_REFERENCE_DOMAINS, OFFICIAL_SPEC_MODEL_RE, OFFICIAL_SPEC_ROUTES
 from .errors import WorkbenchError
 
 _IMAGE_WORKER_SCRIPT = Path(__file__).with_name("_image_worker.py")
@@ -408,20 +408,21 @@ def _host_matches_allowlist(host_lower: str, allowed_domains: tuple[str, ...]) -
     return False
 
 
-def _gac_toyota_spec(url: str) -> bool:
-    """Only OEM trim tables. Do not add this domain to the general host list."""
-    if re.fullmatch(r"https://www\.gac-toyota\.com\.cn/specs/[1-9][0-9]{0,5}", url):
-        return True
-    match = re.fullmatch(r"https://www\.gac-toyota\.com\.cn/specs\?car=([^&#?\s]+)", url)
+def official_spec_url(url: str) -> bool:
+    """Read only shared JSON here. The workbench never imports mutable rule scripts."""
+    host, _, path = url.removeprefix("https://").partition("/")
+    if not url.startswith("https://") or host not in OFFICIAL_SPEC_ROUTES:
+        return False
+    match = re.fullmatch(OFFICIAL_SPEC_ROUTES[host], "/" + path)
     if not match:
         return False
+    if not match.lastindex:
+        return True
     try:
         model = unquote(match[1], errors="strict")
     except UnicodeDecodeError:
         return False
-    return model == model.strip() and bool(
-        re.fullmatch(r"[A-Za-z0-9\u3400-\u9fff][A-Za-z0-9\u3400-\u9fff +.-]{0,39}", model)
-    )
+    return model == model.strip() and bool(OFFICIAL_SPEC_MODEL_RE.fullmatch(model))
 
 
 def validate_external_reference_url(
@@ -472,10 +473,11 @@ def validate_external_reference_url(
     if "." not in host_lower or any(not label for label in host_lower.split(".")):
         raise WorkbenchError(400, "INVALID_URL", f"{field_name} hostname must be a valid FQDN")
 
-    if host_lower == "www.gac-toyota.com.cn" and official_spec:
-        if not _gac_toyota_spec(url):
-            raise WorkbenchError(400, "INVALID_URL", f"{field_name} must point to a GAC Toyota configuration table")
-    elif not _host_matches_allowlist(host_lower, allowed_domains):
+    if host_lower in OFFICIAL_SPEC_ROUTES:
+        if official_spec and official_spec_url(url):
+            return url
+        raise WorkbenchError(400, "INVALID_URL", f"{field_name} must point to an official configuration table")
+    if not _host_matches_allowlist(host_lower, allowed_domains):
         raise WorkbenchError(
             400,
             "UNTRUSTED_DOMAIN",

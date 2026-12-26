@@ -66,6 +66,8 @@ def validate_local_auth_token(token: object) -> str:
 _SHARED_RULES = json.loads(
     (Path(__file__).resolve().parents[1] / "scripts" / "shared_rules.json").read_text(encoding="utf-8")
 )
+OFFICIAL_SPEC_ROUTES = _SHARED_RULES["officialSpecRoutes"]
+OFFICIAL_SPEC_MODEL_RE = re.compile(_SHARED_RULES["officialSpecModelPattern"])
 DEFAULT_ALLOWED_REFERENCE_DOMAINS: tuple[str, ...] = tuple(
     _SHARED_RULES["agencySourceHosts"]
     + _SHARED_RULES["officialEvidenceHosts"][:3]

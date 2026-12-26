@@ -92,7 +92,7 @@ class TeamLaunchers(unittest.TestCase):
         with patch.object(direct, "fetch") as get:
             for bad in (self.output, self.parent / "other", direct.ROOT / "accidental",
                         self.parent / ".." / "traversal"):
-                with self.assertRaises((ValueError, direct.WorkbenchError)):
+                with self.assertRaises(ValueError):
                     direct.build(URL, bad)
             get.assert_not_called()
         self.assertEqual(sentinel.read_bytes(), b"original")
@@ -110,7 +110,7 @@ class TeamLaunchers(unittest.TestCase):
                             "New-Item -ItemType Junction -Path $env:TEST_LINK -Target $env:TEST_DEST -ErrorAction Stop | Out-Null"],
                            env={**os.environ, "TEST_LINK": str(link), "TEST_DEST": str(self.output)}, check=True)
         self.assertTrue(link.samefile(self.output))
-        with patch.object(direct, "fetch") as get, self.assertRaises(direct.WorkbenchError):
+        with patch.object(direct, "fetch") as get, self.assertRaises(ValueError):
             direct.build(URL, link / "nested")
         get.assert_not_called()
         self.assertEqual(list(self.output.iterdir()), [])

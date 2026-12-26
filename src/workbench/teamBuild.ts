@@ -2,13 +2,27 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { realpathSync, mkdirSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 import { migration } from './teamSchema';
 import { surveyMigration } from './teamSurveySchema';
 import { galleryMigration, reviewMigration } from './teamGallerySchema';
 import { teamHtml } from './teamLogin';
+import rules from '../../scripts/shared_rules.json';
+
+// Deploy the editor independently of the catalog used by drafts. Read one
+// Git blob, never check it out or move the repository's trusted baseline.
+function teamCatalog(root: string) {
+  const file = 'src/data/cars.json';
+  const ref = process.env.SAFECAR_TEAM_CATALOG_REF;
+  if (!ref) return readFileSync(file, 'utf8');
+  if (!/^[0-9a-f]{40}$/.test(ref)) throw Error('请指定协作目录对应的完整提交号');
+  execFileSync('git', ['--no-replace-objects', 'merge-base', '--is-ancestor', ref, 'HEAD']);
+  console.info('团队构建沿用协作目录', ref);
+  return execFileSync('git', ['--no-replace-objects', 'show', ref + ':' + file],
+    { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, cwd: root });
+}
 
 // Separate entry points: no localhost API, demo users, evidence files, or secret injection.
 export default defineConfig(({ mode, command }) => {
@@ -58,28 +72,32 @@ export default defineConfig(({ mode, command }) => {
       }],
     };
   }
-  const bytes = readFileSync('src/data/cars.json', 'utf8').replaceAll('\r\n', '\n');
+  const bytes = teamCatalog(root).replaceAll('\r\n', '\n');
   const digest = createHash('sha256').update(bytes).digest('hex');
-  const windows = process.platform === 'win32';
-  const domains = JSON.parse(
-    execFileSync(
-      windows ? 'py' : 'python3',
-      [
-        ...(windows ? ['-3'] : []),
-        '-I',
-        '-B',
-        '-X',
-        'utf8',
-        '-c',
-        "import json,sys;sys.path.insert(0,'.');from workbench_server.config import DEFAULT_ALLOWED_REFERENCE_DOMAINS as hosts;print(json.dumps(hosts))",
-      ],
-      { encoding: 'utf8' },
-    ),
-  );
+  // Preserve the published order of the server's domain list.
+  const domains = [...rules.agencySourceHosts, ...rules.officialEvidenceHosts.slice(0, 3),
+    ...rules.mediaSourceHosts, ...rules.officialEvidenceHosts.slice(3)];
+  const catalogPath = normalizePath(join(root, 'src/data/cars.json'));
+  let loaded = false;
+  const catalog: Plugin = {
+    name: 'team-catalog',
+    enforce: 'pre',
+    load(id) {
+      if (id !== catalogPath) return;
+      loaded = true;
+      return bytes;
+    },
+    buildEnd(error) {
+      if (!error && !loaded) throw Error('本次团队构建没有载入指定车型目录');
+    },
+  };
   const common = {
     publicDir: false as const,
     envDir: false as const,
-    define: { __TEAM_BASE__: JSON.stringify(digest), __TEAM_HOSTS__: JSON.stringify(domains) },
+    define: {
+      __TEAM_BASE__: JSON.stringify(digest), __TEAM_HOSTS__: JSON.stringify(domains),
+      __TEAM_SOURCE_REF__: JSON.stringify(process.env.SAFECAR_TEAM_CATALOG_REF || ''),
+    },
   };
   if (site) {
     mkdirSync(target);
@@ -116,6 +134,7 @@ export default defineConfig(({ mode, command }) => {
     return {
       ...common,
       plugins: [
+        catalog,
         react(),
         tailwind(),
         {
@@ -170,6 +189,7 @@ export default defineConfig(({ mode, command }) => {
     throw Error('登录入口脚本超过 12 KiB，请核对是否提前引入了编辑器或车型目录');
   return {
     ...common,
+    plugins: [catalog],
     define: {
       ...common.define,
       __TEAM_STYLE_HASH__: JSON.stringify(styleHash),

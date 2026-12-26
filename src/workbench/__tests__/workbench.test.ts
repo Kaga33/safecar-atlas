@@ -438,7 +438,7 @@ describe('workbench UI components rendering & safety invariants', () => {
       riskClass: 'awaiting_03c',
       blockingCodes: ['VERIFIED_FIELD'],
       eligible03cScopes: ['verified-safety-correction'],
-      riskReasons: ['命中高风险门禁'],
+      riskReasons: ['命中高风险门禁（VERIFIED_FIELD），整笔变更落入 03-C 范围 verified-safety-correction；人工审核不等于 03-C 密码学签名审批，首版硬阻塞禁止导出发布'],
       diff: {
         changes: [
           {
@@ -467,7 +467,10 @@ describe('workbench UI components rendering & safety invariants', () => {
     );
     expect(html).toContain('BLOCK');
     expect(html).toContain('VERIFIED_FIELD');
-    expect(html).toContain('人工内容复核不等于密码学签名放行');
+    expect(html).toContain('高风险（本机不可导出）');
+    expect(html).toContain('正式变更须单独提交数据 PR');
+    expect(html).toContain('站长逐项核对原始依据与差异，硬红线不能放行');
+    expect(html).not.toMatch(/03-C|签名/);
     expect(html).toContain('我已逐项核对本组原始证据与修改前后值');
   });
 
@@ -489,24 +492,26 @@ describe('workbench UI components rendering & safety invariants', () => {
     expect(htmlSelf).toContain('wb-self-review-guard');
     expect(htmlSelf).not.toContain('wb-approve-btn');
 
-    const blockedSub = makeSampleSubmission({
-      status: 'human_approved_blocked_v1_paused',
-      riskClass: 'v1_paused',
-      humanApprovedBy: 'reviewer_a',
-    });
-    const htmlBlocked = renderToStaticMarkup(
-      createElement(ReviewActionPanel, {
-        submission: blockedSub,
-        currentUser: reviewerA,
-        allGroupsChecked: true,
-        busy: false,
-        lastExport: null,
-        onReview: async () => true,
-        onExport: async () => {},
-      }),
-    );
-    expect(htmlBlocked).toContain('wb-high-risk-hard-block');
-    expect(htmlBlocked).not.toContain('wb-export-btn');
+    for (const [status, riskClass] of [
+      ['human_approved_blocked_v1_paused', 'v1_paused'],
+      ['human_approved_blocked_awaiting_03c', 'awaiting_03c'],
+      ['human_approved_blocked_policy_redline', 'policy_redline'],
+    ] as const) {
+      const htmlBlocked = renderToStaticMarkup(
+        createElement(ReviewActionPanel, {
+          submission: makeSampleSubmission({ status, riskClass, humanApprovedBy: 'reviewer_a' }),
+          currentUser: reviewerA,
+          allGroupsChecked: true,
+          busy: false,
+          lastExport: null,
+          onReview: async () => true,
+          onExport: async () => {},
+        }),
+      );
+      expect(htmlBlocked).toContain('wb-high-risk-hard-block');
+      expect(htmlBlocked).not.toContain('wb-export-btn');
+      expect(htmlBlocked).not.toMatch(/03-C|签名/);
+    }
 
     const readySub = makeSampleSubmission({
       status: 'human_approved_low_risk_ready',
@@ -698,7 +703,7 @@ describe('P1-8: full visibility of tail diffs in >220-char long arrays', () => {
 
 describe('P2-4: dirty draft prevents direct submit and evidence upload overwrite', () => {
   it('renders dirty warning and disables submit & evidence upload buttons when unsaved edits exist', () => {
-    const car = makeSampleCar();
+    const car = makeSampleCar({ verificationStatus: 'community-verified' });
     const editorHtml = renderToStaticMarkup(
       createElement(CarDraftEditor, {
         kind: 'edit_car',
@@ -718,6 +723,8 @@ describe('P2-4: dirty draft prevents direct submit and evidence upload overwrite
       }),
     );
     expect(editorHtml).toContain('wb-dirty-draft-banner');
+    expect(editorHtml).toContain('修改已核验车型属于高风险变更，本机不能导出');
+    expect(editorHtml).not.toMatch(/03-C|签名|导入 AI 候选包/);
     expect(editorHtml).toMatch(/disabled=""[^>]*data-testid="wb-submit-draft-btn"/);
 
     const evHtml = renderToStaticMarkup(
@@ -789,6 +796,9 @@ describe('P2-5: review queue pagination and combined risk/carId filters', () => 
     expect(htmlPage1).toContain('第 1 / 2 页 · 共 21 条');
     expect(htmlPage1).toContain('wb-queue-risk-filter');
     expect(htmlPage1).toContain('value="exporting_manual_pr">导出待确认');
+    expect(htmlPage1).toContain('value="human_approved_blocked_awaiting_03c">复核通过 · 高风险不可导出');
+    expect(htmlPage1).toContain('value="awaiting_03c">高风险（本机不可导出）');
+    expect(htmlPage1).not.toMatch(/03-C|签名/);
     expect(htmlPage1).toContain('wb-queue-carid-filter');
     expect(htmlPage1).toContain('提交单 #1');
     expect(htmlPage1).not.toContain('提交单 #21');
@@ -2866,18 +2876,25 @@ describe('workbench plain-Chinese labels, Beijing time, and collapsed technical 
     expect(formatDiffCodeLabel('VERIFIED_FIELD')).toBe('高风险');
 
     expect(formatRiskClassLabel('low_risk_ready')).toBe('低风险（复核通过后可导出）');
-    expect(formatRiskClassLabel('v1_paused')).toBe('涉及核心安全/共识字段（首版仅可人工复核，暂缓自动发布）');
-    expect(formatRiskClassLabel('awaiting_03c')).toBe('高风险（需正式双人复核签名）');
+    expect(formatRiskClassLabel('v1_paused')).toBe('仅供复核（本机暂缓导出）');
+    expect(formatRiskClassLabel('awaiting_03c')).toBe('高风险（本机不可导出）');
+    expect(formatRiskClassLabel('high')).toBe(formatRiskClassLabel('awaiting_03c'));
+    expect(formatAuditStatusFlowZh('submitted', 'human_approved_blocked_awaiting_03c'))
+      .toBe('待审核 → 复核通过 · 高风险不可导出');
+    expect(formatRiskReasonZh('命中 catalog_guard 策略永久红线（不可经 03-C 签批）：IDENTITY'))
+      .toBe('变更触及硬红线，请先修正。');
+    expect(formatRiskReasonZh('命中高风险门禁（VERIFIED_FIELD）且超出全部 03-C 允许范围（旧分类）'))
+      .toBe('变更超出本机可处理的安全配置范围。');
+    const note = '原稿曾按 03-C 签批';
+    expect(formatAuditReasonZh({ action: 'approve_human', reason: note, metadata: {} })).toBe(note);
 
     expect(
       formatRiskReasonZh('修改安全字段 leapmotor-c16-2024.hardware.airbags.curtainType（首版暂停自动导出/发布）'),
-    ).toBe('修改了「侧气帘形态」（首版暂缓自动发布）');
+    ).toBe('修改了「侧气帘形态」');
 
-    const crossCarErr = formatApiErrorZh(
-      new WorkbenchApiError(400, 'INVALID_CANDIDATE', 'cross car', { reasonCode: 'CROSS_CAR_CANDIDATE' }),
-    );
-    expect(crossCarErr.message).toBe('该 AI 候选包对应的是其他车型，请先切换到对应车型草稿后再导入');
-    expect(crossCarErr.technicalCode).toBe('INVALID_CANDIDATE:CROSS_CAR_CANDIDATE');
+    const unknown = formatApiErrorZh(new WorkbenchApiError(400, 'UNKNOWN_ERROR', 'server', { reasonCode: 'NEW_CODE' }));
+    expect(unknown.message).toBe('操作失败，请稍后重试');
+    expect(unknown.technicalCode).toBe('UNKNOWN_ERROR:NEW_CODE');
 
     expect(formatActorWithRole('local_maintainer', 'admin')).toBe('本地维护员（管理员）');
     expect(formatAuditActionZh('draft_created')).toBe('创建草稿');
@@ -2972,7 +2989,7 @@ describe('workbench plain-Chinese labels, Beijing time, and collapsed technical 
     expect(diffVisible).toContain('侧气帘形态');
     expect(diffVisible).toContain('形态待核实');
     expect(diffVisible).toContain('前后贯穿式全覆盖');
-    expect(diffVisible).toContain('修改了「侧气帘形态」（首版暂缓自动发布）');
+    expect(diffVisible).toContain('修改了「侧气帘形态」');
     for (const jargon of ['v1_paused', 'Before', 'After', 'SHA-256', 'structuralDiffs', 'INFO', 'CATALOG', 'SAFETY']) {
       expect(diffVisible).not.toContain(jargon);
     }

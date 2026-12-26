@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
-from hashlib import sha256
 import json
 import math
 import os
@@ -18,9 +17,9 @@ import re
 import subprocess
 import sys
 import tempfile
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterator
 import unicodedata
-from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import unquote
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -28,6 +27,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import catalog_guard as guard
 from external_paths import external_path
+from team_catalog import review_catalog
 import shared_rules
 import validate_cars as validator
 
@@ -36,16 +36,7 @@ NEW_CAR_EXPORT_TARGET = "new-car-proposal"
 LEGACY_TEMP_CAR_ID_RE = re.compile(r"^car-[0-9a-f]{32}$")
 PUBLIC_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,80}$")
 CONTROL_CHAR_RE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
-IP_LITERAL_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$|^\[.*\]$")
-SENSITIVE_PARAMS = frozenset({
-    "token", "access_token", "auth", "apikey", "api_key", "key",
-    "secret", "password", "sig", "signature", "session", "cookie",
-})
-GAC_TOYOTA_PREFIX = "https://www.gac-toyota.com.cn/"
-GAC_TOYOTA_NUM_RE = re.compile(r"^https://www\.gac-toyota\.com\.cn/specs/[1-9][0-9]{0,5}$")
-GAC_TOYOTA_CAR_RE = re.compile(r"^https://www\.gac-toyota\.com\.cn/specs\?car=([^&#?\s]+)$")
-GAC_TOYOTA_MODEL_RE = re.compile(r"^[A-Za-z0-9\u3400-\u9fff][A-Za-z0-9\u3400-\u9fff +.-]{0,39}$")
-VERSION_SOURCE_RE = re.compile(r"^https://([a-z0-9.-]+)/([^\s\\?#]+)$")
+DETAIL_URL_RE = re.compile(r"https://([a-z0-9.-]+)/([^\s\\?#]+)")
 RATE_DECIMAL_RE = re.compile(r"^\d+(?:\.\d{1,4})?$")
 EURO_TRADITIONAL_PROTOCOL_RE = re.compile(r"^202[345]版欧规五星规程$")
 
@@ -163,85 +154,27 @@ def _set_nested(obj: dict[str, Any], path: str, value: Any) -> None:
     cur[parts[-1]] = value
 
 
-def _strict_decode_uri_component(encoded_text: str) -> str | None:
-    try:
-        raw_bytes = unquote(encoded_text, encoding="utf-8", errors="strict")
-    except UnicodeDecodeError:
-        return None
-    # Reject incomplete or non-hex percent sequences (mirror JS decodeURIComponent).
-    if re.search(r"%(?![0-9A-Fa-f]{2})", encoded_text):
-        return None
-    return raw_bytes
-
-
-def _validate_reference_url_hint(raw_url: str) -> str | None:
-    trimmed = raw_url.strip()
-    if not trimmed:
-        return "链接不能为空"
-    if trimmed != raw_url:
+def _reference_issue(url: str, kind: str, hosts: frozenset[str]) -> str:
+    if url != url.strip():
         return "链接不能包含首尾空格"
-    try:
-        parsed = urlsplit(trimmed)
-    except ValueError:
-        return "链接格式无效，请输入完整 https:// 地址"
-    if parsed.scheme.lower() != "https" or not parsed.netloc:
-        return "仅支持加密官网链接（https:// 开头），不支持普通网页或本地地址"
-    if parsed.username is not None or parsed.password is not None:
-        return "链接不能包含内嵌账号密码"
-    host = (parsed.hostname or "").lower()
-    if (
-        not host
-        or host == "localhost"
-        or host.endswith(".local")
-        or host.endswith(".internal")
-        or IP_LITERAL_RE.fullmatch(host)
-    ):
-        return "禁止填写 IP 地址或内网地址"
-    try:
-        port = parsed.port
-    except ValueError:
-        return "仅支持标准网站链接，请勿包含自定义端口号"
-    if port is not None and port != 443:
-        return "仅支持标准网站链接，请勿包含自定义端口号"
-    if parsed.path in ("", "/"):
-        return "请填写具体报告或参数页地址，不能仅填站点首页"
-    for key, _ in parse_qsl(parsed.query, keep_blank_values=True):
-        if key.lower() in SENSITIVE_PARAMS:
-            return f"链接包含敏感参数 {key}，请清除后填写"
-    return None
-
-
-def _gac_toyota_spec_issue(url: str, link_type: str) -> str | None:
-    if not url.startswith(GAC_TOYOTA_PREFIX):
-        return None
-    if link_type != "official-spec":
-        return "广汽丰田配置页请选择「官方配置表」。"
-    if GAC_TOYOTA_NUM_RE.fullmatch(url):
-        return ""
-    match = GAC_TOYOTA_CAR_RE.fullmatch(url)
-    if match:
-        decoded_model = _strict_decode_uri_component(match.group(1))
-        if (
-            decoded_model is not None
-            and GAC_TOYOTA_MODEL_RE.fullmatch(decoded_model)
-            and decoded_model == decoded_model.strip()
-        ):
-            return ""
-    return "请从广汽丰田官网复制具体车型的配置表链接。保留 car 车型参数，去掉额外参数和井号。"
-
-
-def _version_source_issue(raw: str, hosts: Iterable[str] | None) -> str:
-    value = raw.strip()
-    if not value:
-        return ""
-    match = VERSION_SOURCE_RE.fullmatch(value)
+    spec = shared_rules.official_spec_url(url)
+    if spec is not None:
+        if kind != "official-spec":
+            return "厂商配置页请选择「官方配置表」。"
+        return "" if spec else "请复制厂商官网的具体车型配置表链接，去掉额外参数。"
+    # Outside the exact OEM routes, reject every query (including credentials) and fragment.
+    match = DETAIL_URL_RE.fullmatch(url)
     if not match:
         return "请使用 HTTPS 详情页，域名用小写，不带端口、问号或井号。"
-    host, raw_path = match.group(1), match.group(2)
-    if hosts is not None and host not in hosts:
+    host, raw_path = match.groups()
+    if (host == "localhost" or host.endswith((".local", ".internal"))
+            or re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}", host)):
+        return "禁止填写 IP 地址或内网地址"
+    if host not in hosts:
         return "该来源域名暂未收录，请换用支持的公开来源或联系站长。"
-    decoded_path = _strict_decode_uri_component(raw_path)
-    if decoded_path is None:
+    try:
+        decoded_path = unquote(raw_path, errors="strict")
+    except UnicodeDecodeError:
         return "请填写有效的公开详情页链接。"
     if (
         decoded_path.replace("/", "").strip()
@@ -261,12 +194,7 @@ def _validate_reference_link(link: Any, hosts: frozenset[str]) -> None:
         and _is_clean_text(link["url"], 1024, required=True),
         "新增 referenceLinks 条目格式无效",
     )
-    url = link["url"]
-    hint_issue = _validate_reference_url_hint(url)
-    if hint_issue:
-        raise ValueError(f"新增外链不合规：{hint_issue}")
-    gac_issue = _gac_toyota_spec_issue(url, link["type"])
-    issue = gac_issue if gac_issue is not None else _version_source_issue(url, hosts)
+    issue = _reference_issue(link["url"], link["type"], hosts)
     _require(not issue, f"新增外链不合规：{issue}")
 
 
@@ -404,7 +332,7 @@ def _validate_report_field_value(report: dict[str, Any], spec: dict[str, Any], v
         _require(_is_official_report(report.get("agency"), value), f"{subpath} 须为同一机构的官方报告详情链接")
 
 
-def load_patch(patch_path: Path, repo_root: Path) -> tuple[dict[str, Any], str]:
+def load_patch(patch_path: Path, repo_root: Path) -> dict[str, Any]:
     checked = external_path(patch_path, repo_root)
     _require(checked.is_file(), "变更单文件不存在")
     with checked.open("rb") as fh:
@@ -423,7 +351,7 @@ def load_patch(patch_path: Path, repo_root: Path) -> tuple[dict[str, Any], str]:
         and bool(doc["fields"]),
         "变更单格式无效（需要标准 SafeCarTeamReviewV1 JSON）",
     )
-    return doc, sha256(raw).hexdigest()
+    return doc
 
 
 def _validate_and_apply_car_fields(
@@ -811,16 +739,15 @@ def run_apply(
     public_id: str | None = None,
     code: str | None = None,
     base_ref: str = "HEAD",
-    allow_stale_catalog: bool = False,
+    source_ref: str | None = None,
 ) -> int:
-    doc, patch_sha = load_patch(patch_path, repo_root)
-    print(f"[apply_team_patch] 文件={patch_path.name} SHA-256={patch_sha}")
+    doc = load_patch(patch_path, repo_root)
     print(f"[apply_team_patch] 类型={doc['kind']} 目标={doc['target']} 模式={'dry-run(仅预检)' if dry_run else 'apply(落盘)'}")
     preview_only = doc["kind"] == "version" or (doc["kind"] == "report" and "reportIndex" not in doc["fields"])
     with nullcontext() if dry_run or preview_only else _patch_lock(repo_root):
         return _apply_document(
             doc, repo_root, dry_run=dry_run, public_id=public_id, code=code,
-            base_ref=base_ref, allow_stale_catalog=allow_stale_catalog,
+            base_ref=base_ref, source_ref=source_ref,
         )
 
 
@@ -832,20 +759,16 @@ def _apply_document(
     public_id: str | None,
     code: str | None,
     base_ref: str,
-    allow_stale_catalog: bool,
+    source_ref: str | None,
 ) -> int:
     cars_path = repo_root / "src" / "data" / "cars.json"
     _verify_regular_catalog_path(repo_root, cars_path)
     orig_bytes = cars_path.read_bytes()
     eol = "\r\n" if b"\r\n" in orig_bytes else "\n"
-    norm_sha = sha256(orig_bytes.replace(b"\r\n", b"\n")).hexdigest()
-
-    if not allow_stale_catalog and doc["catalogSha256"] != norm_sha:
-        print(
-            f"[ERROR] 目录摘要不匹配：变更单基线={doc['catalogSha256'][:12]}，"
-            f"当前 cars.json={norm_sha[:12]}。请先核对最新目录或显式加 --allow-stale-catalog。",
-            file=sys.stderr,
-        )
+    try:
+        review_catalog(doc, orig_bytes, repo_root, source_ref)
+    except ValueError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
         return 1
 
     if doc["kind"] == "version":
@@ -939,7 +862,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--public-id", help="仅用于 new_car：指定新的公开车型 ID（如 brand-model-2026）")
     parser.add_argument("--code", help="仅用于 new_car：公开车型代号（可选，默认基于 --public-id 生成，绝不关联申请 UUID）")
     parser.add_argument("--base-ref", default="HEAD", help="catalog_guard 对比基线（默认 HEAD）")
-    parser.add_argument("--allow-stale-catalog", action="store_true", help="目录已更新时显式允许人工复核后继续应用")
+    parser.add_argument("--source-ref", help="核对协作目录原提交，仅允许沿用未变车型的修订")
     parser.add_argument("--repo-root", type=Path, default=SCRIPTS_DIR.parent, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
@@ -950,7 +873,7 @@ def main(argv: list[str] | None = None) -> int:
             public_id=args.public_id,
             code=args.code,
             base_ref=args.base_ref,
-            allow_stale_catalog=args.allow_stale_catalog,
+            source_ref=args.source_ref,
         )
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)

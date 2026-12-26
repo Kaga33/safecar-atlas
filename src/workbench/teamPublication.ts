@@ -8,7 +8,7 @@ type Receipt = Release & { source: string; ref: string; rev: number };
 // These are manually recorded after checking the public site. An acceptance,
 // a title match or a local preview must never produce a publication badge.
 export function releaseText(release: Release) {
-  return release.outcome === 'listed' ? '官网有收录 · 以核对明细为准' :
+  return release.outcome === 'listed' ? '登记时有收录 · 当前内容请核对官网' :
     release.outcome === 'year' ? '登记时未收录 · 需分开核对年款' : '登记时未收录 · 已核验车专项更正';
 }
 
