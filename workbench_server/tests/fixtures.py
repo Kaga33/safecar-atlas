@@ -425,15 +425,13 @@ def create_synthetic_repo(
     repo = root / repo_name
     repo.mkdir(parents=True, exist_ok=True)
 
-    # Copy exact trusted scripts & policy files from the workspace (never mutating workspace).
+    # Copy the trusted scripts and discontinued-model blacklist from the workspace (never mutating workspace).
     scripts_dir = repo / "scripts"
     scripts_dir.mkdir(parents=True, exist_ok=True)
     for rel in (
         "scripts/catalog_guard.py",
         "scripts/version_catalog.py",
         "scripts/validate_cars.py",
-        "scripts/approval_policy.json",
-        "scripts/trusted_approvers.pub",
         "scripts/discontinued_blacklist.json",
     ):
         shutil.copy2(REAL_REPO_ROOT / rel, repo / rel)

@@ -1,4 +1,5 @@
 # SafeCar Atlas 当前交接
+> **2026-12-26 合入进展**　#108（`22933b6`）、#117（`1317061`）、#118（`64955d8`）、#119（`166648d`）已合入主线，PR 与主线 CI 均已通过。本次 P0-PR3 从 #119 的合并提交清理旧审批文件。下方各阶段的本地状态和原提交号仅记录准备时的情况。
 
 ## 2026-12-26 P0-PR2：方案 A 高风险护栏重构、死代码清理与 CI 减负（本地待审）
 
@@ -11,10 +12,9 @@
 - **本地验证**　护栏测试 72 项与文档测试 3 项通过。审查状态及标签以合成 API 响应验证，GitHub 实际分支保护和远端 CI 仍需合入前核实。
 - **清理离线审批辅助与测试**：移除 `review_verified_corrections.py`、`preview_car_verification.py`、`review_car_verification.py` 及其 5 个离线签验测试文件，精简 `test_catalog_guard.py` 中已废弃的离线签验用例并补齐方案 A 分级门禁、标签提交绑定离线单测与 >80 条人工复核项 Job Summary 回归测试；`workbench_server/rules_engine.py` 解除对 `scripts/approval_policy.json` 的强依赖。
 - **CI 门禁减负**：`.github/workflows/ci.yml` 移除 `CATALOG_APPROVAL_BUNDLE` Secret 与历史一次性 bootstrap 分支，允许数据 PR 同步包含 `docs/HANDOFF.md`，并在 `pull_request` 监听 `labeled`/`unlabeled` 事件以支持标签放行；取消刚性 `SCRIPTS_MIN_TESTS` / 子套件精确条数下限（保留全绿、非空、无非预期跳过）。同步更新 `docs/development/approvals.md`、`protection.md`、`AGENTS.md` 与 `DEVELOPMENT.md`。
-- **后续收尾（P0-PR3 联动清单）**：待 PR #108 → `codex/audit-site-20261225` → `p0-pr1-docs-allowlist` → 本分支 `p0-pr2-guard-simplify` 顺序合入 `main` 后，再在独立 P0-PR3 中清理已停用的 `scripts/approval_policy.json`、`scripts/trusted_approvers.pub` 并删除 GitHub 仓库残留的 `CATALOG_APPROVAL_BUNDLE` Secret；**删除此两文件时必须同步更新以下 3 处引用**：
-  1. `scripts/tests/test_catalog_guard.py`（`test_private_and_unsafe_names` 与 `test_backup_and_restore_includes_approval_policy_and_pubkeys`，含备份与恢复断言）
-  2. `workbench_server/tests/fixtures.py`（合成测试仓库复制列表）
-  3. `scripts/backup_catalog.py`（`PUBLIC_FILES` 白名单条目）
+- **P0-PR3 清理范围**　移除已停用的审批策略和公钥，删除 `scripts/backup_catalog.py` 白名单条目、`workbench_server/tests/fixtures.py` 的合成仓库复制项，以及 `scripts/tests/test_catalog_guard.py` 中仅适用于旧文件的断言和归档测试。两级护栏与工作台保留。
+- **P0-PR3 本地验证**　护栏 71 项、工作台后端 215 项、文档 3 项和车型四组校验通过。两条已有指导价提醒保留。按提交运行的备份与隔离恢复结果见本次 PR。
+- **发布边界**　站长已确认主线保护生效、仓库无旧审批 Secret。复核标签已创建。本轮未修改分支保护和 Secret，未验证线上部署。后续依次接插画规范、P1 与 P2，正式车型和图片保持不变。
 
 ## 2026-12-25 P0-PR1：文档归档规则、备份白名单与本机命令减负（本地待审）
 

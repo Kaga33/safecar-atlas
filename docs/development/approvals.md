@@ -8,8 +8,6 @@
 
 自 P0-PR2 起，项目正式退役原有的离线 Ed25519 私钥签名、`CATALOG_APPROVAL_BUNDLE` 临时 Secret 轮换以及按单车/日期硬编码一次性审批范围的做法，改由 **`scripts/catalog_guard.py` 精确差异护栏 + GitHub Actions Job Summary 前后对照表 + 只读 `GITHUB_TOKEN` 最新提交打标绑定校验 + GitHub 原生 Branch Protection** 承担高风险复核。
 
-> 过渡说明：为遵守旧版 CI 路径隔离规则，历史遗留的 `scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub` 在 P0-PR2 中保持不动，将于 P0-PR3 单独清理退役；若 GitHub 仓库仍残留旧的 `CATALOG_APPROVAL_BUNDLE` Secret，合入 P0-PR2 后即可由站长安全删除。
-
 ### 两级阻断边界
 
 `scripts/catalog_guard.py compare` 继续执行全量结构化差异扫描，将所有阻断项明确分为两级（任何未列入人工复核白名单的未知阻断码一律按硬红线 fail-closed 处理）：

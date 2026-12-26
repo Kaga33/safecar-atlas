@@ -960,8 +960,6 @@ class Baseline(unittest.TestCase):
 
     def test_private_and_unsafe_names(self):
         self.assertTrue(backup.allowed("scripts/requirements-test.txt"))
-        self.assertTrue(backup.allowed("scripts/approval_policy.json"))
-        self.assertTrue(backup.allowed("scripts/trusted_approvers.pub"))
         for name in ("inbox/1.csv", ".env", ".git/config", "private.key", ".edgeone/token",
                      "public/images/cars/a.csv", "src/data/private.json", "scripts/private.zip",
                      "requirements.txt", "scripts/requirements-extra.txt", "scripts/approver.key"):
@@ -996,71 +994,6 @@ class Baseline(unittest.TestCase):
                         guard.check_path(f"public/images/{part}/a.webp")
                 for part in ("content", "lpt20", "auxiliary", "com0", "index", ".gitignore"):
                     guard.check_path(f"docs/{part}")
-
-    def test_backup_and_restore_includes_approval_policy_and_pubkeys(self):
-        policy_bytes = Path("scripts/approval_policy.json").read_bytes()
-        pubkeys_bytes = Path("scripts/trusted_approvers.pub").read_bytes()
-        base_files = backup.source(guard.INITIAL)
-        base_files["scripts/requirements-test.txt"] = Path("scripts/requirements-test.txt").read_bytes()
-        base_files["scripts/approval_policy.json"] = policy_bytes
-        base_files["scripts/trusted_approvers.pub"] = pubkeys_bytes
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            repo = root / "bare.git"
-            out = root / "backups"
-            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-            env["GIT_DIR"] = str(repo)
-            repo.mkdir()
-            env["GIT_TERMINAL_PROMPT"] = "0"
-            subprocess.check_output(["git", "init", "--bare", "--quiet"], cwd=repo, env=env,
-                                    stdin=subprocess.DEVNULL, timeout=60)
-
-            def git_cmd(*args, body=b""):
-                return subprocess.check_output(["git", *args], cwd=repo, env=dict(env, GIT_TERMINAL_PROMPT="0"),
-                                               input=body, timeout=60).decode().strip()
-
-            def build_tree(node):
-                rows = []
-                for name, val in sorted(node.items()):
-                    if isinstance(val, dict):
-                        oid = build_tree(val)
-                        rows.append(f"040000 tree {oid}\t{name}\n")
-                    else:
-                        oid = git_cmd("hash-object", "-w", "--stdin", body=val)
-                        rows.append(f"100644 blob {oid}\t{name}\n")
-                return git_cmd("mktree", body="".join(rows).encode())
-
-            nested = {}
-            for path_str, content in base_files.items():
-                *dirs, leaf = path_str.split("/")
-                cur = nested
-                for part in dirs:
-                    cur = cur.setdefault(part, {})
-                cur[leaf] = content
-            tree_oid = build_tree(nested)
-            who = "Fixture <fixture@example.invalid> 1700000000 +0000"
-            rev = git_cmd(
-                "hash-object", "-t", "commit", "-w", "--stdin",
-                body=f"tree {tree_oid}\nauthor {who}\ncommitter {who}\n\nwith approval files\n".encode(),
-            )
-            worker = (
-                "import sys, zipfile; from pathlib import Path; "
-                "sys.path.insert(0, 'scripts'); "
-                "import backup_catalog as b, catalog_guard as g; "
-                "rev, out = sys.argv[1], Path(sys.argv[2]); "
-                "arc = b.create(out, rev); "
-                "zf = zipfile.ZipFile(arc / 'source.zip'); "
-                "assert 'scripts/approval_policy.json' in zf.namelist(); "
-                "assert 'scripts/trusted_approvers.pub' in zf.namelist(); "
-                "assert zf.read('scripts/approval_policy.json') == Path('scripts/approval_policy.json').read_bytes(); "
-                "assert zf.read('scripts/trusted_approvers.pub') == Path('scripts/trusted_approvers.pub').read_bytes(); "
-                "zf.close(); b.rehearse(arc, rev)"
-            )
-            res = subprocess.run(
-                [sys.executable, "-I", "-B", "-X", "utf8", "-c", worker, rev, str(out)],
-                env=env, capture_output=True, check=True, stdin=subprocess.DEVNULL, timeout=300,
-            )
-            self.assertIn(b"RESTORE_PASS", res.stdout)
 
     def test_workbench_allowlist_and_private_runtime_rejection(self):
         for good in (
