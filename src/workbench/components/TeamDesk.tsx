@@ -794,6 +794,7 @@ function Editor({
               classes: editorClasses,
               needsCheck: !!pending || imageDirty,
               originalLinkCount: base.referenceLinks.length,
+              originalCurtainType: base.hardware.airbags.curtainType,
               airbagLimit: teamAirbagLimit,
               priceLimit: teamPriceLimit,
               referenceIssue: (links) => teamReferenceIssue(base.referenceLinks, links),
@@ -810,7 +811,16 @@ function Editor({
             readOnly={false}
             onChangeCar={(v) => {
               touch();
-              setCar(v);
+              // The only permitted tag edit removes a conflicting standard curtain tag.
+              // Undo that dependent edit when both curtain controls match the original again.
+              const airbags = v.hardware.airbags;
+              const undoTagRemoval = kind === 'edit_car' &&
+                airbags.curtainType === base.hardware.airbags.curtainType &&
+                airbags.curtainStandard === base.hardware.airbags.curtainStandard &&
+                airbags.curtainStandard === true && airbags.curtainType !== 'short' &&
+                base.safetyTags.includes('standard-curtain-airbag') &&
+                !v.safetyTags.includes('standard-curtain-airbag');
+              setCar(undoTagRemoval ? { ...v, safetyTags: [...base.safetyTags] } : v);
             }}
             onChangeTitle={(v) => {
               touch();

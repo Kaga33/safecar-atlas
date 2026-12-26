@@ -11,7 +11,7 @@ import {
   type Revision,
 } from '../teamContract';
 import type { RequestTeam } from '../team';
-import { clickElement, installFakeDom, setInputValue, type FakeElement } from './domTestHarness';
+import { clickElement, installFakeDom, setInputValue, setSelectValue, type FakeElement } from './domTestHarness';
 
 vi.hoisted(() => {
   vi.stubGlobal('__TEAM_BASE__', 'a'.repeat(64));
@@ -648,6 +648,118 @@ describe('团队审核 · 逐条核对来源', () => {
 });
 
 describe('团队车型修订 · 保留原始输入', () => {
+  it('原档没有气帘形态时，改回待核实只撤销形态建议，保留标配状态和其他编辑', async () => {
+    const target = catalog.find(c => c.hardware.airbags.curtainType === undefined &&
+      c.hardware.airbags.curtainStandard === false)!;
+    const desk = await openDesk(false, undefined, 'edit_car', {
+      'hardware.airbags.curtainStandard': true,
+      'hardware.airbags.curtainType': 'full',
+      'hardware.airbags.note': '保留本次备注',
+    }, target.id);
+    try {
+      const select = desk.get('[data-testid="wb-curtain-type-select"]');
+      await act(async () => setSelectValue(select, 'unknown'));
+      expect(desk.dirty.current).toBe(true);
+      expect(desk.button('提交审核').disabled).toBe(true);
+      expect(desk.writes).toHaveLength(0);
+      await desk.click(desk.button('保存修改'));
+      expect(desk.writes).toHaveLength(1);
+      expect(desk.writes[0].payload?.fields).toEqual({
+        'hardware.airbags.curtainStandard': true,
+        'hardware.airbags.note': '保留本次备注',
+      });
+      expect(target.hardware.airbags).not.toHaveProperty('curtainType');
+    } finally { await desk.close(); }
+  });
+
+  it('旧稿已存待核实时，编辑其他内容不清理原稿，作者可以手动恢复未填写状态', async () => {
+    const target = catalog.find(c => c.hardware.airbags.curtainType === undefined)!;
+    const field = 'hardware.airbags.curtainType';
+    const desk = await openDesk(false, undefined, 'edit_car', { [field]: 'unknown' }, target.id);
+    try {
+      expect(desk.dirty.current).toBe(false);
+      await desk.fill(desk.get('[data-testid="wb-advice-recommended-trim-input"]'), '保留本次说明');
+      await desk.click(desk.button('保存修改'));
+      expect(desk.writes[0].payload?.fields[field]).toBe('unknown');
+      await desk.click(desk.button('恢复原值 · 未填写'));
+      expect(desk.writes).toHaveLength(1);
+      expect(desk.container.textContent).not.toContain('恢复原值 · 未填写');
+      await desk.click(desk.button('保存修改'));
+      expect(desk.writes[1].payload?.fields).toEqual({ 'groupAdvice.recommendedTrim': '保留本次说明' });
+    } finally { await desk.close(); }
+  });
+
+  it.each([
+    ['full', 'unknown', '前后贯穿式全覆盖'],
+    ['short', 'none', '短气帘（非完整贯穿）'],
+    ['unknown', 'full', '形态待核实'],
+  ] as const)('恢复原档 %s 时不提交占位值或改写原车', async (original, proposed, label) => {
+    const target = catalog.find(c => c.hardware.airbags.curtainType === original)!;
+    const desk = await openDesk(false, undefined, 'edit_car',
+      { ...payload.fields, 'hardware.airbags.curtainType': proposed }, target.id);
+    try {
+      await desk.click(desk.button('恢复原值 · ' + label));
+      expect(desk.writes).toHaveLength(0);
+      await desk.click(desk.button('保存修改'));
+      expect(desk.writes[0].payload?.fields).toEqual(payload.fields);
+      expect(target.hardware.airbags.curtainType).toBe(original);
+    } finally { await desk.close(); }
+  });
+
+  it('原车标配气帘，改短并确认移除冲突标签后，恢复形态不会留下孤立的标签修改', async () => {
+    const target = catalog.find(c => c.hardware.airbags.curtainType === undefined &&
+      c.safetyTags.includes('standard-curtain-airbag'))!;
+    const desk = await openDesk(false, undefined, 'edit_car', payload.fields, target.id);
+    try {
+      const select = desk.get('[data-testid="wb-curtain-type-select"]');
+      await act(async () => setSelectValue(select, 'short'));
+      const remove = '[data-testid="wb-remove-curtain-tag-btn"]';
+      await desk.click(desk.get(remove));
+      expect(desk.all(remove)).toHaveLength(0);
+      await desk.click(desk.button('恢复原值 · 未填写'));
+      expect(desk.writes).toHaveLength(0);
+      await desk.click(desk.button('保存修改'));
+      expect(desk.writes[0].payload?.fields).toEqual(payload.fields);
+      expect(target.safetyTags).toContain('standard-curtain-airbag');
+    } finally { await desk.close(); }
+  });
+
+  it('撤销短气帘时，只有形态和标配都还原才撤销由冲突引起的标签移除', async () => {
+    const target = catalog.find(c => c.hardware.airbags.curtainType === undefined &&
+      c.safetyTags.includes('standard-curtain-airbag'))!;
+    const tags = target.safetyTags.filter(tag => tag !== 'standard-curtain-airbag');
+    const desk = await openDesk(false, undefined, 'edit_car', {
+      ...payload.fields, safetyTags: tags,
+      'hardware.airbags.curtainStandard': false, 'hardware.airbags.curtainType': 'short',
+    }, target.id);
+    try {
+      await desk.click(desk.button('恢复原值 · 未填写'));
+      await desk.click(desk.button('保存修改'));
+      expect(desk.writes[0].payload?.fields).toEqual({
+        ...payload.fields, safetyTags: tags, 'hardware.airbags.curtainStandard': false,
+      });
+      const standard = desk.get('[data-testid="wb-bool-curtainStandard"]');
+      await act(async () => setSelectValue(standard, 'true'));
+      await desk.click(desk.button('保存修改'));
+      expect(desk.writes[1].payload?.fields).toEqual(payload.fields);
+      expect(target.safetyTags).toContain('standard-curtain-airbag');
+    } finally { await desk.close(); }
+  });
+
+  it('原档有明确形态时，选择待核实仍是修改，不得当作还原', async () => {
+    const target = catalog.find(c => c.hardware.airbags.curtainType === 'short')!;
+    const desk = await openDesk(false, undefined, 'edit_car', payload.fields, target.id);
+    try {
+      expect(desk.container.textContent).not.toContain('恢复原值');
+      const select = desk.get('[data-testid="wb-curtain-type-select"]');
+      await act(async () => setSelectValue(select, 'unknown'));
+      await desk.click(desk.button('保存修改'));
+      expect(desk.writes[0].payload?.fields).toEqual({
+        ...payload.fields, 'hardware.airbags.curtainType': 'unknown',
+      });
+    } finally { await desk.close(); }
+  });
+
   it('团队单一操作栏保留送审保护，长建议可以直接多行填写', async () => {
     const { container, get, button, click, fill, writes, close } = await openDesk();
     try {
