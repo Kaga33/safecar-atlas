@@ -132,7 +132,9 @@ class ApplyTeamPatchTests(unittest.TestCase):
             ref = git("rev-parse", "HEAD")
             path = repo / "src/data/cars.json"
             data = json.loads(path.read_bytes())
-            target = next(c for c in data["cars"] if c.get("evidenceImages") and patcher._is_active_car(c))
+            target = next(c for c in data["cars"] if c.get("evidenceImages") and patcher._is_active_car(c)
+                          and type(c["hardware"]["airbags"]["baseCount"]) is int
+                          and type(c["hardware"]["airbags"]["curtainStandard"]) is bool)
             other = next(c for c in data["cars"] if c["id"] != target["id"])
             other["price"]["note"] = "合成其他车型变更"
             path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -142,13 +144,12 @@ class ApplyTeamPatchTests(unittest.TestCase):
             patch_file = self._write_patch("review.json", dict(common, schema="SafeCarTeamReviewV1",
                                                                fields={"price.note": "核对当前车型"}))
             self.assertEqual(patcher.run_apply(patch_file, repo_root=repo, dry_run=True, source_ref=ref), 0)
-            price = target["price"]["msrpMin"]
-            target["price"]["msrpMin"] = float(price)
+            airbags = target["hardware"]["airbags"]
+            airbags["baseCount"] = float(airbags["baseCount"])
             patcher.review_catalog(common, json.dumps(data).encode(), repo, ref)
-            target["price"]["msrpMin"] = False
+            airbags["curtainStandard"] = int(airbags["curtainStandard"])
             with self.assertRaisesRegex(ValueError, "已变化"):
                 patcher.review_catalog(common, json.dumps(data).encode(), repo, ref)
-            target["price"]["msrpMin"] = price
             with self.assertRaisesRegex(ValueError, "摘要不匹配"):
                 patcher.review_catalog(common, current, repo, git("rev-parse", "HEAD"))
             with self.assertRaisesRegex(ValueError, "已变化"):
