@@ -1,6 +1,13 @@
 # SafeCar Atlas 当前交接
 > **2026-12-26 合入进展**　#108（`22933b6`）、#117（`1317061`）、#118（`64955d8`）、#119（`166648d`）已合入主线，PR 与主线 CI 均已通过。本次 P0-PR3 从 #119 的合并提交清理旧审批文件。下方各阶段的本地状态和原提交号仅记录准备时的情况。
 
+## 2026-12-25 P1-PR1：CI 瘦身与历史 161 车排序哈希解绑（本地待审）
+
+基于 `docs/illustration-spec`（`787b9a5`）在独立本地分支 `p1-pr1-ci-test-cleanup` 完成，未推送、未部署；`src/data/`、`public/images/`、`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub` 零改动。
+
+- **CI 合并重复测试**：`.github/workflows/ci.yml` 移除与隔离 venv 重复的独立 stdlib `scripts/tests` 步骤，统一在 `$RUNNER_TEMP/test-venv` 中单次执行全量 `scripts/tests` 与 `workbench_server/tests`（并在 `test_catalog_guard.py` 增加防复发断言）。
+- **测试解绑历史快照**：`scripts/tests/test_validate_cars.py` 移除写死前 161 台车 ID 排序 SHA-256 的刚性断言，改为 ID 唯一性、计数守恒与四组校验零报错等结构不变量检查，同步更新 `docs/development/protection.md`。
+
 ## 2026-12-25 公开沉淀银灰车型插画规范与提示词模板（本地待审）
 
 基于 `p0-pr2-guard-simplify`（`d8d484d`）在独立本地分支 `docs/illustration-spec` 完成纯文档补充，未推送、未部署；`src/data/`、`public/images/` 及任何第三方图片/离线工具包均零入库、零改动。

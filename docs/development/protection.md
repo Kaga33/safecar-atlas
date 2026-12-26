@@ -93,7 +93,7 @@ BACKUP_ROOT 为仓库外本地目录。第二条命令使用第一条输出的�
 
 ### 7.4 发布边界
 
-CI 仅取只读仓库权限。面向 main 的 PR 比较 base SHA 与候选合并结果，main push 比较 before 与 after。非祖先、缺少历史或缺少可信保护程序会失败。首次从 `9827e9c` 引入时只允许指定保护工具、采集脚本、工作流及文档变更，必须人工审查。后续由基础提交提供独立 Python 程序，不读取候选基线文件。禁止保护程序或工作流与正式目录数据同改。
+CI 仅取只读仓库权限。面向 main 的 PR 比较 base SHA 与候选合并结果，main push 比较 before 与 after。非祖先、缺少历史或缺少可信保护程序会失败。由基础提交提供独立 Python 程序，不读取候选基线文件。禁止保护程序或工作流与正式目录数据同改。
 
 控制工作流本身仍受候选 PR 影响。保护逻辑单独变更时需要独立审查，当前警告不强制审批。负责人需在平台启用 main 保护、必要检查及工作流审查，限制绕过与直接部署。push 后的 CI 无法撤回已触发的 EdgeOne 发布。检查生产部署 Commit、构建配置及产物摘要。平台历史产物可用时优先恢复已验证版本，否则走恢复 PR。
 
@@ -108,7 +108,7 @@ CI 仅取只读仓库权限。面向 main 的 PR 比较 base SHA 与候选合并
 
 文件名主体和车型目录仅使用小写英文字母、数字、短横线和下划线，不得使用测试目录。检查以不区分大小写的方式识别数据目录，再严格核对路径拼写。重命名按删除和新增两端检查。可在同一 PR 更新目录、新增规范图片并更新 `docs/HANDOFF.md`，删除、替换与已核验改动仍须通过基础版本比较护栏。业务代码、响应头、审核规则、测试及配置等文件仍另提 PR。
 
-CI 用隔离、禁写字节码和显式 UTF-8 的 Python（`-I -B -X utf8`）执行可信基线比较、标准库保护回归和 `scripts/validate_cars.py`，并在仓外 `$RUNNER_TEMP/test-venv` 中按 `scripts/requirements-test.txt` 和 `--no-deps --require-hashes --only-binary=:all:` 安装离线测试依赖并验证 HTML 解析与 WebP 编解码。
+CI 用隔离、禁写字节码和显式 UTF-8 的 Python（`-I -B -X utf8`）执行可信基线比较与 `scripts/validate_cars.py`，并在仓外 `$RUNNER_TEMP/test-venv` 中按 `scripts/requirements-test.txt` 和 `--no-deps --require-hashes --only-binary=:all:` 安装离线测试依赖、验证 HTML 解析与 WebP 编解码，然后统一只跑一次 `scripts/tests` 与 `workbench_server/tests`（不再重复跑两次 `scripts/tests`）：
 
 - `scripts/tests` 要求非空且全部通过（Linux CI 仅允许跳过 Windows 专属的 `test_junction`）。
 - `workbench_server/tests` 使用同一隔离环境和运行器临时目录，要求非空、全部通过且零跳过。
