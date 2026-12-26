@@ -3,6 +3,7 @@ import { carTitle, type DirectoryCar } from '../carDirectory';
 import { CarPicker } from './CarPicker';
 import {
   BLOCKED_STATUS_SET,
+  WORKBENCH_STATUSES,
   type SubmissionSummary,
   type WorkbenchRole,
   type WorkbenchStatus,
@@ -27,31 +28,6 @@ interface ReviewQueueProps {
   onSelect: (id: string) => void;
   onRefresh: () => void;
 }
-
-const FILTER_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: '全部状态' },
-  { value: 'submitted', label: '待人工审核' },
-  { value: 'draft', label: '草稿中' },
-  { value: 'changes_requested', label: '退回修改' },
-  { value: 'human_approved_low_risk_ready', label: '低风险可导出' },
-  { value: 'human_approved_blocked_v1_paused', label: '首版暂缓发布' },
-  { value: 'human_approved_blocked_awaiting_03c', label: '待正式复核签名' },
-  { value: 'human_approved_blocked_policy_redline', label: '触发保护红线' },
-  { value: 'stale_conflict', label: '底表已更新（需重审）' },
-  { value: 'validation_failed', label: '校验未通过' },
-  { value: 'human_rejected', label: '已驳回' },
-  { value: 'exporting_manual_pr', label: PLAIN_STATUS_LABELS.exporting_manual_pr },
-  { value: 'exported_for_manual_pr', label: '已导出候选包' },
-];
-
-const RISK_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: '全部风险分级' },
-  { value: 'low_risk_ready', label: RISK_CLASS_SHORT_LABELS.low_risk_ready },
-  { value: 'v1_paused', label: RISK_CLASS_SHORT_LABELS.v1_paused },
-  { value: 'awaiting_03c', label: RISK_CLASS_SHORT_LABELS.awaiting_03c },
-  { value: 'policy_redline', label: RISK_CLASS_SHORT_LABELS.policy_redline },
-  { value: 'validation_failed', label: RISK_CLASS_SHORT_LABELS.validation_failed },
-];
 
 function statusTone(status: WorkbenchStatus): string {
   if (status === 'human_approved_low_risk_ready' || status === 'exported_for_manual_pr') {
@@ -114,10 +90,9 @@ export function ReviewQueue({
           onChange={(e) => onStatusFilterChange(e.target.value)}
           className="w-full min-h-[36px] px-2.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)]"
         >
-          {FILTER_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
+          <option value="">全部状态</option>
+          {WORKBENCH_STATUSES.map((value) => (
+            <option key={value} value={value}>{PLAIN_STATUS_LABELS[value]}</option>
           ))}
         </select>
 
@@ -128,10 +103,9 @@ export function ReviewQueue({
           onChange={(e) => onRiskFilterChange(e.target.value)}
           className="w-full min-h-[36px] px-2.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)]"
         >
-          {RISK_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
+          <option value="">全部风险分级</option>
+          {Object.entries(RISK_CLASS_SHORT_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
           ))}
         </select>
 

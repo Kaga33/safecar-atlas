@@ -2959,7 +2959,7 @@ class WorkbenchService:
                             deferred_error = WorkbenchError(
                                 409,
                                 "HIGH_RISK_RELEASE_BLOCKED",
-                                f"Export is hard-blocked for status '{cur_status}'; no unlock path exists in v1",
+                                "本机仅可导出已复核通过的低风险候选包。",
                                 {"status": cur_status, "riskClass": row["risk_class"]},
                             )
                         elif cur_status == "stale_conflict":
@@ -3005,7 +3005,7 @@ class WorkbenchService:
                                 raise WorkbenchError(
                                     409,
                                     "HIGH_RISK_RELEASE_BLOCKED",
-                                    "Final gate re-verification rejected low-risk eligibility",
+                                    "复查未通过，本机不能导出这份候选包。",
                                 )
                             else:
                                 original_ledger = load_and_verify_ledger(

@@ -7,7 +7,7 @@ import re
 from . import versions
 from .db import read_conn
 from .errors import WorkbenchError
-from .evidence import validate_external_reference_url
+from .evidence import official_spec_url, validate_external_reference_url
 from .rules_engine import validate_car_payload_strict
 
 
@@ -69,12 +69,7 @@ def apply_fields(service, original, fields):
                 require(safe_text(row["label"], 100, True) and safe_text(row["url"], 1024, True)
                         and isinstance(row["type"], str))
                 url = row["url"]
-                if url.startswith("https://www.gac-toyota.com.cn/"):
-                    # The OEM uses a model query for its trim tables. Keep the
-                    # pinned detail-page rules on every other reference.
-                    require(row["type"] == "official-spec")
-                    validate_external_reference_url(url, official_spec=True, allowed_domains=())
-                else:
+                if row["type"] != "official-spec" or not official_spec_url(url):
                     versions.check_source(policy, url)
             car[key] = value
         else:

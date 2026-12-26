@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { EVIDENCE_CATEGORY_LABELS, type EvidenceImage, type EvidenceImageCategory } from '../types/car';
 import { check, type RequestTeam } from './teamSession';
 import { teamBase, type Entry } from './teamContract';
+import { reviewCommand } from './teamTransfer';
 import { galleryPackage, galleryTitle, isPhotoId, maxPhotos, pieceLength, validateImages,
   categoryOptions, type FileRow, type GalleryProposal } from './teamGallery';
 import { fetchPhoto } from './teamImage';
@@ -130,7 +131,7 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
       const link=document.createElement('a');
       link.download='gallery-review-'+teamBase.slice(0,8)+'.json';
       link.href=url;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),30000);
-      setMessage('已下载资料图复核包。请在本机核对图片来源、署名和授权，按主站资料图流程准备候选文件。');
+      setMessage('请核对来源、署名和授权。' + reviewCommand(item.kind, 'gallery'));
     }catch(e){if(alive.current)setError((e as Error).message);}
     finally{if(alive.current){setBusy(false);markBusy(false);}}
   }
@@ -240,7 +241,7 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
       <button className={btn} disabled={busy} onClick={handoff}>下载资料图复核包</button>
     </div>}
     {error && <p role="alert" className="bg-red-50 p-2 text-red-800">{error}</p>}
-    {message && <p role="status" className="bg-green-50 p-2 text-green-900">{message}</p>}
+    {message && <p role="status" className="break-all bg-green-50 p-2 text-green-900">{message}</p>}
     {index!==undefined && <Lightbox frames={frames} api={api} index={index} show={setIndex} close={()=>setIndex(undefined)}/>}
   </section>;
 }

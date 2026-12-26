@@ -5,23 +5,24 @@ import { isTeamVersion } from './versionPreview';
 // Fixed UUID-independent placeholder for exported new_car proposals (internal UUID linkage stays server-side).
 export const NEW_CAR_EXPORT_TARGET = 'new-car-proposal';
 
+declare const __TEAM_SOURCE_REF__: string;
+export function reviewCommand(kind: Entry['kind'], task: 'fields' | 'gallery') {
+  const ref = typeof __TEAM_SOURCE_REF__ === 'string' && __TEAM_SOURCE_REF__;
+  if (ref && kind !== 'edit_car') {
+    return '本次沿用原协作目录。若主站目录已更新，请保留原申请，逐项核对。';
+  }
+  const extra = ref ? ' --source-ref ' + ref : kind === 'new_car' ? ' --public-id <公开编号>' : '';
+  return task === 'gallery'
+    ? '生成仓外清单用 py -3 -B -X utf8 scripts/prepare_team_gallery.py <复核包> <新目录>' + extra
+    : '在数据分支预览用 py -3 -B -X utf8 scripts/apply_team_patch.py <仓外文件>' + extra + ' --dry-run';
+}
+
 // Preserved for teamPeer.ts contributor peer-review scope checks.
 const ordinary = new Set([
   'price.msrpMin', 'price.msrpMax', 'price.note', 'keywords', 'dataSourceNote', 'referenceLinks',
 ]);
 export function isOrdinaryField(key: string) {
   return ordinary.has(key);
-}
-
-export function isLegacyLocalTransfer(item: Entry): boolean {
-  if (item.status !== 'accepted' || !teamBase || item.base !== teamBase || item.payload.images?.length) return false;
-  const car = catalog.find(c => c.id === item.target);
-  if (!car || !isActiveCar(car)) return false;
-  if (item.kind === 'version') return isTeamVersion(item.payload.fields);
-  return item.kind === 'edit_car'
-    && car.verificationStatus === 'unverified'
-    && Object.keys(item.payload.fields).length > 0
-    && Object.keys(item.payload.fields).every(isOrdinaryField);
 }
 
 export function publicationStep(item: Card) {
@@ -44,35 +45,20 @@ function hardwareTransferIssue(item: Entry): string {
 }
 
 export function publicationGuide(item: Entry) {
-  if (item.base !== teamBase) return '先与新目录逐项比对，旧申请不能直接发布。';
-  if (item.kind !== 'new_car' && !catalog.some(c => c.id === item.target && isActiveCar(c))) {
-    return '已退出公开目录，保留原申请供查阅。';
-  }
-  const imageHint = !item.payload.images?.length ? '' : item.kind === 'version'
-    ? ' 附图不随变更单导出，请保留原单逐项核对图证。'
-    : item.payload.images.some(i => i.usage === 'gallery')
-      ? ' 本单另含建议展示图，请在本页「车型资料图」单独下载资料图复核包；变更单仅导出脱敏文本与数值字段。'
-      : ' 本单另含仅供核对的图片，图片不会随变更单导出。';
-  if (hardwareTransferIssue(item)) return '请保留原单供人工复核，补齐依据后再提交修订。' + imageHint;
-  if (item.kind === 'new_car') {
-    return '可导出脱敏 JSON 变更单，并在本机数据分支通过 scripts/apply_team_patch.py --public-id <公开编号> 预检落盘；补齐独立公开编号与在售核验后走常规数据 PR。' + imageHint;
-  }
-  if (item.kind === 'report') {
-    return '可导出脱敏 JSON 变更单核对原始报告与修正项；正式变更走数据 PR，并由站长对照 Job Summary 复核放行。' + imageHint;
-  }
-  if (item.kind === 'version') {
-    return '可导出脱敏 JSON 变更单供本机版本登记或留档核对；正式版本快照发布仍按独立流程处理。' + imageHint;
-  }
-  if (!Object.keys(item.payload.fields).length) {
-    return '本单未修改车型字段，请直接在本页「车型资料图」核对图片。' + imageHint;
-  }
-  const car = catalog.find(c => c.id === item.target);
-  const highRisk = car?.verificationStatus !== 'unverified'
-    || !Object.keys(item.payload.fields).every(isOrdinaryField);
-  if (highRisk) {
-    return '可导出脱敏 JSON 变更单，在本机数据分支运行 scripts/apply_team_patch.py 预检落盘；涉及已核验车型或安全配置时，发起 PR 后由站长核对 Job Summary 并加 maintainer-approved-high-risk 标签放行。' + imageHint;
-  }
-  return '可导出脱敏 JSON 变更单，直接在本机运行 scripts/apply_team_patch.py 落盘并提交数据 PR（过渡期仍兼容本机工作台「团队复核单」导入）。' + imageHint;
+  const issue = transferIssue(item);
+  if (issue) return issue;
+  const guide = {
+    new_car: '请先确认国内在售状态，为新车指定独立公开编号。',
+    report: 'reportIndex' in item.payload.fields
+      ? '请对照原始报告、送测配置和规程核对更正项。'
+      : '这份碰撞线索仅供核对，不会写入报告成绩。',
+    version: '国内版本仅供登记和核对，正式签发仍关闭。',
+    edit_car: '请先预览差异，再由站长核对原始依据并走独立数据 PR。',
+  }[item.kind];
+  if (!item.payload.images?.length) return guide;
+  return guide + (item.payload.images.some(i => i.usage === 'gallery')
+    ? ' 请在「车型资料图」另取资料图复核包，先核图再应用字段。'
+    : ' 附图不随变更单导出，仅供核对。');
 }
 
 export function transferIssue(item: Entry): string {

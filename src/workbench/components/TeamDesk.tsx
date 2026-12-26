@@ -34,7 +34,7 @@ import {
   type Revision,
 } from '../teamContract';
 import type { RequestTeam } from '../team';
-import { isLegacyLocalTransfer, publicationGuide, publicationStep, transferContents, transferIssue } from '../teamTransfer';
+import { publicationGuide, publicationStep, reviewCommand, transferContents, transferIssue } from '../teamTransfer';
 import { checkBoard, type SurveyBoard } from '../teamSurvey';
 import { SurveyBadges, SurveyDesk, SurveyLinks, SurveySummary } from '../teamSurveyDesk';
 import { iihsYearWarning } from '../teamReportCorrection';
@@ -304,7 +304,6 @@ function ReviewFile({ item, api, busy }: { item: Entry; api: RequestTeam; busy: 
   if (issue) return <div className="space-y-1 bg-amber-50 p-3 text-sm">
     <strong>后续处理 · 暂不可直接导出</strong>
     <p>{issue}</p>
-    <p>{publicationGuide(item)}</p>
   </div>;
 
   async function download() {
@@ -312,24 +311,16 @@ function ReviewFile({ item, api, busy }: { item: Entry; api: RequestTeam; busy: 
     setMessage('');
     try {
       const { id, rev, base } = item;
-      const { contents, sha256 } = await api<{ contents: string; sha256: string }>('review-file', { id, rev, base });
+      const { contents } = await api<{ contents: string }>('review-file', { id, rev, base });
       if (contents !== transferContents(item)) throw new Error();
-      const bytes = new TextEncoder().encode(contents);
-      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-      if (Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('') !== sha256) throw new Error();
       if (!mounted.current) return;
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/json' }));
+      const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }));
       const link = document.createElement('a');
-      link.download = 'team-patch-' + item.kind + '-' + sha256.slice(0, 12) + '.json';
+      link.download = 'team-patch-' + item.kind + '-' + Date.now() + '.json';
       link.href = url;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      const hint = item.kind === 'new_car'
-        ? '请将文件保存到仓外后运行 scripts/apply_team_patch.py <文件> --public-id <公开编号> --dry-run 核对。'
-        : isLegacyLocalTransfer(item)
-          ? '请保存到仓外后运行 scripts/apply_team_patch.py <文件> --dry-run（或载入本机工作台「团队复核单」）。'
-          : '请将文件保存到仓外后运行 scripts/apply_team_patch.py <文件> --dry-run 预检落盘。';
-      setMessage(hint + ' SHA-256　' + sha256);
+      setMessage(reviewCommand(item.kind, 'fields'));
     } catch {
       setMessage('未能核对采纳记录，请刷新详情后重试。');
     } finally {
@@ -1315,7 +1306,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
             {filter === 'accepted' && <div className="mt-3 space-y-1 border-l-4 border-blue-700 bg-blue-50 p-3 text-sm">
               {admin && <>
                 <strong>本页 {page.items.length} 份　已登记收录 {page.items.filter(i => matchesRelease(i) && i.release?.outcome === 'listed').length} 份</strong>
-                <p>核对原文、依据、改写和署名。在官网查到实际内容后，再打开原稿登记。</p>
+                <p>请对照官网核实内容、依据和署名。原稿开放登记后，只记录实际收录项。</p>
               </>}
               <p>采纳限于本稿。未登记的内容也可能已上线。</p>
             </div>}

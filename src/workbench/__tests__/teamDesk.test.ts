@@ -794,16 +794,18 @@ describe('团队车型修订 · 保留原始输入', () => {
       await review.close();
     }
   });
-  it('编辑追加广汽丰田配置表后可保存，复核时能打开同一车型的链接', async () => {
-    const url = 'https://www.gac-toyota.com.cn/specs?car=%E5%A8%81%E5%85%B0%E8%BE%BE';
+  it.each([
+    ['广汽丰田官网', 'https://www.gac-toyota.com.cn/specs?car=%E5%A8%81%E5%85%B0%E8%BE%BE', '保留 car 车型参数'],
+    ['一汽大众官网', 'https://vw.faw-vw.com/#/CarParamDetails?vsid=27', '去掉额外参数'],
+    ['上汽大众官网', 'https://m.svw-volkswagen.com/carconfig/newsummary?customSeriesCode=4f8d6618005ec93a&customSubCode=2027_0', '去掉额外参数'],
+  ])('追加%s配置表后可保存，复核时保留车型地址', async (label, url, hint) => {
     const edit = await openDesk();
-    const label = '广汽丰田官网';
     try {
       const address = edit.get('[aria-label="外链地址"]');
       await edit.fill(edit.get('[aria-label="链接标题"]'), label);
       await edit.fill(address, url + '&extra=1');
       await edit.click(edit.button('追加外链'));
-      expect(edit.container.textContent).toContain('保留 car 车型参数');
+      expect(edit.container.textContent).toContain(hint);
       expect(address.value).toBe(url + '&extra=1');
       await edit.fill(address, url);
       await edit.click(edit.button('追加外链'));

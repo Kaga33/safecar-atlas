@@ -702,6 +702,8 @@ class WorkbenchE2ETests(unittest.TestCase):
         )
         self.assertEqual(st_exp, 409, exp_err)
         self.assertEqual(exp_err["error"]["code"], "HIGH_RISK_RELEASE_BLOCKED")
+        self.assertIn("本机仅可导出已复核通过的低风险候选包", exp_err["error"]["message"])
+        self.assertEqual(exp_err["error"]["details"]["status"], expected_status)
         return approved
 
     def test_02_all_high_risk_and_v1_paused_hard_blocks(self) -> None:

@@ -5,7 +5,7 @@ import {
   type SubmissionDetail,
   type WorkbenchAccount,
 } from '../types';
-import { PLAIN_STATUS_LABELS, formatActorLabel } from '../zhLabels';
+import { PLAIN_STATUS_LABELS, SELF_REVIEW_NOTICE, formatActorLabel } from '../zhLabels';
 
 interface ReviewActionPanelProps {
   submission: SubmissionDetail;
@@ -92,9 +92,7 @@ export function ReviewActionPanel({
           data-testid="wb-self-review-guard"
           className="p-3 rounded-[2px] bg-[#FEF2F2] border-l-[3px] border-l-[#B91C1C] text-xs text-[#7F1D1D] font-medium"
         >
-          双人复核防自审拦截：你是本提交的创建人或编辑参与者（
-          {submission.participantUserIds.map((id) => formatActorLabel(id)).join('、')}
-          ），不能自行批准、退回或驳回，请切换至另一位未参与编辑的审核员账号。
+          {SELF_REVIEW_NOTICE}
         </div>
       )}
 
@@ -153,17 +151,13 @@ export function ReviewActionPanel({
         </div>
       )}
 
-      {/* High-risk hard block banner — NO unlock button! */}
       {isBlockedApproved && (
         <div
           data-testid="wb-high-risk-hard-block"
           className="p-3 rounded-[2px] bg-[#FEF2F2] border border-[#FCA5A5] text-xs text-[#7F1D1D] space-y-1"
         >
-          <div className="font-bold">高风险 / 首版暂缓发布拦截（无直接导出入口）</div>
-          <p>
-            本条记录已完成人工内容复核（复核人：{formatActorLabel(submission.humanApprovedBy)}），当前处于「
-            {PLAIN_STATUS_LABELS[submission.status]}」状态。系统已自动拦截导出，工作台不提供直接放行或在线签名开关。
-          </p>
+          <div className="font-bold">{PLAIN_STATUS_LABELS[submission.status]}</div>
+          <p>复核人：{formatActorLabel(submission.humanApprovedBy)}。本机复核仅记录意见，不会发布到官网。</p>
         </div>
       )}
 

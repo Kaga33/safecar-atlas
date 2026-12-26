@@ -286,7 +286,7 @@ export function SurveyDesk({ board, busy, select, item, admin, api, dirty, back,
     {item.frozen && (item.release && item.final?.action==='approve' && releaseCar(item.release) ?
       <section className={box}>
         <h3 className="font-bold">{releaseText(item.release)}</h3>
-        <p>{item.release.outcome==='listed'?'本次建档已登记贡献。':'已保留贡献记录，官网原档未覆盖。'}原审核记录只读。未采纳项不列入贡献。</p>
+        <p>{item.release.outcome==='listed'?'本次建档已登记贡献。':'贡献记录已保留，登记时未更改官网原档。'}原审核记录只读。未采纳项不列入贡献。</p>
         <a className="inline-flex min-h-11 items-center font-semibold text-blue-800 underline" target="_blank"
           rel="noopener noreferrer" href={'https://www.safecar.dpdns.org/?car='+encodeURIComponent(item.release.carId)}>查看官网车型 ↗</a>
       </section> :

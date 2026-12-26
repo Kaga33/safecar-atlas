@@ -12,11 +12,9 @@ import sys
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from workbench_server.config import validate_outside_repo_no_links  # noqa: E402
-from workbench_server.errors import WorkbenchError  # noqa: E402
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT / "scripts"))
+from external_paths import external_path
 
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 ORIGIN = re.compile(rf"https://({LABEL}\.{LABEL}\.workers\.dev)/?")
@@ -122,8 +120,8 @@ exit /b 1
 
 
 def build(origin: str, output: Path) -> None:
-    target = validate_outside_repo_no_links(output, ROOT, label="team launchers")
-    if not target.parent.is_dir() or target.exists() or any((p / ".git").exists() for p in target.parents):
+    target = external_path(output, ROOT)
+    if not target.parent.is_dir() or target.exists():
         raise ValueError("Use a new directory outside Git")
     first, second = resolve(origin)
     files = {"Start.cmd": launcher(origin, first), "Backup.cmd": launcher(origin, second)}
@@ -141,7 +139,7 @@ def main() -> int:
         print("输入团队 HTTPS 根地址。只向 Cloudflare 和 Google 核对公开解析。")
     try:
         build(input(), args.output)
-    except (EOFError, ValueError, OSError, RecursionError, http.client.HTTPException, WorkbenchError):
+    except (EOFError, ValueError, OSError, RecursionError, http.client.HTTPException):
         # Network exceptions can include the private origin. Never print them here.
         print("生成未完成。请核对原地址、网络及仓外新路径。请勿分发不完整的文件。", file=sys.stderr)
         return 1

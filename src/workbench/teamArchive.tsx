@@ -26,7 +26,7 @@ export function Archive({item,history,kind,actions,back,api,receipt}:{receipt?:R
         </p>
         <p>{release.outcome==='listed' ? '原稿可能只收录了一部分。核验状态和署名请以官网为准。' :
           release.outcome==='year' ? '不同年款的报告须独立对照，保留现有成绩。' :
-          '已采纳原稿，仍须核对适用配置并取得专项审批。官网原档未覆盖。'}</p>
+          '登记时未更改原档。请核对官网现状及适用配置，再决定是否需要更正。'}</p>
         <a className="inline-flex min-h-11 items-center font-semibold text-blue-800 underline"
           target="_blank" rel="noopener noreferrer" href={'https://www.safecar.dpdns.org/?car='+encodeURIComponent(car.id)}>
           查看官网 · {car.brand} {car.model} ↗</a>
