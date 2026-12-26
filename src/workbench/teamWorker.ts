@@ -28,6 +28,9 @@ import {
   type Status,
 } from './teamContract';
 import { transferContents } from './teamTransfer';
+import { publishIssue, requiresSpecialReview } from './teamPublishCandidate';
+import { publishGitHub } from './teamPublishGitHub';
+import { publishRecord, type Instruction } from './teamPublishRepo';
 import { peerReviewAccess } from './teamPeer';
 import { annotateReceipt, independentAcceptance, recordReceipt } from './teamReceipt';
 import { annotateDrafts } from './teamPublication';
@@ -176,8 +179,56 @@ async function reviewFile(env: Env, user: Session, req: Request) {
   const item = await lookup(env, body.id);
   check(item && item.independentlyAccepted === true && item.rev === body.rev, conflict, 409);
   if (item.kind === 'new_car') check(item.target === 'car-' + item.id.replaceAll('-', ''), conflict, 409);
+  if (!requiresSpecialReview(item)) {
+    check(!env.TEAM_PUBLISH_APP, '请回到已采纳的原稿，在工作台核对并发布。', 409);
+    const issue = publishIssue(item);
+    check(!issue, issue, 409);
+  }
   const contents = transferContents(item);
   return Response.json({ contents, sha256: await digest(contents) });
+}
+
+async function publication(env: Env, req: Request, user: Session, input: unknown) {
+  check(user.id === 'owner' && user.role === 'admin', '仅站长可发布', 403);
+  check(record(input), '请核对发布请求');
+  const { action, id, rev, base, fingerprint, confirmed, main, head, pr } = input;
+  const names = ['action', 'id', 'rev', 'base', 'fingerprint'];
+  check(isId(id) && Number.isSafeInteger(rev) && Number(rev) > 0 &&
+    typeof fingerprint === 'string' && /^[a-f0-9]{64}$/.test(fingerprint), '请核对采纳记录');
+  check(!!teamBase && base === teamBase, conflict, 409);
+  let command: Instruction;
+  if (action === 'status') {
+    only(input, names);
+    command = { action };
+  } else {
+    check(confirmed === true && typeof main === 'string' && /^[a-f0-9]{40}$/.test(main), '请先核对公开范围');
+    names.push('confirmed', 'main');
+    if (action === 'prepare') {
+      only(input, names);
+      command = { action, main };
+    } else {
+      only(input, [...names, 'head', 'pr']);
+      check(action === 'publish' && typeof head === 'string' && /^[a-f0-9]{40}$/.test(head) &&
+        typeof pr === 'number' && Number.isSafeInteger(pr) && pr > 0, '请先核对待发布版本');
+      command = { action, main, head, pr };
+    }
+  }
+  async function accepted(key: string) {
+    const item = await lookup(env, key);
+    check(item && item.base === base && item.rev === rev && item.independentlyAccepted === true, conflict, 409);
+    const issue = publishIssue(item);
+    check(!issue, issue, 409);
+    check(await digest(transferContents(item)) === fingerprint, conflict, 409);
+    return item;
+  }
+  const item = await accepted(id);
+  const git = await publishGitHub(env.TEAM_PUBLISH_APP, command.action);
+  return Response.json(await publishRecord(git, item, fingerprint, command, async () => {
+    const active = await getSession(env, req);
+    check(active.id === 'owner' && active.role === 'admin' && active.hash === user.hash &&
+      active.csrf === user.csrf && active.generation === user.generation, conflict, 403);
+    await accepted(id);
+  }));
 }
 
 async function revise(env: Env, user: Session, body: Record<string, unknown>, ownerEdit = false) {
@@ -379,6 +430,10 @@ async function route(req: Request, env: Env) {
   if (path === '/api/drafts') {
     if (!get) {
       const body = await readBody(req);
+      if (Object.hasOwn(body, 'publication')) {
+        only(body, ['publication']);
+        return publication(env, req, session, body.publication);
+      }
       const ownerEdit = Object.hasOwn(body,'ownerEdit');
       if (ownerEdit) {
         check(session.role==='admin' && session.id==='owner' && body.ownerEdit===true &&

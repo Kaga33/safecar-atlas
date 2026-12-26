@@ -19,7 +19,7 @@ export function routeAllowed(url: URL, method: string) {
 }
 
 // Bound the actual stream too. A browser or intermediary can omit Content-Length.
-export async function readBytes(req: Request, limit: number) {
+export async function readBytes(req: Pick<Request, 'body' | 'headers'>, limit: number) {
   if (!req.body) return new Uint8Array(0);
   if (!(Number(req.headers.get('Content-Length') ?? 0) <= limit)) return null;
   const bytes = new Uint8Array(limit);

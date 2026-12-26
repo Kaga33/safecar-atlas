@@ -178,11 +178,15 @@ async function openDesk(
 }
 
 describe('站长投稿的发布核对', () => {
-  it('他人采纳后回到站长视角核对变更单，仍须人工确认来源', async () => {
-    const { container, all, button, click, writes, close } = await openDesk(true, undefined, 'edit_car', undefined, car.id, 'accepted');
+  it('他人采纳的已核验车更正仍须单独复核，不能直接发布', async () => {
+    const { container, all, button, click, writes, close } = await openDesk(
+      true, undefined, 'edit_car', undefined, 'haval-h6-classic-2024', 'accepted',
+    );
     try {
       expect(container.textContent).toContain('你的投稿已由其他成员采纳');
       expect(button('导出脱敏变更单').disabled).toBe(true);
+      expect(container.textContent).toContain('高风险复核');
+      expect(container.textContent).not.toContain('发布到官网');
       expect(all('button').map(b => b.textContent)).not.toContain('确认采纳');
       await click(button('← 协作列表'));
       expect(container.textContent).toContain('核对变更单');

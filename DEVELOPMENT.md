@@ -22,7 +22,7 @@
 | 处理本机草稿、导出与运行维护 | [本机工作台](docs/development/workbench.md) | [自检、缺库处理与输入保护](docs/development/workbench.md#本机写入与中断恢复)、[导出待确认和回执](docs/development/workbench.md#本机候选包的导出结果)、[团队直出落盘](docs/development/team.md#从团队采纳到本机直出落盘) |
 | 开发版本查询、申请或回读 | [版本与快照](docs/development/versions.md) | [草稿重试与预览返回](docs/development/workbench.md#本机写入与中断恢复)、[常规版本快照发布指南](docs/development/release.md) |
 | 换机、恢复团队库或更换目录 | [持久表、账号代次、历史修订与未结稿](docs/development/team.md#协作列表与恢复演练) | [本机日志与审计恢复](docs/development/workbench.md#本机写入与中断恢复)、[公开项目备份](docs/development/protection.md#73-备份与恢复演练) |
-| 维护团队服务、稿件、图片与登录 | [团队工作台](docs/development/team.md) | [写入恢复](docs/development/team.md#写入回执和断网恢复)、[运维检查](docs/development/team.md#已有环境的代码更新) |
+| 维护团队服务、稿件、图片与登录 | [团队工作台](docs/development/team.md) | [工作台一键发布](docs/development/team.md#工作台一键发布)、[写入恢复](docs/development/team.md#写入回执和断网恢复)、[运维检查](docs/development/team.md#已有环境的代码更新) |
 | 查旧条款或还原某次操作 | [规范归档](DEVELOPMENT-ARCHIVE.md) | [交接归档](docs/HANDOFF-ARCHIVE.md)中的日期、提交和适用范围 |
 
 ## 章节目录

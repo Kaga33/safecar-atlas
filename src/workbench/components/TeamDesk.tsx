@@ -41,6 +41,8 @@ import { iihsYearWarning } from '../teamReportCorrection';
 import { matchesRelease, releaseText } from '../teamPublication';
 import { type Roundup, validRoundup } from '../teamRoundup';
 import { BatchLine, Counts, ReceiptForm } from '../teamPublicationDesk';
+import { PublishDesk } from '../teamPublishDesk';
+import { publishIssue, requiresSpecialReview } from '../teamPublishCandidate';
 import { Archive } from '../teamArchive';
 import { GalleryDesk } from '../teamGalleryDesk';
 import { galleryKey, galleryTitle, publicImages } from '../teamGallery';
@@ -409,6 +411,7 @@ function Editor({
   const [changed, setChanged] = useState(kind === 'new_car' && rev === 0);
   const [carIssue, setCarIssue] = useState('');
   const [imageBusy,setImageBusy]=useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [imageDirty,setImageDirty]=useState(false);
   const [images,setImages]=useState(()=>payload.images ?? []);
   const originals=publicImages(base);
@@ -422,7 +425,7 @@ function Editor({
     ? '请填写前防撞梁材质，缺少依据时请保留原值或写待核实。' : '';
   const formIssue = beamIssue || (imageDirty ? '请先应用本页的图片修改或取消图片编辑。' :
     correction ? correction.issue : version ? yearIssue || generationIssue : carIssue);
-  const unsaved = imageBusy || imageDirty || changed || (!correction && !!formIssue) || !!reason || checked.length > 0 || !!pending;
+  const unsaved = publishing || imageBusy || imageDirty || changed || (!correction && !!formIssue) || !!reason || checked.length > 0 || !!pending;
   useLayoutEffect(() => {
     dirty.current = unsaved;
   }, [dirty, unsaved]);
@@ -494,8 +497,14 @@ function Editor({
   const canReview = !mine && (admin || peer);
   const reviewing = canReview && status === 'reviewing';
   const heading = car.brand && car.model ? carTitle(car) : '新增车型';
-  const statusText = statusLabel(item);
   const topic = activeTopic(item);
+  const ownerReview = admin && me.user.id === 'owner' && me.user.active === 1 && status === 'accepted' && !pending && !invalidField &&
+    item.base === teamBase && !item.release && !item.receipt;
+  const independent = ownerReview && item.independentlyAccepted === true;
+  const issue = independent ? publishIssue(item) : '';
+  const special = independent && requiresSpecialReview(item);
+  const showPublication = independent && !special && !issue;
+  const statusText = showPublication ? '已采纳 · 发布进度见下方' : statusLabel(item);
   return (
     <div className="space-y-3">
       {notice && !unsaved && (
@@ -546,11 +555,11 @@ function Editor({
         </section>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button className={btn} onClick={back} disabled={busy || imageBusy}>
+        <button className={btn} onClick={back} disabled={busy || imageBusy || publishing}>
           ← 协作列表
         </button>
         {rev > 0 && !pending && (
-          <button className={btn} onClick={refresh} disabled={busy || imageBusy}>
+          <button className={btn} onClick={refresh} disabled={busy || imageBusy || publishing}>
             刷新进度
           </button>
         )}
@@ -579,7 +588,7 @@ function Editor({
         {yearWarning && <p role="status" className="border-l-4 border-red-600 bg-red-50 p-3 text-sm text-red-900">
           <strong>报告年份需核对　</strong>{yearWarning}
         </p>}
-        {surveys && !pending && <SurveyLinks board={surveys} item={item} fields={fields} editing={edit} busy={busy} select={selectSurvey} />}
+        {surveys && !pending && <SurveyLinks board={surveys} item={item} fields={fields} editing={edit} busy={busy || publishing} select={selectSurvey} />}
         {item.reason && (
           <p className="border-l-4 border-amber-500 bg-amber-50 p-3">审核意见　{item.reason}</p>
         )}
@@ -595,14 +604,17 @@ function Editor({
           <p className="text-sm">
             {report
               ? '仅记录线索，不生成成绩或署名。'
-              : '采纳记录归属 ' + item.name + '。本次仅记录建议，不更改主站或公开署名。'}
+              : '采纳记录归属 ' + item.name + '。采纳不会自动发布或公开署名。'}
           </p>
         )}
-        {admin && status === 'accepted' && !pending && !invalidField && (
-          item.independentlyAccepted === true ? <>
-            {mine && <p className="bg-blue-50 p-3 text-sm">你的投稿已由其他成员采纳。请核对依据后决定是否发布。</p>}
-            <ReviewFile item={item} api={api} busy={busy} />
-          </> : <p role="alert" className="bg-amber-50 p-3 text-sm">无法确认由其他成员采纳，暂不能导出。请核对办理记录。</p>
+        {ownerReview && (
+          independent ? <>
+            {mine && <p className="bg-blue-50 p-3 text-sm">你的投稿已由其他成员采纳。</p>}
+            {special ? <>
+              {!transferIssue(item) && <p className="bg-amber-50 p-3 text-sm text-amber-900">{issue}</p>}
+              <ReviewFile item={item} api={api} busy={busy} />
+            </> : issue && <p role="alert" className="bg-amber-50 p-3 text-sm text-amber-900">暂不能发布。{issue}</p>}
+          </> : <p role="alert" className="bg-amber-50 p-3 text-sm">无法确认由其他成员采纳，暂不能发布。请核对办理记录。</p>
         )}
         {!edit && (
           <div className="space-y-1 border-t border-slate-200 pt-2">
@@ -612,7 +624,7 @@ function Editor({
         )}
       </div>
 
-      <fieldset disabled={busy || imageBusy} className="min-w-0 space-y-3 [&_input]:scroll-mb-24 [&_select]:scroll-mb-24 [&_textarea]:scroll-mb-24">
+      <fieldset disabled={busy || imageBusy || publishing} className="min-w-0 space-y-3 [&_input]:scroll-mb-24 [&_select]:scroll-mb-24 [&_textarea]:scroll-mb-24">
         {item.imagesRestricted && <p className="bg-amber-50 p-3 text-sm">本稿附图需要查看权限，请联系站长。原稿和图片已保留。</p>}
         {!pending && <GalleryDesk item={item} admin={admin} edit={edit} api={api} originals={originals}
           changes={images} markBusy={setImageBusy} markDirty={setImageDirty}
@@ -958,6 +970,7 @@ function Editor({
           )}
         </fieldset>
       </fieldset>
+      {showPublication && <PublishDesk item={item} api={api} busy={busy || imageBusy} setWriting={setPublishing} />}
       {history.length > 0 && (
         <details className={box}>
           <summary className="cursor-pointer py-2 font-bold">
@@ -1222,7 +1235,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
             {admin && page.roundup !== undefined ?
               <Counts data={page.roundup} busy={busy} filter={filter} select={f => list(0,f)} /> :
               <p className="text-sm text-slate-600">{admin
-                ? '开审后作者不能撤回。采纳前请逐项核对，所有决定仅保留在工作台。'
+                ? '开审后作者不能撤回。采纳前请逐项核对，采纳后由站长决定是否发布。'
                 : '只需填写有依据的变更。仅作者可编辑，开审前可撤回。'}</p>}
 
             {admin ? <PriorityOverview cars={catalog} priorities={priorities} /> : (
@@ -1310,7 +1323,8 @@ export function TeamDesk({ api, me, dirty }: Desk) {
             {filter === 'accepted' && <div className="mt-3 space-y-1 border-l-4 border-blue-700 bg-blue-50 p-3 text-sm">
               {admin && <>
                 <strong>本页 {page.items.length} 份　已登记收录 {page.items.filter(i => matchesRelease(i) && i.release?.outcome === 'listed').length} 份</strong>
-                <p>请对照官网核实内容、依据和署名。原稿开放登记后，只记录实际收录项。</p>
+                <p>普通车型修订请打开原稿核对发布进度。已核验车更正、含车型资料图的稿件和其他类型申请须单独复核。</p>
+                <p>官网更新后请核实内容、依据和署名。原稿开放登记后，只记录实际收录项。</p>
               </>}
               <p>采纳限于本稿。未登记的内容也可能已上线。</p>
             </div>}

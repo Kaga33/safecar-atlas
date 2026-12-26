@@ -14,6 +14,8 @@ export interface Env {
   TEAM_GATEWAY?: string;
   TEAM_PEER_REVIEW?: string;
   TEAM_RECEIPT_SNAPSHOT?: string;
+  // Worker secret only. A repository-scoped App is independent of member login.
+  TEAM_PUBLISH_APP?: string;
   // Only set on the per-request copy after the Worker authenticates the gateway.
   mobile?: true;
 }
