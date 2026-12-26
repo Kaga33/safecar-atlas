@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | 本地启动、定位实现或执行测试 | [工程结构与命令](docs/development/project.md) | [运行入口](README.md) |
 | 录入车型、报告或图片 | [字段、模板与图片](docs/development/catalog.md) | [候选隔离](docs/development/protection.md#72-隔离候选)、[插画核准与展示](docs/development/catalog.md#4-车型参考图与证据图)、[四组验收](docs/development/review.md#62-发布前四组硬性验收标准scriptsvalidate_carspy) |
+| 制作、重绘、编写提示词或审校车型插画 | [银灰车型插画规范与提示词模板](docs/development/illustrations.md) | [界面设计](DESIGN.md)、[插画核准与展示](docs/development/catalog.md#4-车型参考图与证据图) |
 | 改主站、检索或在售目录 | [展示和筛选](docs/development/site.md) | [界面设计](DESIGN.md)、[前端复测](docs/development/review.md#62-发布前四组硬性验收标准scriptsvalidate_carspy) |
 | 处理问卷、核对署名 | [指定编号预览与整批登记](docs/development/review.md#61-腾讯问卷纠错补录标准操作防误合并防错车防脑补) | [同车比对](docs/development/team.md#问卷初审同车比对与署名) |
 | 比较目录、备份、恢复或准备发布 | [数据保护与发布边界](docs/development/protection.md) | [检查工作流](.github/workflows/ci.yml) |
@@ -45,6 +46,7 @@
 - <a name="模板-c暂无官方碰撞测试群友共创未测车"></a>[模板 C：暂无官方碰撞测试（群友共创未测车）](docs/development/catalog.md#模板-c暂无官方碰撞测试群友共创未测车)
 - <a name="4-车型参考图与证据图"></a>[4. 车型参考图与证据图](docs/development/catalog.md#4-车型参考图与证据图)
 - <a name="跨车共用图片"></a>[跨车共用图片](docs/development/catalog.md#跨车共用图片)
+- [银灰车型插画视觉规范与提示词模板](docs/development/illustrations.md)
 
 ### 主站
 
