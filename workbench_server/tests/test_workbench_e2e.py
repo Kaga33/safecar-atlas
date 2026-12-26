@@ -21,7 +21,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 from PIL import Image
 
@@ -110,6 +110,9 @@ class HttpTestClient:
 
     def __init__(self, base_url: str, cookie_name: str = "safecar_wb_sid") -> None:
         self.base_url = base_url.rstrip("/")
+        # These fixtures address a local test server. Keep their session
+        # cookies and uploads off any proxy inherited from the shell.
+        self.opener = build_opener(ProxyHandler({}))
         self.cookie_name = cookie_name
         self.session_cookie: str | None = None
         self.last_set_cookie: str | None = None
@@ -146,7 +149,7 @@ class HttpTestClient:
 
         req = Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
         try:
-            with urlopen(req, timeout=30) as resp:
+            with self.opener.open(req, timeout=30) as resp:
                 status = resp.status
                 resp_headers = {k.lower(): v for k, v in resp.headers.items()}
                 body = resp.read()
@@ -1917,6 +1920,93 @@ class WorkbenchE2ETests(unittest.TestCase):
             idempotency_key="gac-spec-table",
         )
         self.assertEqual(status, 201)
+
+    def test_typed_draft_inputs_fail_before_writing_a_revision_or_receipt(self) -> None:
+        author = self._client("contrib_a")
+        car = self._get_base_car(author, "synth-unverified-suv-2026")
+        root = "/api/workbench/submissions"
+        request = {"kind": "edit_car", "targetCarId": car["id"], "title": "合成修订", "carPayload": car}
+        for field, value in (("collaboratorUserIds", [{}]), ("collaboratorUserIds", "contrib_b"),
+                             ("collaboratorUserIds", {"contrib_b": True}), ("collaboratorUserIds", [1, "contrib_b"]),
+                             ("title", ["unintended"]), ("summaryNote", False), ("submissionMode", [])):
+            with self.subTest(field=field, value=value):
+                status, error, _ = author.json("POST", root, json_body={**request, field: value},
+                                               idempotency_key="draft-input")
+                self.assertEqual(status, 400)
+                self.assertEqual(error["error"]["code"], "VALIDATION_ERROR")
+        status, created, _ = author.json("POST", root, json_body=request, idempotency_key="draft-input")
+        self.assertEqual(status, 201)
+        path = root + "/" + created["id"]
+        for field in ("title", "summaryNote", "addCollaboratorId"):
+            with self.subTest(field=field):
+                status, error, _ = author.json("PUT", path, json_body={"expectedVersion": 1, field: {"bad": 1}},
+                                               idempotency_key="draft-update-input")
+                self.assertEqual(status, 400)
+                self.assertEqual(error["error"]["code"], "VALIDATION_ERROR")
+        status, updated, _ = author.json("PUT", path, json_body={"expectedVersion": 1, "summaryNote": "修改说明"},
+                                         idempotency_key="draft-update-input")
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["version"], 2)
+        self.assertEqual(updated["participantUserIds"], ["contrib_a"])
+        self.assertEqual(len(updated["reviewHistory"]), 2)
+
+    def test_evidence_metadata_cannot_coerce_invalid_json_or_attach_on_string_false(self) -> None:
+        author = self._client("contrib_a")
+        car = self._get_base_car(author, "synth-unverified-suv-2026")
+        root = "/api/workbench/submissions"
+        status, created, _ = author.json("POST", root,
+            json_body={"kind": "edit_car", "targetCarId": car["id"], "title": "图注复核", "carPayload": car},
+            idempotency_key="metadata-create")
+        self.assertEqual(status, 201)
+        path = root + "/" + created["id"]
+        request = {"expectedVersion": 1, "caption": "合成演练图",
+                   "imageBase64": base64.b64encode(make_webp_bytes()).decode("ascii")}
+        for field, value in (("autoAttach", "false"), ("autoAttach", 0), ("autoAttach", 1),
+                             ("category", []), ("caption", ["图注"]), ("sourceNote", False)):
+            with self.subTest(field=field, value=value):
+                status, error, _ = author.json("POST", path + "/evidence",
+                    json_body={**request, field: value}, idempotency_key="metadata-image")
+                self.assertEqual(status, 400)
+                self.assertEqual(error["error"]["code"], "VALIDATION_ERROR")
+        original = author.json("GET", path)[1]
+        self.assertEqual(original["version"], 1)
+        self.assertEqual(original["evidenceAssets"], [])
+        status, result, _ = author.json("POST", path + "/evidence",
+            json_body={**request, "autoAttach": False}, idempotency_key="metadata-image")
+        self.assertEqual(status, 201)
+        self.assertEqual(result["category"], "other")
+        stored = author.json("GET", path)[1]
+        self.assertEqual(stored["version"], 2)
+        self.assertEqual(len(stored["evidenceAssets"]), 1)
+        self.assertEqual(stored["carPayload"], original["carPayload"])
+
+    def test_review_and_switch_need_text_reasons_before_writing(self) -> None:
+        author, reviewer = self._client("contrib_a"), self._client("reviewer_a")
+        root = "/api/workbench/submissions"
+        car = self._get_base_car(author, "synth-unverified-suv-2026")
+        car["keywords"].append("合成测试")
+        status, created, _ = author.json("POST", root,
+            json_body={"kind": "edit_car", "targetCarId": car["id"], "title": "意见复核", "carPayload": car},
+            idempotency_key="reason-create")
+        self.assertEqual(status, 201)
+        path = root + "/" + created["id"]
+        status, submitted, _ = author.json("POST", path + "/submit", json_body={"expectedVersion": 1},
+                                            idempotency_key="reason-submit")
+        self.assertEqual(status, 200)
+        review = {"action": "approve_human", "expectedVersion": submitted["version"],
+                  "expectedCandidateSha256": submitted["frozenCandidateJsonSha256"]}
+        for endpoint, body in ((path + "/review", {**review, "reason": True}),
+                               ("/api/workbench/admin/kill-switch", {"enabled": False, "reason": {"ok": 1}})):
+            with self.subTest(endpoint=endpoint):
+                status, error, _ = reviewer.json("POST", endpoint, json_body=body, idempotency_key="reason-check")
+                self.assertEqual(status, 400)
+                self.assertEqual(error["error"]["code"], "VALIDATION_ERROR")
+        self.assertEqual(reviewer.json("GET", path)[1]["status"], "submitted")
+        self.assertEqual(len(reviewer.json("GET", "/api/workbench/audit")[1]["events"]), 2)
+        status, approved, _ = reviewer.json("POST", path + "/review", json_body={**review, "reason": "核对完成"},
+                                            idempotency_key="reason-check")
+        self.assertEqual(status, 200)
+        self.assertEqual(approved["status"], "human_approved_low_risk_ready")
 
     def test_18_p2_2_and_p2_3_evidence_cas_domain_timeout_and_pagination_400(self) -> None:
         contrib = self._client("contrib_a")

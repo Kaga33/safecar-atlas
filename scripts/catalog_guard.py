@@ -8,8 +8,9 @@ from functools import cache
 import hashlib
 import json
 import math
+import ntpath
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 import re
 import runpy
 import shutil
@@ -180,9 +181,23 @@ def reject_nonfinite(token: str):
     raise ValueError(f"non-finite JSON constant: {token}")
 
 
+def finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        reject_nonfinite(token)
+    return value
+
+
+def finite_int(token: str) -> int:
+    # A Python integer may exceed the finite Number range used by the site.
+    finite_float(token)
+    return int(token)
+
+
 def loads_strict(raw: bytes | str):
     text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
-    return json.loads(text, object_pairs_hook=unique_keys, parse_constant=reject_nonfinite)
+    return json.loads(text, object_pairs_hook=unique_keys, parse_constant=reject_nonfinite,
+                      parse_float=finite_float, parse_int=finite_int)
 
 
 def digest(data: bytes) -> str:
@@ -288,18 +303,51 @@ def git_files(rev: str, *paths: str) -> dict[str, bytes]:
     return files
 
 
+def _windows_reserved(part: str) -> bool:
+    # Validate the Windows destination even when CI is running on Linux.
+    # ntpath.isreserved arrived in 3.13. PurePath.is_reserved is gone in 3.15.
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(part)
+    stem = part.partition(".")[0].rstrip(" ").upper()
+    return bool(re.search(r'[<>:"/\\|?*\x00-\x1f]', part) or part.endswith((" ", "."))
+                or re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", stem))
+
+
 def check_path(name: str):
     if not name or "\\" in name or ":" in name or any(
-        part in ("", ".", "..") or part.endswith((" ", ".")) or
-        PureWindowsPath(part).is_reserved() or any(ord(c) < 32 for c in part)
+        part in ("", ".", "..") or _windows_reserved(part)
         for part in name.split("/")
     ):
         raise ValueError(f"unsafe path: {name!r}")
 
 
+def catalog_image_path(url: str, *, evidence: bool) -> str:
+    # The validator and the BASE guard run independently. Match the entire
+    # original spelling before stripping the optional cache version.
+    folder = r"evidence/(?!(?:tests|__tests__)/)[a-z0-9_-]+" if evidence else "cars"
+    if not isinstance(url, str) or not re.fullmatch(
+            r"/images/" + folder + r"/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.webp(?:\?v=[0-9]+)?", url):
+        raise ValueError("invalid catalog image URL")
+    path = "public" + url.partition("?")[0]
+    check_path(path)
+    if not evidence and path.endswith("-illustration.webp"):
+        raise ValueError("illustrations require separate approval")
+    return path
+
+
+def catalog_image_references(car: dict):
+    cover = car.get("imageUrl")
+    if cover is not None:
+        yield catalog_image_path(cover, evidence=False), cover
+    for image in car.get("evidenceImages", []):
+        url = image.get("url")
+        yield catalog_image_path(url, evidence=True), url
+
+
 def regular(path: Path):
     mode = path.lstat()
-    if stat.S_ISLNK(mode.st_mode) or getattr(mode, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+    if (stat.S_ISLNK(mode.st_mode) or getattr(mode, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or (stat.S_ISREG(mode.st_mode) and mode.st_nlink != 1)):
         raise ValueError(f"link/reparse point: {path}")
     if not (stat.S_ISREG(mode.st_mode) or stat.S_ISDIR(mode.st_mode)):
         raise ValueError(f"special file: {path}")
@@ -327,7 +375,7 @@ def local_files(root: Path) -> dict[str, bytes]:
 
 
 REPORT_PATHS = {
-    "C-IASI": ("www.ciasi.org.cn", r"/products/show-([0-9]+)\.html"),
+    "C-IASI": ("www.ciasi.org.cn", r"/products/show-([1-9][0-9]*)\.html"),
     "C-NCAP": ("www.c-ncap.org.cn", r"/evaluation/([A-Za-z0-9]+)/?"),
     # The existing smart #3 report uses %23. Do not decode reserved path bytes.
     "Euro-NCAP": ("www.euroncap.com", r"/assessments/(?:[A-Za-z0-9._+-]|%23)+/(?:[A-Za-z0-9._+-]|%23)+/([0-9]+)/?"),
@@ -344,7 +392,10 @@ def report_key(test: dict) -> str:
     invalid = agency + ":url:" + url
     if re.search(r"[\x00-\x20\x7f?#\\]", url):
         return invalid
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return invalid
     host, pattern = REPORT_PATHS[agency]
 
     def unreserved(match):
@@ -620,16 +671,55 @@ def _profile_structure(car, image_digest):
     return samples
 
 
+def _check_optional_date(obj, key):
+    if key not in obj:
+        return
+    value = obj[key]
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError(f"{key} must be YYYY-MM-DD")
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError(f"{key} must be YYYY-MM-DD") from exc
+
+
 def check_containers(car):
     """Guard structural invariants independently of the candidate's validator."""
-    require_types(car, price=dict, hardware=dict, groupAdvice=dict)
+    require_types(car, price=dict, hardware=dict, groupAdvice=dict, imageUrl=(str, type(None)))
+    for key in ("brand", "model", "code"):
+        if not isinstance(car.get(key), str) or not car[key].strip():
+            raise ValueError(f"{key} must be a non-empty string")
+    if "silhouette" in car:
+        require_types(car, silhouette=str)
+        if car["silhouette"] not in {"sedan", "fastback", "shooting-brake", "hatchback", "suv", "mpv"}:
+            raise ValueError("invalid silhouette")
+    if "dataSourceNote" in car:
+        require_types(car, dataSourceNote=str)
+    _check_optional_date(car, "syncedAt")
     array(car, "safetyTags", str)
-    array(car, "keywords", str)
-    array(car, "referenceLinks")
-    array(car, "evidenceImages", optional=True)
-    array(car["price"], "quotes", optional=True)
+    if any(not item.strip() for item in array(car, "keywords", str)):
+        raise ValueError("keywords must contain non-empty strings")
+    for link in array(car, "referenceLinks"):
+        require_types(link, label=str)
+        if not link["label"].strip():
+            raise ValueError("empty reference link label")
+    for image in array(car, "evidenceImages", optional=True):
+        if "source" in image:
+            require_types(image, source=str)
+    invalid_quotes = [f"price.quotes[{i}].{key}"
+                      for i, item in enumerate(array(car["price"], "quotes", optional=True))
+                      for key in ("date", "source", "priceText", "conditions")
+                      if not isinstance(item.get(key), str) or not item[key].strip()]
+    if invalid_quotes:
+        raise ValueError("expected non-empty strings: " + ", ".join(invalid_quotes))
     for contributor in array(car, "contributors", optional=True):
-        array(contributor, "items", str)
+        require_types(contributor, name=str)
+        _check_optional_date(contributor, "date")
+        if not contributor["name"].strip():
+            raise ValueError("empty contributor name")
+        items = array(contributor, "items", str)
+        if not items or any(not item.strip() for item in items):
+            raise ValueError("empty contributor items")
     for key in ("highlights", "pitfalls"):
         array(car["groupAdvice"], key, str)
     hw = car["hardware"]
@@ -652,6 +742,12 @@ def check_containers(car):
     require_types(hw["bodyStructure"], highStrengthSteelRatio=ratio, hotFormedSteelRatio=ratio)
     for test in array(car, "crashTests"):
         require_types(test, agency=str, testYear=int, protocolVersion=str, testedTrim=str)
+        for key in ("protocolVersion", "testedTrim"):
+            if not test[key].strip():
+                raise ValueError(f"{key} must be a non-empty string")
+        for key in ("trimWarning", "domesticDiffNote"):
+            if test.get(key) is not None:
+                require_types(test, **{key: str})
         if test["agency"] not in REPORT_PATHS:
             raise ValueError("unknown report agency")
         if "reportUrl" in test:
@@ -660,6 +756,8 @@ def check_containers(car):
         for key in ("summary", "iihsSummary", "ncapScores", "details"):
             if key == required or key in test:
                 require_types(test, **{key: dict})
+        if "details" in test and test["details"].get("additionalNotes") is not None:
+            require_types(test["details"], additionalNotes=str)
         if required == "summary":
             require_types(test[required], crashworthinessAndRepair=str, occupantSafety=str,
                           pedestrianSafety=str, safetyAssist=str)
@@ -689,6 +787,9 @@ def snapshot(files: dict[str, bytes], rev: str | None) -> dict:
             images[path] = {"sha256": digest(content), "size": len(content), "references": []}
     if not isinstance(data, dict):
         raise ValueError("catalog must be an object")
+    for key in ("version", "disclaimer"):
+        if key in data:
+            require_types(data, **{key: str})
     for car in array(data, "cars"):
         check_containers(car)
         cid = car["id"]
@@ -707,11 +808,9 @@ def snapshot(files: dict[str, bytes], rev: str | None) -> dict:
                 raise ValueError(f"duplicate report assignment: {cid} {key}")
             owners[cid] = digest(encoded(test))
             counts[test["agency"]] += 1
-        for url in [car.get("imageUrl"), *(i["url"] for i in car.get("evidenceImages", []))]:
-            if url:
-                path = "public" + urlsplit(url).path
-                if path in images:
-                    images[path]["references"].append([cid, url])
+        for path, url in catalog_image_references(car):
+            if path in images:
+                images[path]["references"].append([cid, url])
     version_info = {}
     if VERSIONS in files:
         rules = version_rules()
@@ -783,7 +882,11 @@ def _json_values_equal(before, after) -> bool:
     if isinstance(before, bool) or isinstance(after, bool):
         return type(before) is type(after) and before is after
     if isinstance(before, (int, float)) and isinstance(after, (int, float)):
-        return math.isfinite(before) and math.isfinite(after) and before == after
+        try:
+            return math.isfinite(before) and math.isfinite(after) and before == after
+        except OverflowError:
+            # Callers may pass Python integers beyond the JSON reader's finite range.
+            return False
     if type(before) is not type(after):
         return False
     if isinstance(before, list):
@@ -942,7 +1045,8 @@ def compare(old, new):
         note(code, VERSIONS, before=summary(old).get("versions"), after=summary(new).get("versions"), block=True)
     if previous:
         for cid in sorted({r["carId"] for r in previous["catalog"]["mappings"]}):
-            if cid not in b or any(a[cid]["record"].get(k) != b[cid]["record"].get(k) for k in IDENTITY):
+            if cid not in b or any(not _json_values_equal(a[cid]["record"].get(k, ABSENT),
+                                                          b[cid]["record"].get(k, ABSENT)) for k in IDENTITY):
                 note("VERSION_BINDING_CHANGED", cid, block=True)
     removed, added = a.keys() - b.keys(), b.keys() - a.keys()
     for cid in sorted(removed):
@@ -2228,8 +2332,7 @@ def whole_review_key(before, candidate, car_id, scope):
         raise ValueError("车型身份发生变化")
     images = {path: entry["sha256"] for path, entry in candidate["images"].items()
               if any(ref[0] == car_id for ref in entry["references"])}
-    expected = [car.get("imageUrl"), *(item["url"] for item in car.get("evidenceImages", []))]
-    if any("public" + urlsplit(url).path not in images for url in expected if url):
+    if any(path not in images for path, _ in catalog_image_references(car)):
         raise ValueError("缺少核对图片")
     if any(not ch.isprintable() and ch != "　" for ch in scope):
         raise ValueError("核对范围包含不可见字符")
@@ -2582,20 +2685,40 @@ def verify_approval(old: dict, new: dict, old_modes: dict[str, str], new_modes: 
     }
 
 
-def _check_outside_repo(target: Path) -> Path:
-    repo_root = Path(__file__).resolve().parents[1]
+def check_output_location(target: Path, repo_root: Path) -> Path:
+    """Keep new files and candidate directories out of every Git worktree."""
     if not target.is_absolute() or ".." in target.parts or target.drive.startswith("\\\\"):
         raise ValueError("output path must be an absolute local path without '..'")
     check_path("/".join(target.parts[1:]))
-    for parent in reversed(target.parents):
-        if parent.exists():
-            regular(parent)
-            if parent.samefile(repo_root):
-                raise ValueError("output path must be outside the repository")
+    if target.name.casefold() == ".git":
+        raise ValueError("output cannot be a Git worktree marker")
+    # Check every existing component before resolving it. A linked checkout
+    # has a .git file instead of a directory. Also recheck the candidate
+    # directory itself on later writes, even when its inode has not changed.
+    for item in (*reversed(target.parents), target):
+        try:
+            regular(item)
+        except FileNotFoundError:
+            if item == target:
+                break
+            raise
+        if item.samefile(repo_root):
+            raise ValueError("output path must be outside the repository")
+        if item == target and item.is_file():
+            break
+        try:
+            (item / ".git").lstat()
+        except FileNotFoundError:
+            continue
+        raise ValueError("output path must be outside Git worktrees")
     resolved = target.resolve()
     if resolved.is_relative_to(repo_root) or repo_root.is_relative_to(resolved):
         raise ValueError("output path overlaps repository")
     return resolved
+
+
+def _check_outside_repo(target: Path) -> Path:
+    return check_output_location(target, Path(__file__).resolve().parents[1])
 
 
 def main():

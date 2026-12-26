@@ -11,10 +11,11 @@ interface ReviewActionPanelProps {
   submission: SubmissionDetail;
   currentUser: WorkbenchAccount;
   allGroupsChecked: boolean;
+  onInputChange?: (hasInput: boolean) => void;
   busy: boolean;
   lastExport: ExportReceipt | null;
   onCheckExport?: () => void;
-  onReview: (action: 'approve_human' | 'request_changes' | 'reject', reason: string) => Promise<void>;
+  onReview: (action: 'approve_human' | 'request_changes' | 'reject', reason: string) => Promise<boolean>;
   onExport: () => Promise<void>;
 }
 
@@ -22,6 +23,7 @@ export function ReviewActionPanel({
   submission,
   currentUser,
   allGroupsChecked,
+  onInputChange,
   busy,
   lastExport,
   onCheckExport,
@@ -43,6 +45,11 @@ export function ReviewActionPanel({
     submission.participantUserIds.includes(currentUser.userId);
   const canReviewState = submission.status === 'submitted' &&
     (submission.assignedReviewerId === undefined || submission.assignedReviewerId === currentUser.userId);
+  const hasInput = canReviewState && !!reason;
+  useEffect(() => {
+    onInputChange?.(hasInput);
+    return () => onInputChange?.(false);
+  }, [hasInput, onInputChange]);
   const isBlockedApproved = BLOCKED_STATUS_SET.has(submission.status);
   const canExport = isAdmin && submission.status === 'human_approved_low_risk_ready';
   const receipt = isAdmin && lastExport?.submissionId === submission.id && lastExport.version === submission.version &&
@@ -60,8 +67,9 @@ export function ReviewActionPanel({
       return;
     }
     setLocalError(null);
-    await onReview(action, reason.trim());
-    setReason('');
+    if (await onReview(action, reason.trim())) {
+      setReason(current => current === reason ? '' : current);
+    }
   };
 
   return (
@@ -99,6 +107,7 @@ export function ReviewActionPanel({
             <textarea
               rows={3}
               data-testid="wb-review-reason-input"
+              disabled={busy}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="请写明核对依据、批准结论或要求补充的具体证据..."
@@ -161,7 +170,7 @@ export function ReviewActionPanel({
       {/* Controlled low-risk candidate bundle export */}
       {isAdmin && onCheckExport && (
         <div role="alert" className="space-y-2 text-sm">
-          <p>{submission.status === 'exporting_manual_pr' ? '正在生成候选包，请稍后重新读取进度。'
+          <p>{submission.status === 'exporting_manual_pr' ? '尚未确认导出完成。请重新读取进度。若仍未完成，请保留运行目录和候选包，核对审计记录。'
             : '还不能确认是否已导出。请先读取原单，核对最新状态和仓外目录，避免重复操作。'}</p>
           <button type="button" disabled={busy} onClick={onCheckExport}
             className="min-h-11 px-3 rounded-sm border border-[var(--border-default)] font-semibold">

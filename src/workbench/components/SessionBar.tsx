@@ -30,8 +30,8 @@ export function SessionBar({
         <div className="min-w-0 max-sm:w-full">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="mr-auto text-base font-bold tracking-tight">车安图鉴 · 本地工作台</h1>
-            <button type="button" onClick={onBackToCatalog}
-              className="min-h-11 cursor-pointer text-sm font-semibold text-[var(--accent)]">返回主站目录</button>
+            <button type="button" disabled={busy} onClick={onBackToCatalog}
+              className="min-h-11 cursor-pointer text-sm font-semibold text-[var(--accent)] disabled:opacity-50">返回主站目录</button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] px-2 py-0.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">

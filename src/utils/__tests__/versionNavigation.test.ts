@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { versionNavigation } from '../versionNavigation';
 
-function fixture(preview = false) {
+const outerMarkers = ['workbenchDialog', 'versionDialog'] as const;
+
+function fixture(preview = false, marker: typeof outerMarkers[number] = 'workbenchDialog') {
   const entries: { state: unknown; url?: string | URL | null }[] = [
-    { state: preview ? { versionDialog: true, sensitive: 'private' } : null },
+    { state: preview ? { [marker]: true, sensitive: 'private' } : null },
   ];
   let index = 0;
   let page = 'closed';
@@ -37,6 +39,7 @@ describe('版本查询的分层返回', () => {
     expect(nav.enter('compare')).toBe(false);
     expect(entries).toHaveLength(3);
     expect(entries.map(x => x.url)).toEqual([undefined, undefined, undefined]);
+    for (const { state } of entries.slice(1)) expect(Object.keys(state as object)).toEqual(['atlasVersions']);
     nav.back();
     nav.back();
     expect(history.back).toHaveBeenCalledTimes(1);
@@ -60,15 +63,16 @@ describe('版本查询的分层返回', () => {
     expect(entries).toHaveLength(3);
   });
 
-  it('候选只继承外层申请标记，关闭后前进不能重开已释放的候选', () => {
-    const { nav, entries, traverse, current } = fixture(true);
+  it.each(outerMarkers)('候选只继承外层申请标记 %s，关闭后前进不能重开已释放的候选', marker => {
+    const { nav, entries, traverse, current, history } = fixture(true, marker);
     nav.open();
     nav.enter('compare');
     for (const { state } of entries.slice(1)) {
-      expect(state).toMatchObject({ versionDialog: true });
+      expect(state).toMatchObject({ [marker]: true });
       expect(JSON.stringify(state)).not.toContain('private');
     }
     expect(traverse(-1)).toBe('list');
+    expect(history.state).toMatchObject({ [marker]: true });
     expect(traverse(-1)).toBe('closed');
     expect(traverse(1)).toBe('closed');
     nav.open();
@@ -133,13 +137,13 @@ describe('版本查询的分层返回', () => {
     expect(current()).toBe('closed');
   });
 
-  it('宿主拒绝返回后移除失效的详情标记，后续操作只在页内进行', () => {
-    const { nav, history, current } = fixture(true);
+  it.each(outerMarkers)('宿主拒绝返回后只保留外层标记 %s，后续操作只在页内进行', marker => {
+    const { nav, history, current } = fixture(true, marker);
     history.back.mockImplementation(() => { throw new Error('restricted'); });
     nav.open();
     nav.enter('detail', '/?car=original');
     nav.back();
-    expect(history.state).toEqual({ versionDialog: true });
+    expect(history.state).toEqual({ [marker]: true });
     expect(current()).toBe('list');
     nav.enter('compare');
     nav.back();

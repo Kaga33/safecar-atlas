@@ -273,7 +273,8 @@ class AuthManager:
             raise WorkbenchError(403, "ORIGIN_INVALID", "Missing or disallowed Origin header")
 
     def verify_csrf(self, session: AuthenticatedSession, csrf_header: str | None) -> None:
-        if not csrf_header or not hmac.compare_digest(csrf_header.strip(), session.csrf_token):
+        if (not csrf_header or not csrf_header.isascii() or not session.csrf_token.isascii()
+                or not hmac.compare_digest(csrf_header.strip(), session.csrf_token)):
             raise WorkbenchError(403, "CSRF_INVALID", "Missing or invalid X-CSRF-Token")
 
     def build_set_cookie_header(self, session_id: str, *, clear: bool = False) -> str:

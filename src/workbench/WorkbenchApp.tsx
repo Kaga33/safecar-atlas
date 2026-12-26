@@ -5,8 +5,10 @@ import { CarPicker } from './components/CarPicker';
 import { PriorityNote } from './components/ReviewPriority';
 import { reviewPriorities } from './reviewPriority';
 import { carTitle, type DirectoryCar } from './carDirectory';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isWorkbenchRoute } from './workbenchSwitch';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
+  clearPendingWrites,
   createSubmission,
   deleteEvidence,
   disposeAiCandidate,
@@ -30,6 +32,7 @@ import {
   toggleKillSwitch,
   updateDraft,
   uploadEvidence,
+  validQueue,
 } from './api';
 import {
   AiCandidatePanel,
@@ -53,8 +56,10 @@ import {
   removeConflictingStandardCurtainTag,
 } from './formHints';
 import {
+  canReadSubmission,
   resetStateOnSessionChange,
   shouldAcceptAsyncResponse,
+  submissionRevision,
   type WorkbenchTab,
 } from './stateHelpers';
 import {
@@ -80,14 +85,27 @@ import {
 
 const QUEUE_PAGE_SIZE = 20;
 
-interface WorkbenchAppProps {
-  onBackToCatalog: () => void;
+interface EvidenceChange {
+  id: string;
+  version: number;
+  assetId: string;
+  deleted: boolean;
 }
 
-export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
+interface WorkbenchAppProps {
+  onBackToCatalog: () => void;
+  beforeTraverse?: RefObject<(() => boolean) | null>;
+}
+
+export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppProps) {
   const [health, setHealth] = useState<WorkbenchHealth | null>(null);
   const [healthError, setHealthError] = useState(false);
-  const [session, setSession] = useState<WorkbenchSessionState | null>(null);
+  const [session, renderSession] = useState<WorkbenchSessionState | null>(null);
+  const sessionRef = useRef<WorkbenchSessionState | null>(null);
+  const setSession = useCallback((next: WorkbenchSessionState | null) => {
+    sessionRef.current = next;
+    renderSession(next);
+  }, []);
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof fetchBaseCatalog>> | null>(null);
   const catalogCars = catalog?.cars ?? [];
   const priorities = useMemo(() => reviewPriorities(
@@ -99,17 +117,43 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const [queue, setQueue] = useState<SubmissionSummary[]>([]);
   const [queueTotal, setQueueTotal] = useState(0);
   const [proposedCars, setProposedCars] = useState<DirectoryCar[]>([]);
-  function applyQueue(q: Awaited<ReturnType<typeof listSubmissions>>) {
+  const revisions = useRef(new Map<string, ReturnType<typeof submissionRevision>>());
+  const queueSeqRef = useRef(0);
+  const applyQueue = useCallback((q: Awaited<ReturnType<typeof listSubmissions>>, confirmed?: SubmissionSummary) => {
+    if (!validQueue(q, confirmed))
+      throw new WorkbenchApiError(200, 'INVALID_RESPONSE', 'Incomplete or outdated queue');
+    if (!q.items.every(item => canReadSubmission(revisions.current.get(item.id), item)))
+      throw new WorkbenchApiError(200, 'OUTDATED_RESPONSE', 'Outdated queue');
+    for (const item of q.items) {
+      const previous = revisions.current.get(item.id);
+      // Another tab can start exporting without a version bump. Keep the
+      // reviewed copy intact until a fresh detail or a complete receipt arrives.
+      if (item.id === selectedSubmissionIdRef.current && previous?.status === 'human_approved_low_risk_ready' &&
+          (item.status !== previous.status || item.version !== previous.version)) {
+        setPendingExportId(item.id);
+        setBannerInfo(null);
+      }
+      revisions.current.set(item.id, submissionRevision(item));
+    }
     setQueue(q.items);
     setQueueTotal(q.total);
     setProposedCars(q.newCars ?? []);
-  }
+  }, []);
   const [queuePage, setQueuePage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('');
   const [riskFilter, setRiskFilter] = useState('');
   const [carIdFilter, setCarIdFilter] = useState('');
 
   const [selectedSubmission, setSelectedSubmission] = useState<SubmissionDetail | null>(null);
+  const applyDetail = useCallback((item: SubmissionDetail, write = false) => {
+    if (write) ++queueSeqRef.current;
+    if (!canReadSubmission(revisions.current.get(item.id), item))
+      throw new WorkbenchApiError(200, 'OUTDATED_RESPONSE', 'Outdated submission');
+    const revision = submissionRevision(item);
+    revisions.current.set(item.id, revision);
+    setQueue(prev => prev.map(row => row.id === item.id ? { ...row, ...revision, blockingCodes: item.blockingCodes } : row));
+    setSelectedSubmission(item);
+  }, []);
   const [activeTab, setActiveTab] = useState<WorkbenchTab>('workspace');
 
   // Editor working state + P2-4 dirty tracking
@@ -139,8 +183,15 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const [incompleteEditor, setIncompleteEditor] = useState<number | null>(null);
   const isDirty = draftChanged || incompleteEditor === editorInstanceKey;
   const [checkedDiffGroups, setCheckedDiffGroups] = useState<Record<string, boolean>>({});
+  const [hasEvidenceInput, setHasEvidenceInput] = useState(false);
+  const [evidenceEditorKey, setEvidenceEditorKey] = useState(0);
+  const [hasReviewInput, setHasReviewInput] = useState(false);
+  const hasReviewChanges = hasReviewInput ||
+    (selectedSubmission?.status === 'submitted' && Object.values(checkedDiffGroups).some(Boolean));
+  const hasLocalInput = isDirty || hasEvidenceInput || hasReviewChanges;
   const [lastExport, setLastExport] = useState<ExportReceipt | null>(null);
   const [pendingExportId, setPendingExportId] = useState<string | null>(null);
+  const [pendingEvidence, setPendingEvidence] = useState<EvidenceChange | null>(null);
 
   // Global audit state
   const [globalAuditEvents, setGlobalAuditEvents] = useState<ReviewEventRecord[]>([]);
@@ -165,13 +216,12 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
 
   // R2-05: Unified async request isolation state (sessionEpoch + userId + role + submissionId + monotonic seq + busy tokens).
   const sessionEpochRef = useRef(0);
-  const currentUserIdRef = useRef<string | null>(null);
-  const currentRoleRef = useRef<WorkbenchRole | null>(null);
   const selectedSubmissionIdRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
   const selectSeqRef = useRef(0);
   const bootstrapSeqRef = useRef(0);
+  const healthSeqRef = useRef(0);
   const aiCandidatesReqSeqRef = useRef(0);
   const adoptingFieldCountsRef = useRef<Map<string, number>>(new Map());
   const draftCarRef = useRef<CarDraftModel | null>(draftCar);
@@ -206,7 +256,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const beginTrackedRequest = useCallback((opts?: { trackBusy?: boolean; submissionId?: string | null }) => {
     const reqId = ++requestSeqRef.current;
     const reqEpoch = sessionEpochRef.current;
-    const reqUserId = currentUserIdRef.current;
+    const reqUserId = sessionRef.current?.user?.userId ?? null;
     const reqSubId =
       opts?.submissionId !== undefined ? opts.submissionId : selectedSubmissionIdRef.current;
     if (!abortControllerRef.current || abortControllerRef.current.signal.aborted) {
@@ -245,10 +295,10 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       return shouldAcceptAsyncResponse({
         requestEpoch: ctx.reqEpoch,
         currentEpoch: sessionEpochRef.current,
-        currentRole: currentRoleRef.current,
+        currentRole: sessionRef.current?.user?.role ?? null,
         requiredRole: opts?.requiredRole,
         requestUserId: opts?.checkUserId === false ? undefined : ctx.reqUserId,
-        currentUserId: opts?.checkUserId === false ? undefined : currentUserIdRef.current,
+        currentUserId: opts?.checkUserId === false ? undefined : sessionRef.current?.user?.userId ?? null,
         expectedSubmissionId: opts?.requireSubmissionMatch ? ctx.reqSubId : undefined,
         currentSubmissionId: opts?.requireSubmissionMatch ? selectedSubmissionIdRef.current : undefined,
         requestSeq: opts?.requestSeq,
@@ -259,8 +309,11 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   );
 
   const applySessionCleanup = useCallback(() => {
+    clearPendingWrites();
+    revisions.current.clear();
     setSession(null);
     setCatalog(null);
+    setScope({ versionId: '', mappingRevision: 0 });
     setStatusFilter('');
     setRiskFilter('');
     setCarIdFilter('');
@@ -270,8 +323,6 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     setLocalTokenInput('');
     sessionEpochRef.current += 1;
     setSessionEpoch(sessionEpochRef.current);
-    currentUserIdRef.current = null;
-    currentRoleRef.current = null;
     selectedSubmissionIdRef.current = null;
     activeBusyTokensRef.current.clear();
     setBusy(false);
@@ -289,9 +340,12 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     setDraftTitle(clean.draftTitle);
     setDraftNote(clean.draftNote);
     setIsDirty(clean.isDirty);
+    setHasEvidenceInput(false);
+    setHasReviewInput(false);
     setCheckedDiffGroups(clean.checkedDiffGroups);
     setLastExport(clean.lastExport);
     setPendingExportId(null);
+    setPendingEvidence(null);
     setGlobalAuditEvents(clean.globalAuditEvents);
     setAuditVerification(clean.auditVerification);
     aiCandidatesReqSeqRef.current += 1;
@@ -300,19 +354,45 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     setAiPanelExpanded(false);
     setAiPanelError(null);
     setEditorInstanceKey((k) => k + 1);
-  }, [clearAdoptingFields, replaceDraftCar]);
+  }, [clearAdoptingFields, replaceDraftCar, setSession]);
 
   const runWithUnsavedGuard = useCallback(
     (label: string, action: () => void) => {
-      if (isDirty) {
+      if (activeBusyTokensRef.current.size) return;
+      if (hasLocalInput) {
         setPendingSwitchAction({ label, run: action });
         return;
       }
       setPendingSwitchAction(null);
       action();
     },
-    [isDirty],
+    [hasLocalInput],
   );
+
+  useLayoutEffect(() => {
+    if (!session?.authenticated || (!busy && !hasLocalInput)) return;
+    const url = window.location.href;
+    const unload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
+    // Same-document Back does not fire beforeunload. The catalog calls this
+    // synchronously. Inner dialogs still own their own history entries.
+    function mayTraverse() {
+      if (isWorkbenchRoute()) return true;
+      if (!activeBusyTokensRef.current.size && window.confirm('离开工作台会丢失尚未保存的输入，确定离开？')) return true;
+      try {
+        window.history.pushState(null, '', url);
+      } catch {
+        // Keep the editor mounted even if an embedded browser limits history.
+        try { window.history.replaceState(null, '', url); } catch { /* No navigation available. */ }
+      }
+      return false;
+    }
+    if (beforeTraverse) beforeTraverse.current = mayTraverse;
+    window.addEventListener('beforeunload', unload);
+    return () => {
+      if (beforeTraverse?.current === mayTraverse) beforeTraverse.current = null;
+      window.removeEventListener('beforeunload', unload);
+    };
+  }, [beforeTraverse, busy, hasLocalInput, session?.authenticated]);
 
   const fetchQueueWithFilters = useCallback(
     async (pageOverride?: number, signal?: AbortSignal) => {
@@ -332,23 +412,26 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     [carIdFilter, queuePage, riskFilter, statusFilter],
   );
 
+  const refreshHealth = useCallback(async (signal: AbortSignal) => {
+    const seq = ++healthSeqRef.current;
+    try {
+      const state = await fetchHealth(signal);
+      if (signal.aborted || seq !== healthSeqRef.current) return;
+      setHealth(state);
+      setHealthError(false);
+    } catch {
+      if (signal.aborted || seq !== healthSeqRef.current) return;
+      setHealth(null);
+      setHealthError(true);
+    }
+  }, []);
+
   const loadBootstrap = useCallback(async (resetQueue = false) => {
     const bootSeq = ++bootstrapSeqRef.current;
-    const ctx = beginTrackedRequest({ trackBusy: false });
-    const isCurrent = () => ctx.reqEpoch === sessionEpochRef.current && bootSeq === bootstrapSeqRef.current;
+    let queueSeq = ++queueSeqRef.current;
+    let ctx = beginTrackedRequest({ trackBusy: false });
     // A slow or failed health check must never delay the server's session decision.
-    void fetchHealth(ctx.signal).then(
-      (nextHealth) => {
-        if (!isCurrent()) return;
-        setHealth(nextHealth);
-        setHealthError(false);
-      },
-      () => {
-        if (!isCurrent() || ctx.signal.aborted) return;
-        setHealth(null);
-        setHealthError(true);
-      },
-    );
+    void refreshHealth(ctx.signal);
     try {
       const s = await fetchSession(ctx.signal);
       if (
@@ -363,9 +446,22 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         return;
       }
       if (s.authenticated && s.user) {
-        currentUserIdRef.current = s.user.userId;
-        currentRoleRef.current = s.user.role;
+        // A login in a second tab rotates the shared cookie. Clear the old
+        // editor, pending actions and requests before using the new credentials.
+        const previous = sessionRef.current;
+        const changed = previous?.authenticated && (previous.user?.userId !== s.user.userId ||
+          previous.user?.role !== s.user.role || previous.csrfToken !== s.csrfToken);
+        if (changed) applySessionCleanup();
         setSession(s);
+        if (changed) {
+          setBannerInfo('登录状态已变化，已清空原会话的编辑区。请核对当前账号，重新打开需要处理的提交单。');
+          // Clearing non-default filters schedules a fresh bootstrap below.
+          if (queuePage !== 1 || statusFilter || riskFilter || carIdFilter) return;
+          ctx = beginTrackedRequest({ trackBusy: false });
+          queueSeq = ++queueSeqRef.current;
+          void refreshHealth(ctx.signal);
+        }
+        if (queueSeq !== queueSeqRef.current) return;
         const expectedUid = s.user.userId;
         const [cat, q] = await Promise.all([
           fetchBaseCatalog(ctx.signal),
@@ -377,19 +473,20 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
           !shouldAcceptAsyncResponse({
             requestEpoch: ctx.reqEpoch,
             currentEpoch: sessionEpochRef.current,
-            currentRole: currentRoleRef.current,
+            currentRole: sessionRef.current?.user?.role ?? null,
             requestUserId: expectedUid,
-            currentUserId: currentUserIdRef.current,
+            currentUserId: sessionRef.current?.user?.userId ?? null,
             requestSeq: bootSeq,
             latestSeq: bootstrapSeqRef.current,
           })
         ) {
           return;
         }
+        if (queueSeq !== queueSeqRef.current) return;
         setCatalog(cat);
         applyQueue(q);
       } else {
-        if (currentUserIdRef.current !== null) applySessionCleanup();
+        if (sessionRef.current?.authenticated) applySessionCleanup();
         const tokenAccs = s.localTokenAccounts ?? [];
         setSession({
           authenticated: false,
@@ -407,24 +504,25 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (ctx.reqEpoch !== sessionEpochRef.current || bootSeq !== bootstrapSeqRef.current) return;
+      if (ctx.reqEpoch !== sessionEpochRef.current || bootSeq !== bootstrapSeqRef.current || queueSeq !== queueSeqRef.current) return;
       setBannerError(formatApiErrorZh(err, '无法连接本地工作台后端服务'));
     }
-  }, [applySessionCleanup, beginTrackedRequest, fetchQueueWithFilters, queuePage]);
+  }, [applyQueue, applySessionCleanup, beginTrackedRequest, carIdFilter, fetchQueueWithFilters, queuePage,
+    refreshHealth, riskFilter, setSession, statusFilter]);
 
   useEffect(() => {
     // Resetting filters during logout must not start another request with the old cookie.
-    if (sessionEpochRef.current === 0 || currentUserIdRef.current !== null) void loadBootstrap();
+    if (sessionEpochRef.current === 0 || sessionRef.current?.authenticated) void loadBootstrap();
   }, [loadBootstrap]);
 
   const executeSelectSubmission = useCallback(
-    async (id: string) => {
+    async (id: string, refreshEvidence?: EvidenceChange) => {
+      const change = refreshEvidence ?? (pendingEvidence?.id === id ? pendingEvidence : null);
       const selSeq = ++selectSeqRef.current;
       const ctx = beginTrackedRequest({ trackBusy: true, submissionId: id });
       setBannerError(null);
-      setLastExport(null);
       try {
-        const detail = await getSubmission(id, ctx.signal);
+        const detail = await getSubmission(id, ctx.signal, selectedSubmission);
         if (
           !isTrackedRequestValid(ctx, {
             requestSeq: selSeq,
@@ -433,15 +531,21 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         ) {
           return;
         }
-        if (detail?.id !== id || !Number.isSafeInteger(detail.version) || !detail.carPayload ||
-            !Array.isArray(detail.reviewHistory) || !Array.isArray(detail.participantUserIds)) {
-          setBannerError({ message: '返回的提交单不完整或不匹配，请重新读取原单。' });
-          return;
+        if (change) {
+          // A confirmed image change must not be overwritten by a stale detail response.
+          const present = detail.evidenceAssets.some(asset => asset.assetId === change.assetId);
+          if (detail.version < change.version || (detail.version === change.version && present === change.deleted))
+            throw new WorkbenchApiError(200, 'INVALID_RESPONSE', 'Outdated evidence list');
         }
+        applyDetail(detail);
+        // A confirmed reload discards the old inputs only once it succeeds.
+        // Reading back an image change must preserve any other pending file.
+        if (!refreshEvidence) setEvidenceEditorKey(k => k + 1);
+        if (change) setPendingEvidence(null);
+        setLastExport(null);
         setPendingExportId(prev => prev === id ? null : prev);
-        setBannerInfo(null);
+        setBannerInfo(change ? (change.deleted ? '已移除证据图片。' : '证据图片已清除拍摄隐私信息并压缩存档。') : null);
         selectedSubmissionIdRef.current = detail.id;
-        setSelectedSubmission(detail);
         setEditorMode('existing_sub');
         replaceDraftCar(structuredClone(detail.carPayload));
         setDraftTitle(detail.title);
@@ -481,25 +585,24 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         if (!isTrackedRequestValid(ctx, { requestSeq: selSeq, latestSeq: selectSeqRef.current })) return;
-        setBannerError(formatApiErrorZh(err, '加载提交详情失败'));
+        if (change) setPendingEvidence(change);
+        else setBannerError(formatApiErrorZh(err, '加载提交详情失败'));
       } finally {
         endTrackedRequest(ctx);
       }
     },
-    [beginTrackedRequest, clearAdoptingFields, endTrackedRequest, isTrackedRequestValid, replaceDraftCar],
+    [applyDetail, beginTrackedRequest, clearAdoptingFields, endTrackedRequest, isTrackedRequestValid,
+      pendingEvidence, replaceDraftCar, selectedSubmission],
   );
 
   const handleSelectSubmission = useCallback(
     (id: string) => {
-      if (selectedSubmissionIdRef.current === id && editorMode === 'existing_sub') {
-        void executeSelectSubmission(id);
-        return;
-      }
-      runWithUnsavedGuard(`切换到提交单 ${id}`, () => {
+      const same = selectedSubmissionIdRef.current === id;
+      runWithUnsavedGuard(same ? '重新读取当前提交单' : `切换到提交单 ${id}`, () => {
         void executeSelectSubmission(id);
       });
     },
-    [editorMode, executeSelectSubmission, runWithUnsavedGuard],
+    [executeSelectSubmission, runWithUnsavedGuard],
   );
 
   const handleLogin = async (userId: string) => {
@@ -513,8 +616,6 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
       if (ctx.reqEpoch !== sessionEpochRef.current) {
         return;
       }
-      currentUserIdRef.current = nextSession.user?.userId ?? null;
-      currentRoleRef.current = nextSession.user?.role ?? null;
       setSession(nextSession);
       await loadBootstrap(true);
       if (ctx.reqEpoch !== sessionEpochRef.current) {
@@ -546,6 +647,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     setBannerError(null);
     setBannerInfo(null);
     const prevUnauthSession = session;
+    clearPendingWrites();
     sessionEpochRef.current += 1;
     setSessionEpoch(sessionEpochRef.current);
     abortControllerRef.current?.abort();
@@ -557,8 +659,6 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         return;
       }
       setLocalTokenInput('');
-      currentUserIdRef.current = nextSession.user?.userId ?? null;
-      currentRoleRef.current = nextSession.user?.role ?? null;
       setSession(nextSession);
       await loadBootstrap(true);
       if (ctx.reqEpoch !== sessionEpochRef.current) {
@@ -601,6 +701,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     if (!session?.csrfToken) return;
     const ctx = beginTrackedRequest({ trackBusy: true });
     setBannerError(null);
+    setBannerInfo(null);
     try {
       await toggleKillSwitch(
         session.csrfToken,
@@ -609,13 +710,17 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         ctx.signal,
       );
       if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
-      await loadBootstrap();
-      if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
+      setHealth(prev => prev && { ...prev, enabled });
+      void refreshHealth(ctx.signal);
       setBannerInfo(enabled ? '工作台写操作开关已开启' : '工作台写操作开关已闭锁（只读）');
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
       setBannerError(formatApiErrorZh(err, '切换开关失败'));
+      if (err instanceof WorkbenchApiError && err.code === 'SWITCH_UNCONFIRMED') {
+        setHealth(null);
+        void refreshHealth(ctx.signal);
+      }
     } finally {
       endTrackedRequest(ctx);
     }
@@ -673,8 +778,29 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     });
   };
 
+  async function refreshAfterWrite(signal: AbortSignal, current: () => boolean, confirmed: SubmissionSummary, action: string) {
+    const queueSeq = queueSeqRef.current;
+    try {
+      const q = await fetchQueueWithFilters(queuePage, signal);
+      if (!current() || queueSeq !== queueSeqRef.current) return;
+      if (validQueue(q) && q.items.some(item => item.id === confirmed.id && (item.version > confirmed.version ||
+          (item.version === confirmed.version && confirmed.status === 'human_approved_low_risk_ready' &&
+            item.status === 'exporting_manual_pr')))) {
+        applyQueue(q);
+        setBannerInfo(null);
+        setBannerError({ message: `${action}，原单已有更新。请先重新打开原单核对最新修订，无需重复操作。` });
+        return;
+      }
+      applyQueue(q, confirmed);
+    } catch {
+      if (current() && queueSeq === queueSeqRef.current) {
+        setBannerError({ message: `${action}，列表暂时无法刷新。请稍后刷新列表，无需重复操作。` });
+      }
+    }
+  }
+
   const handleSaveDraft = async () => {
-    if (!session?.csrfToken || !draftCar || incompleteEditor === editorInstanceKey) return;
+    if (!session?.csrfToken || !draftCar || incompleteEditor === editorInstanceKey || activeBusyTokensRef.current.size) return;
     const { car: materialized, missingFields } = materializeDraftToCarModel(draftCar);
     if (!materialized) {
       setBannerError({ message: `请补齐必填项后再保存草稿：${missingFields.join('；')}` });
@@ -720,24 +846,22 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         );
         infoMsg = `已创建草稿 · ${carTitle(savedDetail.carPayload)}`;
       }
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: isExisting })) {
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) {
         return;
       }
+      applyDetail(savedDetail, true);
       selectedSubmissionIdRef.current = savedDetail.id;
-      setSelectedSubmission(savedDetail);
       setEditorMode('existing_sub');
       replaceDraftCar(structuredClone(savedDetail.carPayload));
       setIsDirty(false);
       setPendingSwitchAction(null);
       setEditorInstanceKey((k) => k + 1);
       setBannerInfo(infoMsg);
-
-      const q = await fetchQueueWithFilters(queuePage, ctx.signal);
-      if (!isTrackedRequestValid(ctx)) return;
-      applyQueue(q);
+      await refreshAfterWrite(ctx.signal, () => isTrackedRequestValid(ctx) &&
+        selectedSubmissionIdRef.current === savedDetail.id, savedDetail, '草稿已保存');
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: isExisting })) return;
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
       setBannerError(formatApiErrorZh(err, '保存草稿失败'));
     } finally {
       endTrackedRequest(ctx);
@@ -747,7 +871,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   const handleRebind = async (versionId: string) => {
     if (!selectedSubmission || !session?.csrfToken || !catalog || !versionId || isDirty || busy) return;
     const { id, version, targetCarId } = selectedSubmission;
-    if (!window.confirm('已核对草稿内容和来源确实适用于所选版本？重新绑定会清除旧审核快照，需要重新送审。')) return;
+    if (!window.confirm('已核对草稿内容和来源确实适用于所选版本？重新绑定会清除旧审核快照，需要重新送审。' +
+      (hasEvidenceInput ? '本页未上传的图片和说明也会清空。' : ''))) return;
     const ctx = beginTrackedRequest({ trackBusy: true, submissionId: id });
     try {
       const updated = await rebindVersion(session.csrfToken, {
@@ -756,8 +881,9 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         versionId, mappingRevision: catalog.mappingRevisions[targetCarId], confirmed: true,
       }, ctx.signal);
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      setSelectedSubmission(updated);
-      setQueue(prev => prev.map(item => item.id === id ? updated : item));
+      applyDetail(updated, true);
+      setEvidenceEditorKey(k => k + 1);
+      setPendingSwitchAction(null);
       setCheckedDiffGroups({});
       setBannerError(null);
       setBannerInfo('已重新绑定版本，草稿内容保留。请核对后重新送审。');
@@ -767,10 +893,16 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
   };
 
   const handleSubmitDraft = async (transition?: 'withdraw' | 'open-review' | 'release-review') => {
-    if (!session?.csrfToken || !selectedSubmission) return;
+    if (!session?.csrfToken || !selectedSubmission || activeBusyTokensRef.current.size) return;
     if (isDirty) {
       setBannerError({ message: '存在未保存草稿改动，请先保存草稿后再提交人工审核' });
       return;
+    }
+    if (!transition && hasEvidenceInput &&
+        !window.confirm('本页还有未上传的图片或说明，送审成功后会清空。确定放弃这些内容并送审？')) return;
+    if (transition && hasReviewChanges) {
+      const action = { withdraw: '撤回修改', 'open-review': '开始审核', 'release-review': '释放审核' }[transition];
+      if (!window.confirm(`${action}后会清空本页尚未提交的审核意见和勾选，确定继续？`)) return;
     }
     const targetSubId = selectedSubmission.id;
     const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
@@ -786,10 +918,11 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         ctx.signal,
       );
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
+      applyDetail(submitted, true);
       selectedSubmissionIdRef.current = submitted.id;
-      setSelectedSubmission(submitted);
       replaceDraftCar(structuredClone(submitted.carPayload));
       setIsDirty(false);
+      setPendingSwitchAction(null);
       setCheckedDiffGroups({});
       setEditorInstanceKey((k) => k + 1);
       setBannerInfo(
@@ -800,9 +933,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
           ? '已提交人工审核，并由系统完成规则校验与修改对照'
           : '提交未通过资料校验，请根据下方提示修正后重新提交',
       );
-      const q = await fetchQueueWithFilters(queuePage, ctx.signal);
-      if (!isTrackedRequestValid(ctx)) return;
-      applyQueue(q);
+      await refreshAfterWrite(ctx.signal, () => isTrackedRequestValid(ctx, { requireSubmissionMatch: true }),
+        submitted, '申请状态已更新');
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
@@ -819,17 +951,18 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     sourceNote: string;
     boundFieldPath: string;
     filenameHint: string;
-  }) => {
-    if (!session?.csrfToken || !selectedSubmission) return;
+  }): Promise<boolean> => {
+    if (!session?.csrfToken || !selectedSubmission || activeBusyTokensRef.current.size) return false;
     if (isDirty) {
       setBannerError({ message: '请先保存当前草稿后再上传证据图，避免未保存修改被覆盖' });
-      return;
+      return false;
     }
     const targetSubId = selectedSubmission.id;
     const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
     setBannerError(null);
     try {
-      await uploadEvidence(
+      setBannerInfo(null);
+      const saved = await uploadEvidence(
         session.csrfToken,
         targetSubId,
         {
@@ -839,14 +972,17 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         },
         ctx.signal,
       );
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      await executeSelectSubmission(targetSubId);
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      setBannerInfo('证据图片已自动清除拍摄隐私信息并压缩存档');
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return false;
+      ++queueSeqRef.current;
+      await executeSelectSubmission(targetSubId, {
+        id: targetSubId, version: saved.submissionVersion, assetId: saved.assetId, deleted: false,
+      });
+      return isTrackedRequestValid(ctx, { requireSubmissionMatch: true });
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
+      if (err instanceof DOMException && err.name === 'AbortError') return false;
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return false;
       setBannerError(formatApiErrorZh(err, '上传证据图片失败'));
+      return false;
     } finally {
       endTrackedRequest(ctx);
     }
@@ -862,7 +998,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
     setBannerError(null);
     try {
-      await deleteEvidence(
+      setBannerInfo(null);
+      const removed = await deleteEvidence(
         session.csrfToken,
         targetSubId,
         assetId,
@@ -870,7 +1007,10 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         ctx.signal,
       );
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
-      await executeSelectSubmission(targetSubId);
+      ++queueSeqRef.current;
+      await executeSelectSubmission(targetSubId, {
+        id: targetSubId, version: removed.submissionVersion, assetId: removed.assetId, deleted: true,
+      });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
@@ -880,8 +1020,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     }
   };
 
-  const handleReview = async (action: 'approve_human' | 'request_changes' | 'reject', reason: string) => {
-    if (!session?.csrfToken || !selectedSubmission) return;
+  const handleReview = async (action: 'approve_human' | 'request_changes' | 'reject', reason: string): Promise<boolean> => {
+    if (!session?.csrfToken || !selectedSubmission || activeBusyTokensRef.current.size) return false;
     const targetSubId = selectedSubmission.id;
     const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
     setBannerError(null);
@@ -898,21 +1038,30 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         },
         ctx.signal,
       );
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' })) return;
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' })) return false;
+      applyDetail(updated, true);
       selectedSubmissionIdRef.current = updated.id;
-      setSelectedSubmission(updated);
       replaceDraftCar(structuredClone(updated.carPayload));
       setIsDirty(false);
+      setPendingSwitchAction(null);
       setEditorInstanceKey((k) => k + 1);
-      const q = await fetchQueueWithFilters(queuePage, ctx.signal);
-      if (!isTrackedRequestValid(ctx, { requiredRole: 'admin' })) return;
-      applyQueue(q);
       setBannerInfo(`审核操作已完成，当前状态：${PLAIN_STATUS_LABELS[updated.status]}`);
+      await refreshAfterWrite(ctx.signal, () => isTrackedRequestValid(ctx,
+        { requiredRole: 'admin', requireSubmissionMatch: true }), updated, '审核操作已完成');
+      return true;
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' })) return;
+      if (err instanceof DOMException && err.name === 'AbortError') return false;
+      if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' })) return false;
+      if (err instanceof WorkbenchApiError && err.code === 'STALE_CONFLICT') {
+        // The server invalidated this revision. Let the reviewer retain their
+        // notes until they explicitly load the replacement.
+        setPendingSwitchAction({
+          label: '重新读取已变化的原单',
+          run: () => void executeSelectSubmission(targetSubId),
+        });
+      }
       setBannerError(formatApiErrorZh(err, '审核操作失败'));
-      await executeSelectSubmission(targetSubId);
+      return false;
     } finally {
       endTrackedRequest(ctx);
     }
@@ -920,7 +1069,8 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
 
   const handleExport = async () => {
     if (!session?.csrfToken || session.user?.role !== 'admin' || !selectedSubmission ||
-        selectedSubmission.status !== 'human_approved_low_risk_ready' || pendingExportId === selectedSubmission.id) return;
+        selectedSubmission.status !== 'human_approved_low_risk_ready' || pendingExportId === selectedSubmission.id ||
+        activeBusyTokensRef.current.size || !canReadSubmission(revisions.current.get(selectedSubmission.id), selectedSubmission)) return;
     const targetSubId = selectedSubmission.id;
     const ctx = beginTrackedRequest({ trackBusy: true, submissionId: targetSubId });
     const current = () => isTrackedRequestValid(ctx, { requireSubmissionMatch: true, requiredRole: 'admin' });
@@ -939,25 +1089,23 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         setPendingExportId(targetSubId);
         return;
       }
+      applyDetail(confirmed.submission, true);
+      setPendingExportId(prev => prev === targetSubId ? null : prev);
       setLastExport(confirmed.receipt);
-      setSelectedSubmission(confirmed.submission);
       setBannerInfo(confirmed.receipt.synthetic ? '已导出演练包，禁止用于正式发布。' : '候选包已导出，主站尚未更新。');
+      const queueSeq = queueSeqRef.current;
       try {
         const q = await fetchQueueWithFilters(queuePage, ctx.signal);
-        if (!current()) return;
-        if (!Array.isArray(q?.items) || !Number.isSafeInteger(q.total) ||
-            q.items.some(item => !item || (item.id === targetSubId &&
-              (item.version !== confirmed.submission.version || item.status !== confirmed.submission.status)))) {
-          throw new Error('Incomplete or outdated queue');
-        }
-        applyQueue(q);
+        if (!current() || queueSeq !== queueSeqRef.current) return;
+        applyQueue(q, confirmed.submission);
       } catch {
-        if (current()) setBannerError({ message: '已导出，但列表暂时无法刷新。请稍后刷新列表，无需重新导出。' });
+        if (current() && queueSeq === queueSeqRef.current)
+          setBannerError({ message: '已导出，但列表暂时无法刷新。请稍后刷新列表，无需重新导出。' });
       }
     } catch (err) {
       if (!current()) return;
       setPendingExportId(targetSubId);
-      setBannerError(err instanceof WorkbenchApiError ? formatApiErrorZh(err)
+      setBannerError(err instanceof WorkbenchApiError && err.code !== 'WRITE_UNCONFIRMED' ? formatApiErrorZh(err)
         : { message: '暂时无法确认导出结果，请先读取原单。' });
     } finally {
       endTrackedRequest(ctx);
@@ -1169,6 +1317,13 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
     diffGroupNames.length > 0 && diffGroupNames.every((name) => Boolean(checkedDiffGroups[name]));
 
   const currentUser = session?.authenticated ? session.user : null;
+  // Only mask stale "ready" labels. Never promote a list entry to a receipt
+  // or feed this display state into revision checks.
+  function displayExportState<T extends SubmissionSummary>(item: T) {
+    return pendingExportId === item.id && item.status === 'human_approved_low_risk_ready'
+      ? { ...item, status: 'exporting_manual_pr' as const } : item;
+  }
+  const awaitingEvidence = pendingEvidence?.id === selectedSubmission?.id ? pendingEvidence : null;
   const isDraftEditable =
     editorMode !== 'existing_sub' ||
     (selectedSubmission !== null &&
@@ -1186,34 +1341,44 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
         onLogin={(uid) => void handleLogin(uid)}
         onLogout={() => void handleLogout()}
         onToggleKillSwitch={(enabled) => void handleToggleKillSwitch(enabled)}
-        onBackToCatalog={onBackToCatalog}
+        onBackToCatalog={() => runWithUnsavedGuard('返回主站目录', onBackToCatalog)}
       />
 
       <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-5 space-y-4">
         {healthError && (
           <div role="alert" className="text-xs text-[var(--text-secondary)]">
             工作台健康检查失败，暂时无法确认写入开关状态。
+            <button type="button" disabled={busy} className="min-h-11 px-2 font-semibold text-[var(--accent)]"
+              onClick={() => void refreshHealth(beginTrackedRequest({ trackBusy: false }).signal)}>
+              重新读取开关状态
+            </button>
           </div>
         )}
         {bannerError && (
           <div
             role="alert"
-            className="p-3 rounded-[2px] bg-[#FEF2F2] border border-[#FCA5A5] text-xs font-medium text-[#7F1D1D] space-y-1"
+            className={(pendingSwitchAction || awaitingEvidence ? '' : 'sticky top-0 z-20 ') +
+              'flex items-start gap-2 max-h-[34dvh] overflow-y-auto p-3 rounded-[2px] bg-[#FEF2F2] border border-[#FCA5A5] text-xs font-medium text-[#7F1D1D]'}
           >
-            <div>{bannerError.message}</div>
-            {bannerError.technicalCode && (
-              <details className="text-[11px] font-normal text-[#991B1B]">
-                <summary className="cursor-pointer select-none">查看排障错误码</summary>
-                <div className="font-mono-num mt-0.5">
-                  [{bannerError.technicalCode}] {bannerError.rawMessage ?? ''}
-                </div>
-              </details>
-            )}
+            <div className="min-w-0 flex-1 space-y-1 break-words">
+              <div>{bannerError.message}</div>
+              {bannerError.technicalCode && (
+                <details className="text-[11px] font-normal text-[#991B1B]">
+                  <summary className="cursor-pointer select-none">查看排障错误码</summary>
+                  <div className="font-mono-num mt-0.5">
+                    [{bannerError.technicalCode}] {bannerError.rawMessage ?? ''}
+                  </div>
+                </details>
+              )}
+            </div>
+            <button type="button" className="min-h-11 min-w-11 shrink-0 font-semibold cursor-pointer"
+              aria-label="收起错误提示" onClick={() => setBannerError(null)}>收起</button>
           </div>
         )}
         {bannerInfo && (
           <div
             data-testid="wb-banner-info"
+            role="status"
             className="p-3 rounded-[2px] bg-[#F0FDF4] border border-[#86EFAC] text-xs font-medium text-[#14532D]"
           >
             {bannerInfo}
@@ -1223,10 +1388,10 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
           <div
             data-testid="wb-unsaved-switch-guard"
             role="alert"
-            className="p-3 rounded-[2px] bg-[#FFFBEB] border border-[#F59E0B] text-xs text-[#78350F] flex flex-wrap items-center justify-between gap-2"
+            className="sticky top-0 z-20 max-h-[34dvh] overflow-y-auto p-3 rounded-[2px] bg-[#FFFBEB] border border-[#F59E0B] text-xs text-[#78350F] flex flex-wrap items-center justify-between gap-2"
           >
             <span className="font-semibold">
-              当前草稿存在未保存修改：确认放弃未保存改动并执行「{pendingSwitchAction.label}」吗？
+              还有未保存的输入。确认放弃并执行「{pendingSwitchAction.label}」吗？
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -1240,7 +1405,9 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
               <button
                 type="button"
                 data-testid="wb-confirm-switch-btn"
+                disabled={busy}
                 onClick={() => {
+                  if (activeBusyTokensRef.current.size) return;
                   const act = pendingSwitchAction;
                   setPendingSwitchAction(null);
                   act.run();
@@ -1369,6 +1536,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                 {currentUser.role === 'admin' && (
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={() => void handleOpenGlobalAudit()}
                     className={`min-h-[36px] px-3 rounded-[2px] text-xs font-semibold cursor-pointer ${
                       activeTab === 'global-audit'
@@ -1381,7 +1549,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 items-start gap-2 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-4 [&>details]:col-span-full [&>details]:border-t [&>details]:border-[var(--border-subtle)] lg:[&>details]:col-span-1 lg:[&>details[open]]:col-span-full">
+              <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 items-start gap-2 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-4 [&>details]:col-span-full [&>details]:border-t [&>details]:border-[var(--border-subtle)] lg:[&>details]:col-span-1 lg:[&>details[open]]:col-span-full">
                 <CarPicker cars={catalogCars} priorities={priorities} onPick={(id) => handleStartEditCar(id)} />
                 {catalog?.versionMappings && session?.csrfToken && (
                   <VersionPanel key={sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
@@ -1399,21 +1567,21 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                 >
                   <span className="text-balance">+ 新增待核验车型提案</span>
                 </button>
-              </div>
+              </fieldset>
             </div>
 
-            {activeTab === 'global-audit' && currentUser.role === 'admin' ? (
+            {activeTab === 'global-audit' && currentUser.role === 'admin' && (
               <AuditHistoryTimeline
                 events={globalAuditEvents}
                 verification={auditVerification}
                 title="全局审核历史"
               />
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <div className="lg:col-span-4">
+            )}
+              <div className={activeTab === 'global-audit' ? 'hidden' : 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start'}>
+                <fieldset disabled={busy} className="min-w-0 lg:col-span-4">
                   <ReviewQueue
                     cars={[...catalogCars, ...proposedCars]}
-                    items={queue}
+                    items={pendingExportId ? queue.map(displayExportState) : queue}
                     total={queueTotal}
                     page={queuePage}
                     pageSize={QUEUE_PAGE_SIZE}
@@ -1438,11 +1606,19 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                     onSelect={(id) => void handleSelectSubmission(id)}
                     onRefresh={() => void loadBootstrap()}
                   />
-                </div>
+                </fieldset>
 
                 <div ref={editorPanel} tabIndex={-1} role="region" aria-label="车型编辑区" className="lg:col-span-8 space-y-4">
+                  {awaitingEvidence && (
+                    <div role="alert" className="sticky top-0 z-20 bg-white p-3 text-sm">
+                      图片已{awaitingEvidence.deleted ? '移除' : '上传'}，暂时读不到最新内容。请重新读取原单，无需重复操作。
+                      <button type="button" disabled={busy} className="min-h-11 px-2 font-semibold text-[var(--accent)]"
+                         onClick={() => void executeSelectSubmission(awaitingEvidence.id, awaitingEvidence)}>重新读取图片变更</button>
+                    </div>
+                  )}
                   {draftCar ? (
-                    <>
+                    <fieldset disabled={!!awaitingEvidence || (busy && adoptingFieldKeys.size === 0)}
+                      className="min-w-0 space-y-4">
                       <div
                         className={
                           aiPanelExpanded
@@ -1520,7 +1696,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                             readOnly={!isDraftEditable}
                             busy={busy}
                             isDirty={isDirty}
-                              onInputIssue={(issue) => setIncompleteEditor(issue ? editorInstanceKey : null)}
+                            onInputIssue={(issue) => setIncompleteEditor(issue ? editorInstanceKey : null)}
                             lockedFieldKeys={adoptingFieldKeys}
                             onChangeTitle={(v) => {
                               setDraftTitle(v);
@@ -1573,12 +1749,13 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                       </div>
 
                       <EvidencePanel
-                        key={`ev-${selectedSubmission?.id ?? editorMode}-${sessionEpoch}`}
+                        key={`ev-${selectedSubmission?.id ?? editorMode}-${sessionEpoch}-${evidenceEditorKey}-${isDraftEditable}`}
                         submissionId={selectedSubmission?.id ?? null}
                         assets={selectedSubmission?.evidenceAssets ?? []}
                         editable={isDraftEditable && editorMode === 'existing_sub'}
                         hasUnsavedChanges={isDirty}
-                        busy={busy}
+                        onInputChange={setHasEvidenceInput}
+                        busy={busy || !!pendingSwitchAction}
                         onUpload={handleUploadEvidence}
                         onDelete={handleDeleteEvidence}
                       />
@@ -1602,7 +1779,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                             </div>
                           )}
                           <StructuredDiffView
-                            submission={selectedSubmission}
+                            submission={displayExportState(selectedSubmission)}
                             checkedGroups={checkedDiffGroups}
                             showVerificationCheckboxes={
                               currentUser.role === 'admin' && selectedSubmission.status === 'submitted'
@@ -1613,10 +1790,11 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                           />
 
                           <ReviewActionPanel
-                            key={`rev-${selectedSubmission.id}-${sessionEpoch}`}
+                            key={editorInstanceKey}
                             submission={selectedSubmission}
                             currentUser={currentUser}
                             allGroupsChecked={allGroupsChecked}
+                            onInputChange={setHasReviewInput}
                             busy={busy}
                             lastExport={lastExport}
                             onCheckExport={pendingExportId === selectedSubmission.id || selectedSubmission.status === 'exporting_manual_pr'
@@ -1632,7 +1810,7 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                           />
                         </>
                       )}
-                    </>
+                    </fieldset>
                   ) : (
                     <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] p-10 text-center text-xs text-[var(--text-secondary)]">
                       请从左侧提交列表选择一条记录查看修改对照与审核，或在上方选择车型新建编辑草稿。
@@ -1640,7 +1818,6 @@ export function WorkbenchApp({ onBackToCatalog }: WorkbenchAppProps) {
                   )}
                 </div>
               </div>
-            )}
           </>
         )}
       </main>

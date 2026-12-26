@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { changeVersion, reviewTransition, sendReportLead } from '../api';
+import { changeVersion, clearPendingWrites, reviewTransition, sendReportLead } from '../api';
 import { formatApiErrorZh } from '../zhLabels';
 import catalog from '../../data/cars.json';
 import type { CarCatalogData, CrashTestRecord } from '../../types/car';
@@ -80,11 +80,13 @@ describe('工作台版本与审核请求', () => {
     try {
       vi.stubEnv('VITE_WORKBENCH_API_BASE', base);
       const scope = { carId: car.id, baseCommit: 'synthetic', mappingRevision: 3 };
-      await changeVersion('csrf', { ...scope, action: 'withdraw', id: 'vr_1', device: 'tab', expectedRevision: 5 },
-        'retry', signal);
-      await sendReportLead('csrf', { ...scope, versionId: 'v_1', agency: 'IIHS', kind: 'new',
-        note: '合成线索', reportUrl: report.reportUrl! }, 'lead', signal);
-      await reviewTransition('csrf', 'sub_1', 'withdraw', 7, signal);
+      // The stub records each write. An empty body cannot confirm any of them.
+      await expect(changeVersion('csrf', { ...scope, action: 'withdraw', id: 'vr_1', device: 'tab', expectedRevision: 5 },
+        'retry', signal)).rejects.toMatchObject({ code: 'WRITE_UNCONFIRMED' });
+      await expect(sendReportLead('csrf', { ...scope, versionId: 'v_1', agency: 'IIHS', kind: 'new',
+        note: '合成线索', reportUrl: report.reportUrl! }, 'lead', signal)).rejects.toMatchObject({ code: 'WRITE_UNCONFIRMED' });
+      await expect(reviewTransition('csrf', 'sub_1', 'withdraw', 7, signal))
+        .rejects.toMatchObject({ code: 'WRITE_UNCONFIRMED' });
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([
         `${prefix}/api/workbench/versions`,
         `${prefix}/api/workbench/report-leads`,
@@ -101,6 +103,7 @@ describe('工作台版本与审核请求', () => {
       expect(bodies[1]).toMatchObject({ ...scope, versionId: 'v_1' });
       expect(bodies[2]).toEqual({ expectedVersion: 7 });
     } finally {
+      clearPendingWrites();
       vi.unstubAllEnvs();
       fetch.mockRestore();
     }

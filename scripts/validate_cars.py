@@ -8,10 +8,12 @@ from datetime import datetime
 import hashlib
 import json
 import math
+import ntpath
 import re
+import stat
 import sys
 from pathlib import Path
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
@@ -21,6 +23,7 @@ EVIDENCE_DIR = PUBLIC_DIR / "images" / "evidence"
 
 VALID_ENERGY = {"ice", "hybrid", "ev"}
 VALID_BODY = {"sedan", "suv", "mpv"}
+VALID_SILHOUETTES = {"sedan", "fastback", "shooting-brake", "hatchback", "suv", "mpv"}
 VALID_DATA_SOURCE = {"official-tested", "trim-inferred", "community-untested"}
 VALID_VERIFICATION_STATUS = {"community-verified", "unverified"}
 VALID_VERIFICATION_SOURCE = {"community-submission", "maintainer-verified", "script-sync"}
@@ -77,20 +80,57 @@ DEMO_PLACEHOLDER_CONTRIBUTORS = {
 
 
 def _is_num(val: object) -> bool:
-    return isinstance(val, (int, float)) and not isinstance(val, bool)
+    if type(val) not in (int, float):
+        return False
+    try:
+        return math.isfinite(val)
+    except OverflowError:
+        return False
 
 
 def _is_int(val: object) -> bool:
     return isinstance(val, int) and not isinstance(val, bool)
 
 
-def load_blacklist() -> tuple[set[str], set[tuple[str, str]]]:
-    if not BLACKLIST_JSON.exists():
-        return set(), set()
-    raw = json.loads(BLACKLIST_JSON.read_text(encoding="utf-8"))
-    ids = set(raw.get("carIds", []))
-    models = {(str(pair[0]), str(pair[1])) for pair in raw.get("models", []) if len(pair) == 2}
-    return ids, models
+def _reject_nonfinite(token: str):
+    raise ValueError(f"non-finite JSON constant: {token}")
+
+
+def _finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        _reject_nonfinite(token)
+    return value
+
+
+def _finite_int(token: str) -> int:
+    _finite_float(token)
+    return int(token)
+
+
+def _read_object(path: Path) -> dict:
+    if _plain_directory(path):
+        raise ValueError(f"{path.name} must be a regular file")
+    value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_pairs,
+                       parse_constant=_reject_nonfinite, parse_float=_finite_float, parse_int=_finite_int)
+    if not isinstance(value, dict):
+        raise ValueError(f"{path.name} must be an object")
+    return value
+
+
+def load_blacklist() -> tuple[set[str], set[tuple[str, str]], set[str]]:
+    raw = _read_object(BLACKLIST_JSON)
+    ids, models = raw.get("carIds", []), raw.get("models", [])
+    shows, evaluations = raw.get("ciasiShowIds", []), raw.get("cncapEvalIds", [])
+    if (not all(isinstance(group, list) for group in (ids, models, shows, evaluations))
+            or not all(isinstance(s, str) and s.strip() for s in ids + evaluations)
+            or not all(_is_int(number) and number > 0 for number in shows)
+            or not all(isinstance(pair, list) and len(pair) == 2 and
+                       all(isinstance(s, str) and s.strip() for s in pair) for pair in models)):
+        raise ValueError("invalid discontinued blacklist")
+    reports = {"C-IASI:" + str(show) for show in shows}
+    reports.update("C-NCAP:" + eid for eid in evaluations)
+    return set(ids), {(brand, model) for brand, model in models}, reports
 
 
 VALID_GRADE_WEIGHT = {
@@ -122,7 +162,7 @@ def sort_like_frontend(cars: list[dict]) -> list[dict]:
 
     def pin_of(c: dict) -> float:
         value = c.get("pinPriority")
-        return value if _is_num(value) and math.isfinite(value) else 0
+        return value if _is_num(value) else 0
 
     def evidence_tier_of(c: dict) -> int:
         if c.get("verificationStatus") != "community-verified":
@@ -200,7 +240,7 @@ def sort_like_frontend(cars: list[dict]) -> list[dict]:
 
 
 REPORT_PATHS = {
-    "C-IASI": ("www.ciasi.org.cn", r"/products/show-([0-9]+)\.html"),
+    "C-IASI": ("www.ciasi.org.cn", r"/products/show-([1-9][0-9]*)\.html"),
     "C-NCAP": ("www.c-ncap.org.cn", r"/evaluation/([A-Za-z0-9]+)/?"),
     # The existing smart #3 report uses %23. Do not decode reserved path bytes.
     "Euro-NCAP": ("www.euroncap.com", r"/assessments/(?:[A-Za-z0-9._+-]|%23)+/(?:[A-Za-z0-9._+-]|%23)+/([0-9]+)/?"),
@@ -217,7 +257,10 @@ def report_key(test: dict) -> str:
     invalid = agency + ":url:" + url
     if re.search(r"[\x00-\x20\x7f?#\\]", url):
         return invalid
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return invalid
     host, pattern = REPORT_PATHS[agency]
 
     def unreserved(match):
@@ -599,9 +642,62 @@ def _profile_semantics(car, samples):
         _need(any(sufficient(sources[k]) for k in ids), "insufficient official scope/legend evidence")
 
 
+def _plain_directory(path: Path) -> bool:
+    info = path.lstat()
+    if (getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or (stat.S_ISREG(info.st_mode) and info.st_nlink != 1)
+            or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))):
+        raise ValueError(f"catalog or image path must not use a link or special file: {path.name}")
+    return stat.S_ISDIR(info.st_mode)
+
+
+def _check_public_directory(path: Path):
+    current = PUBLIC_DIR
+    if not _plain_directory(current):
+        raise ValueError("invalid public directory")
+    for part in path.relative_to(PUBLIC_DIR).parts:
+        current /= part
+        if not _plain_directory(current):
+            raise ValueError("invalid image directory")
+
+
+def _image_file(url: str, *, evidence: bool) -> Path:
+    # Keep the URL contract aligned with catalog_guard.catalog_image_path.
+    # This file must also run on its own in the isolated workbench validator.
+    folder = r"evidence/(?!(?:tests|__tests__)/)[a-z0-9_-]+" if evidence else "cars"
+    if not isinstance(url, str) or not re.fullmatch(
+            r"/images/" + folder + r"/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.webp(?:\?v=[0-9]+)?", url):
+        raise ValueError("invalid catalog image URL")
+    relative = Path(url[1:].partition("?")[0])
+    if not evidence and relative.name.endswith("-illustration.webp"):
+        raise ValueError("illustrations require separate approval")
+    for part in relative.parts:
+        if (ntpath.isreserved(part) if hasattr(ntpath, "isreserved")
+                else re.fullmatch(r"con|aux|nul|prn|(?:com|lpt)[1-9]", part.partition(".")[0])):
+            raise ValueError("reserved image path")
+    path = PUBLIC_DIR / relative
+    _check_public_directory(path.parent)
+    if _plain_directory(path) or not path.resolve(strict=True).is_relative_to(PUBLIC_DIR.resolve(strict=True)):
+        raise ValueError("invalid public image file")
+    return path
+
+
+def _evidence_files():
+    try:
+        _check_public_directory(EVIDENCE_DIR)
+    except FileNotFoundError:
+        return
+    pending = [EVIDENCE_DIR]
+    while pending:
+        for path in pending.pop().iterdir():
+            if _plain_directory(path):
+                pending.append(path)
+            else:
+                yield path
+
+
 def _photo_digest(url):
-    path = PUBLIC_DIR / url.lstrip("/")
-    _need(path.resolve() == PUBLIC_DIR.resolve() / url.lstrip("/") and path.is_file(), "missing photo")
+    path = _image_file(url, evidence=True)
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -621,28 +717,108 @@ def _unique_pairs(pairs):
     return result
 
 
+def _reference_url(url: str) -> bool:
+    if not isinstance(url, str) or re.search(r"[\s\x00-\x1f\x7f\\]", url):
+        return False
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname
+        return bool(parsed.scheme in ("http", "https") and host and "." in host
+                    and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", part)
+                            for part in host.split("."))
+                    and parsed.username is None and not parsed.netloc.endswith(":")
+                    and parsed.port != 0 and parsed.path not in ("", "/"))
+    except ValueError:
+        return False
+
+
+def _valid_date(value) -> bool:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False
+
+
+def _structure(car: dict):
+    for key in ("id", "brand", "model", "code"):
+        if not isinstance(car.get(key), str) or not car[key].strip():
+            raise ValueError(f"{key} must be a non-empty string")
+    if "imageUrl" not in car:
+        raise ValueError("imageUrl is required (use null for no cover)")
+    for path in ("price", "groupAdvice", "hardware", "hardware.airbags", "hardware.seatbelts",
+                 "hardware.seatbelts.front", "hardware.seatbelts.rear", "hardware.bodyStructure",
+                 "hardware.activeSafety"):
+        node = car
+        for part in path.split("."):
+            node = node.get(part)
+            if not isinstance(node, dict):
+                raise ValueError(f"{path} must be an object")
+    for key in ("crashTests", "referenceLinks", "evidenceImages", "contributors"):
+        items = car.get(key, [] if key in ("evidenceImages", "contributors") else None)
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise ValueError(f"{key} must be an array of objects")
+    for key, items in (("safetyTags", car.get("safetyTags")), ("keywords", car.get("keywords")),
+                       ("highlights", car["groupAdvice"].get("highlights")),
+                       ("pitfalls", car["groupAdvice"].get("pitfalls"))):
+        if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
+            raise ValueError(f"{key} must be an array of strings")
+    if any(not item.strip() for item in car["keywords"]):
+        raise ValueError("keywords must contain non-empty strings")
+    quotes = car["price"].get("quotes", [])
+    if not isinstance(quotes, list) or not all(isinstance(item, dict) for item in quotes):
+        raise ValueError("price.quotes must be an array of objects")
+    invalid_quotes = [f"price.quotes[{i}].{key}"
+                      for i, item in enumerate(quotes)
+                      for key in ("date", "source", "priceText", "conditions")
+                      if not isinstance(item.get(key), str) or not item[key].strip()]
+    if invalid_quotes:
+        raise ValueError("expected non-empty strings: " + ", ".join(invalid_quotes))
+
+
+def _choice(value, choices) -> bool:
+    return isinstance(value, str) and value in choices
+
+
 def validate() -> tuple[list[str], list[str], dict[str, int]]:
     errors: list[str] = []
     warnings: list[str] = []
     if not CARS_JSON.exists():
-        return [f"Missing catalog file: {CARS_JSON}"], warnings, {}
+        return [f"Missing catalog file: {CARS_JSON.name}"], warnings, {}
 
     try:
-        data = json.loads(CARS_JSON.read_text(encoding="utf-8"), object_pairs_hook=_unique_pairs)
-    except ValueError as exc:
+        data = _read_object(CARS_JSON)
+        for key in ("version", "disclaimer"):
+            if key in data and not isinstance(data[key], str):
+                raise ValueError(f"{key} must be a string")
+        cars = data.get("cars")
+        if not isinstance(cars, list) or not all(isinstance(c, dict) for c in cars):
+            raise ValueError("cars must be an array of objects")
+        black_ids, black_models, black_reports = load_blacklist()
+    except OSError:
+        return ["[Group1] cannot read vehicle catalog or blacklist"], warnings, {}
+    except (ValueError, TypeError, RecursionError) as exc:
         return [f"[Group1] {exc}"], warnings, {}
-    cars: list[dict] = data.get("cars", [])
-    black_ids, black_models = load_blacklist()
 
     seen_ids: set[str] = set()
     referenced_evidence_files: set[Path] = set()
+    sortable: list[dict] = []
     verified_count = 0
     unverified_count = 0
 
     for c in cars:
+        error_count = len(errors)
         cid = str(c.get("id") or "<missing>")
         brand = str(c.get("brand") or "")
         model = str(c.get("model") or "")
+
+        try:
+            _structure(c)
+        except ValueError as exc:
+            errors.append(f"[Group1] {cid}: {exc}")
+            continue
 
         try:
             validate_safety_profile(c)
@@ -657,36 +833,37 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
         if cid in black_ids or (brand, model) in black_models:
             errors.append(f"[Group1] Blacklisted discontinued car present: {cid} ({brand} {model})")
 
-        if c.get("energyType") not in VALID_ENERGY:
+        if not _choice(c.get("energyType"), VALID_ENERGY):
             errors.append(f"[Group1] {cid}: invalid energyType {c.get('energyType')}")
-        if c.get("bodyType") not in VALID_BODY:
+        if not _choice(c.get("bodyType"), VALID_BODY):
             errors.append(f"[Group1] {cid}: invalid bodyType {c.get('bodyType')}")
-        if c.get("dataSourceType") not in VALID_DATA_SOURCE:
+        if not _choice(c.get("dataSourceType"), VALID_DATA_SOURCE):
             errors.append(f"[Group1] {cid}: invalid dataSourceType {c.get('dataSourceType')}")
 
         vstatus = c.get("verificationStatus")
-        if vstatus not in VALID_VERIFICATION_STATUS:
+        if not _choice(vstatus, VALID_VERIFICATION_STATUS):
             errors.append(f"[Group1] {cid}: invalid verificationStatus {vstatus}")
         vsource = c.get("verificationSource")
-        if vsource is not None and vsource not in VALID_VERIFICATION_SOURCE:
+        if vsource is not None and not _choice(vsource, VALID_VERIFICATION_SOURCE):
             errors.append(f"[Group1] {cid}: invalid verificationSource {vsource}")
+        if "pinPriority" in c and not _is_num(c["pinPriority"]):
+            errors.append(f"[Group1] {cid}: pinPriority must be a finite number")
 
-        for opt_key in ("silhouette", "verifiedAt", "dataSourceNote", "syncedAt"):
-            if opt_key in c and c[opt_key] is None:
-                errors.append(f"[Group1] {cid}: optional field '{opt_key}' must be omitted instead of null")
+        if "silhouette" in c and not _choice(c["silhouette"], VALID_SILHOUETTES):
+            errors.append(f"[Group1] {cid}: invalid silhouette")
+        if "dataSourceNote" in c and not isinstance(c["dataSourceNote"], str):
+            errors.append(f"[Group1] {cid}: dataSourceNote must be a string")
+        if "syncedAt" in c and not _valid_date(c["syncedAt"]):
+            errors.append(f"[Group1] {cid}: syncedAt must be YYYY-MM-DD")
+        if "verifiedAt" in c and c["verifiedAt"] is None:
+            errors.append(f"[Group1] {cid}: optional field 'verifiedAt' must be omitted instead of null")
 
-        image_url = c.get("imageUrl")
+        image_url = c["imageUrl"]
         if image_url is not None:
-            if not isinstance(image_url, str) or not image_url.strip():
-                errors.append(f"[Group1] {cid}: imageUrl must be non-empty string or null, got {image_url!r}")
-            else:
-                img_path = urlparse(image_url).path
-                if not img_path.startswith("/images/"):
-                    errors.append(f"[Group1] {cid}: imageUrl must start with /images/: {image_url}")
-                else:
-                    target_img = (PUBLIC_DIR / img_path.lstrip("/")).resolve()
-                    if not target_img.is_file():
-                        errors.append(f"[Group1] {cid}: missing imageUrl file {target_img}")
+            try:
+                _image_file(image_url, evidence=False)
+            except (ValueError, OSError):
+                errors.append(f"[Group1] {cid}: invalid or missing imageUrl file")
 
         price = c.get("price") or {}
         for pkey in ("msrpMin", "msrpMax"):
@@ -698,8 +875,8 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
         if _is_num(msrp_min) and _is_num(msrp_max) and msrp_min > 0 and msrp_max > 0 and msrp_min > msrp_max:
             errors.append(f"[Group1] {cid}: price.msrpMin ({msrp_min}) > price.msrpMax ({msrp_max})")
         for pkey in ("referenceOtdMin", "referenceOtdMax"):
-            if pkey in price and not _is_num(price[pkey]):
-                errors.append(f"[Group1] {cid}: price.{pkey} must be number when present, got {price[pkey]!r}")
+            if pkey in price and (not _is_num(price[pkey]) or price[pkey] < 0):
+                errors.append(f"[Group1] {cid}: price.{pkey} must be number >= 0 when present, got {price[pkey]!r}")
         otd_min = price.get("referenceOtdMin")
         otd_max = price.get("referenceOtdMax")
         if _is_num(otd_min) and _is_num(otd_max) and otd_min > 0 and otd_max > 0 and otd_min > otd_max:
@@ -716,6 +893,8 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
                 errors.append(f"[Group1] {cid}: groupAdvice.{akey} must be non-empty string")
 
         tags = c.get("safetyTags") or []
+        if len(set(tags)) != len(tags):
+            errors.append(f"[Group1] {cid}: duplicate safetyTags")
         for tag in tags:
             if tag not in VALID_SAFETY_TAGS:
                 errors.append(f"[Group1] {cid}: invalid safetyTag {tag}")
@@ -730,7 +909,7 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
             if not isinstance(airbags.get(bool_key), bool):
                 errors.append(f"[Group1] {cid}: hardware.airbags.{bool_key} must be bool, got {airbags.get(bool_key)!r}")
         curtain_type = airbags.get("curtainType")
-        if "curtainType" in airbags and curtain_type not in VALID_CURTAIN_TYPES:
+        if "curtainType" in airbags and not _choice(curtain_type, VALID_CURTAIN_TYPES):
             errors.append(f"[Group1] {cid}: invalid hardware.airbags.curtainType {curtain_type!r}")
         if "note" in airbags and not isinstance(airbags["note"], str):
             errors.append(f"[Group1] {cid}: hardware.airbags.note must be string when present")
@@ -754,8 +933,8 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
             errors.append(f"[Group1] {cid}: hardware.bodyStructure.rearBumperMaterial must be string when present")
         for ratio_key in ("highStrengthSteelRatio", "hotFormedSteelRatio"):
             rval = body_st.get(ratio_key)
-            if rval is not None and not _is_num(rval):
-                errors.append(f"[Group1] {cid}: hardware.bodyStructure.{ratio_key} must be number or null, got {rval!r}")
+            if rval is not None and (not _is_num(rval) or not 0 <= rval <= 100):
+                errors.append(f"[Group1] {cid}: hardware.bodyStructure.{ratio_key} must be 0–100 or null, got {rval!r}")
 
         active_sf = hw.get("activeSafety") or {}
         for bool_key in ("aebStandard", "l2Standard"):
@@ -765,37 +944,50 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
             errors.append(f"[Group1] {cid}: hardware.activeSafety.blindSpotWarning must be bool when present")
 
         crash_tests = c.get("crashTests") or []
+        seen_reports: set[str] = set()
         for t in crash_tests:
-            if not _is_int(t.get("testYear")):
-                errors.append(f"[Group1] {cid}: crashTest.testYear must be int, got {t.get('testYear')!r}")
-            if not isinstance(t.get("testedTrim"), str) or not t["testedTrim"].strip():
-                errors.append(f"[Group1] {cid}: crashTest.testedTrim must be non-empty string")
+            if not _is_int(t.get("testYear")) or not 1000 <= t["testYear"] <= 9999:
+                errors.append(f"[Group1] {cid}: crashTest.testYear must be a four-digit int, got {t.get('testYear')!r}")
+            for field in ("protocolVersion", "testedTrim"):
+                if not isinstance(t.get(field), str) or not t[field].strip():
+                    errors.append(f"[Group1] {cid}: crashTest.{field} must be non-empty string")
+            if t.get("trimWarning") is not None and not isinstance(t["trimWarning"], str):
+                errors.append(f"[Group1] {cid}: crashTest.trimWarning must be string")
+            # All agencies display the notes. Euro NCAP also reads them to identify the protocol.
+            details = t.get("details")
+            if details is not None:
+                if not isinstance(details, dict):
+                    errors.append(f"[Group1] {cid}: crashTest.details must be object")
+                elif details.get("additionalNotes") is not None and not isinstance(details["additionalNotes"], str):
+                    errors.append(f"[Group1] {cid}: details.additionalNotes must be string")
             ag = t.get("agency")
-            if ag not in VALID_AGENCIES:
+            if not _choice(ag, VALID_AGENCIES):
                 errors.append(f"[Group1] {cid}: invalid crashTest.agency {ag!r}")
-            rurl = str(t.get("reportUrl") or "")
-            if rurl:
-                parsed = urlparse(rurl)
-                if parsed.scheme not in ("http", "https") or parsed.path in ("", "/"):
-                    errors.append(f"[Group1] {cid}: homepage/invalid reportUrl {rurl}")
+                continue
+            key = report_key(t)
+            if ":url:" in key or key.endswith(":missing-url"):
+                errors.append(f"[Group1] {cid}: missing or invalid {ag} reportUrl")
+            elif key in seen_reports:
+                errors.append(f"[Group1] {cid}: duplicate report assignment {key}")
+            elif key in black_reports:
+                errors.append(f"[Group1] {cid}: blacklisted report {key}")
+            seen_reports.add(key)
             if ag == "C-IASI":
-                s = t.get("summary") or {}
+                s = t.get("summary")
+                if not isinstance(s, dict):
+                    errors.append(f"[Group1] {cid}: C-IASI record missing summary object")
+                    continue
                 for k in ("crashworthinessAndRepair", "occupantSafety", "pedestrianSafety", "safetyAssist"):
-                    if s.get(k) not in VALID_GRADES:
+                    if not _choice(s.get(k), VALID_GRADES):
                         errors.append(f"[Group1] {cid}: invalid C-IASI grade {k}={s.get(k)}")
-                details = t.get("details")
-                if details is not None:
-                    if not isinstance(details, dict):
-                        errors.append(f"[Group1] {cid}: C-IASI details must be object")
-                    else:
-                        for dk, dv in details.items():
-                            if dk == "additionalNotes":
-                                if dv is not None and not isinstance(dv, str):
-                                    errors.append(f"[Group1] {cid}: details.additionalNotes must be string")
-                            elif dk not in VALID_CIASI_DETAIL_KEYS:
-                                errors.append(f"[Group1] {cid}: unknown C-IASI details key {dk!r}")
-                            elif dv not in VALID_GRADES:
-                                errors.append(f"[Group1] {cid}: invalid C-IASI detail grade {dk}={dv!r}")
+                if isinstance(details, dict):
+                    for dk, dv in details.items():
+                        if dk == "additionalNotes":
+                            continue
+                        if dk not in VALID_CIASI_DETAIL_KEYS:
+                            errors.append(f"[Group1] {cid}: unknown C-IASI details key {dk!r}")
+                        elif not _choice(dv, VALID_GRADES):
+                            errors.append(f"[Group1] {cid}: invalid C-IASI detail grade {dk}={dv!r}")
             elif ag in ("C-NCAP", "Euro-NCAP"):
                 ns = t.get("ncapScores")
                 if not isinstance(ns, dict):
@@ -818,56 +1010,52 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
                 if not isinstance(iihs, dict):
                     errors.append(f"[Group1] {cid}: IIHS record missing iihsSummary object")
                 else:
-                    if iihs.get("award") not in VALID_IIHS_AWARDS:
+                    if not _choice(iihs.get("award"), VALID_IIHS_AWARDS):
                         errors.append(f"[Group1] {cid}: invalid IIHS award {iihs.get('award')!r}")
                     for ik in ("smallOverlapFront", "moderateOverlapFront", "sideImpact", "crashPrevention"):
-                        if iihs.get(ik) not in VALID_GRADES:
+                        if not _choice(iihs.get(ik), VALID_GRADES):
                             errors.append(f"[Group1] {cid}: invalid IIHS grade {ik}={iihs.get(ik)!r}")
                     if "headlights" in iihs and iihs["headlights"] is not None:
-                        if iihs["headlights"] not in VALID_GRADES:
+                        if not _choice(iihs["headlights"], VALID_GRADES):
                             errors.append(f"[Group1] {cid}: invalid IIHS headlights={iihs['headlights']!r}")
-            if ag in ("IIHS", "Euro-NCAP") and not str(t.get("domesticDiffNote") or "").strip():
+            if ag in ("IIHS", "Euro-NCAP") and (
+                    not isinstance(t.get("domesticDiffNote"), str) or not t["domesticDiffNote"].strip()):
                 errors.append(f"[Group3] {cid}: {ag} record missing domesticDiffNote")
+            elif t.get("domesticDiffNote") is not None and not isinstance(t["domesticDiffNote"], str):
+                errors.append(f"[Group1] {cid}: crashTest.domesticDiffNote must be string")
 
         for lk in c.get("referenceLinks") or []:
-            if lk.get("type") not in VALID_REF_TYPES:
+            if not _choice(lk.get("type"), VALID_REF_TYPES):
                 errors.append(f"[Group1] {cid}: invalid referenceLink type {lk.get('type')}")
-            lurl = str(lk.get("url") or "")
-            parsed = urlparse(lurl)
-            if parsed.scheme not in ("http", "https") or parsed.path in ("", "/"):
-                errors.append(f"[Group1] {cid}: homepage/invalid referenceLink url {lurl}")
+            if not isinstance(lk.get("label"), str) or not lk["label"].strip():
+                errors.append(f"[Group1] {cid}: referenceLink label must be a non-empty string")
+            if not _reference_url(lk.get("url")):
+                errors.append(f"[Group1] {cid}: homepage/invalid referenceLink url")
 
-        for img in c.get("evidenceImages") or []:
-            if not isinstance(img, dict):
-                errors.append(f"[Group1] {cid}: evidenceImages item must be object")
-                continue
-            iurl = str(img.get("url") or "")
-            if not iurl.startswith("/images/evidence/"):
-                errors.append(f"[Group1] {cid}: evidenceImage url must start with /images/evidence/: {iurl}")
-            else:
-                target_file = (PUBLIC_DIR / urlparse(iurl).path.lstrip("/")).resolve()
-                if not target_file.is_file():
-                    errors.append(f"[Group1] {cid}: missing evidenceImage file {target_file}")
-                else:
-                    referenced_evidence_files.add(target_file)
-            if not str(img.get("caption") or "").strip():
-                errors.append(f"[Group1] {cid}: evidenceImage missing caption ({iurl})")
+        for index, img in enumerate(c.get("evidenceImages", [])):
+            try:
+                referenced_evidence_files.add(_image_file(img.get("url"), evidence=True))
+            except (ValueError, OSError):
+                errors.append(f"[Group1] {cid}: invalid or missing evidenceImages[{index}] file")
+            if not isinstance(img.get("caption"), str) or not img["caption"].strip():
+                errors.append(f"[Group1] {cid}: evidenceImage missing caption")
+            if "source" in img and not isinstance(img["source"], str):
+                errors.append(f"[Group1] {cid}: evidenceImages[{index}].source must be a string")
             cat = img.get("category")
-            if cat is not None and cat not in VALID_EVIDENCE_CATEGORIES:
+            if cat is not None and not _choice(cat, VALID_EVIDENCE_CATEGORIES):
                 errors.append(f"[Group1] {cid}: invalid evidenceImage category {cat}")
 
-        for contrib in c.get("contributors") or []:
-            if not isinstance(contrib, dict):
-                errors.append(f"[Group1] {cid}: contributor must be {{name, items}} object, got {type(contrib).__name__}")
-                continue
-            cname = str(contrib.get("name") or "").strip()
+        for index, contrib in enumerate(c.get("contributors", [])):
+            if "date" in contrib and not _valid_date(contrib["date"]):
+                errors.append(f"[Group1] {cid}: contributors[{index}].date must be YYYY-MM-DD")
+            cname = contrib.get("name")
             citems = contrib.get("items")
-            if not cname:
-                errors.append(f"[Group1] {cid}: contributor missing name")
-            if cname in DEMO_PLACEHOLDER_CONTRIBUTORS:
-                errors.append(f"[Group2] {cid}: contains demo placeholder contributor {cname}")
-            if not isinstance(citems, list) or not citems or any(not str(it or "").strip() for it in citems):
-                errors.append(f"[Group1] {cid}: contributor '{cname}' must have non-empty items list")
+            if not isinstance(cname, str) or not cname.strip():
+                errors.append(f"[Group1] {cid}: contributors[{index}].name must be a non-empty string")
+            elif cname.strip() in DEMO_PLACEHOLDER_CONTRIBUTORS:
+                errors.append(f"[Group2] {cid}: contains demo placeholder contributor {cname.strip()}")
+            if not isinstance(citems, list) or not citems or any(not isinstance(it, str) or not it.strip() for it in citems):
+                errors.append(f"[Group1] {cid}: contributors[{index}].items must be a non-empty list of non-empty strings")
 
         # Group 2: Verification visibility & anti-misleading rules
         verified_at = c.get("verifiedAt")
@@ -879,15 +1067,11 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
                 errors.append(f"[Group2] {cid}: unverified car must not have verifiedAt ({verified_at})")
         elif vstatus == "community-verified":
             verified_count += 1
-            try:
-                if not isinstance(verified_at, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", verified_at):
-                    raise ValueError
-                datetime.strptime(verified_at, "%Y-%m-%d")
-            except ValueError:
+            if not _valid_date(verified_at):
                 errors.append(f"[Group2] {cid}: community-verified car missing valid YYYY-MM-DD verifiedAt ({verified_at})")
             if consensus == "pending-review":
                 errors.append(f"[Group2] {cid}: community-verified car cannot have consensusLevel='pending-review'")
-            if int(airbags.get("baseCount") or 0) <= 0:
+            if not _is_int(airbags.get("baseCount")) or airbags["baseCount"] <= 0:
                 errors.append(f"[Group2] {cid}: community-verified car must have airbags.baseCount > 0")
             if (sb.get("front") or {}).get("type") == "待核实" or (sb.get("rear") or {}).get("type") == "待核实":
                 errors.append(f"[Group2] {cid}: community-verified car cannot have '待核实' seatbelts")
@@ -913,9 +1097,9 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
             if "无预紧" in combined_text and not re.search(r"20\d{2}款|2\d款|误标", combined_text):
                 errors.append(f"[Group3] {cid}: rear seatbelt has pretensioner but text mentions '无预紧'")
 
-        base_cnt = int(airbags.get("baseCount") or 0)
-        tested_cnt = int(airbags.get("testedCount") or 0)
-        if tested_cnt > 0 and base_cnt < tested_cnt and "safety-parity" in tags:
+        base_cnt, tested_cnt = airbags.get("baseCount"), airbags.get("testedCount")
+        counts_valid = _is_int(base_cnt) and _is_int(tested_cnt)
+        if counts_valid and tested_cnt > 0 and base_cnt < tested_cnt and "safety-parity" in tags:
             errors.append(f"[Group3] {cid}: baseCount ({base_cnt}) < testedCount ({tested_cnt}) forbids 'safety-parity'")
 
         curtain_type = airbags.get("curtainType")
@@ -931,6 +1115,7 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
         if (
             vstatus == "community-verified"
             and not airbags.get("curtainStandard")
+            and counts_valid
             and base_cnt >= 6
             and base_cnt == tested_cnt
             and curtain_type not in ("short", "high-trim-only", "none")
@@ -943,16 +1128,30 @@ def validate() -> tuple[list[str], list[str], dict[str, int]]:
         if not active_sf.get("aebStandard") and "standard-aeb" in tags:
             errors.append(f"[Group3] {cid}: aebStandard=false forbids 'standard-aeb'")
 
-        if not crash_tests and ("ciasi-core-all-g" in tags or "ciasi-all-g-plus" in tags):
-            errors.append(f"[Group3] {cid}: empty crashTests forbids ciasi-* safetyTags")
+        if "standard-center-airbag" in tags and airbags.get("center") is not True:
+            errors.append(f"[Group3] {cid}: standard-center-airbag requires center=true")
+        ratio = body_st.get("highStrengthSteelRatio")
+        if "high-strength-steel-80" in tags and (not _is_num(ratio) or ratio <= 80):
+            errors.append(f"[Group3] {cid}: high-strength-steel-80 requires highStrengthSteelRatio > 80")
+        # Match the first C-IASI report used for comparisons, regardless of report date.
+        summary = next((t.get("summary") for t in crash_tests if t.get("agency") == "C-IASI"), None)
+        for tag, accepted in (("ciasi-core-all-g", ("G", "G+")), ("ciasi-all-g-plus", ("G+",))):
+            if tag in tags and (not isinstance(summary, dict) or any(
+                    summary.get(k) not in accepted for k in ("occupantSafety", "pedestrianSafety", "safetyAssist"))):
+                errors.append(f"[Group3] {cid}: {tag} requires matching grades in the first C-IASI report")
+        if len(errors) == error_count:
+            sortable.append(c)
 
-    if EVIDENCE_DIR.exists():
-        for fp in EVIDENCE_DIR.rglob("*"):
-            if fp.is_file() and fp.resolve() not in referenced_evidence_files:
-                errors.append(f"[Group1] Orphaned evidence image not referenced in cars.json: {fp}")
+    try:
+        for fp in _evidence_files():
+            if fp not in referenced_evidence_files:
+                errors.append(f"[Group1] Orphaned evidence image not referenced in cars.json: {fp.name}")
+    except (ValueError, OSError):
+        errors.append("[Group1] invalid or unreadable evidence directory")
 
     # Group 4: Default recommendation sort invariant
-    sorted_cars = sort_like_frontend(cars)
+    # Sorting assumes valid numeric and structured fields; report the original errors instead.
+    sorted_cars = sort_like_frontend(sortable)
     seen_unverified = False
     seen_non_submission_verified = False
     for c in sorted_cars:

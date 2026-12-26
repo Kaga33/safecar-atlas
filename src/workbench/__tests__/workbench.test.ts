@@ -46,7 +46,7 @@ import type {
   WorkbenchAccount,
 } from '../types';
 import { isWorkbenchFeatureEnabled, isWorkbenchRoute } from '../workbenchSwitch';
-import { WorkbenchApiError } from '../api';
+import { clearPendingWrites, WorkbenchApiError } from '../api';
 import {
   formatApiErrorZh,
   formatActorWithRole,
@@ -62,6 +62,7 @@ import {
 } from '../zhLabels';
 import {
   clickElement,
+  FakeEvent,
   installFakeDom,
   setFileInput,
   setInputValue,
@@ -327,7 +328,7 @@ describe('导出回执与本机复核', () => {
   function panel(submission: SubmissionDetail, overrides: Partial<Parameters<typeof ReviewActionPanel>[0]> = {}) {
     return renderToStaticMarkup(createElement(ReviewActionPanel, {
       submission, currentUser: user, allGroupsChecked: true, busy: false, lastExport: null,
-      onReview: async () => {}, onExport: async () => {}, ...overrides,
+      onReview: async () => true, onExport: async () => {}, ...overrides,
     }));
   }
 
@@ -385,7 +386,26 @@ describe('导出回执与本机复核', () => {
     const html = panel(before, { onCheckExport: () => {} });
     expect(html).toContain('重新读取导出状态');
     expect(html).not.toContain('wb-export-btn');
-    expect(panel({ ...before, status: 'exporting_manual_pr' }, { onCheckExport: () => {} })).toContain('正在生成候选包');
+    const pending = panel({ ...before, status: 'exporting_manual_pr' }, { onCheckExport: () => {} });
+    expect(pending).toContain('尚未确认导出完成');
+    expect(pending).toContain('请保留运行目录和候选包，核对审计记录');
+    expect(pending).toContain('重新读取导出状态');
+    expect(pending).not.toContain('wb-export-btn');
+  });
+
+  it('审计链通过只证明记录完整，不能把尚待同步的导出事件当作完成回执', () => {
+    const result = sample();
+    const html = renderToStaticMarkup(createElement(AuditHistoryTimeline, {
+      events: result.submission.reviewHistory.slice(-1),
+      verification: { ok: true, eventCount: 3, latestSeq: 3, latestEventHash: 'a'.repeat(64), errors: [] },
+    }));
+    const display = html.split('<details')[0];
+    expect(display).toContain('防篡改校验通过');
+    expect(display).toContain('已记录导出操作');
+    expect(display).toContain('请核对原单和候选包');
+    expect(display).not.toContain('已导出');
+    expect(html).toContain('exported_for_manual_pr');
+    expect(html).toContain(result.exportBundleName);
   });
 });
 
@@ -469,7 +489,7 @@ describe('workbench UI components rendering & safety invariants', () => {
         allGroupsChecked: true,
         busy: false,
         lastExport: null,
-        onReview: async () => {},
+        onReview: async () => true,
         onExport: async () => {},
       }),
     );
@@ -488,7 +508,7 @@ describe('workbench UI components rendering & safety invariants', () => {
         allGroupsChecked: true,
         busy: false,
         lastExport: null,
-        onReview: async () => {},
+        onReview: async () => true,
         onExport: async () => {},
       }),
     );
@@ -507,7 +527,7 @@ describe('workbench UI components rendering & safety invariants', () => {
         allGroupsChecked: true,
         busy: false,
         lastExport: null,
-        onReview: async () => {},
+        onReview: async () => true,
         onExport: async () => {},
       }),
     );
@@ -714,7 +734,7 @@ describe('P2-4: dirty draft prevents direct submit and evidence upload overwrite
         editable: true,
         hasUnsavedChanges: true,
         busy: false,
-        onUpload: async () => {},
+        onUpload: async () => true,
         onDelete: async () => {},
       }),
     );
@@ -775,6 +795,7 @@ describe('P2-5: review queue pagination and combined risk/carId filters', () => 
     );
     expect(htmlPage1).toContain('第 1 / 2 页 · 共 21 条');
     expect(htmlPage1).toContain('wb-queue-risk-filter');
+    expect(htmlPage1).toContain('value="exporting_manual_pr">导出待确认');
     expect(htmlPage1).toContain('wb-queue-carid-filter');
     expect(htmlPage1).toContain('提交单 #1');
     expect(htmlPage1).not.toContain('提交单 #21');
@@ -1372,7 +1393,7 @@ describe('R3-06: administrator logout', () => {
           healthRequested = true;
           return afterLogout.promise;
         }
-        return makeJsonResponse(200, { enabled: true, baseCommit: 'a'.repeat(40) });
+        return makeJsonResponse(200, { enabled: true, baseCommit: 'a'.repeat(40), catalogVersion: '2.0.0', carCount: 1, verifiedCount: 0 });
       }
       if (url.endsWith('/api/workbench/session')) return session();
       if (url.endsWith('/api/workbench/auth/login') && init?.method === 'POST') {
@@ -1597,8 +1618,16 @@ describe('R2-06: submission switch resets EvidencePanel & ReviewActionPanel, abo
       expect(createdReaders.length).toBe(1);
       const readerA = createdReaders[0];
 
-      // Switch to draftB BEFORE readerA finishes!
+      // Starting a switch cancels the read, not the selected file. Staying on
+      // this draft must never restart the upload automatically.
       await clickQueueItem('草稿单B');
+      expect(readerA.aborted).toBe(true);
+      await act(async () => { clickElement(dom.container.querySelector('[data-testid="wb-cancel-switch-btn"]')!); });
+      expect(dom.container.querySelector('[data-testid="wb-evidence-file-input"]')?.files?.[0]).toBe(fakeFile);
+      expect(dom.container.querySelector('[data-testid="wb-evidence-caption-input"]')?.value).toBe('A单专属附件说明');
+      expect(createdReaders).toHaveLength(1);
+      await clickQueueItem('草稿单B');
+      await act(async () => { clickElement(dom.container.querySelector('[data-testid="wb-confirm-switch-btn"]')!); });
 
       // readerA MUST have been aborted, and all EvidencePanel inputs on draftB MUST be reset cleanly!
       expect(readerA.aborted).toBe(true);
@@ -1624,6 +1653,10 @@ describe('R2-06: submission switch resets EvidencePanel & ReviewActionPanel, abo
       expect(dom.container.querySelector('[data-testid="wb-review-local-error"]')?.textContent).toContain('已核对原始证据');
 
       await clickQueueItem('待审单B');
+      await act(async () => { clickElement(dom.container.querySelector('[data-testid="wb-cancel-switch-btn"]')!); });
+      expect(dom.container.querySelector('[data-testid="wb-review-reason-input"]')?.value).toBe('A单专属审核批注');
+      await clickQueueItem('待审单B');
+      await act(async () => { clickElement(dom.container.querySelector('[data-testid="wb-confirm-switch-btn"]')!); });
       expect(dom.container.querySelector('[data-testid="wb-review-reason-input"]')?.value).toBe('');
       expect(dom.container.querySelector('[data-testid="wb-review-local-error"]')).toBeNull();
 
@@ -1632,6 +1665,10 @@ describe('R2-06: submission switch resets EvidencePanel & ReviewActionPanel, abo
       const linkLabel = dom.container.querySelector('[aria-label="链接标题"]')!;
       await act(async () => { setInputValue(linkLabel, '未追加'); });
       expect(dom.container.querySelector('[data-testid="wb-save-draft-btn"]')?.disabled).toBe(true);
+      await clickQueueItem('草稿单A');
+      expect(dom.container.querySelector('[data-testid="wb-unsaved-switch-guard"]')?.textContent).toContain('重新读取当前提交单');
+      await act(async () => { clickElement(dom.container.querySelector('[data-testid="wb-cancel-switch-btn"]')!); });
+      expect(dom.container.querySelector('[aria-label="链接标题"]')?.value).toBe('未追加');
       await clickQueueItem('草稿单B');
       expect(dom.container.querySelector('[data-testid="wb-unsaved-switch-guard"]')).not.toBeNull();
       await act(async () => { clickElement(dom.container.querySelector('[data-testid="wb-cancel-switch-btn"]')!); });
@@ -1759,6 +1796,636 @@ function makeAiBatch(items: AiCandidateItem[], overrides: Partial<AiCandidateBat
     ...overrides,
   };
 }
+
+describe('本机工作台写入回执与重新读取', () => {
+  const reviewer: WorkbenchAccount = {
+    userId: 'reviewer_a', displayName: '审核员', role: 'admin', authProvider: 'demo_local',
+  };
+  const draft = makeSampleSubmission({
+    status: 'draft', version: 1, authorId: reviewer.userId, participantUserIds: [reviewer.userId],
+  });
+  type Page = Awaited<ReturnType<typeof openPage>>;
+  async function openPage(item: SubmissionDetail, request: (path: string, init: RequestInit) => Response | Promise<Response>,
+    override?: (path: string) => Response | Promise<Response> | undefined) {
+    const dom = installFakeDom();
+    const leave = vi.fn();
+    const traverse = vi.fn();
+    const beforeTraverse: { current: (() => boolean) | null } = { current: null };
+    // The catalog listener mounts first, as in the actual app.
+    dom.document.addEventListener('popstate', () => {
+      if (beforeTraverse.current?.() !== false) traverse();
+    });
+    Object.assign(window, {
+      addEventListener: dom.document.addEventListener.bind(dom.document),
+      removeEventListener: dom.document.removeEventListener.bind(dom.document),
+      confirm: vi.fn(() => false),
+    });
+    Object.assign(window.location, { href: 'http://127.0.0.1:5173/workbench' });
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(dom.container as unknown as HTMLElement);
+    const original = globalThis.fetch;
+    globalThis.fetch = async (input, init = {}) => {
+      const path = String(input).replace('/api/workbench/', '');
+      const response = override?.(path);
+      if (response) return response;
+      if (path === 'session') return makeJsonResponse(200, {
+        authenticated: true, user: reviewer, accounts: [reviewer], csrfToken: 'test',
+      });
+      if (path === 'catalog') return makeJsonResponse(200, { baseCommit: item.baseCommit, cars: [item.carPayload] });
+      if (path.startsWith('submissions?')) return makeJsonResponse(200, { items: [item], total: 1 });
+      if (path.endsWith('/ai-candidates')) return makeJsonResponse(404, {});
+      return request(path, init);
+    };
+    const field = (name: string) => dom.container.querySelector(`[data-testid="wb-${name}"]`)!;
+    const click = async (name: string) => { await act(async () => { clickElement(field(name)); }); };
+    const close = async () => {
+      await act(async () => { root.unmount(); });
+      globalThis.fetch = original;
+      vi.unstubAllGlobals();
+      clearPendingWrites();
+      dom.cleanup();
+    };
+    try {
+      await act(async () => { root.render(createElement(WorkbenchApp, { onBackToCatalog: leave, beforeTraverse })); });
+      await click('queue-item-' + item.id);
+      const refresh = async () => {
+        await act(async () => { clickElement(field('review-queue').querySelectorAll('button').find(b => b.textContent === '刷新')!); });
+      };
+      const back = dom.container.querySelectorAll('button').find(button => button.textContent === '返回主站目录')!;
+      return { container: dom.container, field, click, refresh, close, leave, back, traverse, document: dom.document };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
+  const health = (enabled = true) => makeJsonResponse(200, {
+    enabled, baseCommit: draft.baseCommit, catalogVersion: '2.0.0', carCount: 1, verifiedCount: 0,
+  });
+  async function write(page: Page, name: string, keys: string[]) {
+    const count = keys.length + 1;
+    await act(async () => {
+      clickElement(page.field(name));
+      await vi.waitFor(() => expect(keys).toHaveLength(count), { interval: 5 });
+    });
+  }
+
+  const listed = (...items: SubmissionSummary[]) => makeJsonResponse(200, { items, total: items.length });
+
+  it.each(['keywords-input', 'evidence-caption-input', 'review-reason-input'])(
+    '返回主站前确认未保存的 %s，取消后输入仍在，确认不会写入', async name => {
+      const item = name === 'review-reason-input' ? makeSampleSubmission() : draft;
+      const writes: string[] = [];
+      const page = await openPage(item, (path, init) => {
+        if (init.method && init.method !== 'GET') writes.push(path);
+        return path === 'health' ? health() : makeJsonResponse(200, item);
+      });
+      const leaving = () => page.document.dispatchEvent(new FakeEvent('beforeunload', { cancelable: true }));
+      try {
+        expect(leaving()).toBe(true);
+        await act(async () => setInputValue(page.field(name), '本页尚未保存'));
+        expect(leaving()).toBe(false);
+        await act(async () => clickElement(page.back));
+        expect(page.leave).not.toHaveBeenCalled();
+        expect(page.field('unsaved-switch-guard').textContent).toContain('返回主站目录');
+        await page.click('cancel-switch-btn');
+        expect(page.field(name).value).toBe('本页尚未保存');
+        await act(async () => clickElement(page.back));
+        await page.click('confirm-switch-btn');
+        expect(page.leave).toHaveBeenCalledTimes(1);
+        expect(writes).toEqual([]);
+      } finally { await page.close(); }
+      expect(leaving()).toBe(true);
+    });
+
+  it('浏览器后退取消时保留工作台输入，不干预本页弹窗的历史，不把草稿写入历史', async () => {
+    const page = await openPage(draft, path => path === 'health' ? health() : makeJsonResponse(200, draft));
+    const { traverse } = page;
+    const restore = vi.spyOn(window.history, 'pushState').mockImplementation(() => {
+      window.location.pathname = '/workbench';
+    });
+    try {
+      await act(async () => setInputValue(page.field('keywords-input'), '不能写入历史'));
+      page.document.dispatchEvent(new FakeEvent('popstate'));
+      expect(traverse).toHaveBeenCalledTimes(1);
+      expect(window.confirm).not.toHaveBeenCalled();
+      window.location.pathname = '/';
+      page.document.dispatchEvent(new FakeEvent('popstate'));
+      expect(traverse).toHaveBeenCalledTimes(1);
+      expect(restore).toHaveBeenCalledWith(null, '', 'http://127.0.0.1:5173/workbench');
+      expect(page.field('keywords-input').value).toBe('不能写入历史');
+      vi.mocked(window.confirm).mockReturnValueOnce(true);
+      window.location.pathname = '/';
+      page.document.dispatchEvent(new FakeEvent('popstate'));
+      expect(traverse).toHaveBeenCalledTimes(2);
+      expect(restore).toHaveBeenCalledTimes(1);
+    } finally { restore.mockRestore(); await page.close(); }
+  });
+
+  it('正在保存时不能直接返回或后退，收到有效回执后解除离开保护', async () => {
+    const keys: string[] = [];
+    const save = makeDeferred<Response>();
+    const saved = { ...draft, version: 2, carPayload: makeSampleCar({ keywords: ['测试修改'] }) };
+    const page = await openPage(draft, (path, init) => {
+      if (path === 'health') return health();
+      if (init.method !== 'PUT') return makeJsonResponse(200, draft);
+      keys.push(new Headers(init.headers).get('Idempotency-Key')!);
+      return save.promise;
+    }, path => path.startsWith('submissions?') ? listed(keys.length ? saved : draft) : undefined);
+    try {
+      await act(async () => setInputValue(page.field('keywords-input'), '测试修改'));
+      await write(page, 'save-draft-btn', keys);
+      expect(page.back.disabled).toBe(true);
+      const back = new FakeEvent('popstate');
+      window.location.pathname = '/';
+      page.document.dispatchEvent(back);
+      expect(page.traverse).not.toHaveBeenCalled();
+      expect(window.confirm).not.toHaveBeenCalled();
+      window.location.pathname = '/workbench';
+      await act(async () => save.resolve(makeJsonResponse(200, saved)));
+      expect(page.document.dispatchEvent(new FakeEvent('beforeunload', { cancelable: true }))).toBe(true);
+      page.document.dispatchEvent(new FakeEvent('popstate'));
+      expect(page.traverse).toHaveBeenCalledOnce();
+      await act(async () => clickElement(page.back));
+      expect(page.leave).toHaveBeenCalledOnce();
+      expect(keys).toHaveLength(1);
+    } finally { await page.close(); }
+  });
+
+  it.each(['账号', '角色', '会话'])('刷新发现其他标签页已换%s，清空原编辑区和待执行的切换', async change => {
+    let changed = false;
+    const newUser = { ...reviewer, displayName: '新登录身份', userId: change === '账号' ? 'other' : reviewer.userId,
+      role: change === '角色' ? 'contributor' : reviewer.role };
+    const page = await openPage(draft, path => path === 'health' ? health() : makeJsonResponse(200, draft), path => {
+      if (!changed) return;
+      if (path === 'session') return makeJsonResponse(200, {
+        authenticated: true, user: newUser, accounts: [newUser], csrfToken: change === '会话' ? 'rotated' : 'test',
+      });
+      if (path.startsWith('submissions?')) return listed();
+    });
+    try {
+      await act(async () => { setInputValue(page.field('keywords-input'), '上个会话未保存的内容'); });
+      await page.refresh();
+      expect(page.field('keywords-input').value).toBe('上个会话未保存的内容');
+      await page.click('queue-item-' + draft.id);
+      expect(page.field('confirm-switch-btn')).not.toBeNull();
+      changed = true;
+      await page.refresh();
+      expect(page.container.textContent).toContain('新登录身份');
+      expect(page.field('confirm-switch-btn')).toBeNull();
+      expect(page.field('car-draft-editor')).toBeNull();
+      expect(page.field('queue-item-' + draft.id)).toBeNull();
+    } finally { await page.close(); }
+  });
+
+  it('列表刷新时发现原账号已退出并重新登录，迟到的原会话保存回执不能恢复旧稿', async () => {
+    const session = makeDeferred<Response>();
+    const save = makeDeferred<Response>();
+    const keys: string[] = [];
+    let refreshing = false;
+    const page = await openPage(draft, (path, init) => {
+      if (path === 'health') return health();
+      if (init.method !== 'PUT') return makeJsonResponse(200, draft);
+      keys.push(new Headers(init.headers).get('Idempotency-Key')!);
+      return save.promise;
+    }, path => {
+      if (!refreshing) return;
+      if (path === 'session') return session.promise;
+      if (path.startsWith('submissions?')) return listed();
+    });
+    try {
+      refreshing = true;
+      await page.refresh();
+      await write(page, 'save-draft-btn', keys);
+      await act(async () => session.resolve(makeJsonResponse(200, {
+        authenticated: true, user: reviewer, accounts: [reviewer], csrfToken: 'new-login',
+      })));
+      await act(async () => save.resolve(makeJsonResponse(200, { ...draft, version: 2 })));
+      expect(page.field('car-draft-editor')).toBeNull();
+      expect(page.container.textContent).not.toContain('草稿已保存');
+      expect(keys).toHaveLength(1);
+    } finally { await page.close(); }
+  });
+
+  it('保存前已发出的列表不能撤销写后刷新，回查到旧修订或内容矛盾时保留原页', async () => {
+    const delayed = makeDeferred<Response>();
+    const keys: string[] = [];
+    let detail = draft;
+    const saved = { ...draft, version: 2, carPayload: makeSampleCar({ keywords: ['更新后的内容'] }) };
+    let lists = 0;
+    const page = await openPage(draft, (path, init) => {
+      if (path === 'health') return health();
+      if (init.method !== 'PUT') return makeJsonResponse(200, detail);
+      keys.push(new Headers(init.headers).get('Idempotency-Key')!);
+      return makeJsonResponse(200, saved);
+    }, path => {
+      if (path.startsWith('submissions?')) {
+        if (++lists === 2) return delayed.promise;
+        if (lists === 3) return listed(saved);
+      }
+    });
+    try {
+      await page.refresh();
+      await act(async () => { setInputValue(page.field('keywords-input'), '更新后的内容'); });
+      await write(page, 'save-draft-btn', keys);
+      const row = 'queue-item-' + draft.id;
+      expect(page.field(row).textContent).toContain('v2');
+      await act(async () => delayed.resolve(listed()));
+      expect(page.field(row).textContent).toContain('v2');
+      await page.refresh();
+      expect(page.field(row).textContent).toContain('v2');
+      for (detail of [draft, { ...saved, status: 'submitted' as const }, { ...saved, carPayload: draft.carPayload },
+        { ...saved, version: 3, authorId: 'different' }]) {
+        await page.click(row);
+        expect(page.field('keywords-input').value).toBe('更新后的内容');
+        expect(page.field('save-draft-btn')).not.toBeNull();
+        expect(page.container.textContent).toContain('已读取的修订');
+      }
+      detail = { ...saved, version: 3, carPayload: makeSampleCar({ keywords: ['另一窗口的更新'] }) };
+      await page.click(row);
+      expect(page.field('keywords-input').value).toBe('另一窗口的更新');
+      expect(page.field(row).textContent).toContain('v3');
+      expect(keys).toHaveLength(1);
+    } finally { await page.close(); }
+  });
+
+  it('列表已发现新修订时拒绝迟到的旧明细，筛选移出原单也不降低修订下限', async () => {
+    const delayed = makeDeferred<Response>();
+    let calls = 0;
+    let lists = 0;
+    const page = await openPage(draft, path => path === 'health' ? health() :
+      ++calls === 2 ? delayed.promise : makeJsonResponse(200, draft), path => {
+      if (path.startsWith('submissions?')) {
+        if (++lists === 2) return listed({ ...draft, version: 2 });
+        if (lists === 3) return listed();
+      }
+    });
+    try {
+      const row = 'queue-item-' + draft.id;
+      await page.refresh();
+      await page.click(row);
+      await act(async () => delayed.resolve(makeJsonResponse(200, draft)));
+      expect(page.container.textContent).toContain('已读取的修订');
+      await page.refresh();
+      expect(page.field(row)).toBeNull();
+      await page.refresh();
+      expect(page.field(row)).toBeNull();
+    } finally { await page.close(); }
+  });
+
+  it('同一修订可进入导出暂存阶段，较晚读回的导出前状态不能恢复导出按钮', async () => {
+    const approved = makeSampleSubmission({ status: 'human_approved_low_risk_ready' });
+    let detail = approved;
+    const methods: string[] = [];
+    const page = await openPage(approved, (path, init) => {
+      if (path === 'health') return health();
+      methods.push(init.method!);
+      return makeJsonResponse(200, detail);
+    });
+    try {
+      detail = { ...approved, status: 'exporting_manual_pr', exportBundleName: 'candidate-example' };
+      await page.click('queue-item-' + draft.id);
+      expect(page.container.textContent).toContain('尚未确认导出完成');
+      expect(page.field('export-btn')).toBeNull();
+      detail = approved;
+      await act(async () => clickElement(page.container.querySelectorAll('button').find(b => b.textContent === '重新读取导出状态')!));
+      expect(page.container.textContent).toContain('重新读取导出状态');
+      expect(page.field('export-btn')).toBeNull();
+      expect(methods).toEqual(['GET', 'GET', 'GET']);
+    } finally { await page.close(); }
+  });
+
+  it.each(['exporting_manual_pr', 'exported_for_manual_pr'] as const)(
+    '列表发现另一窗口的 %s 时，旧详情只能重读，摘要不能代替完成回执', async status => {
+      const approved = makeSampleSubmission({ status: 'human_approved_low_risk_ready' });
+      const pending = { ...approved, status: 'exporting_manual_pr' as const,
+        exportBundleName: 'candidate-pkg-20261214T000700Z-111111111111' };
+      const completed = { ...pending, status: 'exported_for_manual_pr' as const, version: approved.version + 1 };
+      const latest = status === 'exporting_manual_pr' ? pending : completed;
+      let detail = approved;
+      let rows: SubmissionSummary[] = [approved];
+      const methods: string[] = [];
+      const page = await openPage(approved, (path, init) => {
+        if (path === 'health') return health();
+        methods.push(init.method!);
+        return makeJsonResponse(200, detail);
+      }, path => path.startsWith('submissions?') ? listed(...rows) : undefined);
+      const reread = () => act(async () => clickElement(
+        page.container.querySelectorAll('button').find(b => b.textContent === '重新读取导出状态')!));
+      const expectReadOnly = () => {
+        expect(!!page.field('export-btn')).toBe(false);
+        expect(page.field('structured-diff').textContent).toContain('当前状态：导出待确认');
+        expect(page.field('review-action-panel').textContent).toContain('重新读取导出状态');
+        expect(page.field('review-action-panel').textContent).not.toContain(completed.exportBundleName);
+      };
+      try {
+        expect(page.field('export-btn')).not.toBeNull();
+        rows = [latest];
+        await page.refresh();
+        expectReadOnly();
+        await reread(); // The detail endpoint is still behind the list.
+        expectReadOnly();
+        rows = [];
+        await page.refresh();
+        expect(page.field('queue-item-' + approved.id)).toBeNull();
+        rows = [approved];
+        await page.refresh(); // A stale page cannot make the original revision exportable.
+        expectReadOnly();
+        detail = latest;
+        await reread();
+        if (status === 'exporting_manual_pr') {
+          expectReadOnly();
+          rows = [completed];
+          await page.refresh();
+          expectReadOnly();
+          detail = completed;
+          await reread();
+        }
+        expect(page.field('structured-diff').textContent).toContain('当前状态：已导出候选包');
+        expect(page.field('review-action-panel').textContent).toContain(completed.exportBundleName);
+        expect(page.field('export-btn')).toBeNull();
+        expect(page.field('review-action-panel').textContent).not.toContain('重新读取导出状态');
+        expect(methods).toEqual(status === 'exporting_manual_pr' ? ['GET', 'GET', 'GET', 'GET'] : ['GET', 'GET', 'GET']);
+      } finally { await page.close(); }
+    });
+
+  it('复核刚通过就收到同版导出待确认时，只保留重读入口并清除旧提示', async () => {
+    const submitted = makeSampleSubmission({ assignedReviewerId: reviewer.userId });
+    const approved = { ...submitted, version: submitted.version + 1, status: 'human_approved_low_risk_ready' as const };
+    const pending = { ...approved, status: 'exporting_manual_pr' as const,
+      exportBundleName: 'candidate-pkg-20261214T000700Z-111111111111' };
+    const writes: string[] = [];
+    const page = await openPage(submitted, (path, init) => {
+      if (path === 'health') return health();
+      if (init.method === 'POST') { writes.push(path); return makeJsonResponse(200, approved); }
+      return makeJsonResponse(200, writes.length ? pending : submitted);
+    }, path => path.startsWith('submissions?') ? listed(writes.length ? pending : submitted) : undefined);
+    try {
+      const check = page.container.querySelectorAll('input').find(input => input.type === 'checkbox' && !input.disabled)!;
+      await act(async () => { check.checked = true; clickElement(check); });
+      await act(async () => setInputValue(page.field('review-reason-input'), '本页已核对'));
+      await write(page, 'approve-btn', writes);
+      expect(page.field('queue-item-' + submitted.id).textContent).toContain('导出待确认');
+      expect(page.field('structured-diff').textContent).toContain('当前状态：导出待确认');
+      expect(page.field('review-action-panel').textContent).toContain('重新读取导出状态');
+      expect(page.field('export-btn')).toBeNull();
+      expect(page.field('banner-info')?.textContent ?? '').not.toContain('低风险可导出');
+      expect(writes).toEqual(['submissions/' + submitted.id + '/review']);
+    } finally { await page.close(); }
+  });
+
+  it('本页导出回执丢失后隐藏可导出提示，只有读取原单确认未导出后才恢复按钮', async () => {
+    const approved = makeSampleSubmission({ status: 'human_approved_low_risk_ready' });
+    const writes: string[] = [];
+    const page = await openPage(approved, (path, init) => {
+      if (path === 'health') return health();
+      if (init.method === 'POST') { writes.push(path); throw new Error('offline'); }
+      return makeJsonResponse(200, approved);
+    });
+    try {
+      await write(page, 'export-btn', writes);
+      await page.refresh();
+      expect(page.field('export-btn')).toBeNull();
+      expect(page.field('queue-item-' + approved.id).textContent).toContain('导出待确认');
+      expect(page.field('structured-diff').textContent).toContain('当前状态：导出待确认');
+      await act(async () => clickElement(page.container.querySelectorAll('button').find(b => b.textContent === '重新读取导出状态')!));
+      expect(page.field('export-btn')).not.toBeNull();
+      expect(page.field('queue-item-' + approved.id).textContent).toContain('低风险可导出');
+      expect(writes).toEqual(['submissions/' + approved.id + '/export']);
+    } finally { await page.close(); }
+  });
+
+  it('保存保留待上传的图片，送审须确认，失败仍可处理，成功再撤回不能上传隐藏的旧图', async () => {
+    let current = draft;
+    const writes: string[] = [];
+    const page = await openPage(current, (path, init) => {
+      if (path === 'health') return health();
+      if (init.method !== 'GET') {
+        const action = init.method === 'PUT' ? 'save' : path.split('/').at(-1)!;
+        writes.push(action);
+        if (action === 'submit' && writes.length === 2) throw new Error('offline');
+        current = { ...current, version: current.version + 1, status: action === 'submit' ? 'submitted' : 'draft' };
+      }
+      return makeJsonResponse(200, current);
+    }, path => path.startsWith('submissions?') ? listed(current) : undefined);
+    try {
+      const file = new File(['mock'], 'pending.webp');
+      await act(async () => {
+        setFileInput(page.field('evidence-file-input'), [file]);
+        setInputValue(page.field('evidence-caption-input'), '尚未上传的图注');
+      });
+      await write(page, 'save-draft-btn', writes);
+      expect(page.field('evidence-file-input').files?.[0]).toBe(file);
+      await page.click('submit-draft-btn');
+      expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('未上传'));
+      expect(page.field('evidence-caption-input').value).toBe('尚未上传的图注');
+      expect(writes).toEqual(['save']);
+      vi.mocked(window.confirm).mockReturnValueOnce(true);
+      await write(page, 'submit-draft-btn', writes);
+      expect(page.field('evidence-file-input').files?.[0]).toBe(file);
+      expect(page.field('evidence-caption-input').value).toBe('尚未上传的图注');
+      vi.mocked(window.confirm).mockReturnValueOnce(true);
+      await write(page, 'submit-draft-btn', writes);
+      expect(page.field('evidence-file-input')).toBeNull();
+      await act(async () => {
+        clickElement(page.container.querySelectorAll('button').find(b => b.textContent === '撤回修改')!);
+        await vi.waitFor(() => expect(writes).toContain('withdraw'), { interval: 5 });
+      });
+      expect(page.field('evidence-caption-input').value).toBe('');
+      expect(page.field('evidence-file-input').files?.length ?? 0).toBe(0);
+      await act(async () => setInputValue(page.field('evidence-caption-input'), '撤回后重填图注'));
+      await page.click('upload-evidence-btn');
+      expect(page.container.textContent).toContain('请选择常见图片文件');
+      expect(writes).toEqual(['save', 'submit', 'submit', 'withdraw']);
+    } finally { await page.close(); }
+  });
+
+  it('原单重读失败不清空图片来源，确认并成功读取后再清空', async () => {
+    let broken = false;
+    const page = await openPage(draft, path => path === 'health' ? health() :
+      broken ? makeJsonResponse(503, {}) : makeJsonResponse(200, draft));
+    try {
+      await act(async () => setInputValue(page.field('evidence-source-input'), '本页待处理来源'));
+      await act(async () => clickElement(page.container.querySelectorAll('button').find(b => b.textContent.includes('新增待核验车型提案'))!));
+      expect(page.field('unsaved-switch-guard').textContent).toContain('新增待核验车型提案');
+      await page.click('cancel-switch-btn');
+      for (broken of [true, false]) {
+        await page.click('queue-item-' + draft.id);
+        expect(page.field('evidence-source-input').value).toBe('本页待处理来源');
+        await page.click('confirm-switch-btn');
+        expect(page.field('evidence-source-input').value).toBe(broken ? '本页待处理来源' : '');
+      }
+    } finally { await page.close(); }
+  });
+
+  it('审核意见不跨同一单的不同修订，取消释放保留原输入', async () => {
+    let item = makeSampleSubmission({ assignedReviewerId: reviewer.userId });
+    const writes: string[] = [];
+    const page = await openPage(item, (path, init) => {
+      if (path === 'health') return health();
+      if (init.method === 'POST') {
+        writes.push(path);
+        item = { ...item, version: item.version + 1, assignedReviewerId: null };
+      }
+      return makeJsonResponse(200, item);
+    }, path => path.startsWith('submissions?') ? listed(item) : undefined);
+    try {
+      const release = () => clickElement(page.container.querySelectorAll('button').find(b => b.textContent === '释放审核')!);
+      await act(async () => setInputValue(page.field('review-reason-input'), '仅适用于原修订的意见'));
+      await act(async () => release());
+      expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('审核意见'));
+      expect(writes).toHaveLength(0);
+      expect(page.field('review-reason-input').value).toBe('仅适用于原修订的意见');
+      item = { ...item, version: item.version + 4, title: '另一页修订后重新送审' };
+      await page.click('queue-item-' + item.id);
+      await page.click('confirm-switch-btn');
+      expect(page.field('review-reason-input').value).toBe('');
+      await act(async () => setInputValue(page.field('review-reason-input'), '本轮暂存的意见'));
+      vi.mocked(window.confirm).mockReturnValueOnce(true);
+      await act(async () => {
+        release();
+        await vi.waitFor(() => expect(writes).toHaveLength(1), { interval: 5 });
+      });
+      expect(page.field('review-reason-input')).toBeNull();
+      item = { ...item, version: item.version + 1, assignedReviewerId: reviewer.userId };
+      await page.click('queue-item-' + item.id);
+      expect(page.field('review-reason-input').value).toBe('');
+    } finally { await page.close(); }
+  });
+
+  it('单独勾选也受保护，审核快照过期时由审核人决定何时放弃意见并读取新状态', async () => {
+    const item = makeSampleSubmission({ assignedReviewerId: reviewer.userId });
+    const writes: string[] = [];
+    let reads = 0;
+    const page = await openPage(item, (path, init) => {
+      if (path === 'health') return health();
+      if (init.method === 'POST') {
+        writes.push(path);
+        return makeJsonResponse(409, { error: { code: 'STALE_CONFLICT' } });
+      }
+      return makeJsonResponse(200, ++reads === 1 ? item : { ...item, version: item.version + 1, status: 'stale_conflict' });
+    });
+    try {
+      const check = page.container.querySelectorAll('input').find(input => input.type === 'checkbox' && !input.disabled)!;
+      await act(async () => { check.checked = true; clickElement(check); });
+      await page.click('queue-item-' + item.id);
+      expect(page.field('unsaved-switch-guard')).not.toBeNull();
+      await page.click('cancel-switch-btn');
+      expect(check.checked).toBe(true);
+      await act(async () => setInputValue(page.field('review-reason-input'), '原快照核对说明'));
+      await write(page, 'approve-btn', writes);
+      expect(page.field('unsaved-switch-guard').textContent).toContain('重新读取已变化的原单');
+      expect(reads).toBe(1);
+      expect(check.checked).toBe(true);
+      expect(page.field('review-reason-input').value).toBe('原快照核对说明');
+      await page.click('confirm-switch-btn');
+      expect(reads).toBe(2);
+      expect(page.field('review-reason-input')).toBeNull();
+      expect(writes).toEqual(['submissions/' + item.id + '/review']);
+    } finally { await page.close(); }
+  });
+
+  it('图片回执丢失保留原文件和说明，重试成功后拒绝旧详情，只读回查后恢复编辑', async () => {
+    const keys: string[] = [];
+    const asset = {
+      assetId: 'ev_12345678901234567890', carId: draft.targetCarId, category: 'spec-sheet', caption: '核对图',
+      boundFieldPath: 'price.note', sourceNote: '资料页', previewUrl: '/api/workbench/evidence/ev_12345678901234567890',
+      canonicalUrl: '/images/evidence/synth-ui-car-2026/ev-aaaaaaaaaaaaaaaa.webp',
+      repoRelPath: 'public/images/evidence/synth-ui-car-2026/ev-aaaaaaaaaaaaaaaa.webp',
+      width: 10, height: 10, sizeBytes: 16, sha256: 'a'.repeat(64), createdAt: draft.updatedAt,
+    };
+    let updated = false;
+    const page = await openPage(draft, (path, init) => {
+      if (path === 'health') return health();
+      if (path.endsWith('/evidence')) {
+        keys.push(new Headers(init.headers).get('Idempotency-Key')!);
+        if (keys.length === 1) throw new Error('offline');
+        return makeJsonResponse(201, { ...asset, submissionId: draft.id, submissionVersion: 2 });
+      }
+      return makeJsonResponse(200, updated ? { ...draft, version: 2, evidenceAssets: [asset] } : draft);
+    });
+    try {
+      vi.stubGlobal('FileReader', class {
+        result = 'data:image/webp;base64,SGVsbG8=';
+        onload?: () => void;
+        readAsDataURL() { this.onload?.(); }
+      });
+      const file = new File(['Hello'], 'demo.webp');
+      await act(async () => {
+        setFileInput(page.field('evidence-file-input'), [file]);
+        setInputValue(page.field('evidence-caption-input'), '核对图');
+        setInputValue(page.field('evidence-source-input'), '资料页');
+      });
+      await write(page, 'upload-evidence-btn', keys);
+      expect(page.container.textContent).toContain('暂时无法确认操作结果');
+      await act(async () => {
+        clickElement(page.container.querySelectorAll('button').find(button => button.getAttribute('aria-label') === '收起错误提示')!);
+      });
+      expect(page.container.textContent).not.toContain('暂时无法确认操作结果');
+      expect(keys).toHaveLength(1);
+      expect(page.field('evidence-caption-input').value).toBe('核对图');
+      expect(page.field('evidence-source-input').value).toBe('资料页');
+      await write(page, 'upload-evidence-btn', keys);
+      expect(keys[0]).toMatch(/^ev-upload-/);
+      expect(keys[1]).toBe(keys[0]);
+      expect(page.field('evidence-caption-input').value).toBe('');
+      expect(page.container.textContent).toContain('图片已上传');
+      updated = true;
+      await act(async () => {
+        clickElement(page.container.querySelectorAll('button').find(button => button.textContent === '重新读取图片变更')!);
+      });
+      expect(page.container.textContent).toContain('已上传 1 张');
+      expect(page.container.textContent).not.toContain('重新读取图片变更');
+      expect(keys).toHaveLength(2);
+    } finally { await page.close(); }
+  });
+
+  it('审核回执缺失保留意见，重试同一请求，确认后不再显示旧操作', async () => {
+    const keys: string[] = [];
+    const submitted = makeSampleSubmission();
+    const page = await openPage(submitted, (path, init) => {
+      if (path === 'health') return health();
+      if (!path.endsWith('/review')) return makeJsonResponse(200, submitted);
+      keys.push(new Headers(init.headers).get('Idempotency-Key')!);
+      return makeJsonResponse(200, keys.length === 1 ? {} : {
+        ...submitted, status: 'changes_requested', version: 3, lastReviewReason: '补充范围',
+      });
+    });
+    try {
+      await act(async () => { setInputValue(page.field('review-reason-input'), '补充范围'); });
+      await write(page, 'request-changes-btn', keys);
+      expect(page.field('review-reason-input').value).toBe('补充范围');
+      await write(page, 'request-changes-btn', keys);
+      expect(keys[0]).toBeTruthy();
+      expect(keys[0]).toBe(keys[1]);
+      expect(page.field('review-reason-input')).toBeNull();
+      expect(page.container.textContent).toContain('审核操作已完成');
+    } finally { await page.close(); }
+  });
+
+  it('开关回执丢失时只读核对，失败可再次读取，不自动重复切换', async () => {
+    let writes = 0;
+    let reads = 0;
+    const page = await openPage(draft, path => {
+      if (path === 'health') return ++reads === 2 ? makeJsonResponse(200, {}) : health(!writes);
+      if (path === 'admin/kill-switch') {
+        ++writes;
+        return makeJsonResponse(200, {});
+      }
+      return makeJsonResponse(200, draft);
+    });
+    try {
+      await page.click('toggle-kill-switch');
+      expect(page.container.textContent).toContain('没有收到完整的开关回执');
+      expect(page.field('kill-switch-badge').textContent).toContain('状态未知');
+      expect(page.field('toggle-kill-switch')).toBeNull();
+      await act(async () => {
+        clickElement(page.container.querySelectorAll('button').find(button => button.textContent === '重新读取开关状态')!);
+      });
+      expect(page.field('kill-switch-badge').textContent).toContain('已闭锁');
+      expect([writes, reads]).toEqual([1, 3]);
+    } finally { await page.close(); }
+  });
+});
 
 describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure-manual fallback', () => {
   it('enforces exact field adoption policy and rejects downgraded, partial, visual, and read-only items', () => {
@@ -2307,7 +2974,7 @@ describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure
       const url = String(input);
       const method = (init?.method ?? 'GET').toUpperCase();
       if (url.endsWith('/api/workbench/health')) {
-        return makeJsonResponse(200, { enabled: true, baseCommit: draftSub.baseCommit });
+        return makeJsonResponse(200, { enabled: true, baseCommit: draftSub.baseCommit, catalogVersion: '2.0.0', carCount: 1, verifiedCount: 0 });
       }
       if (url.endsWith('/api/workbench/session')) {
         return makeJsonResponse(200, {
@@ -2450,7 +3117,7 @@ describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure
       const url = String(input);
       const method = (init?.method ?? 'GET').toUpperCase();
       if (url.endsWith('/api/workbench/health')) {
-        return makeJsonResponse(200, { enabled: true, baseCommit: draftSub.baseCommit });
+        return makeJsonResponse(200, { enabled: true, baseCommit: draftSub.baseCommit, catalogVersion: '2.0.0', carCount: 1, verifiedCount: 0 });
       }
       if (url.endsWith('/api/workbench/session')) {
         return makeJsonResponse(200, {
@@ -2543,6 +3210,7 @@ describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure
     });
     const importedItem = makeAiItem({
       itemPk: 'aii_00000000000000000033',
+      batchId: 'aib_00000000000000000033',
       itemId: 'cand_001',
       targetFieldKey: 'hardware.airbags.baseCount',
       target: { fieldKey: 'hardware.airbags.baseCount' },
@@ -2561,7 +3229,7 @@ describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure
       const url = String(input);
       const method = (init?.method ?? 'GET').toUpperCase();
       if (url.endsWith('/api/workbench/health')) {
-        return makeJsonResponse(200, { enabled: true, baseCommit: draftSub.baseCommit });
+        return makeJsonResponse(200, { enabled: true, baseCommit: draftSub.baseCommit, catalogVersion: '2.0.0', carCount: 1, verifiedCount: 0 });
       }
       if (url.endsWith('/api/workbench/session')) {
         return makeJsonResponse(200, {
@@ -2716,7 +3384,7 @@ describe('Stage 08 PR-2: AiCandidatePanel rules, side-by-side adoption, and pure
       const url = String(input);
       const method = (init?.method ?? 'GET').toUpperCase();
       if (url.endsWith('/api/workbench/health')) {
-        return makeJsonResponse(200, { enabled: true, baseCommit: draftSub.baseCommit });
+        return makeJsonResponse(200, { enabled: true, baseCommit: draftSub.baseCommit, catalogVersion: '2.0.0', carCount: 1, verifiedCount: 0 });
       }
       if (url.endsWith('/api/workbench/session')) {
         return makeJsonResponse(200, {
@@ -3656,7 +4324,7 @@ describe('workbench plain-Chinese labels, Beijing time, and collapsed technical 
         editable: true,
         hasUnsavedChanges: false,
         busy: false,
-        onUpload: async () => {},
+        onUpload: async () => true,
         onDelete: async () => {},
       }),
     );

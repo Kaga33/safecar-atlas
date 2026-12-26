@@ -30,11 +30,17 @@ export function versionNavigation(history: Pick<History, 'state' | 'pushState' |
     return next === 'list' || next === 'compare' || next === 'detail' ? next : 'closed';
   }
 
+  // Keep the application open when returning from a nested comparison.
+  // Never copy other fields from an enclosing dialog into preview history.
+  function parentMarker() {
+    if (!privatePreview) return null;
+    if (history.state?.workbenchDialog === true) return { workbenchDialog: true };
+    return history.state?.versionDialog === true ? { versionDialog: true } : null;
+  }
+
   function push(next: Exclude<Page, 'closed'>, url?: string) {
     try {
-      // A workbench preview may sit inside a guarded version application.
-      const parent = history.state?.versionDialog ? { versionDialog: true } : {};
-      history.pushState({ ...parent, atlasVersions: { session, page: next } }, '', url);
+      history.pushState({ ...parentMarker(), atlasVersions: { session, page: next } }, '', url);
       return current() === next;
     } catch {
       // A restricted WebView can still use the in-page controls.
@@ -79,7 +85,7 @@ export function versionNavigation(history: Pick<History, 'state' | 'pushState' |
         // remove any stale ?car= before continuing with local transitions.
         listPushed = false;
         try {
-          history.replaceState(history.state?.versionDialog ? { versionDialog: true } : null, '', baseUrl);
+          history.replaceState(parentMarker(), '', baseUrl);
         } catch { /* The host may also forbid replacing the current URL. */ }
       }
       display(from === 'list' ? 'closed' : 'list');

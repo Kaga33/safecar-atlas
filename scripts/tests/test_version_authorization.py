@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.append(str(Path(__file__).resolve().parent))
 import test_version_protection as protection
@@ -286,7 +286,9 @@ class VersionAuthorization(unittest.TestCase):
         bundle.write_bytes(self.bundle)
         args = ["catalog_guard.py", "verify-version", self.base, self.head, "--repository", REPO,
                 "--approval-bundle-file", str(bundle)]
-        stdout = Mock(buffer=io.BytesIO())
+        # argparse checks whether stdout is a terminal on Python 3.14.
+        stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        self.addCleanup(stdout.close)
         with patch.object(sys, "argv", args), patch.object(sys, "stdout", stdout), patch.object(
                 guard, "datetime", wraps=datetime) as clock, patch.object(guard, "_verify_ssh_signature") as verifier:
             clock.now.return_value = NOW

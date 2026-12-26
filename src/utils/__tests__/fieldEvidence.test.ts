@@ -3,11 +3,20 @@ import { createHash } from 'node:crypto';
 import { cars, originalCars } from './catalogCohort';
 import type { CarModel, SafetyProfileV1 } from '../../types/car';
 import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps } from '../carFilters';
-import { effectiveSafetyTags, resolveFieldEvidence, resolveReportEvidence } from '../fieldEvidence';
+import { effectiveSafetyTags, officialReport, resolveFieldEvidence, resolveReportEvidence } from '../fieldEvidence';
 import { hardwareEvidence, visibleCounts } from '../hardwareDisplay';
 
 const center = 'hardware.airbags.center';
 const checked = { status: 'checked', checkedAt: '2024-02-29' } as const;
+
+it('中保研报告号须为正整数且不能带前导零，合法编码保留原链接', () => {
+  const url = (id: string) => 'https://www.ciasi.org.cn/products/show-' + id + '.html';
+  for (const id of ['0', '0725', '%30', '%30725', '0%37%32%35']) {
+    expect(officialReport({ agency: 'C-IASI', reportUrl: url(id) })).toBeNull();
+  }
+  const reportUrl = url('%3990001');
+  expect(officialReport({ agency: 'C-IASI', reportUrl })).toEqual({ url: reportUrl, key: 'C-IASI:990001' });
+});
 
 function profiled(base: CarModel): CarModel & { safetyProfile: SafetyProfileV1 } {
   const appliesTo = { versionId: 'v-1', scope: { kind: 'all' } } as const;

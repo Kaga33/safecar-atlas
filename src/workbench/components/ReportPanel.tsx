@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { OverseasNotice } from '../../components/OverseasNotice';
 import { isOverseasAgency } from '../../utils/carFilters';
 import { renderActiveTestOverview } from '../../components/CarDetailDrawer';
 import type { CarModel, TestAgency } from '../../types/car';
 import { officialReport } from '../../utils/fieldEvidence';
 import {
-  type fetchBaseCatalog, type PendingCount, type ReportLead, type ReportTarget,
+  type fetchBaseCatalog, type LeadReceipt, type PendingCount, type ReportLead, type ReportTarget,
   listReportLeads, makeIdempotencyKey, pendingReports, receiveReportLead, sendReportLead,
 } from '../api';
 import { carTitle } from '../carDirectory';
@@ -22,6 +22,36 @@ const control = 'mt-1 block w-full min-w-0 min-h-11 rounded-sm border border-[va
 const action = 'min-h-11 cursor-pointer px-3 text-sm font-semibold text-[var(--accent)] disabled:opacity-50';
 type Props = { catalog: Awaited<ReturnType<typeof fetchBaseCatalog>>; csrf: string; admin: boolean };
 
+// Returning from /workbench to the catalog is same-document navigation.
+// Guard browser Back as well as reload without copying any input into history.
+export function useDialogNavigation(back: () => boolean, unsaved: boolean) {
+  const onBack = useRef(back);
+  useLayoutEffect(() => { onBack.current = back; });
+  useEffect(() => {
+    if (!unsaved) return;
+    const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [unsaved]);
+  useEffect(() => {
+    const { history, location } = window;
+    const url = location.href;
+    let active = true;
+    function mark() { history.pushState({ workbenchDialog: true }, '', url); }
+    // Let StrictMode finish its setup/cleanup probe before adding the entry.
+    queueMicrotask(() => { if (active && !history.state?.workbenchDialog) mark(); });
+    function pop() {
+      if (location.href === url && !history.state?.workbenchDialog && !onBack.current()) mark();
+    }
+    window.addEventListener('popstate', pop);
+    return () => {
+      active = false;
+      window.removeEventListener('popstate', pop);
+      if (location.href === url && history.state?.workbenchDialog) history.back();
+    };
+  }, []);
+}
+
 export function versionLabel(v: ReportTarget) {
   const origin = v.origin === 'public' ? '正式版本' : v.origin === 'correction' ? '本机纠错 · 未发布'
     : v.origin === 'local' ? '本机新增 · 未发布' : '';
@@ -32,12 +62,14 @@ export function versionLabel(v: ReportTarget) {
 export function ReportPanel(props: Props) {
   const { catalog, admin } = props;
   const [car, select] = useState<CarModel>();
-  const [pending, setPending] = useState<PendingCount[]>([]);
+  const [pending, setPending] = useState<PendingCount[]>();
   const [error, setError] = useState('');
   const [reload, refresh] = useState(0);
   useEffect(() => {
     if (!admin || car) return;
     const controller = new AbortController();
+    setPending(undefined);
+    setError('');
     pendingReports(controller.signal).then(result => {
       if (!controller.signal.aborted) { setPending(result.pending); setError(''); }
     }).catch(() => { if (!controller.signal.aborted) setError('待接收线索加载失败'); });
@@ -47,9 +79,10 @@ export function ReportPanel(props: Props) {
   return <>
     <CarPicker label="查看碰撞报告或提交线索" cars={catalog.cars} onPick={pick} />
     {admin && <details className="min-w-0 max-w-full text-sm">
-      <summary className={action + ' leading-[44px]'}>{error || '待接收线索（' + pending.reduce((n, p) => n + p.count, 0) + '）'}</summary>
+      <summary className={action + ' leading-[44px]'}>{error || (pending ?
+        '待接收线索（' + pending.reduce((n, p) => n + p.count, 0) + '）' : '正在读取待接收线索…')}</summary>
       <button type="button" className={action} onClick={() => refresh(n => n + 1)}>刷新列表</button>
-      {pending.map(row => {
+      {pending?.map(row => {
         const target = catalog.cars.find(c => c.id === row.carId);
         return <button type="button" className={action + ' block break-all'} key={row.carId}
           disabled={!target} onClick={() => pick(row.carId)}>{target ? carTitle(target) : '车型待核对'} · {row.count} 条</button>;
@@ -67,13 +100,13 @@ function ReportDialog({ catalog, admin, csrf, car, close }: Props & { car: CarMo
   const [kind, setKind] = useState<Lead['kind']>('new');
   const [url, setUrl] = useState('');
   const [note, setNote] = useState('');
-  const [items, setItems] = useState<ReportLead[]>([]);
+  const [items, setItems] = useState<ReportLead[]>();
   const [reload, refresh] = useState(0);
   const [loadingError, setLoadingError] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  const retry = useRef({ json: '', key: '' });
+  const confirmed = useRef<LeadReceipt | undefined>(undefined);
 
   useEffect(() => {
     const node = dialog.current!;
@@ -82,7 +115,9 @@ function ReportDialog({ catalog, admin, csrf, car, close }: Props & { car: CarMo
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    listReportLeads(car.id, controller.signal).then(result => {
+    setItems(undefined);
+    setLoadingError(false);
+    listReportLeads(car.id, controller.signal, confirmed.current).then(result => {
       if (!controller.signal.aborted) { setItems(result.items); setLoadingError(false); }
     }).catch(() => { if (!controller.signal.aborted) setLoadingError(true); });
     return () => controller.abort();
@@ -96,7 +131,7 @@ function ReportDialog({ catalog, admin, csrf, car, close }: Props & { car: CarMo
     setMessage('');
     try {
       if (receiveId) {
-        await receiveReportLead(csrf, receiveId, controller.signal);
+        confirmed.current = await receiveReportLead(csrf, receiveId, controller.signal);
       } else {
         const lead = readReportLead({ versions: versions.map(v => ({ ...v, carId: car.id })) },
           { carId: car.id, versionId, agency, kind, reportUrl: url.trim(), note: note.trim() });
@@ -105,12 +140,11 @@ function ReportDialog({ catalog, admin, csrf, car, close }: Props & { car: CarMo
           return;
         }
         const body = { ...lead, baseCommit: catalog.baseCommit, mappingRevision: catalog.mappingRevisions?.[car.id] ?? 0 };
-        const json = JSON.stringify(body);
-        if (retry.current.json !== json) retry.current = { json, key: makeIdempotencyKey('lead') };
-        await sendReportLead(csrf, body, retry.current.key, controller.signal);
+        confirmed.current = await sendReportLead(csrf, body, makeIdempotencyKey('lead'), controller.signal);
       }
       if (controller.signal.aborted) return;
-      if (!receiveId) { setUrl(''); setNote(''); retry.current.json = ''; }
+      if (!receiveId) { setUrl(''); setNote(''); }
+      setItems(undefined);
       setMessage(receiveId ? '已接收，仍需专项核实。' : '线索已提交，等待站长接收。');
       refresh(n => n + 1);
     } catch (error) {
@@ -122,8 +156,11 @@ function ReportDialog({ catalog, admin, csrf, car, close }: Props & { car: CarMo
   }
 
   function dismiss() {
-    if (!busy && (!(url || note) || window.confirm('关闭会丢弃未提交的线索，确定关闭？'))) close();
+    if (busy || ((url || note) && !window.confirm('关闭会丢弃未提交的线索，确定关闭？'))) return false;
+    close();
+    return true;
   }
+  useDialogNavigation(dismiss, busy || !!(url || note));
   return <dialog ref={dialog} aria-label="碰撞报告与线索" onCancel={e => { e.preventDefault(); dismiss(); }}
     className="m-auto h-dvh max-h-dvh w-full max-w-xl overflow-y-auto bg-white text-sm text-[var(--text-primary)] backdrop:bg-black/40 sm:h-[86dvh] sm:rounded [overflow-wrap:anywhere]">
     <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--border-default)] bg-white pl-4">
@@ -174,9 +211,10 @@ function ReportDialog({ catalog, admin, csrf, car, close }: Props & { car: CarMo
         </fieldset>
       </form>
       <p role="status" className="font-semibold">{message}</p>
-      <h3 className="font-bold">{admin ? '本车线索' : '我提交的线索'}（{items.length}）</h3>
+      <h3 className="font-bold">{admin ? '本车线索' : '我提交的线索'}{items && '（' + items.length + '）'}</h3>
+      {!items && !loadingError && <p role="status">正在读取线索…</p>}
       {loadingError && <button className={action} onClick={() => refresh(n => n + 1)}>线索加载失败，点击重试</button>}
-      {items.map(item => <article key={item.id} className="border-t border-[var(--border-default)] py-2">
+      {items?.map(item => <article key={item.id} className="border-t border-[var(--border-default)] py-2">
         <p className="font-semibold">{agencies[item.agency]} · {kinds[item.kind]} · {item.receivedAt ? '已接收，待核实' : '待接收'}</p>
         <p className="mt-1 text-xs tabular-nums">{formatBeijingTime(item.createdAt)}</p>
         <p className="mt-1 text-xs">{item.mappingRevision === (catalog.mappingRevisions[car.id] ?? 0) &&

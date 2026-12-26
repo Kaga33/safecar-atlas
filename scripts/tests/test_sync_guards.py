@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -68,21 +69,62 @@ class Isolated(unittest.TestCase):
         with self.assertRaises(ValueError):
             review.write("../cars.json", b"x")
 
+    def test_candidates_stay_outside_all_worktrees_at_creation_and_write(self):
+        for kind in ("checkout", "linked"):
+            other = self.temp / kind
+            nested = other / "nested"
+            nested.mkdir(parents=True)
+            marker = other / ".git"
+            marker.mkdir() if kind == "checkout" else marker.touch()
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                output.Candidates(nested / "review")
+            self.assertEqual(list(nested.iterdir()), [])
+        review = output.Candidates(self.folder)
+        (self.folder / ".git").touch()
+        with self.assertRaises(ValueError):
+            review.write("candidate.json", b"{}")
+        self.assertFalse((self.folder / "candidate.json").exists())
+
     def test_symlink(self):
         link = self.temp / "alias"
-        link.symlink_to(self.root, target_is_directory=True)
-        with self.assertRaises(ValueError):
-            output.Candidates(link / "child")
+        dest = self.temp / "external"
+        dest.mkdir()
+        with contextlib.ExitStack() as stack:
+            try:
+                link.symlink_to(dest, target_is_directory=True)
+            except OSError as exc:
+                if os.name != "nt" or getattr(exc, "winerror", None) != 1314:
+                    raise
+                # Windows without symlink privileges. Exercise the exact lstat
+                # branch here and a real directory junction in test_junction.
+                link.mkdir()
+                original = Path.lstat
+
+                def lstat(item):
+                    if item == link:
+                        return os.stat_result((stat.S_IFLNK,) + (0,) * 9)
+                    return original(item)
+
+                stack.enter_context(patch.object(Path, "lstat", lstat))
+            else:
+                self.assertTrue(link.samefile(dest))
+            with self.assertRaisesRegex(ValueError, "link/reparse point"):
+                output.Candidates(link / "child")
+        self.assertEqual(list(link.iterdir()), [])
+        self.assertEqual(list(dest.iterdir()), [])
 
     @unittest.skipUnless(os.name == "nt", "Windows junction")
     def test_junction(self):
         link = self.temp / "junction"
+        dest = self.temp / "external"
+        dest.mkdir()
         subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
                         "New-Item -ItemType Junction -Path $env:TEST_LINK -Target $env:TEST_DEST -ErrorAction Stop | Out-Null"],
-                       env={**os.environ, "TEST_LINK": str(link), "TEST_DEST": str(self.root)}, check=True)
-        self.assertTrue(link.samefile(self.root))
-        with self.assertRaises(ValueError):
+                       env={**os.environ, "TEST_LINK": str(link), "TEST_DEST": str(dest)}, check=True)
+        self.assertTrue(link.samefile(dest))
+        with self.assertRaisesRegex(ValueError, "link/reparse point"):
             output.Candidates(link / "child")
+        self.assertEqual(list(dest.iterdir()), [])
 
     def test_empty_and_network_failure(self):
         for module, api, empty in ((ci, "parse_list_entries", ([], [])), (cn, "fetch_cncap_list", ([], [])),

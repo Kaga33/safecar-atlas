@@ -159,6 +159,13 @@ def _check_regular_file(path: Path) -> None:
         raise WorkbenchError(500, "UNTRUSTED_RULE_FILE", f"Non-regular rule file rejected: {path.name}")
 
 
+def _working_rule_matches(path: Path, pinned: bytes) -> bool:
+    _check_regular_file(path)
+    current = path.read_bytes()
+    # Windows Git checkouts may differ from the original blob only in CRLF.
+    return current == pinned or current.replace(b"\r\n", b"\n") == pinned.replace(b"\r\n", b"\n")
+
+
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -256,8 +263,10 @@ def validate_candidate_data_contract(car: dict[str, Any]) -> list[str]:
     for req_str in ("brand", "model", "code"):
         if not _is_nonempty_str(car.get(req_str)):
             errors.append(f"[Contract] {cid}: '{req_str}' must be a non-empty string")
+    if "imageUrl" not in car:
+        errors.append(f"[Contract] {cid}: imageUrl is required (use null for no cover)")
 
-    if "silhouette" in car and car["silhouette"] not in VALID_SILHOUETTES:
+    if "silhouette" in car and (not isinstance(car["silhouette"], str) or car["silhouette"] not in VALID_SILHOUETTES):
         errors.append(f"[Contract] {cid}: invalid silhouette {car['silhouette']!r}")
     if "pinPriority" in car and type(car["pinPriority"]) is not int:
         errors.append(f"[Contract] {cid}: pinPriority must be integer")
@@ -316,6 +325,11 @@ def validate_candidate_data_contract(car: dict[str, Any]) -> list[str]:
                     errors.append(f"[Contract] {cid}: hardware.batterySafety.{opt_b} must be string")
 
     for idx, contrib in enumerate(car.get("contributors") or []):
+        if not _is_nonempty_str(contrib.get("name")):
+            errors.append(f"[Contract] {cid}: contributors[{idx}].name must be a non-empty string")
+        items = contrib.get("items")
+        if not isinstance(items, list) or not items or not all(map(_is_nonempty_str, items)):
+            errors.append(f"[Contract] {cid}: contributors[{idx}].items must be a non-empty list of non-empty strings")
         if "date" in contrib and not _is_valid_iso_date(contrib["date"]):
             errors.append(f"[Contract] {cid}: contributors[{idx}].date must be YYYY-MM-DD")
 
@@ -421,12 +435,12 @@ def validate_car_payload_strict(
     } if base_car else set()
     for idx, lk in enumerate(ref_links):
         _check_allowed_keys(lk, ALLOWED_REF_LINK_KEYS, f"car.referenceLinks[{idx}]")
-        if lk.get("type") not in VALID_REF_TYPES:
+        if not isinstance(lk.get("type"), str) or lk["type"] not in VALID_REF_TYPES:
             raise WorkbenchError(400, "VALIDATION_ERROR", f"Invalid referenceLinks[{idx}].type")
         if not isinstance(lk.get("label"), str) or not lk["label"].strip():
             raise WorkbenchError(400, "VALIDATION_ERROR", f"referenceLinks[{idx}].label must be non-empty")
         # Validate every newly added or modified external URL against positive HTTPS domain allowlist.
-        if lk.get("url") not in base_ref_urls:
+        if not isinstance(lk.get("url"), str) or lk["url"] not in base_ref_urls:
             validate_external_reference_url(
                 lk.get("url"),
                 field_name=f"car.referenceLinks[{idx}].url",
@@ -434,11 +448,18 @@ def validate_car_payload_strict(
                 allowed_domains=allowed_reference_domains,
             )
 
-    image_url = car.get("imageUrl")
-    if image_url is not None:
-        expected_car_img = f"/images/cars/{cid}.webp"
-        if not isinstance(image_url, str) or image_url != expected_car_img:
-            raise WorkbenchError(400, "CROSS_CAR_PATH", f"imageUrl must be null or exact '{expected_car_img}'")
+    if "imageUrl" not in car:
+        raise WorkbenchError(400, "VALIDATION_ERROR", "imageUrl is required (use null for no cover)")
+    image_url = car["imageUrl"]
+    expected_car_img = f"/images/cars/{cid}.webp"
+    # Only preserve an existing same-car cache version verbatim, never add or edit it here.
+    base_image = (base_car.get("imageUrl") if kind == "edit_car" and base_car and base_car.get("id") == cid
+                  else None)
+    if isinstance(base_image, str) and re.fullmatch(re.escape(expected_car_img) + r"\?v=[0-9]+", base_image):
+        if image_url != base_image:
+            raise WorkbenchError(400, "CROSS_CAR_PATH", "Versioned imageUrl must match the original cover")
+    elif image_url is not None and image_url != expected_car_img:
+        raise WorkbenchError(400, "CROSS_CAR_PATH", f"imageUrl must be null or exact '{expected_car_img}'")
 
     base_evidence_urls = {
         item["url"]
@@ -465,7 +486,7 @@ def validate_car_payload_strict(
             if not isinstance(ev.get("caption"), str) or not ev["caption"].strip():
                 raise WorkbenchError(400, "VALIDATION_ERROR", f"evidenceImages[{idx}].caption required")
             cat = ev.get("category")
-            if cat is not None and cat not in VALID_EVIDENCE_CATEGORIES:
+            if cat is not None and (not isinstance(cat, str) or cat not in VALID_EVIDENCE_CATEGORIES):
                 raise WorkbenchError(400, "VALIDATION_ERROR", f"Invalid evidenceImages[{idx}].category")
 
     contributors = car.get("contributors")
@@ -550,7 +571,7 @@ class TrustedRulesEngine:
         self.trusted_rules_cache_dir = trusted_rules_cache_dir.resolve()
 
         # 1) Read exact rule bytes from trusted Git baseCommit tree (NEVER mutable working tree).
-        self._trusted_rule_bytes: dict[str, bytes] = self._read_rules_from_git_commit(base_commit)
+        self._trusted_rule_bytes = self._read_rules_from_git_commit(self.repo_root, base_commit)
         self.pinned_rules_digests: dict[str, str] = {
             rel: _sha256_bytes(raw) for rel, raw in sorted(self._trusted_rule_bytes.items())
         }
@@ -561,10 +582,11 @@ class TrustedRulesEngine:
         self._policy_bytes = self._trusted_rule_bytes["scripts/approval_policy.json"]
         self._policy = self._guard.parse_approval_policy(self._policy_bytes)
 
-    def _read_rules_from_git_commit(self, rev: str) -> dict[str, bytes]:
+    @staticmethod
+    def _read_rules_from_git_commit(repo_root: Path, rev: str) -> dict[str, bytes]:
         result: dict[str, bytes] = {}
         for rel in (*TRUSTED_RULE_FILES, VERSION_RULE):
-            raw_tree = _git_in_repo(self.repo_root, "ls-tree", "-z", rev, "--", rel)
+            raw_tree = _git_in_repo(repo_root, "ls-tree", "-z", rev, "--", rel)
             rows = [r for r in raw_tree.split(b"\0") if r]
             if rel == VERSION_RULE and not rows and b'VERSIONS = "src/data/versions.json"' not in result["scripts/catalog_guard.py"]:
                 continue  # Older trusted guards predate version files.
@@ -576,8 +598,14 @@ class TrustedRulesEngine:
                 raise WorkbenchError(500, "UNTRUSTED_RULE_FILE", "Invalid version rule mode")
             if mode not in (b"100644", b"100755") or kind != b"blob" or name.decode("utf-8") != rel:
                 raise WorkbenchError(500, "UNTRUSTED_RULE_FILE", f"Invalid Git rule blob in {rev[:12]}: {rel}")
-            result[rel] = _git_in_repo(self.repo_root, "cat-file", "blob", oid.decode("ascii"))
+            result[rel] = _git_in_repo(repo_root, "cat-file", "blob", oid.decode("ascii"))
         return result
+
+    @classmethod
+    def working_rule_changes(cls, repo_root: Path, rev: str) -> list[str]:
+        """Read-only diagnostic. Never execute rules or create the runtime cache."""
+        rules = cls._read_rules_from_git_commit(repo_root, rev)
+        return [rel for rel, pinned in rules.items() if not _working_rule_matches(repo_root / rel, pinned)]
 
     def _materialize_verified_rules(self) -> dict[str, Path]:
         combined_sha = _sha256_bytes(
@@ -619,12 +647,7 @@ class TrustedRulesEngine:
                     "RULES_BASELINE_MISMATCH",
                     f"Materialized verified rule file drifted: {rel}",
                 )
-            wt_path = self.repo_root / rel
-            _check_regular_file(wt_path)
-            # Normalize CRLF vs LF only if git worktree differs by line endings? No — compare exact bytes or normalized LF.
-            wt_bytes = wt_path.read_bytes()
-            base_bytes = self._trusted_rule_bytes[rel]
-            if wt_bytes != base_bytes and wt_bytes.replace(b"\r\n", b"\n") != base_bytes.replace(b"\r\n", b"\n"):
+            if not _working_rule_matches(self.repo_root / rel, self._trusted_rule_bytes[rel]):
                 raise WorkbenchError(
                     409,
                     "RULES_BASELINE_MISMATCH",

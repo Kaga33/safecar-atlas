@@ -387,9 +387,8 @@ def generate_opaque_bundle_name() -> str:
     return f"candidate-pkg-{ts}-{secrets.token_hex(6)}"
 
 
-def compute_bundle_dir_manifest_sha256(bundle_dir: Path) -> str:
-    """Compute a deterministic SHA-256 manifest digest over all regular files in bundle_dir,
-    rejecting any symlinks/reparse points."""
+def _bundle_manifest(bundle_dir: Path) -> list[list[Any]]:
+    """Read each file once in deterministic order, rejecting links and reparse points."""
     check_no_links_in_path(bundle_dir, allow_missing_leaf=False)
     st_root = bundle_dir.lstat()
     if not stat.S_ISDIR(st_root.st_mode):
@@ -405,18 +404,28 @@ def compute_bundle_dir_manifest_sha256(bundle_dir: Path) -> str:
         raw = fp.read_bytes()
         rel = fp.relative_to(bundle_dir).as_posix()
         entries.append([rel, len(raw), hashlib.sha256(raw).hexdigest()])
-    return hashlib.sha256(canonical_json_bytes(entries)).hexdigest()
+    return entries
 
 
-def verify_bundle_dir_integrity(bundle_dir: Path, expected_manifest_sha256: str) -> None:
-    """Verify bundle_dir exists without symlinks/junctions and matches expected_manifest_sha256."""
-    actual = compute_bundle_dir_manifest_sha256(bundle_dir)
-    if not hmac.compare_digest(actual, expected_manifest_sha256):
+def compute_bundle_dir_manifest_sha256(bundle_dir: Path) -> str:
+    return hashlib.sha256(canonical_json_bytes(_bundle_manifest(bundle_dir))).hexdigest()
+
+
+def verify_bundle_dir_integrity(bundle_dir: Path, expected_manifest_sha256: str) -> dict[str, tuple[int, str]]:
+    """Return verified file sizes and digests for comparison with the reviewed submission."""
+    try:
+        entries = _bundle_manifest(bundle_dir)
+        actual = hashlib.sha256(canonical_json_bytes(entries)).hexdigest()
+    except (OSError, ValueError, RecursionError):
+        raise WorkbenchError(409, "EXPORT_RECOVERY_CONFLICT", "Unable to verify export files") from None
+    if (not isinstance(expected_manifest_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_manifest_sha256)
+            or not hmac.compare_digest(actual, expected_manifest_sha256)):
         raise WorkbenchError(
             409,
             "EXPORT_RECOVERY_CONFLICT",
             f"Export bundle integrity manifest mismatch for '{bundle_dir.name}'",
         )
+    return {path: (size, digest) for path, size, digest in entries}
 
 
 def cleanup_empty_export_staging_root(export_root: Path) -> None:

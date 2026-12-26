@@ -137,4 +137,20 @@ describe('在售车型与原始档案', () => {
     expect(() => publicImages([{ ...car, imageUrl: '/images/cars/../../local.webp' }])).toThrow();
     expect(() => publicImages([{ ...car, imageUrl: 'https://example.test/image.webp' }])).toThrow();
   });
+
+  it('公开构建核对完整图片地址、图片类别和文件名，保留有依据的共享资料', () => {
+    const car = { ...full.cars[0], id: 'checked', imageUrl: '/images/cars/common.webp?v=2' };
+    const photo = (url: string) => ({ ...car, evidenceImages: [{ url, category: 'other' as const, caption: '合成' }] });
+    expect(publicImages([photo('/images/evidence/another/image.webp?v=12')]))
+      .toContain('images/evidence/another/image.webp');
+    for (const url of ['/images/cars/a.webp?other=1', '/images/cars/a.webp?v=3\n', '/images/cars/a.webp?v=0#x',
+      '/images/cars/a.webp?v=-1', '/images/cars/aux.webp', '/images/cars/a..b.webp', '/images/cars/.a.webp',
+      '/images/cars/image-illustration.webp', '/images/evidence/example/image.webp']) {
+      expect(() => publicImages([{ ...car, imageUrl: url }])).toThrow();
+    }
+    for (const url of ['/images/cars/image.webp', '/images/evidence/tests/image.webp', '/images/evidence/aux/x.webp',
+      '/images/evidence/example/image.webp?x=3', '/images/evidence/__tests__/image.webp']) {
+      expect(() => publicImages([photo(url)])).toThrow();
+    }
+  });
 });

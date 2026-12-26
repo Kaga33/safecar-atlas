@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -100,8 +102,14 @@ class TeamLaunchers(unittest.TestCase):
         self.output.mkdir()
         try:
             link.symlink_to(self.output, target_is_directory=True)
-        except OSError:
-            self.skipTest("Directory symlinks unavailable")
+        except OSError as exc:
+            if os.name != "nt" or getattr(exc, "winerror", None) != 1314:
+                raise
+            # A native junction requires no symlink privilege.
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                            "New-Item -ItemType Junction -Path $env:TEST_LINK -Target $env:TEST_DEST -ErrorAction Stop | Out-Null"],
+                           env={**os.environ, "TEST_LINK": str(link), "TEST_DEST": str(self.output)}, check=True)
+        self.assertTrue(link.samefile(self.output))
         with patch.object(direct, "fetch") as get, self.assertRaises(direct.WorkbenchError):
             direct.build(URL, link / "nested")
         get.assert_not_called()

@@ -12,7 +12,7 @@ import threading
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -244,7 +244,7 @@ def _send_raw_request(
         headers["Idempotency-Key"] = idempotency_key
     req = Request(f"{client.base_url}{path}", data=raw_bytes, headers=headers, method=method)
     try:
-        with urlopen(req, timeout=30) as resp:
+        with client.opener.open(req, timeout=30) as resp:
             status = resp.status
             body = resp.read()
     except HTTPError as err:

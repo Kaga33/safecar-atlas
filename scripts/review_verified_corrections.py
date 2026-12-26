@@ -141,7 +141,10 @@ def inspect_request(engine, content):
 def review(path, base_commit, root=ROOT):
     require(path.is_absolute() and ".." not in path.parts and not path.drive.startswith("\\\\"),
             "请使用仓库外的本机绝对路径")
-    path = validate_outside_repo_no_links(path, root, label="review")
+    try:
+        path = validate_outside_repo_no_links(path, root, label="review")
+    except WorkbenchError:
+        raise ReviewError("请使用仓库外的独立普通文件，路径中不能包含链接") from None
     require(path.is_file() and path.stat().st_nlink == 1, "核对单应是独立的普通文件")
     with path.open("rb") as stream:
         content = stream.read(LIMIT + 1)

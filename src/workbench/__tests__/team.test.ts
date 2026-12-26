@@ -610,6 +610,39 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect((await by(author, row.id, 1, 'submit', extra)).status).toBe(200);
       return row.id;
     }
+    it('旧稿可退回、撤销或修正，原文留在原修订，未经修正不能保存、送审或采纳', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(peer);
+      const old = { ...payload, fields: { 'price.note': '合成\t旧说明' } };
+      const seed = (id: string, author: string, rev: number, status: 'draft' | 'submitted') => {
+        db.prepare('INSERT INTO revisions ' +
+          '(id,rev,base,target,kind,author,actor,action,status,payload,reason,operation,fingerprint,updated) ' +
+          'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,unixepoch())').run(
+          id, rev, base, car.id, 'edit_car', author, author, rev === 1 ? 'save' : 'submit',
+          status, JSON.stringify(old), '', uid(), 'legacy');
+      };
+      const first = uid();
+      seed(first, editor, 1, 'draft');
+      expect((await detail(first, editor)).payload).toEqual(old);
+      expect((await by(editor, first, 1, 'save', { payload: old })).status).toBe(400);
+      expect((await by(editor, first, 1, 'submit')).status).toBe(400);
+      expect((await by(editor, first, 1, 'cancel')).ok).toBe(true);
+      expect(await detail(first, editor)).toMatchObject({ payload: old, rev: 2, status: 'cancelled' });
+
+      const id = uid();
+      seed(id, 'owner', 1, 'draft');
+      seed(id, 'owner', 2, 'submitted');
+      expect((await by(editor, id, 2, 'start')).status).toBe(403);
+      expect((await by(peer, id, 2, 'start')).ok).toBe(true);
+      expect((await by(peer, id, 3, 'accept', decision)).status).toBe(400);
+      expect((await by(peer, id, 3, 'return', { reason: '请修正文字' })).ok).toBe(true);
+      expect(await detail(id, 'owner')).toMatchObject({ payload: old, rev: 4, status: 'returned' });
+      expect((await by('owner', id, 4, 'save', { ownerEdit: true, payload })).ok).toBe(true);
+      expect((await by('owner', id, 5, 'submit', { ownerEdit: true })).ok).toBe(true);
+      expect(await detail(id, 'owner')).toMatchObject({ payload, rev: 6, status: 'submitted' });
+      const history = db.prepare('SELECT payload FROM revisions WHERE id=? AND rev<=4').all(id);
+      expect(history.map(row => JSON.parse(String(row.payload)))).toEqual([old, old, old, old]);
+    });
     it('缺少问卷核对表时不开放，仍可读稿和由站长开审', async () => {
       grantReview(peer);
       const id = await submitted();

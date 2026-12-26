@@ -40,6 +40,7 @@ const FILTER_OPTIONS: { value: string; label: string }[] = [
   { value: 'stale_conflict', label: '底表已更新（需重审）' },
   { value: 'validation_failed', label: '校验未通过' },
   { value: 'human_rejected', label: '已驳回' },
+  { value: 'exporting_manual_pr', label: PLAIN_STATUS_LABELS.exporting_manual_pr },
   { value: 'exported_for_manual_pr', label: '已导出候选包' },
 ];
 
@@ -59,7 +60,7 @@ function statusTone(status: WorkbenchStatus): string {
   if (BLOCKED_STATUS_SET.has(status) || status === 'validation_failed' || status === 'human_rejected') {
     return 'bg-[#FEE2E2] text-[#7F1D1D]';
   }
-  if (status === 'submitted' || status === 'changes_requested' || status === 'stale_conflict') {
+  if (status === 'submitted' || status === 'changes_requested' || status === 'stale_conflict' || status === 'exporting_manual_pr') {
     return 'bg-[#FEF3C7] text-[#78350F]';
   }
   return 'bg-[#E2E8F0] text-[#334155]';
