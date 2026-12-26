@@ -263,12 +263,27 @@ describe('F1–F2 原筛选与独立资料不足集合', () => {
     expect(gaps.some(g => g.car.hardware.airbags.curtainType === 'short')).toBe(false);
     expect(gaps.filter(g => g.reasons.length === 2).length).toBeGreaterThan(0);
     expect(getFilterGaps(cars, DEFAULT_FILTERS)).toEqual([]);
-    expect(getFilterGaps(cars, { ...DEFAULT_FILTERS, priceRange: '10-15' })).toHaveLength(3);
+    const budget: FilterState = { ...DEFAULT_FILTERS, priceRange: '10-15' };
+    const missing = catalog.filter(c => !c.price.msrpMin && !c.price.msrpMax);
+    expect(getFilterGaps(catalog, budget).map(g => g.car.id).sort()).toEqual(missing.map(c => c.id).sort());
     expect(getFilterGaps(cars, { ...filters, query: 'no-possible-match' })).toEqual([]);
     const car = sample();
     car.price = { msrpMin: 25, msrpMax: 30 };
     car.safetyTags = [];
     expect(getFilterGaps([car], { ...filters, priceRange: '10-15' })).toEqual([]);
+  });
+
+  it('补齐指导价后移出缺项，按价格区间是否与预算相交筛选', () => {
+    const budget: FilterState = { ...DEFAULT_FILTERS, priceRange: '10-15' };
+    const car = sample();
+    car.price = { msrpMin: 0, msrpMax: 0 };
+    expect(getFilterGaps([car], budget)).toEqual([{ car, reasons: ['指导价待补充'] }]);
+    expect(filterAndSortCars([car], budget)).toEqual([]);
+    for (const [msrpMin, msrpMax, hit] of [[9, 12, true], [12, 12, true], [15, 15, false]] as const) {
+      car.price = { msrpMin, msrpMax };
+      expect(getFilterGaps([car], budget)).toEqual([]);
+      expect(filterAndSortCars([car], budget)).toEqual(hit ? [car] : []);
+    }
   });
 });
 
