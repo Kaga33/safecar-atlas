@@ -426,11 +426,29 @@ def catalog_impact(db, target):
     return frozen, matching, uploads, surveys
 
 
+def catalog_history(db, target):
+    """After catalog_impact, count stored rows only. A snapshot match cannot prove publication."""
+    receipts = {}
+    for kind in ("draft", "survey"):
+        receipts[kind] = db.execute("""
+            SELECT count(*) FILTER (WHERE snapshot=?), count(*) FILTER (WHERE snapshot<>?)
+            FROM team_publications WHERE kind=?""", (target, target, kind)).fetchone()
+    # check_images already verified each photo's owner and draft. An older
+    # revision still holds its photo even when the latest edit removed it.
+    unattached = db.execute("""
+        SELECT count(*) FROM gallery_files f WHERE NOT EXISTS (
+            SELECT 1 FROM revisions r, json_each(r.payload,'$.images') i
+            WHERE r.id=f.draft AND json_extract(i.value,'$.photo')=f.photo
+        )""").fetchone()[0]
+    return receipts, unattached
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--tables", action="store_true", help="print the durable tables in restore order")
-    mode.add_argument("--check-catalog", metavar="SHA256", help="count open drafts affected by a candidate catalog")
+    mode.add_argument("--check-catalog", metavar="SHA256",
+                      help="review open drafts, uploads and receipt counts for a candidate catalog")
     parser.add_argument("source", nargs="?", type=Path, help="isolated snapshot of the paused source")
     parser.add_argument("restored", nargs="?", type=Path, help="independent snapshot after the local restore")
     args = parser.parse_args()
@@ -445,9 +463,13 @@ def main():
         if args.check_catalog is not None:
             with closing(read_only(snapshot_path(args.source))) as source:
                 frozen, matching, uploads, surveys = catalog_impact(source, args.check_catalog)
+                receipts, unattached = catalog_history(source, args.check_catalog)
             print("TEAM_CATALOG_REVIEW", "待冻结草稿", frozen["draft"], "已退回", frozen["returned"],
                   "待审", frozen["submitted"], "审核中", frozen["reviewing"], "同目录未结", matching,
                   "临时上传分段", uploads, "其他目录问卷", surveys)
+            print("TEAM_CATALOG_RECEIPTS", "摘要相符", "稿件", receipts["draft"][0], "问卷", receipts["survey"][0],
+                  "摘要不符", "稿件", receipts["draft"][1], "问卷", receipts["survey"][1])
+            print("TEAM_CATALOG_IMAGES", "从未挂稿的已上传图片", unattached)
             if any(frozen.values()) or uploads:
                 print("TEAM_CATALOG_STOP 请先保留原目录，核对未结稿和上传", file=sys.stderr)
                 return 1

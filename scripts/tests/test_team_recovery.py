@@ -449,6 +449,41 @@ class TestTeamRecovery(unittest.TestCase):
                 self.source.rollback()
                 self.restored.rollback()
 
+    def test_catalog_history_counts_receipts_by_snapshot_not_source_or_outcome(self):
+        target, other = "b" * 64, "c" * 64
+        for limit in (3, 4):
+            with self.subTest(limit=limit), closing(sqlite3.connect(":memory:")) as db:
+                migrated(db, limit)
+                seed(db)
+                db.execute("UPDATE team_publications SET snapshot=?", (target,))
+                db.executemany("""INSERT INTO team_publications
+                    (snapshot,kind,source,ref,rev,car_id,outcome) VALUES (?,?,?,?,?,?,?)""", [
+                    (other, "survey", "old", "1", 2, "example", "year"),
+                    (target, "draft", "old", "x", 3, "example", "protected"),
+                    (target, "draft", "old", "y", 2, "example", "listed"),
+                    (other, "draft", target, "z", 4, "example", "listed"),
+                ])
+                db.execute("PRAGMA query_only=ON")
+                self.assertEqual(recovery.catalog_history(db, target),
+                                 ({"draft": (2, 1), "survey": (1, 1)}, 1))
+                self.assertEqual(recovery.catalog_history(db, "a" * 64),
+                                 ({"draft": (0, 3), "survey": (0, 2)}, 1))
+
+    def test_catalog_history_keeps_photo_references_in_earlier_revisions(self):
+        db = self.source
+        target = "a" * 64
+        db.execute("DELETE FROM team_publications")
+        db.execute("UPDATE revisions SET payload=?", (json.dumps({**PAYLOAD, "images": [{"photo": PHOTO}]}),))
+        append_step(db, "withdraw", "draft")
+        append_step(db, "save", "draft")
+        db.execute("UPDATE revisions SET payload=? WHERE rev=4", (json.dumps(PAYLOAD),))
+        recovery.catalog_impact(db, target)
+        self.assertEqual(recovery.catalog_history(db, target), ({"draft": (0, 0), "survey": (0, 0)}, 0))
+        db.execute("UPDATE revisions SET payload=?",
+                   (json.dumps({**PAYLOAD, "images": [{"index": 0, "caption": PHOTO}]}),))
+        recovery.catalog_impact(db, target)
+        self.assertEqual(recovery.catalog_history(db, target)[1], 1)
+
     def test_catalog_cli_reports_only_counts_and_stops_for_old_drafts_or_unfinished_uploads(self):
         target = "b" * 64
         self.source.execute("UPDATE revisions SET base=?", (target,))
@@ -472,8 +507,10 @@ class TestTeamRecovery(unittest.TestCase):
                     result = subprocess.run([*command, candidate, str(path)], capture_output=True, encoding="utf-8", timeout=15)
                     self.assertEqual(result.returncode, code)
                     self.assertIn(message, result.stdout)
+                    self.assertIn("TEAM_CATALOG_RECEIPTS 摘要相符 稿件 0 问卷 0 摘要不符 稿件 0 问卷 1", result.stdout)
+                    self.assertIn("TEAM_CATALOG_IMAGES 从未挂稿的已上传图片 1", result.stdout)
                     self.assertEqual("TEAM_CATALOG_STOP" in result.stderr, bool(code))
-                    for private in ("合成甲", "private", hashlib.sha256(b"test-b").hexdigest(),
+                    for private in ("合成甲", "private", PHOTO, hashlib.sha256(b"test-b").hexdigest(),
                                     "temporary", "draft", "example", target, candidate):
                         self.assertNotIn(private, result.stdout + result.stderr)
                     self.assertEqual(before, path.read_bytes())

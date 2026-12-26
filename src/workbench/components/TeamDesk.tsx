@@ -1194,6 +1194,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
       show(value, action === 'save' ? '草稿已保存' : '进度已更新');
     });
   }
+  const receipts = admin && filter === 'accepted' ? page.items.filter(item => matchesRelease(item)) : [];
   return (
     <div className="space-y-3" aria-busy={busy}>
       {readback && (
@@ -1322,11 +1323,11 @@ export function TeamDesk({ api, me, dirty }: Desk) {
             </div>
             {filter === 'accepted' && <div className="mt-3 space-y-1 border-l-4 border-blue-700 bg-blue-50 p-3 text-sm">
               {admin && <>
-                <strong>本页 {page.items.length} 份　已登记收录 {page.items.filter(i => matchesRelease(i) && i.release?.outcome === 'listed').length} 份</strong>
-                <p>普通车型修订请打开原稿核对发布进度。已核验车更正、含车型资料图的稿件和其他类型申请须单独复核。</p>
-                <p>官网更新后请核实内容、依据和署名。原稿开放登记后，只记录实际收录项。</p>
+                <strong>本页 {page.items.length} 份稿件，匹配历史回执 {receipts.length} 份</strong>
+                {receipts.length > 0 && <p>其中 {receipts.filter(i => i.release?.outcome === 'listed').length} 份在登记时有收录。</p>}
+                <p>查看普通车型修订是否上线，请打开原稿的「官网发布」。已核验车更正、含车型资料图的稿件和其他类型申请须单独复核。</p>
               </>}
-              <p>采纳限于本稿。未登记的内容也可能已上线。</p>
+              <p>「已采纳」表示本稿通过审核。已上线的稿件也可能没有匹配当前目录的回执。</p>
             </div>}
             {page.items.map((v) => (
               <div key={[v.id,v.rev,v.base,v.release?.outcome,v.release?.carId].join(':')} className="min-w-0 border-b border-slate-200 last:border-0">
@@ -1349,7 +1350,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 </div>
                 <span className="text-sm font-bold text-blue-800">
                   {v.base !== teamBase
-                    ? v.status === 'accepted' && !matchesRelease(v) ? '历史稿 · 收录待核对' : '历史申请 · 只读'
+                    ? v.status === 'accepted' && !matchesRelease(v) ? '历史稿 · 未匹配回执' : '历史申请 · 只读'
                     : v.kind === 'report' && v.status === 'accepted'
                       ? '已接收'
                       : labels[v.status]}{' '}

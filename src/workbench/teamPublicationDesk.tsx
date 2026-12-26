@@ -71,8 +71,8 @@ export function BatchLine({ item, load }: { item: Card; load: () => Promise<Entr
   const supported = item.kind === 'edit_car';
   const guide = entry && active && !entry.release && !entry.receipt &&
     (entry.independentlyAccepted && requiresSpecialReview(entry)
-      ? publicationGuide(entry)
-      : publishIssue(entry) || '站长在原稿内确认公开范围后发起检查，检查通过后再手动发布。');
+      ? '本稿须单独复核。' + publicationGuide(entry)
+      : publishIssue(entry) || '仅在原稿提示「待核对公开范围」时，由站长勾选确认。勾选即创建公开 PR 并发起检查。已上线的稿件无需重复操作。');
   async function expand() {
     if (reading) return;
     if (open) { setOpen(false); return; }
@@ -99,7 +99,7 @@ export function BatchLine({ item, load }: { item: Card; load: () => Promise<Entr
     {error && <p role="alert" className="text-amber-900">稿件或收录进度可能有变化，请刷新列表后再核对。</p>}
     {open && entry && <div className="min-w-0 space-y-2 break-words bg-slate-50 p-3 leading-6">
       <p className="font-semibold">第 {entry.rev} 次修订 · {matchesRelease(entry) ? releaseText(entry.release!) :
-        active ? '打开原稿核对发布进度' : '收录结果待核实'}</p>
+        active ? '已采纳' : '未匹配当前目录的回执'}</p>
       <p className="whitespace-pre-wrap break-all"><strong>依据　</strong>{entry.payload.note || '尚未说明'}</p>
       <p className="whitespace-pre-wrap break-all"><strong>审核意见　</strong>{entry.reason || '未填写'}</p>
       {car && <>
@@ -196,7 +196,7 @@ export function ReceiptForm({ item, admin, leaving, api, dirty, verify }: Regist
   return <section className="space-y-3 rounded-sm border border-slate-300 bg-white p-4 text-sm">
     <h3 className="font-bold">{notes ? '官网收录明细' : '核对官网收录'} · 第 {item.rev} 次修订</h3>
     <p>{notes ? '登记于 ' + formatBeijingTime(new Date(notes.recordedAt * 1000).toISOString()) :
-      '请先核对官网。登记后不能在此修改，有待核对项请暂缓整份登记。'}</p>
+      '请对照官网和变更时间。投稿前已有的内容不能归入本稿。登记后不能在此修改，有疑问请暂缓整份登记。'}</p>
     <a className="inline-flex min-h-11 items-center font-semibold text-blue-800 underline" target="_blank"
        rel="noopener noreferrer" href={href(item.target)}>打开官网核对 {car.brand} {car.model} ↗</a>
     <fieldset className="min-w-0 divide-y divide-slate-200" disabled={leaving || busy || uncertain}>

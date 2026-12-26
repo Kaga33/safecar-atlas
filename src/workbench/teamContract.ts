@@ -34,7 +34,7 @@ export const labels: Record<Status, string> = {
   submitted: '待开审',
   reviewing: '审核中',
   returned: '待修改',
-  accepted: '已采纳 · 收录待核对',
+  accepted: '已采纳',
   rejected: '未采纳',
   cancelled: '已撤销',
 };

@@ -113,7 +113,7 @@ async function openDesk(replies: unknown[], configure?: (item: Entry, me: Identi
   const open = () => act(async () => clickElement(buttons().find(el => el.textContent.includes(title))!));
   await act(async () => root.render(<TeamDesk api={api} dirty={dirty} me={me}/>));
   await open();
-  return { container, dirty, item, requests, button, click, checkbox, confirm, wait, tick, visibility };
+  return { container, dirty, item, requests, button, click, open, checkbox, confirm, wait, tick, visibility };
 }
 
 describe('站长在独立采纳的原稿内发布', () => {
@@ -267,6 +267,75 @@ describe('站长在独立采纳的原稿内发布', () => {
       expect(desk.button('导出脱敏变更单').disabled).toBe(true);
       expect(desk.requests).toEqual([]);
     }
+    await desk.click('← 协作列表');
+    await desk.click('已采纳');
+    await desk.click('对照原档与建议　' + title);
+    if (usage === 'proof') {
+      expect(desk.container.textContent).toContain('仅在原稿提示「待核对公开范围」时');
+      expect(desk.requests.map(r => r.publication.action)).toEqual(['status']);
+    } else {
+      expect(desk.container.textContent).toContain('本稿须单独复核');
+      expect(desk.container.textContent).not.toMatch(/打开原稿核对发布进度|勾选即创建公开 PR/);
+      expect(desk.requests).toEqual([]);
+    }
+  });
+
+  it('原稿已回读官网后，列表只说明采纳和历史回执，重新打开仍只读', async () => {
+    const { wait, click, open, container, requests } = await openDesk([live, live]);
+    await wait(1);
+    expect(container.textContent).toContain('已在官网核对');
+    await click('← 协作列表');
+    await click('已采纳');
+    expect(container.textContent).toContain('匹配历史回执 0 份');
+    const row = container.querySelectorAll('button').find(el => el.textContent.includes(title))!;
+    expect(row.textContent).toContain('已采纳');
+    expect(row.textContent).toContain('打开原稿查看发布或复核说明');
+    expect(row.textContent).not.toMatch(/收录待核对|待发布|已在官网核对|登记时有收录/);
+    await click('对照原档与建议　' + title);
+    expect(container.textContent).toContain('已上线的稿件无需重复操作');
+    expect(requests).toHaveLength(1);
+    await open();
+    await wait(2);
+    expect(container.textContent).toContain('已在官网核对');
+    expect(container.textContent).not.toMatch(/发布到官网|登记时有收录/);
+    expect(requests.map(r => r.publication.action)).toEqual(['status', 'status']);
+  });
+
+  it('历史收录回执单独计数，不推定官网现状', async () => {
+    const { click, container, requests } = await openDesk([], item => {
+      item.base = 'e'.repeat(64);
+      item.release = { outcome: 'listed', carId: item.target };
+    });
+    await click('← 协作列表');
+    await click('已采纳');
+    expect(container.textContent).toContain('匹配历史回执 1 份');
+    expect(container.textContent).toContain('其中 1 份在登记时有收录');
+    expect(container.textContent).toContain('登记时有收录 · 当前内容请核对官网');
+    expect(container.textContent).not.toMatch(/已在官网核对|发布到官网/);
+    expect(requests).toEqual([]);
+  });
+
+  it.each(['protected', 'year'] as const)('历史回执 %s 计入回执总数，不能算作收录', async outcome => {
+    const { click, container, requests } = await openDesk([], item => {
+      item.base = 'e'.repeat(64);
+      item.release = { outcome, carId: item.target };
+    });
+    await click('← 协作列表');
+    await click('已采纳');
+    expect(container.textContent).toContain('匹配历史回执 1 份');
+    expect(container.textContent).toContain('其中 0 份在登记时有收录');
+    expect(container.textContent).toContain('登记时未收录');
+    expect(requests).toEqual([]);
+  });
+
+  it('历史原稿未匹配当前目录回执时，不推断未上线或要求再发', async () => {
+    const { click, container, requests } = await openDesk([], item => { item.base = 'e'.repeat(64); });
+    expect(container.textContent).toContain('未匹配当前目录的回执');
+    await click('← 协作列表');
+    await click('已采纳');
+    expect(container.textContent).toContain('匹配历史回执 0 份');
+    expect(container.textContent).not.toMatch(/收录待核对|待发布|已在官网核对|登记时未收录/);
+    expect(requests).toEqual([]);
   });
 
   it('站长列表只展示对照和公开范围提示，展开不创建 PR', async () => {
@@ -276,7 +345,7 @@ describe('站长在独立采纳的原稿内发布', () => {
     await click('已采纳');
     expect(container.textContent).toContain('已核验车更正、含车型资料图的稿件和其他类型申请须单独复核');
     await click('对照原档与建议　' + title);
-    expect(container.textContent).toContain('确认公开范围后发起检查');
+    expect(container.textContent).toContain('勾选即创建公开 PR 并发起检查');
     expect(container.textContent).not.toMatch(/核对变更单|导出|发布到官网/);
     expect(requests.map(r => r.publication.action)).toEqual(['status']);
   });
