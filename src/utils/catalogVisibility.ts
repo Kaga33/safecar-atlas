@@ -1,17 +1,10 @@
 import type { CarModel } from '../types/car';
+import sharedRules from '../../scripts/shared_rules.json';
 
 // Domestic new-car listings reviewed 2026-12-18. Scope is one recorded product,
 // never a brand, model-name prefix, test year or automatic age cut-off.
 // Evidence and re-listing rules are in DEVELOPMENT.md, section 5.
-const offSaleInChina = new Set([
-  'byd-song-plus-dmi-2024',
-  'hongqi-hs7-2023',       // Fuel version, not the separately sold PHEV.
-  'rox-01-2023',           // Do not transfer the reports to ADAMAS.
-  'byd-seal-2023',         // Original BEV, not the numbered Seal models.
-  'li-auto-l7-2023',
-  'byd-sealion-07-2024',   // EV only.
-  'exeed-sterra-et-2024',  // Original ET. ET5, ES and EX7 are separate products.
-]);
+const offSaleInChina = new Set(sharedRules.offSaleInChina);
 
 type Listing = Pick<CarModel, 'id' | 'verificationStatus' | 'verificationSource' | 'crashTests'>;
 

@@ -173,7 +173,7 @@ export function materializeDraftToCarModel(draft: CarDraftModel): {
 export function gacToyotaSpecIssue(url: string, type: string): string | undefined {
   if (!url.startsWith('https://www.gac-toyota.com.cn/')) return undefined;
   if (type !== 'official-spec') return '广汽丰田配置页请选择「官方配置表」。';
-  if (/^https:\/\/www\.gac-toyota\.com\.cn\/specs\/[1-9]\d{0,5}$/.test(url)) return '';
+  if (/^https:\/\/www\.gac-toyota\.com\.cn\/specs\/[1-9][0-9]{0,5}$/.test(url)) return '';
   const match = /^https:\/\/www\.gac-toyota\.com\.cn\/specs\?car=([^&#?\s]+)$/.exec(url);
   if (match) {
     try {

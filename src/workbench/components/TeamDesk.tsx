@@ -34,7 +34,7 @@ import {
   type Revision,
 } from '../teamContract';
 import type { RequestTeam } from '../team';
-import { publicationGuide, publicationStep, transferContents, transferIssue } from '../teamTransfer';
+import { isLegacyLocalTransfer, publicationGuide, publicationStep, transferContents, transferIssue } from '../teamTransfer';
 import { checkBoard, type SurveyBoard } from '../teamSurvey';
 import { SurveyBadges, SurveyDesk, SurveyLinks, SurveySummary } from '../teamSurveyDesk';
 import { iihsYearWarning } from '../teamReportCorrection';
@@ -302,7 +302,7 @@ function ReviewFile({ item, api, busy }: { item: Entry; api: RequestTeam; busy: 
   }, []);
   const issue = transferIssue(item);
   if (issue) return <div className="space-y-1 bg-amber-50 p-3 text-sm">
-    <strong>后续处理 · {publicationStep(item)}</strong>
+    <strong>后续处理 · 暂不可直接导出</strong>
     <p>{issue}</p>
     <p>{publicationGuide(item)}</p>
   </div>;
@@ -320,11 +320,16 @@ function ReviewFile({ item, api, busy }: { item: Entry; api: RequestTeam; busy: 
       if (!mounted.current) return;
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/json' }));
       const link = document.createElement('a');
-      link.download = 'review-' + sha256.slice(0, 12) + '.json';
+      link.download = 'team-patch-' + item.kind + '-' + sha256.slice(0, 12) + '.json';
       link.href = url;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setMessage('请在本机工作台选择「团队复核单」，核对文件摘要。SHA-256　' + sha256);
+      const hint = item.kind === 'new_car'
+        ? '请将文件保存到仓外后运行 scripts/apply_team_patch.py <文件> --public-id <公开编号> --dry-run 核对。'
+        : isLegacyLocalTransfer(item)
+          ? '请保存到仓外后运行 scripts/apply_team_patch.py <文件> --dry-run（或载入本机工作台「团队复核单」）。'
+          : '请将文件保存到仓外后运行 scripts/apply_team_patch.py <文件> --dry-run 预检落盘。';
+      setMessage(hint + ' SHA-256　' + sha256);
     } catch {
       setMessage('未能核对采纳记录，请刷新详情后重试。');
     } finally {
@@ -333,19 +338,19 @@ function ReviewFile({ item, api, busy }: { item: Entry; api: RequestTeam; busy: 
   }
   return (
     <div className="space-y-2 border-t border-slate-200 pt-3 text-sm">
-      <strong>{item.kind === 'version' ? '国内版本登记前复核' : '主站发布前复核'}</strong>
+      <strong>{item.kind === 'version' ? '国内版本变更单导出' : '导出脱敏 JSON 变更单'}</strong>
       <p>{publicationGuide(item)}</p>
       <p>{item.kind === 'version'
-        ? '仅带出车型编号、目录摘要、代际、年款、动力、配置和来源。车系与依据说明须在本机复核。核准后只在本机登记。'
-        : '仅带出车型编号、目录摘要和建议字段。下载后仍需本机复核和人工发布。'}
-        请私下交接，勿放入代码仓库。</p>
+        ? '仅带出车型编号、目录摘要、代际、年款、动力、配置和来源，不含审核人、意见或图片。'
+        : '仅带出目录摘要、申请类型、目标编号与已核对的变更字段，不含审核人、意见、标题或附图。'}
+        请保存到仓外目录，勿提交进代码仓库。</p>
       <label className="flex min-h-11 items-center gap-2">
         <input type="checkbox" className="size-5 shrink-0" disabled={reading || busy} checked={ready}
           onChange={(event) => setReady(event.target.checked)} />
         已核对来源，字段可公开且不含个人信息
       </label>
       <button type="button" className={btn} disabled={!ready || reading || busy} onClick={download}>
-        {reading ? '正在核对…' : '下载复核单'}
+        {reading ? '正在核对…' : '导出脱敏变更单'}
       </button>
       <p role="status" className="break-all">{message}</p>
     </div>

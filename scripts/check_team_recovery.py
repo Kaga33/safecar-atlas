@@ -187,6 +187,18 @@ def valid_generation(value, current=2**53 - 1):
     return type(value) is int and 1 <= value <= current < 2**53
 
 
+PEER_REVIEW_ALLOWED_FIELDS = frozenset({
+    "price.msrpMin", "price.msrpMax", "price.note", "keywords", "dataSourceNote", "referenceLinks",
+    "hardware.airbags.baseCount", "hardware.airbags.testedCount", "hardware.airbags.curtainStandard",
+    "hardware.airbags.knee", "hardware.airbags.center", "hardware.airbags.rearSide",
+    "hardware.airbags.curtainType", "hardware.airbags.note",
+    "hardware.seatbelts.front.type", "hardware.seatbelts.rear.type",
+    "hardware.bodyStructure.frontBumperMaterial",
+    "hardware.activeSafety.aebStandard", "hardware.activeSafety.l2Standard",
+})
+REVIEW_DECISION_ACTIONS = frozenset({"return", "accept", "reject", "archive"})
+
+
 def check_reviewer(action, actor, author, kind, generation, payload, previous, generations):
     # Only a peer action records review_generation (migration 4). The owner
     # can resolve another author's peer review directly, never take it over.
@@ -194,7 +206,10 @@ def check_reviewer(action, actor, author, kind, generation, payload, previous, g
         if generation is not None or action == "takeover":
             raise Mismatch("稿件修订的接手或审核代次异常")
         return None
+    fields = payload.get("fields")
     if (action == "archive" or kind != "edit_car" or "images" in payload
+            or not isinstance(fields, dict) or not fields
+            or any(k not in PEER_REVIEW_ALLOWED_FIELDS for k in fields)
             or not valid_generation(generation, generations.get(actor, 0))):
         raise Mismatch("稿件修订的编辑互审范围或代次异常")
     current = (actor, generation)
@@ -212,13 +227,15 @@ def check_draft_steps(db, generations):
     columns = {row[1] for row in db.execute("PRAGMA table_info(revisions)")}
     generation_column = "review_generation" if "review_generation" in columns else "NULL"
     previous_status = previous_payload = reviewer = None
-    for rev, action, status, actor, author, kind, raw, generation in db.execute(f"""
-            SELECT rev,action,status,actor,author,kind,payload,{generation_column} FROM revisions ORDER BY id,rev"""):
+    for rev, action, status, actor, author, kind, raw, reason, generation in db.execute(f"""
+            SELECT rev,action,status,actor,author,kind,payload,reason,{generation_column} FROM revisions ORDER BY id,rev"""):
         if rev == 1:
             previous_status = previous_payload = reviewer = None
         step = DRAFT_STEPS.get(action)
         if not step or previous_status not in step[0] or status != step[1] or (actor == author) != step[2]:
             raise Mismatch("稿件修订的操作、进度或操作人与原稿不符")
+        if not isinstance(reason, str) or (action in REVIEW_DECISION_ACTIONS and not reason.strip()):
+            raise Mismatch("稿件修订的审核意见缺失或异常")
         payload = stored_json(raw)
         if (not isinstance(payload, dict) or not isinstance(payload.get("title"), str)
                 or not payload["title"].strip() or not isinstance(payload.get("note"), str)

@@ -79,11 +79,12 @@ def transfer(db, target, tables):
             target.executemany(f"INSERT INTO {name} VALUES ({slots})", rows)
 
 
-def append_step(db, action, status, actor="two", generation=None):
+def append_step(db, action, status, actor="two", generation=None, reason=None):
+    step_reason = ("合成审核意见" if action in ("return", "accept", "reject", "archive") else "") if reason is None else reason
     db.execute("""INSERT INTO revisions
         (id,rev,base,target,kind,author,actor,action,status,payload,reason,operation,fingerprint,updated)
-        SELECT id,rev+1,base,target,kind,author,?,?,?,payload,'','step-'||rev,'fp',updated+1
-        FROM revisions WHERE id='draft' ORDER BY rev DESC LIMIT 1""", (actor, action, status))
+        SELECT id,rev+1,base,target,kind,author,?,?,?,payload,?,'step-'||rev,'fp',updated+1
+        FROM revisions WHERE id='draft' ORDER BY rev DESC LIMIT 1""", (actor, action, status, step_reason))
     if generation is not None:
         db.execute("""UPDATE revisions SET review_generation=? WHERE id='draft'
                       AND rev=(SELECT max(rev) FROM revisions WHERE id='draft')""", (generation,))
@@ -307,6 +308,46 @@ class TestTeamRecovery(unittest.TestCase):
             append_step(db, "accept", "accepted", "peer", 3)
             db.execute("UPDATE members SET generation=4,active=0 WHERE id='peer'")
         self.assertEqual(recovery.verify(self.source, self.restored)["revisions"], 5)
+
+    def test_i7_peer_review_forbids_one_liner_and_review_decisions_require_reason(self):
+        # 1. Peer review MUST reject payloads touching groupAdvice.oneLiner (or other non-peer fields).
+        add_reviewer(self.source)
+        one_liner_payload = json.dumps({
+            **PAYLOAD,
+            "fields": {"price.note": "合成资料", "groupAdvice.oneLiner": "编辑互审不可改动一句话总结"},
+        }, ensure_ascii=False)
+        self.source.execute("UPDATE revisions SET payload=?", (one_liner_payload,))
+        append_step(self.source, "start", "reviewing", "peer", 1)
+        append_step(self.source, "accept", "accepted", "peer", 1)
+        self.source.commit()
+        self.restore()
+        self.assert_recovery_stops("编辑互审范围")
+
+        # Owner reviewing the exact same groupAdvice.oneLiner payload IS allowed when reason is non-empty.
+        owner_src = self.empty()
+        owner_dst = self.empty()
+        seed(owner_src)
+        owner_src.execute("UPDATE revisions SET payload=?", (one_liner_payload,))
+        append_step(owner_src, "start", "reviewing", "owner")
+        append_step(owner_src, "accept", "accepted", "owner", reason="站长复核通过")
+        owner_src.commit()
+        transfer(owner_src, owner_dst, recovery.PERSISTENT)
+        self.assertEqual(recovery.verify(owner_src, owner_dst)["revisions"], 4)
+
+        # 2. Blank / whitespace reason on accept (and return/reject/archive) MUST fail even in identical copies.
+        for bad_reason in ("", "   ", "\t\n"):
+            for action, status in (("accept", "accepted"), ("reject", "rejected"), ("return", "returned")):
+                with self.subTest(action=action, bad_reason=bad_reason):
+                    s_db, d_db = self.empty(), self.empty()
+                    seed(s_db)
+                    append_step(s_db, "start", "reviewing", "owner")
+                    append_step(s_db, action, status, "owner", reason=bad_reason)
+                    s_db.commit()
+                    transfer(s_db, d_db, recovery.PERSISTENT)
+                    with self.assertRaisesRegex(recovery.Mismatch, "审核意见"):
+                        recovery.verify(s_db, d_db)
+                    with self.assertRaisesRegex(recovery.Mismatch, "审核意见"):
+                        recovery.catalog_impact(s_db, "b" * 64)
 
     def test_peer_review_cannot_close_a_draft_with_a_future_generation_in_both_copies(self):
         add_reviewer(self.source)

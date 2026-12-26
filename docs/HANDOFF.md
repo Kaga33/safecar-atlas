@@ -1,6 +1,15 @@
 # SafeCar Atlas 当前交接
 > **2026-12-26 合入进展**　#108、#117–#123 已按序合入。#120 已清理旧审批文件。#123 经补充兼容修复后通过 PR 校验，合并提交为 `4e8b9fb`。下方原提交号和本地状态仅记录准备时的情况。
 
+## 2026-12-26 P2-PR1：云端团队工作台全类型脱敏变更单直出与轻量本机落盘脚本（本地待审）
+
+基于 `p1-pr3-prune-zero-output`（`8418eab`）在独立本地分支 `p2-pr1-team-patch-direct` 完成，未推送、未部署；按 Q6=6a 平滑方案**完整保留本机工作台 `workbench_server/`**，零触碰 `src/data/`、`public/images/`、`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub`。
+
+- **云端团队工作台直出升级与零 UUID 泄露（B3）**：放宽 `src/workbench/teamTransfer.ts` 与 `src/workbench/components/TeamDesk.tsx` 的导出限制，站长可对所有在售已采纳类型导出统一脱敏 `SafeCarTeamReviewV1` JSON 变更单（剥离审核人、意见、标题、依据与图片元数据，保持站长鉴权与非本人投稿限制）；新车型导出改用与申请 UUID 完全无关的固定占位 `target: "new-car-proposal"`（内部 UUID 关联仅留服务端 `teamWorker.ts`）。
+- **本机落盘与公开目录（B3–B6）**　`scripts/apply_team_patch.py` 上限读取 65,537 字节，超出 64 KiB 即拒绝。新车公开代号取 `--code` 或公开 ID，来源标记为 `community-submission`。修订及报告修正按原记录核验在售资格。配置页仅允许规定域名和路径，广汽丰田编号仅允许 ASCII 数字。完整气帘要求明确标配依据，标签仅在冲突时可移除。各报告按机构和规程限制可更正项。既有车的硬件未核实值可供人工核对，不得直接覆盖正式数值或布尔值。Python 与团队工作台共享 44 条校验向量。
+- **并发与回滚（B6）**　仓库级补丁锁覆盖读取至复核和回滚。正向写入与回滚均先同步同目录临时文件，再复核路径与目标字节后立即原子替换。11 项补丁测试通过，包括两个进程竞争、同步时外部修改、路径变化和同步失败。操作时仍应避免使用外部编辑器并行改动目录。
+- **团队恢复审计补强（I7）**：`scripts/check_team_recovery.py` 补充两项稳定 Worker 限制检查（编辑互审禁止修改 `groupAdvice.oneLiner` 等超范围字段、接收及退回/拒绝/归档审核意见不可为空），并在 `scripts/tests/test_team_recovery.py` 补齐内存数据库单测。
+
 ## 2026-12-25 P1-PR3：止损移除零产出子系统（07-B 跨云演练与阶段 06/08 离线 AI 流水线，本地待审）
 
 基于 `p1-pr2-shared-rules-ssot`（`2235e30`）在独立本地分支 `p1-pr3-prune-zero-output` 完成，未推送、未部署；`src/data/`、`public/images/`、`scripts/approval_policy.json` 与 `scripts/trusted_approvers.pub` 零改动。

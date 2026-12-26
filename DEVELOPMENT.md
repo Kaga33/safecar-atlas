@@ -19,7 +19,7 @@
 | 处理问卷、核对署名 | [指定编号预览与整批登记](docs/development/review.md#61-腾讯问卷纠错补录标准操作防误合并防错车防脑补) | [同车比对](docs/development/team.md#问卷初审同车比对与署名) |
 | 比较目录、备份、恢复或准备发布 | [数据保护与发布边界](docs/development/protection.md) | [检查工作流](.github/workflows/ci.yml) |
 | 复核待核验整车或更正已核验车型资料 | [高风险变更分级护栏](docs/development/approvals.md) | [可信比较](docs/development/protection.md#71-版本对比)、[发布边界](docs/development/protection.md#74-发布边界) |
-| 处理本机草稿、导出与运行维护 | [本机工作台](docs/development/workbench.md) | [自检、缺库处理与输入保护](docs/development/workbench.md#本机写入与中断恢复)、[导出待确认和回执](docs/development/workbench.md#本机候选包的导出结果)、[人工采纳](docs/development/team.md#从团队采纳到本机发布前复核) |
+| 处理本机草稿、导出与运行维护 | [本机工作台](docs/development/workbench.md) | [自检、缺库处理与输入保护](docs/development/workbench.md#本机写入与中断恢复)、[导出待确认和回执](docs/development/workbench.md#本机候选包的导出结果)、[团队直出落盘](docs/development/team.md#从团队采纳到本机直出落盘) |
 | 开发版本查询、申请或回读 | [版本与快照](docs/development/versions.md) | [草稿重试与预览返回](docs/development/workbench.md#本机写入与中断恢复)、[常规版本快照发布指南](docs/development/release.md) |
 | 换机、恢复团队库或更换目录 | [持久表、账号代次、历史修订与未结稿](docs/development/team.md#协作列表与恢复演练) | [本机日志与审计恢复](docs/development/workbench.md#本机写入与中断恢复)、[公开项目备份](docs/development/protection.md#73-备份与恢复演练) |
 | 维护团队服务、稿件、图片与登录 | [团队工作台](docs/development/team.md) | [写入恢复](docs/development/team.md#写入回执和断网恢复)、[运维检查](docs/development/team.md#已有环境的代码更新) |

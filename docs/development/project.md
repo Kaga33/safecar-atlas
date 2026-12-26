@@ -53,6 +53,7 @@ py -3 -B -X utf8 scripts/backup_catalog.py --help
 | `scripts/shared_rules.json` / `scripts/shared_rules.py` | 四机构报告路径、官方来源域名、公开文本安全正则与冻结观察中的 `safetyProfile` 单一事实来源 |
 | `scripts/backup_catalog.py` | 可信提交公开白名单（`allowed()`）、仓外备份归档与隔离恢复演练脚本（纯标准库） |
 | `scripts/candidate_output.py` | 机构采集与抓图脚本统一的仓外隔离候选目录输出模块 |
+| `scripts/apply_team_patch.py` | 团队工作台脱敏 JSON 变更单（`SafeCarTeamReviewV1`）本机预检与直出落盘脚本（支持 `--dry-run`，自动串联 `validate_cars.py` 与 `catalog_guard.py compare`） |
 | `scripts/start_local_workbench.py` | 本机回环启动器，支持只读预检、按提交隔离、打开浏览器及 256-bit 一次性随机令牌 |
 | `scripts/build_team_direct.py` | 在仓外生成两份限团队原地址的 Windows 直连入口 |
 | `scripts/sync_ciasi.py` | C-IASI 中保研只读核对与人工审核候选输出脚本（基于可信 `report_key` 索引，保留全部既有车型与历史报告不变，新增与冲突全入审核队列） |

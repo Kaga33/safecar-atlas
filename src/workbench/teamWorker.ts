@@ -171,6 +171,7 @@ async function reviewFile(env: Env, user: Session, req: Request) {
   check(body.base === teamBase, conflict, 409);
   const item = await lookup(env, body.id);
   check(item && item.author !== user.id && item.rev === body.rev, conflict, 409);
+  if (item.kind === 'new_car') check(item.target === 'car-' + item.id.replaceAll('-', ''), conflict, 409);
   const contents = transferContents(item);
   return Response.json({ contents, sha256: await digest(contents) });
 }
