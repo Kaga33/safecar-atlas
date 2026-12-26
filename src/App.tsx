@@ -2,7 +2,8 @@ import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useS
 import catalog, { sharedPhotos } from 'virtual:active-catalog';
 import type { PublicDates } from './config/publicDates';
 import type { CarModel, CrashTestRecord, FilterState } from './types/car';
-import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps, isVerifiedCar } from './utils/carFilters';
+import { countActiveFilters, DEFAULT_FILTERS, filterAndSortCars, getFilterGaps, isVerifiedCar } from './utils/carFilters';
+import { isTestedPrice } from './utils/hardwareDisplay';
 import {
   buildRelativeUrl,
   loadSavedCompareIds,
@@ -18,13 +19,12 @@ import { CarCard } from './components/CarCard';
 import { CarDetailDrawer } from './components/CarDetailDrawer';
 import { CompareDock } from './components/CompareDock';
 import { CompareModal } from './components/CompareModal';
+import { VersionBrowserEntry } from './components/VersionBrowserEntry';
 import { ResetIcon } from './components/Icons';
 import { WORKBENCH_ENABLED, isWorkbenchRoute } from './workbench/workbenchSwitch';
 
 declare const __ATLAS_UPDATE_DATES__: PublicDates;
 
-const VersionBrowser = lazy(() => import('./components/VersionBrowser')
-  .then(module => ({ default: module.PublicVersionBrowser })));
 const LazyWorkbenchApp = WORKBENCH_ENABLED ? lazy(() => import('./workbench/WorkbenchApp')) : null;
 
 const validCarIds = new Set(catalog.cars.map((c) => c.id));
@@ -53,8 +53,14 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
   const [verifiedVisibleCount, setVerifiedVisibleCount] = useState(PAGE_SIZE);
   const [unverifiedVisibleCount, setUnverifiedVisibleCount] = useState(0);
   const hasPushedOverlayRef = useRef(false);
+  const closingOverlay = useRef<number | undefined>(undefined);
+  const cancelClose = useCallback(() => {
+    window.clearTimeout(closingOverlay.current);
+    closingOverlay.current = undefined;
+  }, []);
 
   useEffect(() => pruneCatalogUrl(validCarIds), []);
+  useEffect(() => cancelClose, [cancelClose]);
 
   // 筛选条件或排序变更时重置分页窗口并重新折叠待核验车型
   useEffect(() => {
@@ -69,6 +75,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
 
   // 监听浏览器 / 微信内置浏览器返回键，优先关闭浮层而不直接退出页面
   const onTraverse = useCallback(() => {
+    cancelClose();
     if (WORKBENCH_ENABLED) {
       // Check before unmounting the editor. Separate window listeners can
       // run in registration order even with a capture listener on window.
@@ -90,7 +97,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
     } else {
       setCompareModalOpen(false);
     }
-  }, []);
+  }, [cancelClose]);
   const versions = useVersionNavigation({ onTraverse });
 
   const gaps = useMemo(() => getFilterGaps(catalog.cars, filters), [filters]);
@@ -98,6 +105,12 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
     () => filterAndSortCars(catalog.cars, filters),
     [filters],
   );
+  const keywordOnly = useMemo(() => {
+    if (filteredCars.length || !filters.query.trim() || countActiveFilters(filters) < 2) return null;
+    const next = { ...DEFAULT_FILTERS, query: filters.query, sortBy: filters.sortBy };
+    const count = filterAndSortCars(catalog.cars, next).length;
+    return count ? { next, count } : null;
+  }, [filters, filteredCars.length]);
 
   const verifiedFiltered = useMemo(
     () => filteredCars.filter(isVerifiedCar),
@@ -143,42 +156,44 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
       // Back/forward restores the selected sample in this version session. Shared URLs stay car-only.
       versionReport.current = report ? { session: versions.session, car, report } : null;
     } else {
-      writeUrlState(url, 'push');
-      hasPushedOverlayRef.current = true;
+      hasPushedOverlayRef.current = writeUrlState(url, 'push');
     }
     setInitialReport(report);
     setDetailCar(car);
   };
 
-  const handleCloseDetail = () => {
-    if (versions.page === 'detail') {
-      versions.back(() => setDetailCar(null));
-      return;
-    }
-    if (hasPushedOverlayRef.current) {
+  const closeOverlay = () => {
+    if (closingOverlay.current !== undefined) return;
+    const closeLocally = () => {
       hasPushedOverlayRef.current = false;
-      window.history.back();
-    } else {
       setDetailCar(null);
+      setCompareModalOpen(false);
       writeUrlState({ carId: null, compareIds, compareOpen: false }, 'replace');
+    };
+    if (!hasPushedOverlayRef.current) return closeLocally();
+    // As in version navigation, a host may reject or ignore back(). Try only once.
+    const from = window.location.href;
+    closingOverlay.current = window.setTimeout(() => {
+      closingOverlay.current = undefined;
+      if (window.location.href === from) closeLocally();
+    }, 900);
+    try {
+      window.history.back();
+    } catch {
+      cancelClose();
+      closeLocally();
     }
+  };
+
+  const handleCloseDetail = () => {
+    if (versions.page === 'detail') versions.back(() => setDetailCar(null));
+    else closeOverlay();
   };
 
   const handleOpenCompareModal = () => {
     if (selectedCars.length < 2) return;
     setCompareModalOpen(true);
-    writeUrlState({ carId: null, compareIds, compareOpen: true }, 'push');
-    hasPushedOverlayRef.current = true;
-  };
-
-  const handleCloseCompareModal = () => {
-    if (hasPushedOverlayRef.current) {
-      hasPushedOverlayRef.current = false;
-      window.history.back();
-    } else {
-      setCompareModalOpen(false);
-      writeUrlState({ carId: null, compareIds, compareOpen: false }, 'replace');
-    }
+    hasPushedOverlayRef.current = writeUrlState({ carId: null, compareIds, compareOpen: true }, 'push');
   };
 
   const handleToggleCompare = (id: string) => {
@@ -186,6 +201,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
       const next = compareIds.filter((item) => item !== id);
       setCompareIds(next);
       if (compareModalOpen) {
+        cancelClose();
         if (next.length < 2) {
           setCompareModalOpen(false);
           hasPushedOverlayRef.current = false;
@@ -242,14 +258,14 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
         filters={filters}
         verifiedResultCount={verifiedFiltered.length}
         resultCount={filteredCars.length}
+        testedPriceCount={filteredCars.filter(car => isTestedPrice(car.price)).length}
         totalCount={catalog.cars.length}
         onChange={setFilters}
         onReset={handleResetFilters}
         onBrowseVersions={versions.open}
       />
-      {versions.session !== 0 && <Suspense fallback={versions.page !== 'closed' && <p role="status">正在加载版本目录…</p>}>
-        <VersionBrowser key={versions.session} cars={catalog.cars} navigation={versions} onDetail={handleOpenDetail} />
-      </Suspense>}
+      {versions.session !== 0 && <VersionBrowserEntry key={versions.session}
+        cars={catalog.cars} navigation={versions} onDetail={handleOpenDetail} />}
 
       <main
         className={`flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 pt-4 sm:pt-5 ${
@@ -432,7 +448,8 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
             className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] py-12 px-6 text-center max-w-lg mx-auto my-6"
           >
             <h2 className="text-base font-bold text-[var(--text-primary)]">
-              已核验车型中暂无匹配 · 待核验车型中找到 {unverifiedFiltered.length} 台
+              已核验车型中暂无匹配<span className="hidden sm:inline"> · </span>
+              <span className="block sm:inline">待核验车型中找到 {unverifiedFiltered.length} 台</span>
             </h2>
             <p className="text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
               {unverifiedFiltered.every(car => !car.crashTests.length)
@@ -464,15 +481,17 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
               当前条件下暂无匹配车型
             </h2>
             <p className="text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">
-              可能是多维硬核安全门槛叠加过严，可放宽部分条件或重置全部筛选后重新查看。
+              {keywordOnly ? `只搜索当前关键词，可以找到 ${keywordOnly.count} 台车。`
+                : filters.query.trim() ? '试试缩短关键词，例如只输入车系名称。'
+                  : '试试放宽预算，或减少筛选条件。'}
             </p>
             <button
               type="button"
-              onClick={handleResetFilters}
+              onClick={() => keywordOnly ? setFilters(keywordOnly.next) : handleResetFilters()}
               className="mt-5 min-h-[44px] px-4 rounded-[2px] bg-[var(--accent)] hover:bg-[#1E40AF] text-white text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ResetIcon className="w-4 h-4" />
-              <span>重置全部筛选</span>
+              <span>{keywordOnly ? '保留关键词，清除其他筛选' : '重置全部筛选'}</span>
             </button>
           </div>
         )}
@@ -515,7 +534,7 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
       <CompareModal
         open={compareModalOpen}
         cars={selectedCars}
-        onClose={handleCloseCompareModal}
+        onClose={closeOverlay}
         onRemoveCar={handleToggleCompare}
       />
     </div>

@@ -1,5 +1,7 @@
 import { effectiveSafetyTags, officialReport, resolveFieldEvidence } from './fieldEvidence';
 import { hardwareEvidence, positive, reviewed, visibleCounts } from './hardwareDisplay';
+import { brandAliases, carTitle } from '../workbench/carDirectory';
+import { modelSearchTerms, modelSearchText } from './modelSearch';
 import {
   BODY_LABELS,
   DATA_SOURCE_LABELS,
@@ -120,6 +122,11 @@ function toFiniteNumber(val: unknown): number {
   return typeof val === 'number' && Number.isFinite(val) ? val : 0;
 }
 
+// Prices are stored in 万元. Retain precision down to one yuan when supplied.
+const msrpAmount = new Intl.NumberFormat('zh-CN', {
+  minimumFractionDigits: 2, maximumFractionDigits: 4, useGrouping: false,
+}).format;
+
 /** 格式化官方指导价（兼容单价、单边价格与待补充价格） */
 export function formatMsrp(price: PriceInfo): { rangeText: string; hasUnit: boolean } {
   const min = toFiniteNumber(price.msrpMin);
@@ -128,16 +135,16 @@ export function formatMsrp(price: PriceInfo): { rangeText: string; hasUnit: bool
     return { rangeText: '待补充', hasUnit: false };
   }
   if (min > 0 && max <= 0) {
-    return { rangeText: `${min.toFixed(2)} 万起`, hasUnit: false };
+    return { rangeText: `${msrpAmount(min)} 万起`, hasUnit: false };
   }
   if (min <= 0 && max > 0) {
-    return { rangeText: `最高 ${max.toFixed(2)} 万`, hasUnit: false };
+    return { rangeText: `最高 ${msrpAmount(max)} 万`, hasUnit: false };
   }
-  if (Math.abs(min - max) < 0.005) {
-    return { rangeText: min.toFixed(2), hasUnit: true };
+  if (min === max) {
+    return { rangeText: msrpAmount(min), hasUnit: true };
   }
   return {
-    rangeText: `${min.toFixed(2)}–${max.toFixed(2)}`,
+    rangeText: `${msrpAmount(min)}–${msrpAmount(max)}`,
     hasUnit: true,
   };
 }
@@ -163,6 +170,8 @@ function matchesPriceRange(car: CarModel, range: PriceRangeId): boolean {
       return high >= 30;
   }
 }
+
+export const REPORT_QUERY = '碰撞测试';
 
 const QUERY_SYNONYMS: [RegExp, string][] = [
   [/安全气囊/g, '气囊'],
@@ -211,7 +220,7 @@ function getSearchHaystack(car: CarModel): string {
     car.hardware.bodyStructure.frontBumperMaterial ?? '',
     car.hardware.activeSafety.aebStandard &&
       [undefined, 'standard'].includes(resolveFieldEvidence(car, 'hardware.activeSafety.aebStandard')?.state) ? 'aeb 标配' : '',
-    car.crashTests.length > 0 ? '碰撞测试' : '',
+    car.crashTests.length > 0 ? REPORT_QUERY : '',
     ...effectiveSafetyTags(car).map((tag) => SAFETY_TAG_LABELS[tag]),
     ...car.crashTests.flatMap((test) => [
       test.agency,
@@ -224,22 +233,21 @@ function getSearchHaystack(car: CarModel): string {
     ...car.keywords,
   ]
     .join(' ')
+    .normalize('NFKC')
     .toLowerCase();
   if (!Object.hasOwn(car, 'safetyProfile')) searchHaystackCache.set(car, haystack);
   return haystack;
 }
 
-function matchesQuery(car: CarModel, rawQuery: string): boolean {
-  const q = rawQuery.trim().toLowerCase();
-  if (!q) return true;
+function matchesQuery(car: CarModel, name: string, terms: string[]): boolean {
   const haystack = getSearchHaystack(car);
-
-  return q
-    .split(/\s+/)
-    .every((part) => {
-      const normalized = normalizeSearchToken(part);
-      return haystack.includes(part) || (normalized !== part && haystack.includes(normalized));
-    });
+  return terms.every(part => {
+    // A note such as “暂无官方碰撞测试成绩” must not count as a report.
+    if (part === REPORT_QUERY) return car.crashTests.length > 0;
+    if (name.includes(part) || haystack.includes(part) || brandAliases(car.brand).includes(part)) return true;
+    const normalized = normalizeSearchToken(part);
+    return normalized !== part && haystack.includes(normalized);
+  });
 }
 
 function getDefaultVerificationTier(car: CarModel): number {
@@ -307,9 +315,11 @@ function getCrashTestPerformanceScore(car: CarModel): number {
 
 export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarModel[] {
   const indexMap = new Map(cars.map((car, idx) => [car.id, idx]));
+  const names = filters.query.trim() ? cars.map(car => modelSearchText(carTitle(car))) : [];
+  const terms = modelSearchTerms(filters.query, names);
 
-  const filtered = cars.filter((car) => {
-    if (!matchesQuery(car, filters.query)) return false;
+  const filtered = cars.filter((car, index) => {
+    if (terms.length && !matchesQuery(car, names[index], terms)) return false;
     if (!matchesPriceRange(car, filters.priceRange)) return false;
     if (filters.energyTypes.length > 0 &&
         (!filters.energyTypes.includes(car.energyType) || energyDisplay(car).conflict)) {

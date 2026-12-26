@@ -89,7 +89,9 @@ export function HeaderBar({
         </div>
 
         <div className={'flex items-center gap-1.5 sm:gap-2.5 shrink-0 relative ' +
-          (onOpenWorkbench ? 'max-[390px]:[&>button>svg]:hidden max-[390px]:[&>a>svg]:hidden max-[390px]:[&>button]:px-1.5 max-[390px]:[&>button]:min-w-11 max-[390px]:[&>button]:justify-center max-[390px]:[&>a]:px-1.5' : '')} ref={popoverRef}>
+          (onOpenWorkbench
+            ? 'max-[390px]:[&>button>svg]:hidden max-[390px]:[&>a>svg]:hidden max-[390px]:[&>button]:px-1.5 max-[390px]:[&>button]:min-w-11 max-[390px]:[&>button]:justify-center max-[390px]:[&>a]:px-1.5'
+            : 'max-[350px]:[&>button>svg]:hidden max-[350px]:[&>a>svg]:hidden')} ref={popoverRef}>
           <button
             type="button"
             onClick={() => setLegendOpen((v) => !v)}

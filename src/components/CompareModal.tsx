@@ -12,7 +12,7 @@ import {
   agencyName, comparableGradeIds, comparisonReport, euroFields, euroProtocol, officialReport,
 } from '../utils/crashReportDisplay';
 import {
-  activeFields, airbagCount, airbagFields, baseAirbagCount, otdText, percentage, positive,
+  activeFields, airbagCount, airbagFields, baseAirbagCount, isTestedPrice, otdText, percentage, positive,
   priceLabel, reviewed, visibleCounts, type HardwareField,
 } from '../utils/hardwareDisplay';
 import { useDialogFocus } from '../utils/useDialogFocus';
@@ -312,9 +312,40 @@ export function CompareModal({
   useEffect(() => {
     setCopied(false);
     setScrolledRight(false);
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollLeft = 0;
-    }
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    el.scrollLeft = 0;
+    if (cars.length !== 3) return;
+    // Native table snapping can restore a previous row when a new swipe starts.
+    // Settle only the horizontal axis, after the gesture or momentum has ended.
+    let settle: number | undefined;
+    let touching = false;
+    const defer = () => {
+      // A trackpad can emit a separate scrollend for each small step.
+      window.clearTimeout(settle);
+      const end = el.scrollWidth - el.clientWidth;
+      if (touching || el.scrollLeft <= 1 || el.scrollLeft >= end - 1) return;
+      settle = window.setTimeout(() => {
+        el.scrollLeft = el.scrollLeft > end / 2 ? end : 0;
+      }, 160);
+    };
+    const onTouch = (event: TouchEvent) => {
+      touching = event.touches.length > 0;
+      defer();
+    };
+    el.addEventListener('scroll', defer);
+    el.addEventListener('touchstart', onTouch, { passive: true });
+    el.addEventListener('touchend', onTouch);
+    el.addEventListener('touchcancel', onTouch);
+    window.addEventListener('resize', defer);
+    return () => {
+      window.clearTimeout(settle);
+      el.removeEventListener('scroll', defer);
+      el.removeEventListener('touchstart', onTouch);
+      el.removeEventListener('touchend', onTouch);
+      el.removeEventListener('touchcancel', onTouch);
+      window.removeEventListener('resize', defer);
+    };
   }, [open, cars.length]);
 
   useEffect(() => {
@@ -340,7 +371,7 @@ export function CompareModal({
       key: 'msrp', group: '价格与车型资料', label: '指导价',
       bestIds: getBestNumberIds(cars, car => {
         const { msrpMin, msrpMax } = car.price;
-        return reviewed(car) && positive(msrpMin) && positive(msrpMax) && msrpMin < msrpMax
+        return reviewed(car) && !isTestedPrice(car.price) && positive(msrpMin) && positive(msrpMax) && msrpMin < msrpMax
           ? msrpMin : null;
       }, 'min'),
       render: car => {
@@ -401,22 +432,21 @@ export function CompareModal({
   const handleToggleHorizontalScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    if (scrolledRight) {
-      el.scrollTo({ left: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-    } else {
-      el.scrollTo({ left: el.scrollWidth - el.clientWidth, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-    }
+    el.scrollTo({
+      left: scrolledRight ? 0 : el.scrollWidth - el.clientWidth,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
   };
 
   const handleTableScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    setScrolledRight(el.scrollLeft > 40);
+    setScrolledRight(el.scrollLeft > (el.scrollWidth - el.clientWidth) / 2);
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-6 bg-[#111418]/65"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 md:p-6 bg-[#111418]/65"
       ref={dialog}
       role="dialog"
       aria-modal="true"
@@ -425,9 +455,9 @@ export function CompareModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full min-w-0 max-w-[1080px] h-[100dvh] sm:h-auto sm:max-h-[92dvh] bg-[var(--bg-surface)] sm:border border-[var(--border-default)] rounded-none sm:rounded-[4px] shadow-[0_20px_50px_rgba(17,20,24,0.25)] flex flex-col animate-slide-up">
+      <div className="w-full min-w-0 max-w-[1080px] h-[100dvh] md:h-auto md:max-h-[92dvh] bg-[var(--bg-surface)] md:border border-[var(--border-default)] rounded-none md:rounded-[4px] shadow-[0_20px_50px_rgba(17,20,24,0.25)] flex flex-col animate-slide-up">
         {/* 固定标题栏 */}
-        <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-[var(--border-default)] flex items-center justify-between gap-3">
+        <div className="shrink-0 px-4 md:px-6 py-3 [@media(max-height:480px)]:py-1 border-b border-[var(--border-default)] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2
               id="compare-modal-title"
@@ -451,7 +481,7 @@ export function CompareModal({
 
         {/* 移动端 3 车对比时的双向横滑提示条 */}
         {cars.length === 3 && (
-          <div className="sm:hidden shrink-0 px-4 py-1.5 bg-[var(--accent-soft)] border-b border-[var(--border-default)] flex items-center justify-between gap-2 text-xs">
+          <div className="min-[540px]:hidden shrink-0 px-4 py-1.5 bg-[var(--accent-soft)] border-b border-[var(--border-default)] flex items-center justify-between gap-2 text-xs">
             <span className="text-[#1E3A8A] font-medium truncate">
               {scrolledRight
                 ? `已滑至第 3 台：${cars[2].model}`
@@ -462,7 +492,7 @@ export function CompareModal({
               onClick={handleToggleHorizontalScroll}
               className="min-h-11 inline-flex items-center gap-1 font-semibold text-[var(--accent)] shrink-0 cursor-pointer"
             >
-              <span>{scrolledRight ? '← 回到第1台' : '右滑看第3台'}</span>
+              <span>{scrolledRight ? '← 回到第1台' : '查看第3台'}</span>
               {!scrolledRight && <ArrowRightIcon className="w-3.5 h-3.5" />}
             </button>
           </div>
@@ -471,16 +501,27 @@ export function CompareModal({
         {/* 唯一可滚动正文区 */}
         <div
           ref={scrollContainerRef}
+          role="region"
+          aria-label="车型对比表"
+          tabIndex={0}
+          onKeyDown={event => {
+            if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            const el = event.currentTarget;
+            if (el.scrollWidth <= el.clientWidth) return;
+            event.preventDefault();
+            el.scrollLeft = event.key === 'ArrowLeft' ? 0 : el.scrollWidth - el.clientWidth;
+          }}
           onScroll={handleTableScroll}
-          style={{ scrollbarGutter: 'stable' }}
-          className="flex-1 overflow-auto relative scroll-pt-32"
+          className="flex-1 overflow-auto relative scroll-pt-32 [overflow-anchor:none] min-[540px]:[scrollbar-gutter:stable] max-[540px]:scroll-pl-[84px]"
         >
-          <table className={`w-full table-fixed [overflow-wrap:anywhere] border-collapse text-xs sm:text-sm ${cars.length === 3 ? 'min-w-[510px]' : ''}`}>
+          {/* Keep two full cars beside the sticky 84px axis. A third column adds half the remaining width. */}
+          <table className={`w-full table-fixed [overflow-wrap:anywhere] border-collapse text-xs sm:text-sm ${cars.length === 3 ? 'max-[540px]:w-[calc(150%-42px)]' : ''}`}>
             <thead className="sticky top-0 z-20 bg-[var(--bg-surface)] border-b border-[var(--border-default)]">
               <tr>
                 <th
                   scope="col"
-                  className="sticky left-0 z-30 w-[84px] min-w-[84px] max-w-[84px] sm:w-[190px] sm:min-w-[190px] sm:max-w-none bg-[var(--bg-subtle)] text-left px-2 sm:px-3 py-2.5 text-xs font-bold text-[var(--text-secondary)] border-r border-[var(--border-default)]"
+                  className="sticky left-0 z-30 w-[84px] md:w-[128px] lg:w-[190px] bg-[var(--bg-subtle)] text-left px-2 md:px-3 py-2.5 text-xs font-bold text-[var(--text-secondary)] border-r border-[var(--border-default)]"
                 >
                   对比维度
                 </th>
@@ -488,14 +529,14 @@ export function CompareModal({
                   <th
                     key={car.id}
                     scope="col"
-                    className="text-left px-2 sm:px-3.5 py-2.5 bg-[var(--bg-surface)] border-r last:border-r-0 border-[var(--border-subtle)] break-words"
+                    className="text-left px-2 md:px-3.5 py-2.5 [@media(max-height:480px)]:py-1 bg-[var(--bg-surface)] border-r last:border-r-0 border-[var(--border-subtle)] break-words"
                   >
                     <div className="flex items-start justify-between gap-1.5">
                       <div className="min-w-0">
                         <div className="font-mono-num text-xs text-[var(--text-muted)]">
                           {car.code}
                         </div>
-                        <div className="text-xs sm:text-base font-bold text-[var(--text-primary)] leading-snug">
+                        <div className="text-xs md:text-sm lg:text-base font-bold text-[var(--text-primary)] leading-snug">
                           {car.model}
                         </div>
                       </div>
@@ -527,7 +568,7 @@ export function CompareModal({
                         scope="colgroup"
                         className="text-left px-2 sm:px-3 py-1.5 text-xs font-bold text-[var(--text-secondary)] border-y border-[var(--border-default)]"
                       >
-                        <span className="sticky left-2 sm:left-3 inline-block">
+                        <span className="sticky left-2 sm:left-3 inline-block max-[540px]:max-w-[calc(100vw-1rem)]">
                           {row.group}
                         </span>
                       </th>
@@ -536,7 +577,7 @@ export function CompareModal({
                   <tr className="border-b border-[var(--border-subtle)]">
                     <th
                       scope="row"
-                      className="sticky left-0 z-10 w-[84px] min-w-[84px] max-w-[84px] sm:w-[190px] sm:min-w-[190px] sm:max-w-none bg-[var(--bg-canvas)] text-left px-2 sm:px-3 py-2.5 text-xs font-medium text-[var(--text-secondary)] border-r border-[var(--border-default)] align-top"
+                      className="sticky left-0 z-10 bg-[var(--bg-canvas)] text-left px-2 md:px-3 py-2.5 text-xs font-medium text-[var(--text-secondary)] border-r border-[var(--border-default)] align-top"
                     >
                       {row.label}
                     </th>
@@ -548,7 +589,7 @@ export function CompareModal({
                         <td
                           key={car.id}
                           rowSpan={span > 1 ? span : undefined}
-                          className={`px-2 sm:px-3.5 py-2.5 align-top border-r last:border-r-0 border-[var(--border-subtle)] break-words ${
+                          className={`px-2 md:px-3.5 py-2.5 align-top border-r last:border-r-0 border-[var(--border-subtle)] break-words ${
                             isBest ? 'bg-[#ECFDF5]' : 'bg-[var(--bg-surface)]'
                           }`}
                         >
@@ -571,10 +612,10 @@ export function CompareModal({
         </div>
 
         {/* 固定底栏 */}
-        <div className="shrink-0 px-3.5 sm:px-6 py-3 border-t border-[var(--border-default)] bg-[var(--bg-surface)] flex items-center justify-between gap-2">
+        <div className="shrink-0 px-3.5 md:px-6 py-3 [@media(max-height:480px)]:py-1 border-t border-[var(--border-default)] bg-[var(--bg-surface)] flex items-center justify-between gap-2">
           <span className="text-xs text-[var(--text-muted)] leading-snug">
             <span className="hidden sm:inline">对比 </span>
-            <span className="font-mono-num font-semibold text-[var(--text-primary)]">{cars.length}</span> 台{cars.length === 3 && <span className="sm:hidden"> · 可横滑</span>}
+            <span className="font-mono-num font-semibold text-[var(--text-primary)]">{cars.length}</span> 台{cars.length === 3 && <span className="min-[540px]:hidden"> · 可横滑</span>}
           </span>
           <div className="flex items-center gap-2 shrink-0">
             <button

@@ -48,6 +48,8 @@
             #catalog-start .updates{column-gap:20px}
             #catalog-start small{display:inline}
             #catalog-start section .wrap{padding-block:12px}
+          }
+          @media(min-width:768px){
             #catalog-start label{width:calc(100% - 284px)}
           }
           @media(min-width:1024px){
@@ -86,6 +88,7 @@
             const panel = document.getElementById('catalog-start');
             const field = panel.querySelector('input');
             const status = panel.querySelector('[role=status] span');
+            const retry = panel.querySelector('a');
             if (location.pathname === '/' && !location.search) {
               field.parentElement.hidden = false;
               field.addEventListener('compositionstart', () => { field.dataset.composing = '1'; });
@@ -95,12 +98,53 @@
             } else {
               status.textContent = '正在加载页面…';
             }
-            const showRetry = (message) => {
-              if (!panel.isConnected) return;
+            const failedFiles = new Set();
+            const dependencies = new Set();
+            let entry;
+            let retrying = false;
+            const showRetry = (message, file) => {
+              if (!panel.isConnected || retrying) return;
+              clearTimeout(slow);
+              if (file) failedFiles.add(file);
               status.textContent = message;
-              panel.querySelector('a').hidden = false;
+              retry.hidden = false;
             };
             const slow = setTimeout(() => showRetry('加载时间较长，请检查网络。'), 10000);
+            for (const asset of document.querySelectorAll('link[rel="modulepreload"], script[type="module"][src]')) {
+              const path = asset.getAttribute('href') || asset.getAttribute('src');
+              if (!/^\/assets\/(?:vendor|cars-data|index)-[\w-]+\.js$/.test(path)) continue;
+              if (asset.rel === 'modulepreload') dependencies.add(path);
+              else entry = path;
+              asset.addEventListener('error', () => showRetry('页面加载失败，请检查网络。', path), { once: true });
+            }
+            // A failed module preload can survive a reload. When WebKit reports
+            // only the entry error (e.g. HTML instead of JS), revalidate its dependencies too.
+            retry.addEventListener('click', async event => {
+              if (!failedFiles.size || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+                || typeof AbortController !== 'function' || !Promise.allSettled || typeof fetch !== 'function') return;
+              event.preventDefault();
+              if (retrying) return;
+              retrying = true;
+              status.textContent = '正在重新加载…';
+              const files = new Set(failedFiles);
+              // A bad dependency and a bad entry can be cached independently.
+              // Re-fetch every reported failure, even when several fail together.
+              if (files.has(entry)) for (const path of dependencies) files.add(path);
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 3000);
+              try {
+                await Promise.allSettled([...files].map(async path => {
+                  const response = await fetch(path, {
+                    method: failedFiles.has(path) ? 'GET' : 'HEAD',
+                    cache: 'reload', mode: 'same-origin', redirect: 'error', signal: controller.signal,
+                  });
+                  if (response.ok) await response.arrayBuffer();
+                }));
+              } finally {
+                clearTimeout(timer);
+                if (panel.isConnected) location.reload();
+              }
+            });
             if (panel.dataset.css) {
               const style = document.createElement('link');
               style.id = 'catalog-style';
@@ -109,10 +153,8 @@
               style.fetchPriority = 'high';
               style.href = panel.dataset.css;
               // A cached failure can fire before the application module starts.
-              const failed = () => {
-                clearTimeout(slow);
-                showRetry('页面样式加载失败。');
-              };
+              const path = panel.dataset.css;
+              const failed = () => showRetry('页面样式加载失败。', /^\/assets\/index-[\w-]+\.css$/.test(path) && path);
               style.addEventListener('error', failed, { once: true });
               style.addEventListener('load', () => {
                 if (!getComputedStyle(document.documentElement).getPropertyValue('--bg-canvas').trim()) failed();
