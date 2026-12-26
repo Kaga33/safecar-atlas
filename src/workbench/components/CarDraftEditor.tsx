@@ -20,7 +20,7 @@ import {
   validateReferenceUrlHint,
 } from '../formHints';
 import type { CarDraftModel } from '../types';
-import { CURTAIN_TYPE_OPTIONS, formatVerificationStatus } from '../zhLabels';
+import { CURTAIN_TYPE_OPTIONS, formatCurtainType, formatVerificationStatus } from '../zhLabels';
 
 const REF_TYPES: ReferenceLinkType[] = [
   'official-spec',
@@ -75,6 +75,7 @@ interface CarDraftEditorProps {
     classes: { noteField: string; editHint: string; beamSection: string; beamInput: string };
     needsCheck?: boolean;
     originalLinkCount: number;
+    originalCurtainType: CurtainAirbagType | undefined;
     airbagLimit: number;
     priceLimit: number;
     referenceIssue: (links: ReferenceLink[]) => string;
@@ -171,6 +172,18 @@ export function CarDraftEditor({
   const hints = validateCarDraftHints(car, kind);
   const isVerifiedCar = car.verificationStatus === 'community-verified';
   const hasCurtainTagConflict = hasConflictingStandardCurtainTag(car);
+  const teamEdit = team && kind === 'edit_car';
+
+  function changeCurtainType(value: CurtainAirbagType | undefined) {
+    const airbags = { ...car.hardware.airbags };
+    // The selector displays an omitted value as unknown. Only an explicit edit may remove a stored suggestion.
+    if (value === undefined || (teamEdit && team.originalCurtainType === undefined && value === 'unknown')) {
+      delete airbags.curtainType;
+    } else {
+      airbags.curtainType = value;
+    }
+    onChangeCar({ ...car, hardware: { ...car.hardware, airbags } });
+  }
 
   const handleAddReferenceLink = () => {
     const urlErr = validateReferenceUrlHint(newLinkUrl, newLinkType);
@@ -625,35 +638,36 @@ export function CarDraftEditor({
         </details>}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label className="block text-xs">
-            <span className="text-[var(--text-secondary)]">
-              侧气帘形态（独立于是否全系标配，按实车资料选择）
-            </span>
-            <select
-              data-testid="wb-curtain-type-select"
-              disabled={isFieldDisabled('hardware.airbags.curtainType')}
-              value={car.hardware.airbags.curtainType ?? 'unknown'}
-              onChange={(e) =>
-                onChangeCar({
-                  ...car,
-                  hardware: {
-                    ...car.hardware,
-                    airbags: {
-                      ...car.hardware.airbags,
-                      curtainType: e.target.value as CurtainAirbagType,
-                    },
-                  },
-                })
-              }
-              className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]"
-            >
-              {CURTAIN_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="min-w-0 text-xs">
+            <label className="block">
+              <span className="text-[var(--text-secondary)]">
+                侧气帘形态（独立于是否全系标配，按实车资料选择）
+              </span>
+              <select
+                data-testid="wb-curtain-type-select"
+                disabled={isFieldDisabled('hardware.airbags.curtainType')}
+                value={car.hardware.airbags.curtainType ?? 'unknown'}
+                onChange={(e) => changeCurtainType(e.target.value as CurtainAirbagType)}
+                className="mt-1 w-full min-h-[38px] px-2.5 rounded-[2px] border border-[var(--border-default)] text-sm disabled:bg-[var(--bg-subtle)]"
+              >
+                {CURTAIN_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {teamEdit && car.hardware.airbags.curtainType !== team.originalCurtainType && (
+              <button
+                type="button"
+                className="min-h-11 cursor-pointer text-left text-sm font-semibold text-[var(--accent)] disabled:opacity-50"
+                disabled={busy || isFieldDisabled('hardware.airbags.curtainType')}
+                onClick={() => changeCurtainType(team.originalCurtainType)}
+              >
+                恢复原值 · {team.originalCurtainType === undefined ? '未填写' : formatCurtainType(team.originalCurtainType)}
+              </button>
+            )}
+          </div>
           <label className="block text-xs">
             <span className="text-[var(--text-secondary)]">气囊备注</span>
             <input

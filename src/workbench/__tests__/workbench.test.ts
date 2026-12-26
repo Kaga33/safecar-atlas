@@ -866,6 +866,7 @@ describe('手动填写安全带类型', () => {
       current = car;
       return createElement(CarDraftEditor, {
         team: team ? {
+          originalCurtainType: base.hardware.airbags.curtainType,
           originalLinkCount: 0, airbagLimit: 50, priceLimit: 100000, referenceIssue: () => '',
           classes: { noteField: '', editHint: '', beamSection: '', beamInput: '' },
         } : undefined,
