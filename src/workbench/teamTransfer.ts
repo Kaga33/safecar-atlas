@@ -32,7 +32,7 @@ export function publicationStep(item: Card) {
   if (!car || !isActiveCar(car)) return '保留历史记录';
   if (item.kind === 'report') return '碰撞资料 · 核对变更单';
   if (item.kind === 'version') return '国内版本 · 核对变更单';
-  return car.verificationStatus === 'unverified' ? '核对变更单' : '已核验车更正 · 核对变更单';
+  return car.verificationStatus === 'unverified' ? '打开原稿核对发布进度' : '已核验车更正 · 核对变更单';
 }
 
 function hardwareTransferIssue(item: Entry): string {

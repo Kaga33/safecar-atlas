@@ -67,7 +67,8 @@ export function createRequest(me: Identity | null, locked: (message: string) => 
         body: body === undefined ? undefined : JSON.stringify(body),
         cache: 'no-store',
         redirect: 'error',
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(path === 'drafts' && record(body) &&
+          Object.hasOwn(body, 'publication') ? 45000 : 15000),
       });
     } catch {
       throw new Problem('连接中断，请恢复网络后核对进度', 0);

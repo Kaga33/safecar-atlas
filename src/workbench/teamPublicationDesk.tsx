@@ -5,6 +5,7 @@ import { galleryTitle, publicImages } from './teamGallery';
 import { matchesRelease, releaseText } from './teamPublication';
 import { formatBeijingTime, formatDiffValueZh, formatFieldPathZh } from './zhLabels';
 import { publicationGuide } from './teamTransfer';
+import { publishIssue, requiresSpecialReview } from './teamPublishCandidate';
 import type { Roundup } from './teamRoundup';
 import {
   comparisonRows, decisionText, targetCar, validMarks, type Decision, type ReceiptMark,
@@ -68,6 +69,10 @@ export function BatchLine({ item, load }: { item: Card; load: () => Promise<Entr
   const active = item.base === teamBase;
   const keys = item.batch?.keys || [];
   const supported = item.kind === 'edit_car';
+  const guide = entry && active && !entry.release && !entry.receipt &&
+    (entry.independentlyAccepted && requiresSpecialReview(entry)
+      ? publicationGuide(entry)
+      : publishIssue(entry) || '站长在原稿内确认公开范围后发起检查，检查通过后再手动发布。');
   async function expand() {
     if (reading) return;
     if (open) { setOpen(false); return; }
@@ -94,7 +99,7 @@ export function BatchLine({ item, load }: { item: Card; load: () => Promise<Entr
     {error && <p role="alert" className="text-amber-900">稿件或收录进度可能有变化，请刷新列表后再核对。</p>}
     {open && entry && <div className="min-w-0 space-y-2 break-words bg-slate-50 p-3 leading-6">
       <p className="font-semibold">第 {entry.rev} 次修订 · {matchesRelease(entry) ? releaseText(entry.release!) :
-        active ? '采纳后需另办发布' : '收录结果待核实'}</p>
+        active ? '打开原稿核对发布进度' : '收录结果待核实'}</p>
       <p className="whitespace-pre-wrap break-all"><strong>依据　</strong>{entry.payload.note || '尚未说明'}</p>
       <p className="whitespace-pre-wrap break-all"><strong>审核意见　</strong>{entry.reason || '未填写'}</p>
       {car && <>
@@ -109,7 +114,7 @@ export function BatchLine({ item, load }: { item: Card; load: () => Promise<Entr
       </>}
       {entry.imagesRestricted ? <p>附图权限不足，请联系资料管理员。</p> :
         !!entry.payload.images?.length && <p>另有 {entry.payload.images.length} 项图片，请打开原稿核对用途和署名。</p>}
-      {!matchesRelease(entry) && <p>{publicationGuide(entry)}</p>}
+      {guide && <p>{guide}</p>}
     </div>}
   </div>;
 }

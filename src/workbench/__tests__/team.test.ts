@@ -1,6 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import worker from '../teamWorker';
+import { publicationRequest } from '../teamPublish';
 import { gateway } from '../teamGateway';
 import { entryPath, mobileCookie } from '../teamTransport';
 import { digest, identity, configuration, type Env } from '../teamAuth';
@@ -736,6 +737,47 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       const file = await send('owner', '/api/review-file', { id, rev: 8, base });
       expect(file.status).toBe(200);
       expect(JSON.parse((await file.json()).contents).fields).toEqual(revised.fields);
+    });
+    it('发布接口必须核对站长、独立采纳、当次修订、内容摘要与明确动作，缺少单仓授权时关闭', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      grantReview(peer);
+      const inspire = catalog.find(c => c.id === 'honda-inspire-2023')!;
+      const fields = { keywords: [...inspire.keywords, '辅助检索词'] };
+      const id = await submitted({ target: inspire.id, payload: { ...payload, fields } }, 'owner');
+      const endpoint = '/api/drafts';
+      const pending = { id, rev: 2, base, action: 'status', fingerprint: 'b'.repeat(64) };
+      expect((await send('owner', endpoint, { publication: pending })).status).toBe(409);
+      expect((await by(peer, id, 2, 'start')).ok).toBe(true);
+      const checked = { ...decision, checked: ['keywords'] };
+      expect((await by('owner', id, 3, 'accept', checked)).status).toBe(403);
+      expect((await by(peer, id, 3, 'accept', checked)).ok).toBe(true);
+      const item = await detail(id, 'owner');
+      const body = await publicationRequest(item, 'status');
+      const { publication } = body;
+      for (const who of [peer, editor]) expect((await send(who, endpoint, body)).status).toBe(403);
+      expect((await send('owner', endpoint, body, { 'X-CSRF-Token': 'stale' })).status).toBe(419);
+      expect((await send('owner', endpoint, { ...body, ownerEdit: true })).status).toBe(400);
+      for (const extra of [{ fields }, { action: 'prepare' }, { action: 'publish', confirmed: true },
+        { action: 'status', confirmed: true }, { head: '1'.repeat(40) }, { target: car.id }]) {
+        expect((await send('owner', endpoint, { publication: { ...publication, ...extra } })).status).toBe(400);
+      }
+      for (const extra of [{ rev: 3 }, { base: 'c'.repeat(64) }, { fingerprint: 'b'.repeat(64) }]) {
+        expect((await send('owner', endpoint, { publication: { ...publication, ...extra } })).status).toBe(409);
+      }
+      const ready = { state: 'ready' as const, main: '1'.repeat(40), head: '2'.repeat(40), pr: 1 };
+      const publish = await publicationRequest(item, 'publish', ready);
+      for (const request of [body, await publicationRequest(item, 'prepare', { ...ready, state: 'review' }), publish]) {
+        expect((await send('owner', endpoint, request)).status).toBe(503);
+      }
+      env.TEAM_PUBLISH_APP = 'configured';
+      expect((await send('owner', '/api/review-file', { id, base, rev: 4 })).status).toBe(409);
+      expect(db.prepare('SELECT rev FROM revisions WHERE id=?').all(id)).toHaveLength(4);
+      expect(db.prepare('SELECT * FROM team_publications').all()).toEqual([]);
+      db.prepare('UPDATE revisions SET actor=author WHERE id=? AND rev=4').run(id);
+      expect((await send('owner', endpoint, publish)).status).toBe(409);
+      db.prepare('UPDATE revisions SET actor=? WHERE id=? AND rev=4').run(peer, id);
+      db.prepare('UPDATE revisions SET actor=? WHERE id=? AND rev=3').run(editor, id);
+      expect((await send('owner', endpoint, publish)).status).toBe(409);
     });
     it('站长投稿仅在他人采纳后可导出，导出不改原稿，也不给编辑发布权限', async () => {
       db.exec(surveyMigration + galleryMigration + reviewMigration);

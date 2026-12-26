@@ -1,0 +1,202 @@
+import { readFileSync } from 'node:fs';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { isActiveCar } from '../../utils/catalogVisibility';
+import { catalog, teamBase, type Entry } from '../teamContract';
+import { buildCandidate, publishIssue, resolveCandidate, validatedTarget } from '../teamPublishCandidate';
+
+vi.hoisted(() => {
+  vi.stubGlobal('__TEAM_BASE__', 'a'.repeat(64));
+  vi.stubGlobal('__TEAM_HOSTS__', ['www.miit.gov.cn']);
+});
+
+const inspire = catalog.find(c => c.id === 'honda-inspire-2023')!;
+const alias = '东风本田英仕派';
+// Keep this fixture stable even when the alias is published on the main site.
+const car = structuredClone(inspire);
+car.id = 'test-publish-car';
+car.verificationStatus = 'unverified';
+car.keywords = ['本田', 'INSPIRE', '本田INSPIRE', 'DHW7151CUCSF', '东风本田汽车有限公司', 'C-IASI', '中保研'];
+car.price.msrpMin = 12;
+car.price.msrpMax = 20;
+car.hardware.bodyStructure.highStrengthSteelRatio = 75;
+car.hardware.airbags.curtainStandard = false;
+delete car.hardware.airbags.curtainType;
+delete car.dataSourceNote;
+car.safetyTags = [];
+const keywords = [...car.keywords, alias];
+const source = JSON.stringify({ cars: [car] }, null, 2).replace('"highStrengthSteelRatio": 75,', '"highStrengthSteelRatio": 75.0,') + '\n';
+
+beforeAll(() => {
+  catalog.push(car);
+  return () => { catalog.splice(catalog.indexOf(car), 1); };
+});
+
+function entry(fields: Entry['payload']['fields'] = { keywords }, extra: Partial<Entry> = {}): Entry {
+  const title = '内部标题';
+  return {
+    id: 'f3c2ce1c-d63f-4385-94d6-e7bc060787a1', base: teamBase, kind: 'edit_car', title,
+    status: 'accepted', independentlyAccepted: true, updated: 100, author: 'owner', name: '站长',
+    target: car.id, rev: 4, reason: '内部审核意见', authorActive: 1,
+    payload: { title, note: '内部依据', fields }, ...extra,
+  };
+}
+
+describe('团队一键发布的目录差异', () => {
+  it('英仕派七词只追加一项，整份文件其余字节和原稿不变，不能重复发布', () => {
+    const item = entry();
+    const snapshot = structuredClone({ item, car });
+    expect(publishIssue(item)).toBe('');
+    const candidate = buildCandidate(item, source);
+    expect(candidate).toBe(source.replace('"中保研"\n      ]', '"中保研",\n        "东风本田英仕派"\n      ]'));
+    expect(candidate).toContain('75.0');
+    expect(candidate).not.toMatch(/内部|站长|f3c2ce1c/);
+    expect({ item, car }).toEqual(snapshot);
+    expect(validatedTarget(item, source)).toBe(false);
+    expect(validatedTarget(item, candidate)).toBe(true);
+    expect(() => buildCandidate(item, candidate)).toThrow(/重复发布/);
+    const escaped = source.replace('"INSPIRE"', '"\\u0049NSPIRE"').replace('"本田INSPIRE"', '"本田\\u0049NSPIRE"');
+    expect(buildCandidate(item, escaped)).toContain('"本田\\u0049NSPIRE"');
+  });
+
+  it('在真实目录格式中只改目标车字段，其他记录包含的小数和格式均保持不变', () => {
+    const main = readFileSync('src/data/cars.json', 'utf8').replaceAll('\r\n', '\n');
+    const target = inspire.verificationStatus === 'unverified' && isActiveCar(inspire)
+      ? inspire : catalog.find(c => c !== car && c.verificationStatus === 'unverified' && isActiveCar(c))!;
+    const extra = target === inspire && !target.keywords.includes(alias) ? alias : '合成检索词';
+    const fields = { keywords: [...target.keywords, extra] };
+    const item = entry(fields, { target: target.id });
+    const rendered = (words: string[]) => JSON.stringify(words, null, 2).replaceAll('\n', '\n      ');
+    const candidate = buildCandidate(item, main);
+    expect(candidate === main.replace(rendered(target.keywords), rendered(fields.keywords))).toBe(true);
+    const publicRows = JSON.parse(candidate).cars.filter(isActiveCar);
+    expect(validatedTarget(item, JSON.stringify({ cars: publicRows }))).toBe(true);
+  });
+
+  it('重试只在整车已经按稿收录时返回空值，未收录时生成候选、另有变化时停止', () => {
+    const item = entry();
+    const candidate = buildCandidate(item, source);
+    expect(resolveCandidate(item, source)).toBe(candidate);
+    expect(resolveCandidate(item, candidate)).toBeNull();
+    const changed = JSON.stringify({ cars: [{ ...car, keywords, code: 'changed' }] });
+    expect(() => resolveCandidate(item, changed)).toThrow(/原车型资料已变化/);
+  });
+
+  it('主线可有其他变化，公开目录可压缩或调换对象键序，目标车不能少字段或混淆类型', () => {
+    const reordered = Object.fromEntries(Object.entries(car).reverse());
+    const full = JSON.stringify({ version: '新版本', cars: [{ id: 'other', note: '"keywords": []' }, reordered] });
+    const candidate = buildCandidate(entry(), full);
+    const expected = { ...reordered, keywords };
+    expect(JSON.parse(candidate).cars[1]).toEqual(expected);
+    expect(validatedTarget(entry(), JSON.stringify([{ ...car, keywords }]))).toBe(true);
+    for (const diff of [
+      { keywords: [...keywords].reverse() }, { crashTests: [] }, { imageUrl: 'changed.webp' }, { code: undefined },
+      { hardware: { ...car.hardware, airbags: { ...car.hardware.airbags, curtainStandard: 0 } } },
+      { extra: null },
+    ]) {
+      expect(validatedTarget(entry(), JSON.stringify({ cars: [{ ...expected, ...diff }] }))).toBe(false);
+      expect(() => buildCandidate(entry(), JSON.stringify({ cars: [{ ...car, ...diff }] }))).toThrow();
+    }
+  });
+
+  it('拒绝缺失或重复目标、重复 JSON 键、无穷数和截断的目录', () => {
+    const bad = (raw: string) => [
+      '{"cars":[]}', '{"cars":[],"cars":' + JSON.stringify(JSON.parse(raw).cars) + '}',
+      raw.replace('"id":', '"id":"other","id":'), raw.slice(0, -3),
+      raw.replace('75.0', '1e999'), JSON.stringify({ cars: Array(2).fill(JSON.parse(raw).cars[0]) }),
+    ];
+    for (const raw of bad(source)) expect(() => buildCandidate(entry(), raw)).toThrow();
+    for (const raw of bad(buildCandidate(entry(), source))) expect(validatedTarget(entry(), raw)).toBe(false);
+    const { model, ...rest } = car;
+    const duplicate = JSON.stringify({ cars: [{ ...rest, keywords, model }] })
+      .replace(',"model":', ',"model":{},"model":');
+    expect(validatedTarget(entry(), duplicate)).toBe(false);
+  });
+
+  it('只写入白名单字段，支持新增可选项、嵌套值、追加公开来源和保留仅供核对的私图', () => {
+    const link = { label: '演练来源', type: 'official-spec', url: 'https://www.miit.gov.cn/example' };
+    const fields = {
+      'hardware.airbags.curtainType': 'short', 'hardware.airbags.baseCount': 0,
+      'price.note': '第一行\n"第二行"🚘', dataSourceNote: '新增公开说明', 'price.msrpMin': 12.5,
+      'hardware.activeSafety.l2Standard': !car.hardware.activeSafety.l2Standard,
+      referenceLinks: [...car.referenceLinks, link],
+    };
+    const item = entry(fields);
+    item.payload.images = [{
+      usage: 'proof', caption: '内部图片', category: 'airbag', source: '内部出处', photo: item.id,
+    }];
+    const result = buildCandidate(item, source);
+    expect(result).not.toMatch(/内部|f3c2ce1c/);
+    expect(JSON.parse(result).cars[0]).toMatchObject({
+      price: { msrpMin: 12.5, note: fields['price.note'] }, dataSourceNote: fields.dataSourceNote,
+      hardware: { airbags: { curtainType: 'short', baseCount: 0 } }, referenceLinks: fields.referenceLinks,
+    });
+    expect(validatedTarget(item, result)).toBe(true);
+    item.payload.images[0].usage = 'gallery';
+    expect(publishIssue(item)).toContain('资料图');
+    expect(() => buildCandidate(item, source)).toThrow();
+  });
+
+  it('可单独删除可选来源说明，无论其原本是首项、末项或在中间', () => {
+    const note = '原说明';
+    car.dataSourceNote = note;
+    try {
+      const item = entry({ dataSourceNote: null });
+      const { id, dataSourceNote, ...rest } = car;
+      for (const row of [{ dataSourceNote, id, ...rest }, car, { id, dataSourceNote, ...rest }]) {
+        const text = JSON.stringify({ cars: [row] }, null, 2);
+        const result = buildCandidate(item, text);
+        expect(JSON.parse(result).cars[0]).not.toHaveProperty('dataSourceNote');
+        expect(validatedTarget(item, result)).toBe(true);
+      }
+    } finally { delete car.dataSourceNote; }
+  });
+
+  it('只允许移除确实冲突的标配气帘标签，不能把短气帘标成标准气帘', () => {
+    car.safetyTags = ['standard-curtain-airbag'];
+    car.hardware.airbags.curtainStandard = true;
+    try {
+      const text = JSON.stringify({ cars: [car] });
+      const fields = { 'hardware.airbags.curtainType': 'short' };
+      expect(() => buildCandidate(entry(fields), text)).toThrow(/气帘/);
+      const item = entry({ ...fields, safetyTags: [] });
+      expect(JSON.parse(buildCandidate(item, text)).cars[0].safetyTags).toEqual([]);
+    } finally {
+      car.safetyTags = [];
+      car.hardware.airbags.curtainStandard = false;
+    }
+  });
+
+  it('禁止未采纳、自审、跨稿、老目录、已核验、停售及其他类型', () => {
+    const verified = catalog.find(c => c.verificationStatus === 'community-verified')!;
+    const offSale = catalog.find(c => !isActiveCar(c))!;
+    const changes: Partial<Entry>[] = [
+      { independentlyAccepted: undefined }, { status: 'reviewing' }, { base: 'd'.repeat(64) },
+      { target: verified.id }, { target: offSale.id }, { target: 'absent' }, { imagesRestricted: true },
+      { kind: 'version' }, { kind: 'new_car' }, { kind: 'report' },
+    ];
+    for (const extra of changes) {
+      const item = entry({ keywords }, extra);
+      expect(publishIssue(item)).not.toBe('');
+      expect(() => buildCandidate(item, source)).toThrow();
+      expect(validatedTarget(item, source)).toBe(false);
+    }
+  });
+
+  it('未核实硬件、非法字段、私密信息、原有来源改写及无实际变更一律停止', () => {
+    for (const fields of [
+      {}, { keywords: car.keywords }, { keywords: ['内部名@example.com'] }, { keywords: ['损坏\t文本'] },
+      { 'price.note': '请联络 13800000000' }, { 'price.msrpMin': Infinity }, { 'price.msrpMin': 30 },
+      { 'hardware.airbags.curtainStandard': 1 }, { 'hardware.airbags.curtainType': 'unknown' },
+      { 'hardware.airbags.baseCount': null }, { 'hardware.activeSafety.aebStandard': null },
+      { 'hardware.bodyStructure.frontBumperMaterial': '未知' },
+      { 'hardware.airbags.curtainType': 'full' }, { 'groupAdvice.oneLiner': '' },
+      { 'hardware.airbags.baseCount': false }, { referenceLinks: [{ type: 'other', url: 'file:///test', label: '原文' }] },
+      { verificationStatus: 'community-verified' }, { 'safetyProfile.x': true }, { author: '隐私' },
+      { 'constructor.prototype.x': true }, { crashTests: [] }, { safetyTags: ['standard-curtain-airbag'] },
+    ]) {
+      const item = entry(fields);
+      expect(publishIssue(item), JSON.stringify(fields)).not.toBe('');
+      expect(() => buildCandidate(item, source)).toThrow();
+    }
+  });
+});
