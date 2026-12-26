@@ -5,7 +5,7 @@
 先确认[本次授权与协作规则](AGENTS.md)和[当前交接](docs/HANDOFF.md)。下表把任务指向现行细则。一个任务跨多个领域时，连同相关保护条款一起核对。后面的章节目录供定位旧链接，不必逐章加载。
 
 - **依据与版本**　逐项核对原始证据、市场、年款和配置。未知保留未知。不得把海外结果、某一送测配置或投稿采纳推广到整车。保留公开 ID、既有报告、署名和核验历史。
-- **变更与授权**　先确定可信基线。纯代码重构不触碰正式车型与图片；数据变更可同步更新 `docs/HANDOFF.md`（配套 CI 规则随 P0-PR2 生效）。高风险变更按对应流程复核，合入、部署与官网验收分别记录。禁止绕过阻断。凭据、私钥、问卷原件与运行库都留在仓外。
+- **变更与授权**　先确定可信基线。纯代码重构不触碰正式车型与图片；数据变更可同步更新 `docs/HANDOFF.md`。高风险变更由 `catalog_guard.py` 分级拦截并输出 Job Summary 对照表，硬红线始终阻断，人工复核项由站长核对 Job Summary 与原始依据，在最新提交上添加 `maintainer-approved-high-risk` 标签。无需自审 `APPROVED`，若仍有未解决的 `changes_requested` 审查意见则禁止放行。禁止绕过阻断。凭据、私钥、问卷原件与运行库都留在仓外。
 - **验证与交接**　从工作树根目录运行范围相关检查。Windows 日常使用 `py -3 -B -X utf8` 和 `npm.cmd`（CI 保持 `-I -B -X utf8`）。核对 `git status --short --branch`、`git diff --check` 与新增文件清单。区分本地、模拟、远端和未验证结论，按[收尾与交接](AGENTS.md#5-收尾与交接)交接。
 
 ## 任务索引
@@ -17,8 +17,7 @@
 | 改主站、检索或在售目录 | [展示和筛选](docs/development/site.md) | [界面设计](DESIGN.md)、[前端复测](docs/development/review.md#62-发布前四组硬性验收标准scriptsvalidate_carspy) |
 | 处理问卷、核对署名 | [指定编号预览与整批登记](docs/development/review.md#61-腾讯问卷纠错补录标准操作防误合并防错车防脑补) | [同车比对](docs/development/team.md#问卷初审同车比对与署名) |
 | 比较目录、备份、恢复或准备发布 | [数据保护与发布边界](docs/development/protection.md) | [检查工作流](.github/workflows/ci.yml) |
-| 复核待核验整车、办理单车签发 | [整车核验与单车签发](docs/development/approvals.md#整车核验与单车签发) | [发布边界](docs/development/protection.md#74-发布边界)、当次可信主线和独立角色登记 |
-| 更正已核验车辆、追加资料图或来源链接、复核审批范围 | [专项与签发限制](docs/development/approvals.md) | [可信比较](docs/development/protection.md#71-版本对比)、[荣放单图限制](docs/development/approvals.md#荣放单张资料图专项规则)、[轩逸单链接限制](docs/development/approvals.md#轩逸官方配置表单链接专项规则)、所选基线的策略和公钥 |
+| 复核待核验整车或更正已核验车型资料 | [高风险变更分级护栏](docs/development/approvals.md) | [可信比较](docs/development/protection.md#71-版本对比)、[发布边界](docs/development/protection.md#74-发布边界) |
 | 处理本机草稿、离线候选与导出 | [本机工作台](docs/development/workbench.md) | [自检、缺库处理与输入保护](docs/development/workbench.md#本机写入与中断恢复)、[导出待确认和回执](docs/development/workbench.md#本机候选包的导出结果)、[人工采纳](docs/development/team.md#从团队采纳到本机发布前复核) |
 | 开发版本查询、申请或回读 | [版本与快照](docs/development/versions.md) | [草稿重试与预览返回](docs/development/workbench.md#本机写入与中断恢复)、[正式版本停发与演练](docs/development/release.md) |
 | 换机、恢复团队库或更换目录 | [持久表、账号代次、历史修订与未结稿](docs/development/team.md#协作列表与恢复演练) | [本机日志与审计恢复](docs/development/workbench.md#本机写入与中断恢复)、[公开项目备份](docs/development/protection.md#73-备份与恢复演练) |
@@ -69,19 +68,7 @@
 
 ### 审批与更正
 
-- <a name="75-高风险变更可信人工审批机制阶段-03-pr-1"></a>[7.5 高风险变更可信人工审批机制（阶段 03 PR-1）](docs/development/approvals.md#75-高风险变更可信人工审批机制阶段-03-pr-1)
-- <a name="当前登记与适用范围"></a>[当前登记与适用范围](docs/development/approvals.md#当前登记与适用范围)
-- <a name="已核验车型的配置更正预查"></a>[已核验车型的配置更正预查](docs/development/approvals.md#已核验车型的配置更正预查)
-- <a name="三车配置更正专项规则"></a>[三车配置更正专项规则](docs/development/approvals.md#三车配置更正专项规则)
-- <a name="第九代凯美瑞单车更正规则"></a>[第九代凯美瑞单车更正规则](docs/development/approvals.md#第九代凯美瑞单车更正规则)
-- <a name="荣放单张资料图专项规则"></a>[荣放单张资料图专项规则](docs/development/approvals.md#荣放单张资料图专项规则)
-- <a name="轩逸官方配置表单链接专项规则"></a>[轩逸官方配置表单链接专项规则](docs/development/approvals.md#轩逸官方配置表单链接专项规则)
-- <a name="安全边界与投递契约"></a>[安全边界与投递契约](docs/development/approvals.md#安全边界与投递契约)
-- <a name="阶段-03-pr-1-字段边界"></a>[阶段 03 PR-1 字段边界](docs/development/approvals.md#阶段-03-pr-1-字段边界)
-- <a name="投递限制与远端验收"></a>[投递限制与远端验收](docs/development/approvals.md#投递限制与远端验收)
-- <a name="负责人离线审批操作步骤人工补偿控制"></a>[负责人离线审批操作步骤（人工补偿控制）](docs/development/approvals.md#负责人离线审批操作步骤人工补偿控制)
-- <a name="harden-01-合并前强制人工复核"></a>[HARDEN-01 合并前强制人工复核](docs/development/approvals.md#harden-01-合并前强制人工复核)
-- <a name="密钥生命周期与信任边界"></a>[密钥生命周期与信任边界](docs/development/approvals.md#密钥生命周期与信任边界)
+- <a name="75-高风险变更可信人工审批机制阶段-03-pr-1"></a>[7.5 高风险变更分级护栏与站长人工复核（方案 A）](docs/development/approvals.md#75-高风险变更分级护栏与站长人工复核方案-a)
 
 ### 本机工作台
 
