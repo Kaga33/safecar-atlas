@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,23 @@ from workbench_server.tests.fixtures import (
 )
 
 ORIGIN = "http://127.0.0.1:5173"
+
+
+class ImageWorkerErrorTests(unittest.TestCase):
+    def test_unexpected_error_never_returns_raw_exception_text(self):
+        # Trigger an unexpected conversion error containing an identifiable
+        # input in the isolated process, without involving any real upload.
+        marker = "synthetic-private-value"
+        meta = json.dumps({"testDelaySeconds": marker}).encode()
+        worker = REPO_ROOT / "workbench_server" / "_image_worker.py"
+        result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(worker)],
+                                input=struct.pack(">I", len(meta)) + meta, capture_output=True,
+                                check=True, timeout=20)
+        self.assertNotIn(marker.encode(), result.stdout + result.stderr)
+        self.assertEqual(struct.unpack(">I", result.stdout[:4])[0], len(result.stdout) - 4)
+        self.assertEqual(json.loads(result.stdout[4:]), {
+            "ok": False, "status": 500, "code": "SANITIZE_VERIFY_FAILED", "message": "Image sanitization failed",
+        })
 
 
 class ResponseDisconnectTests(unittest.TestCase):

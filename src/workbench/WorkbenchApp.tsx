@@ -606,6 +606,9 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
   );
 
   const handleLogin = async (userId: string) => {
+    // Only the user's own switch is cancellable. An externally invalidated
+    // session must always clear the previous account's data immediately.
+    if (hasLocalInput && !window.confirm('切换账号会丢失尚未保存的输入，确定切换？')) return;
     setBannerError(null);
     setBannerInfo(null);
     // R2-05: Immediately clear privileged audit/queue/detail state, bump sessionEpoch, and abort ALL in-flight requests!
@@ -678,6 +681,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
 
   const handleLogout = async () => {
     if (!session?.csrfToken) return;
+    if (hasLocalInput && !window.confirm('退出登录会丢失尚未保存的输入，确定退出？')) return;
     const token = session.csrfToken;
     setBannerError(null);
     setBannerInfo(null);

@@ -1921,6 +1921,34 @@ describe('本机工作台写入回执与重新读取', () => {
     } finally { restore.mockRestore(); await page.close(); }
   });
 
+  it.each(['退出登录', '切换账号'])('主动%s前可取消放弃未保存的输入，确认后清空旧编辑区', async action => {
+    const writes: string[] = [];
+    const other = { ...reviewer, userId: 'reviewer_b', displayName: '另一位审核员' };
+    const page = await openPage(draft, (path, init) => {
+      if (path === 'health') return health();
+      if (init.method === 'POST') {
+        writes.push(path);
+        return makeJsonResponse(200, { authenticated: false });
+      }
+      return makeJsonResponse(200, draft);
+    }, path => path === 'session' ? makeJsonResponse(200, {
+      authenticated: true, user: reviewer, accounts: [reviewer, other], csrfToken: 'test',
+    }) : undefined);
+    const leave = () => action === '退出登录' ? page.click('logout-btn') :
+      act(async () => { setSelectValue(page.field('account-switcher'), other.userId); });
+    try {
+      await act(async () => setInputValue(page.field('keywords-input'), '未保存的草稿内容'));
+      await leave();
+      expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining(action));
+      expect(writes).toEqual([]);
+      expect(page.field('keywords-input').value).toBe('未保存的草稿内容');
+      vi.mocked(window.confirm).mockReturnValueOnce(true);
+      await leave();
+      expect(writes).toEqual([action === '退出登录' ? 'auth/logout' : 'auth/login']);
+      expect(page.field('keywords-input')).toBeNull();
+    } finally { await page.close(); }
+  });
+
   it('正在保存时不能直接返回或后退，收到有效回执后解除离开保护', async () => {
     const keys: string[] = [];
     const save = makeDeferred<Response>();

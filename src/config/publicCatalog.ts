@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Plugin } from 'vite';
+import type { HtmlTagDescriptor, Plugin } from 'vite';
 import type { CarCatalogData, CarModel } from '../types/car';
 import { isActiveCar } from '../utils/catalogVisibility';
 import { carCover } from './illustrations';
@@ -9,6 +9,24 @@ import { evidencePhoto } from '../utils/fieldEvidence';
 import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from '../utils/carFilters';
 
 export const activeCatalogId = '\0virtual:active-catalog';
+
+// HTML parsing normalizes line endings before the browser checks inline hashes.
+// Authorize only the startup panel and the current optional cover preload.
+export function startupPolicy(html: string, preload?: string): string {
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const style = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)];
+  if (script.length !== 1 || style.length !== 1 || !script[0][1].includes("getElementById('catalog-start')") ||
+      !style[0][1].includes('#catalog-start')) throw Error('请核对首屏脚本、样式与内容安全策略');
+  const hash = (text: string) =>
+    "'sha256-" + createHash('sha256').update(text.replace(/\r\n?/g, '\n')).digest('base64') + "'";
+  return [
+    "default-src 'self'",
+    "script-src 'self' " + hash(script[0][1]) + (preload ? ' ' + hash(preload) : ''),
+    "style-src 'self' " + hash(style[0][1]),
+    "img-src 'self' data:",
+    "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
+  ].join('; ');
+}
 
 // Only the single local entry stylesheet can wait behind the self-contained startup panel.
 // Unknown layouts and development builds retain the browser's original blocking behavior.
@@ -97,13 +115,17 @@ function publicFile(root: string, fileName: string) {
 // Only this explicit entry point produces the public catalog and its static files.
 export function publicCatalog(): Plugin {
   let root: string;
+  let localWorkbench = false;
   let assets: Set<string> | undefined;
   const checkedFiles = new Map<string, Buffer>();
   let cover: string | undefined;
   return {
     name: 'public-car-catalog',
     config: () => ({ build: { copyPublicDir: false } }),
-    configResolved(config) { root = config.root; },
+    configResolved(config) {
+      root = config.root;
+      localWorkbench = config.env.VITE_WORKBENCH_ENABLED === 'true';
+    },
     resolveId(id) { if (id === 'virtual:active-catalog') return activeCatalogId; },
     load(id) {
       if (id !== activeCatalogId) return;
@@ -133,11 +155,18 @@ export function publicCatalog(): Plugin {
     transformIndexHtml(source, ctx) {
       const html = ctx.bundle ? earlyStylesheet(source) : source;
       // Start only the default list's first cover. Deep links need a different image.
-      if (!cover) return html;
-      return { html, tags: [{ tag: 'script', injectTo: 'head-prepend', children:
-        "if(location.pathname==='/'&&!location.search){" +
+      const preload = cover && ("if(location.pathname==='/'&&!location.search){" +
         "const l=document.createElement('link');l.rel='preload';l.as='image';l.href=" +
-        JSON.stringify(cover) + ";document.head.append(l)}" }] };
+        JSON.stringify(cover) + ";document.head.append(l)}");
+      const tags: HtmlTagDescriptor[] = [];
+      // frame-ancestors belongs in the HTTP header. The build-specific hashes
+      // travel with the HTML, before any preload or script, even during a rollout.
+      if (ctx.bundle && !localWorkbench) {
+        tags.push({ tag: 'meta', injectTo: 'head-prepend',
+          attrs: { 'http-equiv': 'Content-Security-Policy', content: startupPolicy(html, preload) } });
+      }
+      if (preload) tags.push({ tag: 'script', injectTo: 'head-prepend', children: preload });
+      return { html, tags };
     },
     generateBundle() {
       if (!assets) throw Error('公开车型目录未加载');
