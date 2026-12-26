@@ -31,7 +31,7 @@ export function Archive({item,history,kind,actions,back,api,receipt}:{receipt?:R
           target="_blank" rel="noopener noreferrer" href={'https://www.safecar.dpdns.org/?car='+encodeURIComponent(car.id)}>
           查看官网 · {car.brand} {car.model} ↗</a>
       </> : item.status === 'accepted' && item.canRecord !== true
-        ? <p>已采纳 · 收录待核对</p> : item.status !== 'accepted' && <p>{labels[item.status]}</p>}
+        ? <p>已采纳 · 未匹配当前目录的回执。是否已上线，请核对官网。</p> : item.status !== 'accepted' && <p>{labels[item.status]}</p>}
       <p className="text-slate-600">车辆目录已更新。以下为当时的申请内容，不能根据现有目录重建修改前的值。需要补充时请从当前车型另开申请。</p>
       <p className="whitespace-pre-wrap break-all">{item.name} · {item.payload.note}</p>
     </div>
