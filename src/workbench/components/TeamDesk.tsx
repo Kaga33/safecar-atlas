@@ -583,9 +583,8 @@ function Editor({
         {item.reason && (
           <p className="border-l-4 border-amber-500 bg-amber-50 p-3">审核意见　{item.reason}</p>
         )}
-        {mine && admin && <p className="bg-amber-50 p-3 text-sm">
-          {status === 'accepted' ? '这是你的投稿。请交由其他成员独立核对，不能下载自己的复核单或登记收录。' :
-            status === 'submitted' ? '这是你的投稿。不能自审，开审前可切换至正式编辑撤回。' :
+        {mine && admin && status !== 'accepted' && <p className="bg-amber-50 p-3 text-sm">
+          {status === 'submitted' ? '这是你的投稿。不能自审，开审前可切换至正式编辑撤回。' :
             status === 'reviewing' ? '这是你的投稿。请由独立审核人处理，不能自审或撤回。' :
             '这是你的投稿。请切换至正式编辑查看，不能自审。'}
         </p>}
@@ -599,7 +598,12 @@ function Editor({
               : '采纳记录归属 ' + item.name + '。本次仅记录建议，不更改主站或公开署名。'}
           </p>
         )}
-        {admin && !mine && status === 'accepted' && !pending && !invalidField && <ReviewFile item={item} api={api} busy={busy} />}
+        {admin && status === 'accepted' && !pending && !invalidField && (
+          item.independentlyAccepted === true ? <>
+            {mine && <p className="bg-blue-50 p-3 text-sm">你的投稿已由其他成员采纳。请核对依据后决定是否发布。</p>}
+            <ReviewFile item={item} api={api} busy={busy} />
+          </> : <p role="alert" className="bg-amber-50 p-3 text-sm">无法确认由其他成员采纳，暂不能导出。请核对办理记录。</p>
+        )}
         {!edit && (
           <div className="space-y-1 border-t border-slate-200 pt-2">
             <strong>{title}</strong>
@@ -1326,7 +1330,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                   {v.status === 'accepted' && v.release && matchesRelease(v)
                     ? <p className={'mt-1 text-sm font-semibold '+(v.release.outcome==='listed'?'text-green-800':'text-amber-900')}>{releaseText(v.release)}</p>
                     : admin && v.status === 'accepted' && v.base === teamBase &&
-                    <p className="mt-1 text-sm font-semibold">{v.author === me.user.id ? '本人投稿 · 交由他人核对' : publicationStep(v)}</p>}
+                    <p className="mt-1 text-sm font-semibold">{v.batch?.independent === false ? '请核对采纳记录' : publicationStep(v)}</p>}
                   {page.surveys && <SurveyBadges board={page.surveys} id={v.id} />}
                 </div>
                 <span className="text-sm font-bold text-blue-800">

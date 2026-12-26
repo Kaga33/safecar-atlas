@@ -29,7 +29,7 @@ import {
 } from './teamContract';
 import { transferContents } from './teamTransfer';
 import { peerReviewAccess } from './teamPeer';
-import { annotateReceipt, recordReceipt } from './teamReceipt';
+import { annotateReceipt, independentAcceptance, recordReceipt } from './teamReceipt';
 import { annotateDrafts } from './teamPublication';
 import { getRoundup, summarize } from './teamRoundup';
 import { surveyBoard, surveyDecision } from './teamSurveyStore';
@@ -134,12 +134,16 @@ async function members(env: Env, user: Session, req: Request) {
 
 async function lookup(env: Env, id: string) {
   const row = await env.DB.prepare(
-    `SELECT ${summary}, r.payload,r.reason,m.active AS authorActive FROM revisions r
+    `SELECT ${summary}, r.payload,r.reason,m.active AS authorActive,(${independentAcceptance}) AS independent FROM revisions r
     JOIN members m ON m.id=r.author WHERE r.id=? ORDER BY r.rev DESC LIMIT 1`,
   )
     .bind(id)
-    .first<Omit<Entry, 'payload'> & { payload: string }>();
-  return row ? { ...row, payload: JSON.parse(row.payload) as Payload } : null;
+    .first<Omit<Entry, 'payload'> & { payload: string; independent: number }>();
+  if (!row) return null;
+  const { independent, ...fields } = row;
+  const item: Entry = { ...fields, payload: JSON.parse(fields.payload) as Payload };
+  if (independent === 1) item.independentlyAccepted = true;
+  return item;
 }
 async function detail(env: Env, id: string, user: Session, withSurveys = false) {
   const item = await lookup(env, id);
@@ -164,13 +168,13 @@ async function detail(env: Env, id: string, user: Session, withSurveys = false) 
 }
 
 async function reviewFile(env: Env, user: Session, req: Request) {
-  check(user.role === 'admin', '仅站长可下载复核单', 403);
+  check(user.id === 'owner' && user.role === 'admin', '仅站长可下载复核单', 403);
   const body = await readBody(req);
   only(body, ['id', 'rev', 'base']);
   check(isId(body.id) && Number.isSafeInteger(body.rev) && Number(body.rev) > 0, '请核对采纳记录');
   check(body.base === teamBase, conflict, 409);
   const item = await lookup(env, body.id);
-  check(item && item.author !== user.id && item.rev === body.rev, conflict, 409);
+  check(item && item.independentlyAccepted === true && item.rev === body.rev, conflict, 409);
   if (item.kind === 'new_car') check(item.target === 'car-' + item.id.replaceAll('-', ''), conflict, 409);
   const contents = transferContents(item);
   return Response.json({ contents, sha256: await digest(contents) });
@@ -419,7 +423,7 @@ async function route(req: Request, env: Env) {
     const forBatch = wantCounts && filter === 'accepted' && session.role === 'admin';
     const hints = forBatch ? `,
       (SELECT json_group_array(k.key) FROM json_each(r.payload,'$.fields') k) AS draftKeys,
-      (r.action='accept' AND r.actor<>r.author) AS independent` : '';
+      (${independentAcceptance}) AS independent` : '';
     const rows = await env.DB.prepare(
       `SELECT ${summary}${hints} FROM revisions r JOIN members m ON m.id=r.author
       WHERE ${latest}${clause} ORDER BY r.rowid DESC LIMIT 41 OFFSET ?`,
