@@ -43,7 +43,8 @@ class VersionProtection(unittest.TestCase):
         cls.data = dict(data, cars=[car])
         cls.image = "public" + car["imageUrl"]
         cls.files = {name: (ROOT / name).read_bytes() for name in (
-            GUARD, RULE, "scripts/validate_cars.py", "scripts/discontinued_blacklist.json")}
+            GUARD, RULE, "scripts/shared_rules.py", "scripts/shared_rules.json",
+            "scripts/validate_cars.py", "scripts/discontinued_blacklist.json")}
         cls.files.update(guard.git_files(guard.INITIAL, cls.image))
         cls.files[guard.CATALOG] = guard.encoded(cls.data)
         cls.row = dict(carId=car["id"], seriesId=car["id"], seriesName="合成归组",

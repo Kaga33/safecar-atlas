@@ -1,3 +1,4 @@
+import sharedRules from '../../scripts/shared_rules.json';
 import { check, only, record, type Kind, type Status } from './teamContract';
 
 // The server supplies curated briefs. No answer text, uploads or respondent metadata.
@@ -75,7 +76,7 @@ const allowedFields = new Set([
 
 const sourceHosts = new Set([
   'www.ftms.com.cn', 'www.dongfeng-nissan.com.cn', 'www.nissanusa.com',
-  'www.iihs.org', 'www.euroncap.com', 'www.ciasi.org.cn', 'www.c-ncap.org.cn',
+  ...Object.values(sharedRules.reportPaths).map(([host]) => host),
 ]);
 export function sourceAllowed(raw: unknown): raw is string {
   if (typeof raw !== 'string' || raw.length > 420 ||

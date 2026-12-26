@@ -430,6 +430,8 @@ def create_synthetic_repo(
     scripts_dir.mkdir(parents=True, exist_ok=True)
     for rel in (
         "scripts/catalog_guard.py",
+        "scripts/shared_rules.py",
+        "scripts/shared_rules.json",
         "scripts/version_catalog.py",
         "scripts/validate_cars.py",
         "scripts/discontinued_blacklist.json",

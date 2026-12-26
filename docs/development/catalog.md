@@ -33,7 +33,7 @@
 | `referenceLinks` | `ReferenceLink[]` | 是 | 精准溯源链接数组（详情页底部渲染为外链按钮组） |
 | `evidenceImages` | `EvidenceImage[]` | 否 | 群友实拍/白车身证据图（`url`、一句话 `caption`、可选 `category` 与 `source`），仅详情抽屉展示并支持 Lightbox 放大 |
 | `contributors` | `ContributorRecord[]` | 否 | 群友数据共创者结构化署名列表（`{ name, items[], date? }`），支持同一车型多人按各自贡献模块署名 |
-| `safetyProfile` | `SafetyProfileV1` | 否 | 阶段 05 字段级安全证据与适用年款/市场版本体系；受 `catalog_guard.py` 独立阻断码 `PROFILE_PROTECTED_CHANGE` 保护（不纳入 03-C 审批白名单），工作台默认只读保留 |
+| `safetyProfile` | `SafetyProfileV1` | 否 | 阶段 05 字段级安全证据与适用年款/市场版本体系（**当前冻结观察**：保留既有字段定义、前端展示与 `PROFILE_PROTECTED_CHANGE` 硬红线只读保护，暂不新增业务写入，Python 端统一复用 `scripts/shared_rules.py`） |
 
 ### 2.2 核心枚举合法取值
 - **群内共识 `consensusLevel`**：

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import sharedRules from '../../../scripts/shared_rules.json';
 import { cars, originalCars } from './catalogCohort';
 import type { CarModel, SafetyProfileV1 } from '../../types/car';
 import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps } from '../carFilters';
@@ -211,18 +213,17 @@ describe('独立版本和字段证据', () => {
     expect(resolveFieldEvidence(car, field, first)?.entries).toEqual([]);
   });
 
-  it('公开文本放行正常空格斜杠并继续拦截真实路径泄露', () => {
-    const allowed = [
-      'Side chest / pelvis airbag',
-      'Side head airbag Side chest / pelvis airbag Centre airbag',
-      'Isofix / i-Size',
-      '标配 / 选装',
-      '标配/选装',
-      '前排 / 后排',
-      '2024 / 2025',
-      '标配\u3000/\u3000选装',
-      'Side\u00a0/\u00a0pelvis',
-    ];
+  it('公开文本放行正常空格斜杠并继续拦截真实路径与跨语言边界泄露', () => {
+    expect(sharedRules.publicTextForbiddenPattern).not.toContain('\\b');
+    expect(sharedRules.publicTextForbiddenPattern).not.toContain('(?<');
+    const vectors = JSON.parse(readFileSync('scripts/tests/public_text_vectors.json', 'utf8')) as {
+      allowed: string[];
+      blocked: string[];
+    };
+    const { allowed, blocked } = vectors;
+    expect(blocked).toEqual(expect.arrayContaining([
+      'token信息', 'preview版', 'assetId编号', 'toKen编号', 'aſsetId编号', 'accessToken=DEMO', 'clientSecret=DEMO',
+    ]));
     for (const excerpt of allowed) {
       const { car, src } = setup();
       src.locator.excerpt = excerpt;
@@ -235,27 +236,6 @@ describe('独立版本和字段证据', () => {
     checkedSrc.locator.excerpt = '图例 ● 标配 / 选装（本列标配）';
     expect(resolveFieldEvidence(checkedCar, center)?.state).toBe('standard');
 
-    const blocked = [
-      '/',
-      '/ a',
-      'a /',
-      'a / /',
-      '/etc/passwd',
-      'see /etc/passwd',
-      ' /Users/alice/report.pdf',
-      'see /Users/alice/report.pdf',
-      ' /private/secret',
-      'see /private/a',
-      '//server/share',
-      'see //server/share',
-      '../secret',
-      'see ../a',
-      ' ./local.json',
-      './local.json',
-      'see ./local.json',
-      'C:\\Users\\alice\\doc.pdf',
-      'file:///C:/a',
-    ];
     for (const excerpt of blocked) {
       const pendingRow = setup();
       pendingRow.src.locator.excerpt = excerpt;

@@ -32,6 +32,8 @@ PUBLIC_FILES = {
     "scripts/discontinued_blacklist.json", "scripts/requirements-test.txt",
     CATALOG, VERSIONS,
     "DEVELOPMENT-ARCHIVE.md", "docs/HANDOFF-ARCHIVE.md",
+    "scripts/shared_rules.json",
+    "scripts/tests/public_text_vectors.json",
 }
 RESTORE_REQUIRED = {CATALOG, "scripts/validate_cars.py", "scripts/discontinued_blacklist.json"}
 
@@ -52,6 +54,8 @@ def source(rev):
     names = git("ls-tree", "-rz", "--name-only", rev).decode().strip("\0").split("\0")
     check_version_history(rev, VERSIONS in names)
     required = RESTORE_REQUIRED | ({VERSION_RULE, "scripts/catalog_guard.py"} if VERSIONS in names else set())
+    if "scripts/shared_rules.py" in names or "scripts/shared_rules.json" in names:
+        required |= {"scripts/shared_rules.py", "scripts/shared_rules.json"}
     missing = required.difference(names)
     if missing:
         raise ValueError(f"missing restore dependencies: {sorted(missing)}")

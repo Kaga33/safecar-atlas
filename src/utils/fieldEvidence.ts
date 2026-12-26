@@ -1,3 +1,4 @@
+import sharedRules from '../../scripts/shared_rules.json';
 import {
   safetyHardwareKeys, type CarModel, type CrashTestRecord, type SafetyClaim,
   type SafetyClaimScope, type SafetyClaimTarget, type SafetyHardwareKey, type SafetyProfileV1,
@@ -5,13 +6,14 @@ import {
   type SaleVersion, type SampleLink, type TestAgency,
 } from '../types/car';
 
-// 与 catalog_guard.report_key 一致。只解码非保留字符用于匹配，链接原样返回。
-const paths: Record<TestAgency, [string, RegExp]> = {
-  'Euro-NCAP': ['www.euroncap.com', /^\/assessments\/(?:[A-Za-z0-9._+-]|%23)+\/(?:[A-Za-z0-9._+-]|%23)+\/([0-9]+)\/?$/],
-  IIHS: ['www.iihs.org', /^(\/ratings\/vehicle\/[a-z0-9._~-]+\/[a-z0-9._~-]+\/[0-9]{4})\/?$/],
-  'C-IASI': ['www.ciasi.org.cn', /^\/products\/show-([1-9][0-9]*)\.html$/],
-  'C-NCAP': ['www.c-ncap.org.cn', /^\/evaluation\/([A-Za-z0-9]+)\/?$/],
-};
+// 规则统一读取自 scripts/shared_rules.json（与 Python catalog_guard / validate_cars 共享单一事实来源）。
+// safetyProfile（阶段 05）当前处于冻结观察期：保留前端只读解析与展示，不新增业务写入。
+const paths = Object.fromEntries(
+  Object.entries(sharedRules.reportPaths).map(([agency, [host, pattern]]) => [
+    agency,
+    [host, new RegExp(`^${pattern}$`)],
+  ]),
+) as Record<TestAgency, [string, RegExp]>;
 
 export function officialReport({ agency, reportUrl }: Pick<CrashTestRecord, 'agency' | 'reportUrl'>) {
   if (!Object.hasOwn(paths, agency) || typeof reportUrl !== 'string' || !reportUrl || /[\x00-\x20\x7f?#\\]/.test(reportUrl)) return null;
@@ -27,15 +29,15 @@ export function officialReport({ agency, reportUrl }: Pick<CrashTestRecord, 'age
   return match ? { url: reportUrl, key: agency + ':' + match[1] } : null;
 }
 
-const hosts = new Set(`www.miit.gov.cn www.samr.gov.cn www.catarc.ac.cn www.bydauto.com.cn www.lixiang.com
-www.nio.com www.xiaopeng.com www.xiaomiev.com www.tesla.cn www.tesla.com www.volvocars.com
-www.vw.com.cn www.faw-vw.com www.svw-volkswagen.com www.toyota.com.cn www.honda.com.cn
-www.geely.com www.chery.cn www.changan.com.cn www.gwm.com.cn www.zeekrlife.com www.aito.auto
-www.im-motors.com www.avatr.com www.leapmotor.com www.deepal.com.cn www.lynkco.com`.split(/\s+/));
+const hosts = new Set<string>(sharedRules.officialEvidenceHosts);
+const evidenceUrlForbiddenPathRe = new RegExp(sharedRules.evidenceUrlForbiddenPathPattern, 'i');
+const publicTextForbiddenRe = new RegExp(sharedRules.publicTextForbiddenPattern);
+const publicTextVagueRe = new RegExp(sharedRules.publicTextVaguePattern);
+
 export function publicEvidenceUrl(url: string) {
   const match = typeof url === 'string' && /^https:\/\/([a-z0-9.-]+)(\/[A-Za-z0-9_./~-]*)?$/.exec(url);
   return !!match && hosts.has(match[1]) && url.length <= 1024 &&
-    !/\/\/|(?:^|\/)\.{1,2}(?:\/|$)|survey|questionnaire|preview|workbench|private|token|password|login/i.test(match[2] ?? '');
+    !evidenceUrlForbiddenPathRe.test(match[2] ?? '');
 }
 
 export function evidencePhoto(car: CarModel, url: string) {
@@ -84,9 +86,10 @@ function year(n: number | 'unknown') {
 }
 
 function safeText(value: string, limit = 120) {
-  check(typeof value === 'string' && value.trim() === value && value && [...value].length <= limit &&
-    !/[\x00-\x1f\x7f-\x9f<>\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff\\@]|:\/\/|(?:^\/|\s\/(?!\s)|(?:^|\s)\.\.?\/)|(?:file|data|javascript):|(?:localhost|\.local|\.internal)\b|(?:token|password|secret|workbench|preview|assetId)\b|问卷|手机号|身份证|1[3-9][0-9]{9}/i.test(value) &&
-    !/^(?:详?见|参见|参考|查阅)?(?:用户|使用|车辆)?(?:手册|说明书|官网|附件|原文|配置表|报告)[。.]?$/.test(value.replace(/\s+/g, '')));
+  check(typeof value === 'string' && value.trim() === value && value && [...value].length <= limit);
+  // Keep the excerpt intact. Only the comparison uses the same folding as shared_rules.py.
+  const folded = value.normalize('NFKC').replace(/[İı]/g, 'i').toLowerCase();
+  check(!publicTextForbiddenRe.test(folded) && !publicTextVagueRe.test(folded.replace(/\s+/g, '')));
 }
 
 function review(r: SafetyReviewState) {
@@ -185,7 +188,7 @@ function supports(src: SafetySource, dest: SafetySubject, report?: string) {
 const checked = (s: SafetySource) => s.review.status === 'checked';
 const original = (s: SafetySource) => s.kind === 'crash';
 const domestic = (s: SafetySource) => s.ref.type === 'link';
-const sampleKeys = ['crashTests', 'crashTests.domesticDiffNote', 'hardware.airbags.testedCount'];
+const sampleKeys: readonly string[] = sharedRules.sampleKeys;
 
 function validateSample(p: SafetyProfileV1, link: SampleLink) {
   object(link, 'reportKey testMarket sampleModelYear sampleTrim comparedTo relation comparedFields sourceIds');

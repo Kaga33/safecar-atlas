@@ -36,6 +36,10 @@ TRUSTED_RULE_FILES = (
     "scripts/validate_cars.py",
     "scripts/discontinued_blacklist.json",
 )
+SHARED_RULE_FILES = (
+    "scripts/shared_rules.py",
+    "scripts/shared_rules.json",
+)
 
 # Verified-car safety fields that the local workbench routes to maintainer high-risk review
 # rather than immediate policy_redline (still hard-blocked from low-risk v1 export).
@@ -625,9 +629,11 @@ class TrustedRulesEngine:
     @staticmethod
     def _read_rules_from_git_commit(repo_root: Path, rev: str) -> dict[str, bytes]:
         result: dict[str, bytes] = {}
-        for rel in (*TRUSTED_RULE_FILES, VERSION_RULE):
+        for rel in (*TRUSTED_RULE_FILES, *SHARED_RULE_FILES, VERSION_RULE):
             raw_tree = _git_in_repo(repo_root, "ls-tree", "-z", rev, "--", rel)
             rows = [r for r in raw_tree.split(b"\0") if r]
+            if rel in SHARED_RULE_FILES and not rows and b"shared_rules.py" not in result["scripts/catalog_guard.py"]:
+                continue  # Older trusted guards predate shared_rules SSOT.
             if rel == VERSION_RULE and not rows and b'VERSIONS = "src/data/versions.json"' not in result["scripts/catalog_guard.py"]:
                 continue  # Older trusted guards predate version files.
             if len(rows) != 1:
@@ -703,8 +709,9 @@ class TrustedRulesEngine:
         guard_path = self._materialized_paths["scripts/catalog_guard.py"]
         _check_regular_file(guard_path)
         mod_name = f"_safecar_verified_catalog_guard_{self.pinned_rules_digests['scripts/catalog_guard.py'][:16]}"
-        if VERSION_RULE in self.pinned_rules_digests:
-            mod_name += "_" + self.pinned_rules_digests[VERSION_RULE][:16]
+        for extra_rel in (*SHARED_RULE_FILES, VERSION_RULE):
+            if extra_rel in self.pinned_rules_digests:
+                mod_name += "_" + self.pinned_rules_digests[extra_rel][:12]
         if mod_name in sys.modules:
             return sys.modules[mod_name]
         spec = importlib.util.spec_from_file_location(mod_name, str(guard_path))
@@ -794,6 +801,12 @@ class TrustedRulesEngine:
             scripts_dir.mkdir(parents=True, exist_ok=True)
             (scripts_dir / "validate_cars.py").write_bytes(validate_bytes)
             (scripts_dir / "discontinued_blacklist.json").write_bytes(blacklist_bytes)
+            for rel in SHARED_RULE_FILES:
+                if rel in self._materialized_paths:
+                    shared_bytes = self._materialized_paths[rel].read_bytes()
+                    if _sha256_bytes(shared_bytes) != self.pinned_rules_digests[rel]:
+                        raise WorkbenchError(409, "RULES_BASELINE_MISMATCH", f"Verified {Path(rel).name} bytes tampered")
+                    (scripts_dir / Path(rel).name).write_bytes(shared_bytes)
 
             for rel_path, content in candidate_files.items():
                 self._guard.check_path(rel_path)

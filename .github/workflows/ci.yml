@@ -388,6 +388,16 @@ jobs:
               source = git("show", base + ":" + guard)
               if not source.strip():
                   raise SystemExit("Missing trusted guard")
+              shared_files = ("scripts/shared_rules.py", "scripts/shared_rules.json")
+              has_shared = b"shared_rules.py" in source or bool(git("ls-tree", "-z", base, "--", *shared_files))
+              shared_blobs = {}
+              if has_shared:
+                  require_files(base, set(shared_files))
+                  for rel in shared_files:
+                      blob = git("show", base + ":" + rel)
+                      if not blob.strip():
+                          raise SystemExit(f"Missing trusted shared rule: {rel}")
+                      shared_blobs[Path(rel).name] = blob
               has_versions = bool(git("ls-tree", "-z", base, "--", version_path))
               helper = None
               if has_versions or version_path in paths:
@@ -426,10 +436,13 @@ jobs:
                       cmd.extend(["--summary-file", summary_path])
 
                   env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
-                  if helper is not None:
+                  if helper is not None or shared_blobs:
                       script = tmp_dir / "catalog_guard.py"
                       private_write(script, source)
-                      private_write(tmp_dir / "version_catalog.py", helper)
+                      for fname, blob in shared_blobs.items():
+                          private_write(tmp_dir / fname, blob)
+                      if helper is not None:
+                          private_write(tmp_dir / "version_catalog.py", helper)
                       cmd[5] = str(script)
                       subprocess.run(cmd, stdin=subprocess.DEVNULL, env=env, check=True, timeout=300)
                   else:
