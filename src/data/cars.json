@@ -162,9 +162,9 @@
       "verificationSource": "community-submission",
       "verifiedAt": "2026-12-07",
       "price": {
-        "msrpMin": 0,
-        "msrpMax": 0,
-        "note": "2027款官方指导价与终端行情待群友补充"
+        "msrpMin": 8.99,
+        "msrpMax": 11.59,
+        "note": "2027 款 1.5L 三款指导价为 8.99、9.99、10.79 万元，300TSI 两款为 10.99、11.59 万元。终端成交价待补充。"
       },
       "safetyTags": [
         "rear-pretensioner",
@@ -216,17 +216,23 @@
       "groupAdvice": {
         "oneLiner": "2027 款确认全系标配完整侧气帘与 4+2 预紧安全带、次低配起带中央气囊且补强 25% 偏置；但暂无公开官方碰撞成绩。",
         "consensusLevel": "caution-low-trim",
-        "recommendedTrim": "建议次低配及以上（补齐前排中央气囊；入门最低配缺席中央气囊，指导价与 AEB 范围待群友补充）",
+        "recommendedTrim": "建议次低配及以上（补齐前排中央气囊；入门最低配缺席中央气囊，AEB 范围待群友补充）",
         "highlights": [
           "全系标配完整贯穿式侧气帘（非短气帘），次低配起配备前排中央气囊",
           "2027 款确认全系 4+2 预紧安全带，车体针对 25% 偏置做了塔顶加强等补丁优化"
         ],
         "pitfalls": [
           "暂无 C-IASI / C-NCAP 等公开第三方碰撞实测（仅网传主机厂内部测试，缺乏公开实测信心）",
-          "入门最低配不含中央气囊；指导价区间、钢材占比、DLT 与 AEB 全系标配情况待群友补充"
+          "入门最低配不含中央气囊；钢材占比、DLT 与 AEB 全系标配情况待群友补充"
         ]
       },
-      "referenceLinks": [],
+      "referenceLinks": [
+        {
+          "label": "上汽大众 2027 款途岳新锐配置总览",
+          "url": "https://m.svw-volkswagen.com/carconfig/newsummary?customSeriesCode=4f8d6618005ec93a&customSubCode=2027_0",
+          "type": "official-spec"
+        }
+      ],
       "contributors": [
         {
           "name": "@耄耋",
@@ -273,11 +279,11 @@
       "verificationSource": "community-submission",
       "verifiedAt": "2026-12-08",
       "price": {
-        "msrpMin": 0,
-        "msrpMax": 0,
+        "msrpMin": 12.19,
+        "msrpMax": 12.19,
         "referenceOtdMin": 10,
         "referenceOtdMax": 11,
-        "note": "官方指导价待核实；视频提及终端 9 万多、参考落地 10 万出头（单一配置）"
+        "note": "2024 年 9 月上市的哈弗 H6 1.5T 两驱经典版指导价为 12.19 万元，9.59 万元为上市限时权益价。原视频提及的终端 9 万多、落地 10 万出头仅供历史参考。"
       },
       "safetyTags": [
         "safety-parity",
@@ -351,6 +357,11 @@
         {
           "label": "B站 @超能飞天猪 深度安全解析（BV1Yz5vzCEZ6）",
           "url": "https://www.bilibili.com/video/BV1Yz5vzCEZ6",
+          "type": "other"
+        },
+        {
+          "label": "长城汽车 2024 年哈弗 H6 经典版上市公告",
+          "url": "https://www.gwm.com.cn/news/3403454.html",
           "type": "other"
         }
       ],
