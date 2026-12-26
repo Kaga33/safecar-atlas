@@ -199,7 +199,17 @@ export function priceLabel(price: PriceInfo) {
   return positive(price.msrpMin) && price.msrpMin === price.msrpMax ? '记录指导价' : '指导价';
 }
 
-export function otdText({ referenceOtdMin: min, referenceOtdMax: max }: PriceInfo) {
-  return positive(min) && positive(max) && min <= max
-    ? `落地约 ${min.toFixed(1)}–${max.toFixed(1)} 万` : null;
+export function formatOtd({ referenceOtdMin: min, referenceOtdMax: max, note }: PriceInfo) {
+  if (!positive(min) || !positive(max) || min > max) return null;
+  // Only qualify an explicit on-road price note. A quoted starting amount must match this range.
+  const history = note?.match(/(?:^|[。、，；])落地(?:价|\s*(\d+(?:\.\d+)?)\s*万出头)仅供历史参考。?$/);
+  const historical = history && (!history[1] || Number(history[1]) === min);
+  return historical
+    ? { label: '历史落地约', amount: `${min}–${max} 万` }
+    : { label: '落地约', amount: `${min.toFixed(1)}–${max.toFixed(1)} 万` };
+}
+
+export function otdText(price: PriceInfo) {
+  const otd = formatOtd(price);
+  return otd ? `${otd.label} ${otd.amount}` : null;
 }

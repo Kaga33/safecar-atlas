@@ -241,6 +241,24 @@ describe('U4–U6 / P1 数值、适用性和整行判优', () => {
     }
     expect(otdText({ ...price, referenceOtdMin: 1, referenceOtdMax: 2 })).toContain('1.0–2.0');
   });
+
+  it('落地价仅按原注的明确限定标出历史参考，不从年款、促销或其他价格推断', () => {
+    const price = { msrpMin: 12.19, msrpMax: 12.19, referenceOtdMin: 10, referenceOtdMax: 11 };
+    for (const note of [
+      '原视频提及的终端 9 万多、落地 10 万出头仅供历史参考。',
+      '落地价仅供历史参考',
+    ]) {
+      expect(otdText({ ...price, note })).toBe('历史落地约 10–11 万');
+      expect(otdText({ ...price, note, referenceOtdMax: 0 })).toBeNull();
+    }
+    for (const note of [
+      undefined, '2024 年上市，曾享限时权益价。', '指导价仅供历史参考。', '落地价待核实，旧补贴仅供历史参考。',
+      '原注已撤销：落地价仅供历史参考。', '落地价仅供历史参考。现已更新。',
+      '当前落地 10 至 11 万。落地 13 万元仅供历史参考。', '落地 13 万出头仅供历史参考。',
+    ]) {
+      expect(otdText({ ...price, note })).toBe('落地约 10.0–11.0 万');
+    }
+  });
 });
 
 describe('F1–F2 原筛选与独立资料不足集合', () => {

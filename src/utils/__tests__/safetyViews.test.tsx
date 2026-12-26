@@ -475,6 +475,32 @@ describe('筛选和 PK', () => {
     }
   });
 
+  it('卡片、详情与对比无需展开备注就能区分指导价和历史落地价', () => {
+    const sample = { ...find('haval-h6-classic-2024'), price: {
+      msrpMin: 12.19, msrpMax: 12.19, referenceOtdMin: 10, referenceOtdMax: 11,
+      note: '9.59 万元为上市限时权益价。原视频提及的终端 9 万多、落地 10 万出头仅供历史参考。',
+    } };
+    for (const view of [card(sample), drawer(sample), compare(sample, find('toyota-camry-2024'))]) {
+      const visible = text(view.replace(/<details\b[^>]*>[\s\S]*?<\/details>/g, ''));
+      expect(visible).toContain('记录指导价');
+      expect(visible).toContain('12.19 万');
+      expect(visible).toMatch(/历史落地约 10–11\s万/);
+      expect(text(view)).toContain(sample.price.note);
+    }
+  });
+
+  it('对比的优标记跟随指导价标题，给指导价与落地价各自保留整行宽度', () => {
+    const a = { ...find('vw-lavida-pro-2026'), price: {
+      msrpMin: 9.97, msrpMax: 12.37, referenceOtdMin: 10.5, referenceOtdMax: 13,
+    } };
+    const b = { ...a, id: 'sample-price', price: { msrpMin: 14, msrpMax: 16 } };
+    const row = compare(a, b).split('指导价</th>')[1].split('</tr>')[0];
+    const bestCell = row.split('</td>')[0];
+    expect(bestCell).toMatch(/指导价[\s\S]*>优<[\s\S]*9\.97–12\.37 万[\s\S]*落地约/);
+    expect(bestCell).toContain('>10.5–13.0 万</span>');
+    expect(row.match(/>优</g)).toHaveLength(1);
+  });
+
   it('即使区间有上下限且两台车都已核验，送测车价格也不参与标优', () => {
     const a = { ...find('vw-lavida-pro-2026'), price: { msrpMin: 12, msrpMax: 14 } };
     const b = { ...a, id: 'sample-price', price: { msrpMin: 14, msrpMax: 16 } };
