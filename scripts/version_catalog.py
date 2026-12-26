@@ -193,34 +193,6 @@ def review_binding(base: dict, previous: bytes | None, proposed: bytes, candidat
             "revision": row["revision"], "catalogRevision": new["revision"]}
 
 
-def initial_review_binding(base: dict, proposed: bytes, mapping_revision: int) -> dict:
-    """Reconstruct the workbench identity-only checksum from the first public Git blob.
-
-    The caller proves historical absence. The local counter is an owner attestation,
-    never inferred from the public revision or treated as proof of freshness.
-    """
-    _require(not base.get("versions") and _positive(mapping_revision), "expected initial registration")
-    catalog = read_catalog(proposed, base["cars"], SOURCE_HOSTS)
-    _require(catalog["revision"] == 1 and len(catalog["mappings"]) == 1, "first entry only")
-    row = catalog["mappings"][0]
-    _require(row["carId"] == row["seriesId"], "expected self anchor")
-    package = {"schema": "SafeCarVersionV1", "baseCommit": base["commit"],
-               "catalogSha256": base["jsonSha256"], "carSha256": base["cars"][row["carId"]]["sha256"],
-               "mappingRevision": mapping_revision, "mapping": {k: row[k] for k in MAPPING}, "changes": {}}
-    candidate = _canonical({**package, "sha256": _sha(_canonical(package))})
-    return review_binding(base, None, proposed, candidate, SOURCE_HOSTS)
-
-
-def release_evidence_sha256(review: dict, run_id: str, owner: str, reviewed_at: str, audit_sha256: str) -> str:
-    """Bind the private, anchored approval digest to exactly one frozen release review."""
-    _require(_hex(audit_sha256, 64) and audit_sha256 != "0" * 64, "invalid audit digest")
-    evidence = {"schema": "SafeCarVersionEvidenceV1", "runId": run_id, "reviewerId": owner,
-                "reviewedAt": reviewed_at, "reviewAuditSha256": audit_sha256,
-                "reviewSha256": _sha(_canonical(review)), "decision": "approved",
-                "ownerParticipatedInEditing": False}
-    return _sha(_canonical(evidence))
-
-
 def check_review_drift(frozen: bytes, base: dict, previous: bytes | None, proposed: bytes,
                        candidate: bytes, hosts: frozenset[str]) -> None:
     """Compare with a separately frozen review record. Provenance is the caller's responsibility."""

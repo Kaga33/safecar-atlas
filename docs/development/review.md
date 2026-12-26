@@ -61,4 +61,4 @@
      npm.cmd run build
      ```
    - 若调整了交互组件或新增实车图，启动 `npm.cmd run dev` 在 **桌面端 `1440×900`** 与 **移动端 `390×844`** 实测横向溢出、底表折叠、抽屉和 PK 弹窗。涉及版本查询或工作台时，另按 [DESIGN.md](../../DESIGN.md) 做同车同宽复核，分别记录操作结果与视觉结论。
-   - **CI 与线上发布（EdgeOne Pages）**：推送 `main` 或发起 PR 时由 [.github/workflows/ci.yml](../../.github/workflows/ci.yml) 执行版本差异检查、保护回归测试、`validate_cars.py`、`typecheck`、`test` 与 `build`；既有 EdgeOne Pages 自动构建配置按 `npm run build` 规划。引入正式版本目录前须按 [7.18](release.md#718-阶段-07-b6i--正式接入前的服务与验收选择仅方案) 验证 Python 环境并解决自动发布早于验收的问题。若修改 `edgeone.json`，提交前执行 `edgeone.cmd validate` 确认无报错；若原地覆盖替换了已发布的 `public/images/` 图片，同步在 `src/data/cars.json` 递增 `?v=N` 以穿透已有缓存。
+   - **CI 与线上发布（EdgeOne Pages）**：推送 `main` 或发起 PR 时由 [.github/workflows/ci.yml](../../.github/workflows/ci.yml) 执行版本差异检查、`validate_cars.py`、隔离虚拟环境全量 Python 测试、`typecheck`、`test` 与 `build`；既有 EdgeOne Pages 自动构建配置按 `npm run build` 规划。引入正式版本目录前须按[常规版本快照发布指南](release.md)验证 Python 环境并完成站长复核与上线核验。若修改 `edgeone.json`，提交前执行 `edgeone.cmd validate` 确认无报错；若原地覆盖替换了已发布的 `public/images/` 图片，同步在 `src/data/cars.json` 递增 `?v=N` 以穿透已有缓存。

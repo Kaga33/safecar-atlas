@@ -250,14 +250,6 @@ _public_text = _SHARED["_public_text"]
 _profile_structure = _SHARED["_profile_structure"]
 _profile_semantics = _SHARED["_profile_semantics"]
 _validate_safety_profile_shared = _SHARED["validate_safety_profile"]
-# Stage 06/08 still calls these helpers through trial_contract.v1 until P1-PR3.
-_positive = _SHARED["_positive"]
-_year = _SHARED["_year"]
-_refs = _SHARED["_refs"]
-_subject = _SHARED["_subject"]
-_result = _SHARED["_result"]
-_source = _SHARED["_source"]
-_check_old = _SHARED["_check_old"]
 
 
 def _plain_directory(path: Path) -> bool:

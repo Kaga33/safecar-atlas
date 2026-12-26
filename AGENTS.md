@@ -17,7 +17,7 @@
 ## 3. 数据、AI 与工作台安全红线
 
 - **零幻觉与零自动入库**：禁止 AI 编造安全数据；未知不等于未配备，手册提及、单一送测与海外车型均不能单独证明国内全系标配。不得擅自更换公开 ID、删除历史碰撞报告、覆盖已核验数据或继承核验状态；禁止将候选目录复制到正式目录。
-- **阶段 08 / 工作台只读边界与高风险复核**：AI 提取仅限仓外离线执行并经本地工作台只读并排人工采纳，绝不自动保存、自动提交或解锁 `safetyProfile`。高风险数据变更由 `scripts/catalog_guard.py` 分级护栏守护（硬红线始终阻断；人工复核项由站长核对 Job Summary 与原始依据，在最新提交上添加 `maintainer-approved-high-risk` 标签。无需自审 `APPROVED`，若仍有未解决的 `changes_requested` 审查意见则禁止放行，详见[高风险复核规则](docs/development/approvals.md)）。正式版本签发保持关闭，`data-rollback` 冻结。
+- **高风险复核与工作台边界**：高风险数据变更由 `scripts/catalog_guard.py` 分级护栏守护（硬红线始终阻断；人工复核项由站长核对 Job Summary 与原始依据，在最新提交上添加 `maintainer-approved-high-risk` 标签。无需自审 `APPROVED`，若仍有未解决的 `changes_requested` 审查意见则禁止放行，详见[高风险复核规则](docs/development/approvals.md)）。本地工作台绝不自动提交审核、自动写入正式目录或解锁 `safetyProfile`（普通车型草稿仅手动保存；国内版本申请草稿仅在首次手动保存建档后于本机草稿库启用防丢自动保存，仍须人工确认送审）；正式版本签发保持关闭，`data-rollback` 冻结。
 - **关键实现防踩坑**：数值等价比较须严格排除 `bool`（`True != 1`、`False != 0`）与非有限数（`NaN`/`Inf`）；`src/workbench/zhLabels.ts` 仅白名单枚举翻译，自由文本严禁套用枚举映射且 `before` 侧严禁回查新草稿元数据；短气帘（`curtainType === "short"`）永久禁止挂 `standard-curtain-airbag` 标签。
 
 ## 4. 治理权限与本机命令约定

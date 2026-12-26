@@ -15,17 +15,6 @@ from types import SimpleNamespace
 import unicodedata
 from typing import Any, Callable
 
-from .ai_candidates import (
-    MAX_BUNDLE_BYTES,
-    MAX_BUNDLE_ITEMS,
-    insert_candidate_batch_in_tx,
-    is_item_adoptable_to_form,
-    list_candidate_batches,
-    serialize_batch_row,
-    serialize_item_row,
-    validate_and_parse_bundle,
-    validate_disposition_input,
-)
 from .audit import (
     GENESIS_PREV_HASH,
     acquire_file_lock,
@@ -102,7 +91,7 @@ def _pending_action(event_action: str) -> str:
     if event_action in ("approve_human", "request_changes", "reject"):
         return "review:" + event_action
     if event_action.startswith("version_") and event_action not in (
-        "version_package", "version_rebind", "version_release_rehearsal",
+        "version_package", "version_rebind",
     ):
         return "version_request"
     return {
@@ -112,8 +101,6 @@ def _pending_action(event_action: str) -> str:
         "submit_validation_failed": "submit",
         "evidence_uploaded": "upload_evidence",
         "evidence_deleted": "delete_evidence",
-        "ai_candidates_imported": "import_ai_candidates",
-        "ai_candidate_disposed": "dispose_ai_candidate",
         "exported_for_manual_pr": "export_submission",
     }.get(event_action, event_action)
 
@@ -601,29 +588,6 @@ class WorkbenchService:
                 if asset["sha256"] != metadata["sha256"] or not self._pending_upload_matches(asset):
                     return False
                 expected = _upload_receipt(asset, version)
-        elif action == "import_ai_candidates":
-            row = conn.execute(
-                "SELECT * FROM ai_candidate_batches WHERE submission_id=? AND batch_id=? AND bundle_sha256=?",
-                (sid, metadata["batchId"], metadata["bundleSha256"]),
-            ).fetchone()
-            if not row:
-                return False
-            items = conn.execute(
-                "SELECT * FROM ai_candidate_items WHERE batch_id=? ORDER BY item_index", (row["batch_id"],),
-            ).fetchall()
-            if len(items) != metadata["itemCount"]:
-                return False
-            batch = serialize_batch_row(row, items, active_base_commit=event["base_commit"])
-            expected = dict(submissionId=sid, targetCarId=row["car_id"], activeBaseCommit=event["base_commit"],
-                            baseCommitMismatch=batch["baseCommitMismatch"], batch=batch)
-        elif action == "dispose_ai_candidate":
-            row = conn.execute(
-                "SELECT * FROM ai_candidate_items WHERE submission_id=? AND batch_id=? AND item_pk=? AND disposition=?",
-                (sid, metadata["batchId"], metadata["itemPk"], metadata["toDisposition"]),
-            ).fetchone()
-            if not row:
-                return False
-            expected = {"submissionId": sid, "item": serialize_item_row(row)}
         else:
             if sid is None:
                 return False
@@ -641,7 +605,7 @@ class WorkbenchService:
                     or json.loads(event["metadata_json"]).get("enabled") is not (state == "true")):
                 raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Pending switch does not match the stored setting")
         if action in ("export_submission", "export_blocked_high_risk", "stale_conflict_detected",
-                      "kill_switch_updated", "version_release_rehearsal"):
+                      "kill_switch_updated"):
             if any(pending[k] is not None for k in pending.keys() if k.startswith("idempotency_")):
                 raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Unexpected pending receipt")
             return None
@@ -656,9 +620,8 @@ class WorkbenchService:
             "report_lead_created": "inbox",
             "report_lead_received": metadata.get("leadId"),
             "delete_evidence": f"{sid}:{metadata.get('assetId')}",
-            "dispose_ai_candidate": f"{sid}:{metadata.get('itemPk')}",
         }.get(action, sid)
-        created = action in ("create_submission", "report_lead_created", "upload_evidence", "import_ai_candidates")
+        created = action in ("create_submission", "report_lead_created", "upload_evidence")
         key = pending["idempotency_key"]
         digest = pending["idempotency_request_hash"]
         if (pending["idempotency_user_id"] != event["actor_id"] or pending["idempotency_action"] != action
@@ -670,7 +633,7 @@ class WorkbenchService:
             raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Incomplete or inconsistent pending receipt")
         # Only these operations had deferred receipts before replay binding was added.
         legacy = "replayRequestSha256" not in metadata and action in (
-            "upload_evidence", "delete_evidence", "import_ai_candidates", "dispose_ai_candidate",
+            "upload_evidence", "delete_evidence",
         )
         if not legacy and metadata.get("replayRequestSha256") != replay_request_digest(key, digest):
             raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Pending receipt does not match the original request")
@@ -3264,332 +3227,6 @@ class WorkbenchService:
             self.config.db_path, self.config.anchor_path, hmac_secret=self._hmac_secret
         )
         return {"events": events, "chainVerification": verification}
-
-    # ── Stage 08: Read-Only AI Candidate Import, Query, and Manual Disposition ─
-
-    def import_ai_candidates(
-        self,
-        session: AuthenticatedSession,
-        *,
-        submission_id: str,
-        raw_bytes: bytes | str,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any]:
-        """Import and independently verify a Stage08CandidateBundleV1 into isolated read-only tables.
-
-        Never mutates submissions.payload_json, submissions.version, or frozen snapshots.
-        """
-        self.require_enabled()
-        if isinstance(raw_bytes, str):
-            try:
-                payload_bytes = raw_bytes.encode("utf-8")
-            except UnicodeEncodeError:
-                raise WorkbenchError(
-                    400,
-                    "INVALID_CANDIDATE",
-                    "AI candidate bundle contains invalid UTF-8 characters",
-                    {"reasonCode": "MALFORMED_JSON"},
-                ) from None
-        elif isinstance(raw_bytes, (bytes, bytearray)):
-            payload_bytes = bytes(raw_bytes)
-        else:
-            raise WorkbenchError(
-                400,
-                "INVALID_CANDIDATE",
-                "AI candidate bundle must be raw UTF-8 JSON bytes",
-                {"reasonCode": "MALFORMED_JSON"},
-            )
-        if len(payload_bytes) == 0:
-            raise WorkbenchError(
-                400,
-                "INVALID_CANDIDATE",
-                "AI candidate bundle payload must not be empty",
-                {"reasonCode": "EMPTY_BUNDLE"},
-            )
-        if len(payload_bytes) > MAX_BUNDLE_BYTES:
-            raise WorkbenchError(
-                413,
-                "PAYLOAD_TOO_LARGE",
-                "AI candidate bundle exceeds 1 MiB limit",
-                {"reasonCode": "BUNDLE_TOO_LARGE"},
-            )
-
-        req_fingerprint = {
-            "submissionId": submission_id,
-            "rawSha256": _sha256_bytes(payload_bytes),
-        }
-
-        with acquire_file_lock(self.config.anchor_lock_path):
-            self._reconcile_pending_anchor_under_lock()
-            with write_tx(self.config.db_path) as conn:
-                self.require_enabled(conn)
-                idem_key, req_hash, replay = self._check_idempotency(
-                    conn,
-                    user_id=session.user_id,
-                    action="import_ai_candidates",
-                    target_id=submission_id,
-                    idempotency_key=idempotency_key,
-                    request_body=req_fingerprint,
-                )
-                if replay is not None:
-                    return replay[1]
-
-                row = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
-                if row is None:
-                    raise WorkbenchError(404, "NOT_FOUND", f"Submission '{submission_id}' not found")
-
-                participants = set(json.loads(str(row["participant_user_ids_json"])))
-                if session.user_id != str(row["author_id"]) and session.user_id not in participants:
-                    raise WorkbenchError(
-                        403,
-                        "IDOR_FORBIDDEN",
-                        "Not authorized to import AI candidates into another user's draft",
-                    )
-
-                cur_status = str(row["status"])
-                if cur_status not in EDITABLE_STATUSES:
-                    raise WorkbenchError(
-                        409,
-                        "INVALID_STATE",
-                        f"Cannot import AI candidates in status '{cur_status}'",
-                    )
-
-                target_car_id = str(row["target_car_id"])
-                validated, bundle_sha256 = validate_and_parse_bundle(
-                    payload_bytes,
-                    expected_car_id=target_car_id,
-                    max_items=MAX_BUNDLE_ITEMS,
-                )
-
-                active_base_commit = self.get_active_base_commit(conn)
-                now = _utc_now()
-                batch = insert_candidate_batch_in_tx(
-                    conn,
-                    submission_id=submission_id,
-                    car_id=target_car_id,
-                    imported_by=session.user_id,
-                    active_base_commit=active_base_commit,
-                    validated_bundle=validated,
-                    bundle_sha256=bundle_sha256,
-                    created_at=now,
-                )
-                base_commit_mismatch = bool(batch["baseCommitMismatch"])
-
-                # Record sanitized summary ONLY in immutable review_events hash chain (zero raw excerpt / private path).
-                evt, total_events = append_review_event_in_tx(
-                    conn,
-                    anchor_path=self.config.anchor_path,
-                    hmac_secret=self._hmac_secret,
-                    submission_id=submission_id,
-                    actor_id=session.user_id,
-                    actor_role=session.role,
-                    action="ai_candidates_imported",
-                    replay_request=(idem_key, req_hash),
-                    from_status=cur_status,
-                    to_status=cur_status,
-                    reason=f"Imported AI candidate batch ({batch['itemCount']} items, model={batch['modelName']})",
-                    base_commit=active_base_commit,
-                    submission_version=int(row["version"]),
-                    metadata={
-                        "batchId": batch["batchId"],
-                        "bundleSha256": bundle_sha256,
-                        "itemCount": batch["itemCount"],
-                        "modelName": batch["modelName"],
-                        "promptVersion": batch["promptVersion"],
-                        "adapterMode": batch["adapterMode"],
-                        "bundleBaseCommit": batch["baseCommit"],
-                        "baseCommitMismatch": base_commit_mismatch,
-                    },
-                )
-                result = {
-                    "submissionId": submission_id,
-                    "targetCarId": target_car_id,
-                    "activeBaseCommit": active_base_commit,
-                    "baseCommitMismatch": base_commit_mismatch,
-                    "batch": batch,
-                }
-                # Defer idempotency caching until AFTER external audit_anchor.json sync succeeds.
-                self._record_pending_anchor_in_tx(
-                    conn,
-                    evt=evt,
-                    total_events=total_events,
-                    action="import_ai_candidates",
-                    user_id=session.user_id,
-                    target_id=submission_id,
-                    idempotency_key=idem_key,
-                    request_hash=req_hash,
-                    status_code=201,
-                    response=result,
-                )
-            self._reconcile_pending_anchor_under_lock(required=True)
-        return result
-
-    def list_ai_candidates(
-        self,
-        session: AuthenticatedSession,
-        *,
-        submission_id: str,
-    ) -> dict[str, Any]:
-        """Read-only list of imported AI candidate batches/items (allowed even when WORKBENCH_ENABLED=false)."""
-        with read_conn(self.config.db_path) as conn:
-            row = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
-            if row is None:
-                raise WorkbenchError(404, "NOT_FOUND", f"Submission '{submission_id}' not found")
-            participants = set(json.loads(str(row["participant_user_ids_json"])))
-            if session.role != "admin" and session.user_id != str(row["author_id"]) and session.user_id not in participants:
-                raise WorkbenchError(
-                    403,
-                    "IDOR_FORBIDDEN",
-                    "Not authorized to view AI candidates for this submission",
-                )
-            active_base_commit = self.get_active_base_commit(conn)
-            batches = list_candidate_batches(
-                conn,
-                submission_id=submission_id,
-                active_base_commit=active_base_commit,
-            )
-        return {
-            "submissionId": submission_id,
-            "targetCarId": str(row["target_car_id"]),
-            "activeBaseCommit": active_base_commit,
-            "baseCommitMismatch": any(bool(b["baseCommitMismatch"]) for b in batches),
-            "batches": batches,
-        }
-
-    def dispose_ai_candidate(
-        self,
-        session: AuthenticatedSession,
-        *,
-        submission_id: str,
-        item_pk: str,
-        disposition: str,
-        note: str = "",
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any]:
-        """Record manual disposition ('adopted_to_form' | 'ignored' | 'manual_filled') on an AI candidate item."""
-        self.require_enabled()
-        disp_clean, note_clean = validate_disposition_input(disposition, note)
-
-        req_fingerprint = {
-            "submissionId": submission_id,
-            "itemPk": item_pk,
-            "disposition": disp_clean,
-            "note": note_clean,
-        }
-
-        with acquire_file_lock(self.config.anchor_lock_path):
-            self._reconcile_pending_anchor_under_lock()
-            with write_tx(self.config.db_path) as conn:
-                self.require_enabled(conn)
-                idem_key, req_hash, replay = self._check_idempotency(
-                    conn,
-                    user_id=session.user_id,
-                    action="dispose_ai_candidate",
-                    target_id=f"{submission_id}:{item_pk}",
-                    idempotency_key=idempotency_key,
-                    request_body=req_fingerprint,
-                )
-                if replay is not None:
-                    return replay[1]
-
-                sub = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
-                if sub is None:
-                    raise WorkbenchError(404, "NOT_FOUND", f"Submission '{submission_id}' not found")
-                participants = set(json.loads(str(sub["participant_user_ids_json"])))
-                if session.user_id != str(sub["author_id"]) and session.user_id not in participants:
-                    raise WorkbenchError(
-                        403,
-                        "IDOR_FORBIDDEN",
-                        "Not authorized to dispose AI candidates on another user's draft",
-                    )
-
-                cur_status = str(sub["status"])
-                if cur_status not in EDITABLE_STATUSES:
-                    raise WorkbenchError(
-                        409,
-                        "INVALID_STATE",
-                        f"Cannot dispose AI candidate in status '{cur_status}'",
-                    )
-
-                item_row = conn.execute(
-                    "SELECT * FROM ai_candidate_items WHERE item_pk = ? AND submission_id = ?",
-                    (item_pk, submission_id),
-                ).fetchone()
-                if item_row is None:
-                    raise WorkbenchError(404, "NOT_FOUND", f"AI candidate item '{item_pk}' not found")
-
-                item_payload = json.loads(str(item_row["payload_json"]))
-                if disp_clean == "adopted_to_form" and not is_item_adoptable_to_form(item_payload):
-                    raise WorkbenchError(
-                        400,
-                        "ADOPTION_NOT_ALLOWED",
-                        "This candidate item cannot be adopted directly to the form; use 'ignored' or 'manual_filled'",
-                    )
-
-                prev_disposition = str(item_row["disposition"])
-                now = _utc_now()
-                conn.execute(
-                    """
-                    UPDATE ai_candidate_items
-                    SET disposition = ?, disposition_note = ?, disposed_by = ?, disposed_at = ?
-                    WHERE item_pk = ? AND submission_id = ?
-                    """,
-                    (disp_clean, note_clean, session.user_id, now, item_pk, submission_id),
-                )
-                updated_row = conn.execute(
-                    "SELECT * FROM ai_candidate_items WHERE item_pk = ? AND submission_id = ?",
-                    (item_pk, submission_id),
-                ).fetchone()
-                assert updated_row is not None
-                serialized_item = serialize_item_row(updated_row)
-
-                active_base_commit = self.get_active_base_commit(conn)
-                evt, total_events = append_review_event_in_tx(
-                    conn,
-                    anchor_path=self.config.anchor_path,
-                    hmac_secret=self._hmac_secret,
-                    submission_id=submission_id,
-                    actor_id=session.user_id,
-                    actor_role=session.role,
-                    action="ai_candidate_disposed",
-                    replay_request=(idem_key, req_hash),
-                    from_status=cur_status,
-                    to_status=cur_status,
-                    reason=(
-                        f"Disposed AI candidate {item_row['item_id']} "
-                        f"({item_row['target_field_key']}): {prev_disposition} -> {disp_clean}"
-                    ),
-                    base_commit=active_base_commit,
-                    submission_version=int(sub["version"]),
-                    metadata={
-                        "batchId": str(item_row["batch_id"]),
-                        "itemPk": item_pk,
-                        "itemId": str(item_row["item_id"]),
-                        "targetFieldKey": str(item_row["target_field_key"]),
-                        "fromDisposition": prev_disposition,
-                        "toDisposition": disp_clean,
-                        "hasNote": bool(note_clean),
-                    },
-                )
-                result = {
-                    "submissionId": submission_id,
-                    "item": serialized_item,
-                }
-                # Defer idempotency caching until AFTER external audit_anchor.json sync succeeds.
-                self._record_pending_anchor_in_tx(
-                    conn,
-                    evt=evt,
-                    total_events=total_events,
-                    action="dispose_ai_candidate",
-                    user_id=session.user_id,
-                    target_id=f"{submission_id}:{item_pk}",
-                    idempotency_key=idem_key,
-                    request_hash=req_hash,
-                    status_code=200,
-                    response=result,
-                )
-            self._reconcile_pending_anchor_under_lock(required=True)
-        return result
 
     def _safe_parse_frozen_diff(self, raw_diff: Any) -> dict[str, Any] | None:
         if not raw_diff:

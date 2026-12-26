@@ -172,7 +172,6 @@ class LoopbackInput(unittest.TestCase):
             "report-leads/lead_" + "2" * 24 + "/receive", "submissions",
             *(submission + "/" + step for step in
               ("open-review", "withdraw", "release-review", "evidence", "submit", "review", "export")),
-            submission + "/ai-candidates/aii_" + "3" * 20 + "/dispose",
         ]
         routes = [("POST", path) for path in posts]
         routes.extend([("PUT", submission), ("DELETE", submission + "/evidence/ev_" + "4" * 20)])
