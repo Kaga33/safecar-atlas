@@ -1,21 +1,29 @@
 # SafeCar Atlas 当前交接
 
+## 2026-12-27 长安 UNI-V 送测版本与 AEB 提示
+
+**修订范围**　以 [`2b64f27`](https://github.com/Kaga33/safecar-atlas/commit/2b64f27febe1e7aac1ed2c8298ae341ce40bb22b) 为基线，仅改 `changan-uni-v-2022` 的版本建议和第一条「买前留意」。第二条提示、报告、成绩、价格、配置、标签、链接和核验状态均保持原值。奇骏、海鸥留给站长另行复核。未操作工作台、原协作目录、原库、速腾 S 或两份未结稿。
+
+- **送测版本**　[中保研测评页](https://www.ciasi.org.cn/products/show-733.html)和[报告第 2 页](https://www.ciasi.org.cn/uploads/files/6a671294ebe2bda7600758f5757db0c9.pdf#page=2)按项目区分 2022 款卓越型与智慧领航型。前者对应车内乘员和车外行人保护，后者对应[车辆辅助安全](https://www.ciasi.org.cn/uploads/files/6a671294ebe2bda7600758f5757db0c9.pdf#page=12)。车外行人保护成绩不能证明行人自动制动能力。
+- **自动紧急制动**　中国汽研测试了 [2022 款 1.5T 智慧领航型](https://autoindex.org.cn/indexmarkzn/detailsZn.html?id=8)。[报告第 5 页](https://autoindex.org.cn/upload/default/20230505/a29c0e0e994f8615334af5874560cd56.pdf#page=5)的全系标配说明只指车对车 AEB。[第 6 页](https://autoindex.org.cn/upload/default/20230505/a29c0e0e994f8615334af5874560cd56.pdf#page=6)对行人与自行车骑行者的测试限受测版本，两类项目[分别计分](https://autoindex.org.cn/upload/default/20230504/eed0a520a3470ebf46c0e89a9157405e.pdf#page=4)。中保研两款配置栏均勾选 AEB，网页脚注另称基本安全配置未搭载。保留分歧，不据此判定低配缺失，不添加通用标配标签。
+- **合入前验证**　原始测评页、两份报告和评价规程均与复核留档一致。目录差异 `PASS`，仅上述两处文字，无专项复核项或硬红线。165 份档案四组校验、类型检查、723 项前端测试和生产构建通过。本地 Chromium 320、WebKit 390、Firefox 1440 像素视口均核对中英文检索、卡片提示、详情直达、两个原始报告链接、三车对比各列和 AEB 筛选。155 款公开车型仅 UNI-V 两处文字变化，210 张图片不变。官网验收以合入后回读为准。
+
 ## 2026-12-27 帕萨特 Pro、问界 M9 气囊与小鹏 G9 送测价
 
-**[数据 PR #143](https://github.com/Kaga33/safecar-atlas/pull/143) 仅含三车数据和本交接。** 按 [`f6f1f25`](https://github.com/Kaga33/safecar-atlas/commit/f6f1f2598b5c431f056cd6fc4927b4b3f11b4c87) 核对原始档案，三车各改三处。除 G9 送测价外，各车价格均保留。所有碰撞报告、标签、图片、链接和核验状态不变。未操作工作台、原协作目录、原库、速腾 S 或两份未结稿。
+**已上线。** [#143](https://github.com/Kaga33/safecar-atlas/pull/143) 以 [`68bb19f`](https://github.com/Kaga33/safecar-atlas/commit/68bb19fb2dcdf4712e8475e704c8920623b97eb9) 通过[必需检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52117540095)后手动合入 [`2b64f27`](https://github.com/Kaga33/safecar-atlas/commit/2b64f27febe1e7aac1ed2c8298ae341ce40bb22b)，[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52118036418)和[官网回读](https://www.safecar.dpdns.org/?compare=vw-passat-2024,aito-m9-2024,xpeng-g9-2023)通过。 按 [`f6f1f25`](https://github.com/Kaga33/safecar-atlas/commit/f6f1f2598b5c431f056cd6fc4927b4b3f11b4c87) 核对原始档案，三车各改三处。除 G9 送测价外，各车价格均保留。所有碰撞报告、标签、图片、链接和核验状态不变。未操作工作台、原协作目录、原库、速腾 S 或两份未结稿。
 
 - **帕萨特 Pro 380TSI**　最低配气囊数从 9 改为 10，修正气囊说明与选购建议。[中保研两版配置](https://www.ciasi.org.cn/products/show-979.html)和[上汽大众同期说明](https://www.csvw.com/csvw-website/news/company-news.html?newsid=4042&brand=vw)支持 2025 款龙耀、龙运均标配后排侧气囊。[2027 款原厂配置表](https://m.svw-volkswagen.com/carconfig/newsummary?customSeriesCode=5e87e77704ef097d&customSubCode=2027_0)中 380TSI 豪华、领航、旗舰、行政均为 10 个。300TSI 舒适版为 6 个，不能推广至整个车系。其他年款另核。
 - **问界 M9**　补记前排中央气囊，更新气囊说明和版本建议，气囊总数仍为 9 个。[2024 年 10 月原表](https://web.archive.org/web/20241011025454/https://aito.auto/model/m9/configuration/)和[次年 1 月存档](https://web.archive.org/web/20250119201608/https://aito.auto/model/m9/configuration/)均列四款六座、三款五座。前排正面 2、前排侧面 2、前排中央 1、二排侧面 2、侧气帘 2。[中保研](https://www.ciasi.org.cn/products/show-977.html)测评的是增程 Max 42 kWh 六座版。未加全系中央气囊标签。
 - **小鹏 G9**　[C-NCAP 网页](https://www.c-ncap.org.cn/evaluation/e5d86bff33db1dab64b69a8c161549a9)价格栏为「/」，[原报告第 1 页](https://cncapcatarc.oss-cn-beijing.aliyuncs.com/cms/files/751262725706989568.pdf#page=1)与[小鹏价格表](https://ir.xiaopeng.com/news-releases/news-release-details/xpeng-adjusts-configurations-g9-flagship-suv-response-high)均列 702 Pro 为 34.99 万元。送测指导价上下限同填该值，同步补充价格说明。全系区间和落地价仍待补。
 - **回归测试**　[首轮检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52108000637)在 [`21f9a03`](https://github.com/Kaga33/safecar-atlas/commit/21f9a032b473c97de5eb76bbe78a0bc7c63033e2) 发现 [safetyViews.test.tsx](../src/utils/__tests__/safetyViews.test.tsx) 把帕萨特过去的气囊数固定为 9。[纯测试 PR #144](https://github.com/Kaga33/safecar-atlas/pull/144) 改用独立样例，分别检查 9 和 10 个气囊的数值及原注提示，保留未知与已核验用例。[检查通过](https://github.com/Kaga33/safecar-atlas/actions/runs/52116887006)后手动合入 [`20a479d`](https://github.com/Kaga33/safecar-atlas/commit/20a479d33ffdd8ecf131709abde22cae88889dd9)。217 个构建文件与修订前逐字节一致。#143 同步该主线，车型数据与首轮提交相同。
-- **合入前验证**　差异检查 `PASS`，6 处安全相关、3 处价格字段，无专项复核项或硬红线。165 份档案四组校验及类型检查通过，干净提交上通过 340 项脚本和 176 项工作台测试。隔离合测通过 723 项前端测试和生产构建，155 款公开车仅上述 9 处变化，210 张图片未变。
-- **验收范围**　已在隔离构建的 Chromium 320、WebKit 390 和 Firefox 1440 像素视口核对检索、卡片、详情、三车对比各列和筛选。G9 仅匹配 30 万元以上档，M9 未计入标配中置气囊。官网此前回读的 12 个地址与旧基线一致。合入前以同步后的最新提交重新检查，合入后须回读官网。未测实体手机和微信。
+- **合入核对**　[#144 主线](https://github.com/Kaga33/safecar-atlas/actions/runs/52117373580)和 #143 两次检查均通过。三车变更为 6 处安全相关、3 处价格字段，逐值对照一致，无专项复核项或硬红线。165 份档案四组校验、类型检查、723 项前端测试和 176 项工作台测试通过。340 项脚本测试中，Linux 跳过的目录联接测试在 Windows 补跑通过。两份 PR 的受检预览和对应主线各 7 项摘要与独立构建一致。合入后 616 个公开文件通过本地归档校验和隔离恢复。
+- **官网验收**　主线与三车预览的 217 个构建文件逐字节相同。相对原版仅首页及 3 个脚本变化。线上 155 款公开车的内容和顺序与构建一致，13 个页面地址、5 项构建资源、210 张图片及 7 项条件请求通过。Chromium 320、WebKit 390 和 Firefox 1440 像素视口核对检索、卡片、详情直达、三车对比各列及筛选。M9 未计入全系标配中置气囊。G9 仅匹配 30 万元以上档并标明送测车指导价。未实测实体手机、微信及其他网络节点，未从 EdgeOne 控制台独立核对提交。
+- **缓存切换**　发布初期 M9 直达地址和 `/index.html` 短暂返回旧首页，普通链接复查均已更新。已替换的三个脚本地址现返回首页 HTML。按实际响应在三种浏览器隔离模拟，旧详情入口点「刷新重试」可保留直达地址，旧标签页无法打开版本查找时可返回列表再刷新。
 
-### 分开复核的三车
+### 留待站长复核的两车
 
-- **长安 UNI-V**　[中保研](https://www.ciasi.org.cn/products/show-733.html)的 2022 款卓越型对应乘员和车外行人保护，智慧领航型对应[辅助安全](https://www.ciasi.org.cn/uploads/files/6a671294ebe2bda7600758f5757db0c9.pdf#page=12)。[中国汽研第 5 页](https://autoindex.org.cn/upload/default/20230505/a29c0e0e994f8615334af5874560cd56.pdf#page=5)对车对车 AEB 注明全系标配，[第 6 页](https://autoindex.org.cn/upload/default/20230505/a29c0e0e994f8615334af5874560cd56.pdf#page=6)的行人与自行车骑行者测试限受测版本。中保研两款配置栏与脚注有分歧。仅建议分开修改两处文字，不增加通用 AEB 标签。
 - **奇骏**　[2022 年 5 月原站](https://web.archive.org/web/20220516061817/http://www.ciasi.org.cn/resultDetail?id=96)、[8 月同版存档](https://web.archive.org/web/20220810085051/https://ciasi.org.cn/resultDetail?id=96)及[报告第 2 页](https://www.ciasi.org.cn/uploads/files/dfa7c718cb146341dee8afb8be400992.pdf#page=2)均列 2021 款两驱舒适版 DFL6470VTNM2、豪华版 DFL6470VTNM3。[现站](https://www.ciasi.org.cn/products/show-782.html)两版均写 NM3。建议按同期送测资料注明差异，保留争议待机构确认，不能推广到全部市售版本。
-- **海鸥荣耀版**　[上市图转载](https://www.ithome.com/0/753/918.htm)提到标配 4 个气囊，未逐版列明前排座椅侧气囊。2024 荣耀版各配置气囊总数及前排座椅侧气囊均待核实。旧档多处断言高配只有 4 个，须逐项更正。以上三车均未纳入 #143。仓外逐车预览和四组校验通过。奇骏与海鸥涉及现有报告文字，均触发 `REPORT_CHANGED`，须分别走[站长专项复核](development/approvals.md)。
+- **海鸥荣耀版**　[上市图转载](https://www.ithome.com/0/753/918.htm)提到标配 4 个气囊，未逐版列明前排座椅侧气囊。2024 荣耀版各配置气囊总数及前排座椅侧气囊均待核实。旧档多处断言高配只有 4 个，须逐项更正。两车均未纳入 #143 或本次 UNI-V 修订。仓外逐车预览和四组校验通过。已按主线 `2b64f27` 分别复查奇骏 3 处、海鸥 6 处建议，原值和差异均未变。奇骏与海鸥涉及现有报告文字，均触发 `REPORT_CHANGED`，须分别走[站长专项复核](development/approvals.md)。
 
 ## 2026-12-27 银河 E5 安全带逐版核对
 
