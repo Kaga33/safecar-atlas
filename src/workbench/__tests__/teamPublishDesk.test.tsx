@@ -176,6 +176,24 @@ describe('站长在独立采纳的原稿内发布', () => {
     expect(requests).toHaveLength(5);
   });
 
+  it.each([
+    '原车型资料已变化，请逐项复核，不可直接套用旧稿。',
+    '主线中的这款车已核验，后续更正须单独进行专项复核。',
+    '原车型引用的图片有变化，请先逐图复核。',
+  ])('仅展示已知的目录差异提示，不显示附加内容或允许发布 · %s', async message => {
+    const desk = await openDesk([new Problem(message, 409), new Problem(message + '内部备注', 409)]);
+    await desk.wait(1);
+    expect(desk.container.textContent).toContain(message);
+    expect(desk.button('发布到官网')).toBeUndefined();
+    expect(desk.checkbox()).toBeNull();
+    await desk.click('核对发布进度');
+    await desk.wait(2);
+    expect(desk.container.textContent).not.toContain('内部备注');
+    expect(desk.container.textContent).not.toContain(message);
+    expect(desk.container.textContent).toContain('请刷新稿件后重新核对');
+    expect(desk.requests.map(r => r.publication.action)).toEqual(['status','status']);
+  });
+
   it.each(['prepare', 'publish'])('%s 断网后不重提，核对仍失败也仅可再读', async action => {
     const initial = action === 'prepare' ? review : ready;
     const desk = await openDesk([initial, new Problem('内部错误', 0), new Problem('内部错误', 403), live]);

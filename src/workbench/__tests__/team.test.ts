@@ -1037,6 +1037,33 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       db.exec(galleryMigration);
       db.prepare('INSERT INTO gallery_readers VALUES (?,1)').run(editor);
     });
+    it('同车提示忽略无改动和仅供核对的图片，展示图只提示有查看权限的成员', async () => {
+      const first = draft();
+      expect((await create(first)).ok).toBe(true);
+      expect((await create(action(first.id, 1, 'submit'))).ok).toBe(true);
+      expect((await post('owner', action(first.id, 2, 'start'))).ok).toBe(true);
+      expect((await post('owner', action(first.id, 3, 'accept', { checked: ['price.note'], reason: '核对' }))).ok).toBe(true);
+      const second = { ...draft(), payload: { ...payload, fields: {} } };
+      const hint = async (id: string, actor: string = editor) =>
+        (await (await send(actor, '/api/drafts?id=' + id)).json()).item.relatedChange;
+      expect((await create(second)).ok).toBe(true);
+      expect(await hint(first.id)).toBeUndefined();
+      expect(await hint(second.id)).toBeUndefined();
+      const upload = await prepare(second.id);
+      expect((await create({ upload })).ok).toBe(true);
+      for (const [i, usage] of (['proof', 'gallery', 'proof'] as const).entries()) {
+        const picture = { ...proposal(upload.photo), usage };
+        const data = { ...second.payload, images: [picture] };
+        const saved = await create(action(second.id, i + 1, 'save', { payload: data }));
+        expect(saved.ok).toBe(true);
+        const expected = usage === 'gallery' ? true : undefined;
+        expect(await hint(first.id)).toBe(expected);
+        expect(await hint(second.id, 'owner')).toBe(expected);
+        expect(await hint(first.id, peer)).toBeUndefined();
+        expect(await hint(second.id, peer)).toBeUndefined();
+      }
+    });
+
     it('站长须单独启用编辑身份，不能自审，同事也不能代开', async () => {
       const row = draft();
       expect((await post('owner',row)).status).toBe(403);
@@ -1717,6 +1744,58 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       return { ...payload, fields: { agency, reportUrl, reportIndex, 'fix.testedTrim': '合成送测配置' } };
     };
     const correction = () => ({ ...draft(), target: current.id, kind: 'report', payload: reportAt(1) });
+
+    it('同车提示仅比较同目录的车型修订和报告修正，忽略线索、撤销、过期修订和其他目录', async () => {
+      const row = { ...draft(), target: current.id };
+      const report = correction();
+      const { agency, reportUrl } = report.payload.fields;
+      const lead = { ...draft(), target: current.id, kind: 'report', payload: { ...payload, fields: { agency, reportUrl } } };
+      const read = async (id: string) => (await (await send(peer, '/api/drafts?id=' + id)).json()).item;
+      expect((await create(row)).ok).toBe(true);
+      expect((await create(lead)).ok).toBe(true);
+      expect(await read(row.id)).not.toHaveProperty('relatedChange');
+      expect(await read(lead.id)).not.toHaveProperty('relatedChange');
+      const saved = await (await create(report)).json();
+      expect(saved.item.relatedChange).toBe(true);
+      expect((await read(row.id)).relatedChange).toBe(true);
+      expect(await read(lead.id)).not.toHaveProperty('relatedChange');
+      expect((await create(action(row.id, 1, 'save', { payload: { ...payload, fields: {} } }))).ok).toBe(true);
+      expect(await read(report.id)).not.toHaveProperty('relatedChange');
+      expect(await read(row.id)).not.toHaveProperty('relatedChange');
+      expect((await create(action(row.id, 2, 'save', { payload }))).ok).toBe(true);
+      expect((await read(report.id)).relatedChange).toBe(true);
+      expect((await create(action(report.id, 1, 'cancel'))).ok).toBe(true);
+      expect(await read(row.id)).not.toHaveProperty('relatedChange');
+      const other = correction();
+      expect((await create(other)).ok).toBe(true);
+      db.prepare('UPDATE revisions SET base=? WHERE id=?').run('b'.repeat(64), other.id);
+      expect(await read(row.id)).not.toHaveProperty('relatedChange');
+      expect(await read(other.id)).not.toHaveProperty('relatedChange');
+      expect((await create({ ...draft(), target: current.id })).status).toBe(409);
+    });
+
+    it('同车已采纳后仍可写新建议，只返回提醒，不带出另一稿的内容或改变审核权限', async () => {
+      const row = draft();
+      const first = { ...row, payload: { ...payload, title: '先前的申请', note: '内部材料不要带出' } };
+      expect((await create(first)).ok).toBe(true);
+      expect((await create(action(row.id, 1, 'submit'))).ok).toBe(true);
+      expect((await send('owner', '/api/drafts', action(row.id, 2, 'start'))).ok).toBe(true);
+      expect((await send('owner', '/api/drafts', action(row.id, 3, 'accept', {
+        checked: ['price.note'], reason: '先前的审核意见',
+      }))).ok).toBe(true);
+      const second = { ...draft(), payload: { ...payload, fields: { 'groupAdvice.oneLiner': '合成选购提示' } } };
+      const saved = await (await send(peer, '/api/drafts', second)).json();
+      expect(saved.item.relatedChange).toBe(true);
+      expect(JSON.stringify(saved)).not.toContain(row.id);
+      expect(JSON.stringify(saved)).not.toMatch(/先前的申请|内部材料不要带出|先前的审核意见/);
+      expect(saved.item.payload).toEqual(second.payload);
+      const sent = await send(peer, '/api/drafts', action(second.id, 1, 'submit'));
+      expect((await sent.json()).item.relatedChange).toBe(true);
+      expect((await send(peer, '/api/drafts', action(second.id, 2, 'start'))).status).toBe(403);
+      expect((await send(editor, '/api/drafts', action(second.id, 2, 'start'))).status).toBe(403);
+      expect((await create({ ...draft(), target: catalog.find(c => c.id !== car.id)!.id })).ok).toBe(true);
+      expect(db.prepare('SELECT count(*) n FROM revisions').get()?.n).toBe(7);
+    });
 
     it('原报告和线索类型保持绑定，普通车型稿与独立修正可同时存在', async () => {
       const row = correction();

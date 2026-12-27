@@ -45,7 +45,7 @@ async function openDesk(
   kind: Entry['kind'] = 'edit_car',
   fields?: Payload['fields'],
   target = car.id,
-  ownerPost?: 'reviewing' | 'accepted' | 'unconfirmed',
+  ownerPost?: 'draft' | 'reviewing' | 'accepted' | 'unconfirmed',
 ) {
   const dom = installFakeDom();
   const { createRoot } = await import('react-dom/client');
@@ -86,7 +86,10 @@ async function openDesk(
         : payload,
     status: admin ? 'reviewing' : 'draft',
   };
-  if (ownerPost) {
+  if (ownerPost === 'draft') {
+    me.user.id = item.author = 'owner';
+    item.name = '站长';
+  } else if (ownerPost) {
     item.author = 'owner';
     item.name = '站长';
     item.status = ownerPost === 'reviewing' ? 'reviewing' : 'accepted';
@@ -134,7 +137,7 @@ async function openDesk(
     }
     const history = Array.from({ length: item.rev }, (_, i): Revision => {
       const rev = item.rev - i;
-      if (ownerPost) {
+      if (ownerPost && ownerPost !== 'draft') {
         const action = (['save', 'submit', 'start', 'accept'] as const)[rev - 1];
         return { rev, action, name: rev < 3 ? '站长' : '审核编辑', reason: '', updated: 1 };
       }
@@ -178,6 +181,75 @@ async function openDesk(
 }
 
 describe('站长投稿的发布核对', () => {
+  it('站长本人修改选购文字时提示无法代审，恢复后清除，保存和送审仍由本人决定', async () => {
+    const desk = await openDesk(false, undefined, 'edit_car', payload.fields, car.id, 'draft');
+    const notice = () => desk.container.textContent;
+    try {
+      expect(notice()).not.toContain('超出编辑代审范围');
+      await desk.fill(desk.get('[data-testid="wb-pitfall-0"]'), '合成提醒');
+      expect(notice()).toContain('买前留意 · 第 1 条');
+      expect(notice()).toContain('超出编辑代审范围');
+      expect(notice()).toContain('不能自审');
+      expect(notice()).toContain('同车不能另开修订');
+      expect(desk.writes).toEqual([]);
+      await desk.click(desk.button('恢复第 1 条原文'));
+      expect(notice()).not.toContain('超出编辑代审范围');
+      await desk.fill(desk.get('[data-testid="wb-advice-recommended-trim-input"]'), '合成推荐配置');
+      await desk.click(desk.button('保存修改'));
+      expect(desk.writes).toHaveLength(1);
+      expect(desk.writes[0].payload?.fields).toEqual({ ...payload.fields, 'groupAdvice.recommendedTrim': '合成推荐配置' });
+      expect(notice()).toContain('超出编辑代审范围');
+      expect(desk.button('提交审核').disabled).toBe(false);
+      expect(desk.dirty.current).toBe(false);
+    } finally { await desk.close(); }
+  });
+
+  it('站长硬件稿提示另需硬件权限，已核验车型和版本申请不能代审，普通编辑不误报', async () => {
+    const hardware = await openDesk(false, undefined, 'edit_car', { 'hardware.airbags.baseCount': 8 }, car.id, 'draft');
+    try {
+      expect(hardware.container.textContent).toContain('有硬件审核权限的编辑');
+      expect(hardware.container.textContent).not.toContain('超出编辑代审范围');
+    } finally { await hardware.close(); }
+    for (const [kind, target] of [['edit_car', 'haval-h6-classic-2024'], ['version', car.id]] as const) {
+      const desk = await openDesk(false, undefined, kind, undefined, target, 'draft');
+      try {
+        expect(desk.container.textContent).toContain('超出编辑代审范围');
+        expect(desk.writes).toEqual([]);
+      } finally { await desk.close(); }
+    }
+    const editor = await openDesk(false, undefined, 'edit_car', { 'groupAdvice.oneLiner': '编辑建议' });
+    try {
+      expect(editor.container.textContent).not.toContain('超出编辑代审范围');
+      expect(editor.button('提交审核').disabled).toBe(false);
+    } finally { await editor.close(); }
+  });
+
+  it('站长附上仅供核对的图片后仍超出代审范围，不建议删图或代替作者提交', async () => {
+    const desk = await openDesk(false, ({ item }) => {
+      item.payload.images = [{
+        usage: 'proof', photo: '98765432-aaaa-428a-8c8d-456789abcdef',
+        category: 'other', source: '合成原件', caption: '合成图注',
+      }];
+    }, 'edit_car', payload.fields, car.id, 'draft');
+    try {
+      expect(desk.container.textContent).toContain('带图稿件超出编辑代审范围');
+      expect(desk.writes).toHaveLength(0);
+    } finally { await desk.close(); }
+  });
+
+  it('同车提醒可供作者和审核人核对，不代表已发布，也不会代替核对或触发写入', async () => {
+    for (const admin of [false, true]) {
+      const desk = await openDesk(admin, ({ item }) => { item.relatedChange = true; });
+      try {
+        expect(desk.container.textContent).toContain('同车另有稿件');
+        expect(desk.container.textContent).not.toContain('已在官网核对');
+        expect(desk.button(admin ? '确认采纳' : '提交审核').disabled).toBe(admin);
+        expect(desk.dirty.current).toBe(false);
+        expect(desk.writes).toEqual([]);
+      } finally { await desk.close(); }
+    }
+  });
+
   it('他人采纳的已核验车更正仍须单独复核，不能直接发布', async () => {
     const { container, all, button, click, writes, close } = await openDesk(
       true, undefined, 'edit_car', undefined, 'haval-h6-classic-2024', 'accepted',
@@ -213,6 +285,17 @@ describe('已有测试修正 · 编辑与审核', () => {
   const reportIndex = source.crashTests.findIndex(test => test.agency === 'IIHS');
   const report = source.crashTests[reportIndex];
   const fields = { agency: report.agency, reportUrl: report.reportUrl, reportIndex, 'fix.testedTrim': '合成配置' };
+
+  it('站长投稿区分已有报告修正与新碰撞线索，不能当作普通车型修订代审', async () => {
+    const lead = { agency: report.agency, reportUrl: report.reportUrl };
+    for (const [values, category] of [[fields, '报告修正'], [lead, '碰撞线索']] as const) {
+      const desk = await openDesk(false, undefined, 'report', values, source.id, 'draft');
+      try {
+        expect(desk.container.textContent).toContain(category + '超出编辑代审范围');
+        expect(desk.writes).toEqual([]);
+      } finally { await desk.close(); }
+    }
+  });
 
   it('只保存指定的修正，丢失回执后保留后续编辑，不自动重发', async () => {
     const { all, button, click, fill, dirty, writes, close } = await openDesk(false, 'lost', 'report', fields, source.id);

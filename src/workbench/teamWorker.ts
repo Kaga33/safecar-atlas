@@ -135,27 +135,51 @@ async function members(env: Env, user: Session, req: Request) {
   return Response.json(rows.results);
 }
 
-async function lookup(env: Env, id: string) {
+// Only detail reads need this hint. Field changes and corrections (2) take
+// precedence over gallery-only proposals (1), which require image access.
+const relatedChange = `CASE WHEN r.status NOT IN ('cancelled','rejected') AND r.kind IN ('edit_car','report')
+  THEN (SELECT max(CASE
+      WHEN other.kind='report' AND json_type(other.payload,'$.fields.reportIndex')='integer' THEN 2
+      WHEN other.kind='edit_car' AND EXISTS (SELECT 1 FROM json_each(other.payload,'$.fields')) THEN 2
+      WHEN other.kind='edit_car' AND EXISTS (SELECT 1 FROM json_each(other.payload,'$.images') img
+        WHERE img.type='object' AND json_extract(img.value,'$.usage')='gallery') THEN 1 END)
+    FROM revisions other
+    WHERE other.base=r.base AND other.target=r.target AND other.id<>r.id
+    AND other.status NOT IN ('cancelled','rejected')
+    AND NOT EXISTS (SELECT 1 FROM revisions v WHERE v.id=other.id AND v.rev>other.rev))
+  END`;
+
+async function lookup(env: Env, id: string, viewer?: Session) {
   const row = await env.DB.prepare(
-    `SELECT ${summary}, r.payload,r.reason,m.active AS authorActive,(${independentAcceptance}) AS independent FROM revisions r
+    `SELECT ${summary}, r.payload,r.reason,m.active AS authorActive,(${independentAcceptance}) AS independent
+    ${viewer ? ', ' + relatedChange + ' AS related' : ''} FROM revisions r
     JOIN members m ON m.id=r.author WHERE r.id=? ORDER BY r.rev DESC LIMIT 1`,
   )
     .bind(id)
-    .first<Omit<Entry, 'payload'> & { payload: string; independent: number }>();
+    .first<Omit<Entry, 'payload'> & { payload: string; independent: number; related?: number }>();
   if (!row) return null;
-  const { independent, ...fields } = row;
+  const { independent, related, ...fields } = row;
   const item: Entry = { ...fields, payload: JSON.parse(fields.payload) as Payload };
   if (independent === 1) item.independentlyAccepted = true;
+  if (viewer) {
+    const seeImages = (!!item.payload.images || related === 1) && await allowedGallery(env, viewer);
+    if (item.payload.images && !seeImages) {
+      delete item.payload.images;
+      item.imagesRestricted = true;
+    }
+    if (item.base === teamBase && (related === 2 || (related === 1 && seeImages))) {
+      const { fields, images } = item.payload;
+      if ((item.kind === 'report' && Number.isInteger(fields.reportIndex)) ||
+          (item.kind === 'edit_car' && (Object.keys(fields).length || images?.some(i => i.usage === 'gallery'))))
+        item.relatedChange = true;
+    }
+  }
   return item;
 }
 async function detail(env: Env, id: string, user: Session, withSurveys = false) {
-  const item = await lookup(env, id);
+  const item = await lookup(env, id, user);
   check(item, '未找到该条记录', 404);
   await annotateDrafts(env,[item]);
-  if (item.payload.images && !await allowedGallery(env,user)) {
-    delete item.payload.images;
-    Object.assign(item,{ imagesRestricted:true });
-  }
   const peer = await peerReviewAccess(env, user, item);
   if (peer?.takeover) item.peerTakeover = true;
   else if (peer) item.peerReview = true;

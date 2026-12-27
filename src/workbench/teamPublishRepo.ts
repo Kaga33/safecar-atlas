@@ -1,6 +1,6 @@
 import { digest } from './teamAuth';
 import { catalog, check, teamBase, type Entry } from './teamContract';
-import type { PublishStatus } from './teamPublish';
+import { catalogConflicts, type PublishStatus } from './teamPublish';
 import { resolveCandidate } from './teamPublishCandidate';
 import { repository, repositoryId, type PublishGitHub } from './teamPublishGitHub';
 import { publishedOnSite } from './teamPublishLive';
@@ -60,7 +60,7 @@ async function sourceCheck(git: PublishGitHub, main: string, source: string, ite
     const path = 'public' + url.split('?')[0];
     const old = original.get(path), next = current.get(path);
     check(old?.type === 'blob' && next?.type === 'blob' && old.mode === '100644' && next.mode === old.mode &&
-      old.sha === next.sha, '原车型引用的图片有变化，请先逐图复核。', 409);
+      old.sha === next.sha, catalogConflicts.image, 409);
   }
   return current;
 }
