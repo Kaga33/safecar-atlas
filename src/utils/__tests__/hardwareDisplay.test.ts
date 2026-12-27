@@ -55,7 +55,10 @@ describe('U1–U3 档案范围与气帘', () => {
     const counts = { short: 0, empty: 0, equal: 0, different: 0, verifiedUnknown: 0 };
     const pool = cars.filter(c => !c.hardware.airbags.curtainStandard ||
       (c.verificationStatus === 'community-verified' && !c.safetyTags.includes('standard-curtain-airbag')));
-    expect(pool).toHaveLength(81);
+    // 原有分组只涵盖两个数量同时有值或同时未知的档案。单边记录仍逐车核对。
+    const paired = pool.filter(({ hardware: { airbags } }) =>
+      (airbags.baseCount > 0) === (airbags.testedCount > 0));
+    expect(paired).toHaveLength(81);
     for (const car of pool) {
       const { curtainType, curtainStandard, baseCount, testedCount } = car.hardware.airbags;
       const evidence = hardwareEvidence(car, 'curtainStandard');
@@ -69,6 +72,10 @@ describe('U1–U3 档案范围与气帘', () => {
         if (car.verificationStatus === 'community-verified') {
           expect(car.safetyTags).not.toContain('standard-curtain-airbag');
           counts.verifiedUnknown++;
+        } else if (!baseCount && testedCount) {
+          expect(airbagText(car)).toBe(`最低配 未知 · 档案记录 ${testedCount} 个`);
+        } else if (baseCount && !testedCount) {
+          expect(airbagText(car)).toBe(`最低配 ${baseCount} 个（待核实） · 档案记录 未知`);
         } else {
           counts[!baseCount && !testedCount ? 'empty' : baseCount === testedCount ? 'equal' : 'different']++;
         }
@@ -275,7 +282,9 @@ describe('F1–F2 原筛选与独立资料不足集合', () => {
 
   it('标签、按档案标配、关键词与报告身份分开统计', () => {
     const results = (filters: Partial<FilterState>) => filterAndSortCars(cars, { ...DEFAULT_FILTERS, ...filters });
-    expect(results({ safetyTags: ['standard-curtain-airbag'] })).toHaveLength(24);
+    const filter: FilterState = { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] };
+    const tagged = catalog.filter(c => c.safetyTags.includes('standard-curtain-airbag'));
+    expect(filterAndSortCars(catalog, filter).map(c => c.id).sort()).toEqual(tagged.map(c => c.id).sort());
     expect(results({ safetyTags: ['standard-aeb'] })).toHaveLength(14);
     const standard = (car: CarModel, key: 'curtainStandard' | 'aebStandard') => {
       const e = hardwareEvidence(car, key);
@@ -295,6 +304,30 @@ describe('F1–F2 原筛选与独立资料不足集合', () => {
       expect(hardwareEvidence(car, 'aebStandard').state, car.id).toBe('unknown');
     }
     expect(results({ query: 'DLT' }).filter(c => !Object.values(c.hardware.seatbelts).some(s => s.dlt === 'yes'))).toHaveLength(17);
+  });
+
+  it('撤下标配侧气帘标签后，送测数量和原注不能让待核验车型继续命中', () => {
+    const filter: FilterState = { ...DEFAULT_FILTERS, safetyTags: ['standard-curtain-airbag'] };
+    const car = sample();
+    car.verificationStatus = 'unverified';
+    delete car.verifiedAt;
+    car.groupAdvice.consensusLevel = 'pending-review';
+    car.safetyTags = ['standard-curtain-airbag'];
+    car.hardware.airbags = {
+      ...car.hardware.airbags, baseCount: 6, testedCount: 6, curtainStandard: true, curtainType: 'unknown',
+    };
+    expect(filterAndSortCars([car], filter)).toEqual([car]);
+    expect(getFilterGaps([car], filter)).toEqual([]);
+    expect(hardwareEvidence(car, 'curtainStandard').state).toBe('unknown');
+
+    const corrected = structuredClone(car);
+    corrected.safetyTags = [];
+    Object.assign(corrected.hardware.airbags, {
+      baseCount: 0, curtainStandard: false, note: '部分版本配备侧气帘，最低配数量待核实。',
+    });
+    expect(filterAndSortCars([corrected], filter)).toEqual([]);
+    expect(getFilterGaps([corrected], filter)).toEqual([{ car: corrected, reasons: ['标配侧气帘 · 覆盖待核实'] }]);
+    expect(hardwareEvidence(corrected, 'curtainStandard')).toEqual({ state: 'unknown', reason: '覆盖待核实' });
   });
 
   it('命中与缺项互斥，明确不满足优先，预算和检索限定候选池', () => {

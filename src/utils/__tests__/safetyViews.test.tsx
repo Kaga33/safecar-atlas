@@ -563,7 +563,7 @@ describe('筛选和 PK', () => {
   });
 
   it('52 台双零逐台渲染，不触发数量警示或裸布尔判优', () => {
-    const group = cars.filter(car => car.hardware.airbags.baseCount === 0);
+    const group = cars.filter(({ hardware: { airbags } }) => airbags.baseCount === 0 && airbags.testedCount === 0);
     expect(group.filter(c => originalCars.includes(c))).toHaveLength(52);
     for (const car of group) {
       expect(text(card(car))).toContain('气囊未知');
@@ -574,6 +574,26 @@ describe('筛选和 PK', () => {
       const bsm = html.split('盲区预警</th>')[1].split('</tr>')[0];
       expect(bsm).toContain('暂无资料');
       expect(bsm).not.toMatch(/已标配|确认未配备|>优</);
+    }
+  });
+
+  it('只有送测气囊数量时，最低配保持未知，对比不判优', () => {
+    const fixture = structuredClone(cars.find(c => c.verificationStatus === 'unverified')!);
+    fixture.id = 'example-tested-only';
+    fixture.hardware.airbags.baseCount = 0;
+    fixture.hardware.airbags.testedCount = 6;
+    const group = cars.filter(({ hardware: { airbags } }) => airbags.baseCount === 0 && airbags.testedCount > 0);
+    for (const car of [fixture, ...group]) {
+      const count = car.hardware.airbags.testedCount;
+      const summary = text(card(car));
+      expect(summary).toContain('最低配气囊未知');
+      expect(summary).not.toMatch(/气囊低配差异|全系 0 气囊/);
+      expect(text(drawer(car))).toContain(`最低配 未知 · 档案记录 ${count} 个`);
+      const html = compare(car, cars[0]);
+      const row = (label: string) => html.split(label + '</th>')[1].split('</tr>')[0];
+      expect(text(row('最低配气囊'))).toMatch(/^未知/);
+      expect(text(row('档案记录气囊'))).toMatch(new RegExp('^' + count + ' 个'));
+      expect(row('最低配气囊') + row('档案记录气囊')).not.toContain('>优<');
     }
   });
 
