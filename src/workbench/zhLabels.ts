@@ -440,6 +440,8 @@ export function formatFieldPathZh(rawPath: string, target?: string): string {
   if (Object.hasOwn(FIELD_PATH_LABELS, normalized)) {
     return FIELD_PATH_LABELS[normalized];
   }
+  const pitfall = /^groupAdvice\.pitfalls\.(0|[1-9]\d*)$/.exec(normalized);
+  if (pitfall) return '买前留意 · 第 ' + (Number(pitfall[1]) + 1) + ' 条';
   // Handle crashTests[agency:id].subpath
   const crashMatch = /^crashTests\[[^\]]+\]\.(.+)$/.exec(normalized);
   if (crashMatch) {

@@ -21,6 +21,7 @@ import {
   record,
   teamAirbagLimit,
   teamBase,
+  teamPitfallIssue,
   teamPriceLimit,
   teamReferenceIssue,
   validatePayload,
@@ -423,7 +424,8 @@ function Editor({
       : '';
   const beamIssue = edit && !report && !version && !car.hardware.bodyStructure.frontBumperMaterial.trim()
     ? '请填写前防撞梁材质，缺少依据时请保留原值或写待核实。' : '';
-  const formIssue = beamIssue || (imageDirty ? '请先应用本页的图片修改或取消图片编辑。' :
+  const pitfallIssue = edit && kind === 'edit_car' ? teamPitfallIssue(base.groupAdvice.pitfalls, car.groupAdvice.pitfalls) : '';
+  const formIssue = beamIssue || pitfallIssue || (imageDirty ? '请先应用本页的图片修改或取消图片编辑。' :
     correction ? correction.issue : version ? yearIssue || generationIssue : carIssue);
   const unsaved = publishing || imageBusy || imageDirty || changed || (!correction && !!formIssue) || !!reason || checked.length > 0 || !!pending;
   useLayoutEffect(() => {
@@ -792,9 +794,10 @@ function Editor({
           <CarDraftEditor
             team={{
               classes: editorClasses,
-              needsCheck: !!pending || imageDirty,
+              needsCheck: !!pending || imageDirty || !!pitfallIssue,
               originalLinkCount: base.referenceLinks.length,
               originalCurtainType: base.hardware.airbags.curtainType,
+              originalPitfalls: base.groupAdvice.pitfalls,
               airbagLimit: teamAirbagLimit,
               priceLimit: teamPriceLimit,
               referenceIssue: (links) => teamReferenceIssue(base.referenceLinks, links),

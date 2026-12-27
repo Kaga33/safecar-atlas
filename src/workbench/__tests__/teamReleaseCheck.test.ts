@@ -13,6 +13,7 @@ vi.hoisted(() => {
 // Give this suite its own in-memory published state, including two source links.
 const car = structuredClone(catalog.find(c => c.id === 'leapmotor-c16-2024')!);
 car.id = 'receipt-test-car';
+car.groupAdvice.pitfalls = ['甲建议', '乙建议'];
 car.hardware.airbags.curtainType = 'full';
 // An equal placeholder on both sides must still fail as an adopted value.
 car.hardware.airbags.testedCount = 0;
@@ -42,6 +43,15 @@ const curtain = 'hardware.airbags.curtainType';
 const same = { key:curtain, decision:'same' } as const;
 
 describe('已采纳稿的逐项对照', () => {
+  it('历史买前留意只按原位置对照，不凭另一条相同原文认定收录', () => {
+    const key = 'groupAdvice.pitfalls.0';
+    expect(comparisonRows(row({ [key]: '甲建议' }))[0]).toMatchObject({ current:'甲建议', choices:['same','held'] });
+    expect(comparisonRows(row({ [key]: '乙建议', [curtain]:'full' })).map(r => r.choices))
+      .toEqual([['held'], ['same','held']]);
+    for (const suffix of ['.2', '.01', '', '[0]', '.length']) {
+      expect(comparisonRows(row({ ['groupAdvice.pitfalls' + suffix]: '甲建议' }))).toEqual([]);
+    }
+  });
   it('状态、稿次、来源、车型与实际收录明细必须全部吻合，不能只认标题或成功响应', () => {
     const item = row({ [curtain]:'full' });
     const marks: ReceiptMark[] = [same];

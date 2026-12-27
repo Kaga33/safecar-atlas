@@ -76,6 +76,7 @@ interface CarDraftEditorProps {
     needsCheck?: boolean;
     originalLinkCount: number;
     originalCurtainType: CurtainAirbagType | undefined;
+    originalPitfalls: readonly string[];
     airbagLimit: number;
     priceLimit: number;
     referenceIssue: (links: ReferenceLink[]) => string;
@@ -173,6 +174,12 @@ export function CarDraftEditor({
   const isVerifiedCar = car.verificationStatus === 'community-verified';
   const hasCurtainTagConflict = hasConflictingStandardCurtainTag(car);
   const teamEdit = team && kind === 'edit_car';
+
+  function changePitfall(index: number, text: string) {
+    const pitfalls = [...car.groupAdvice.pitfalls];
+    pitfalls[index] = text;
+    onChangeCar({ ...car, groupAdvice: { ...car.groupAdvice, pitfalls } });
+  }
 
   function changeCurtainType(value: CurtainAirbagType | undefined) {
     const airbags = { ...car.hardware.airbags };
@@ -759,6 +766,46 @@ export function CarDraftEditor({
             />
           </label>
         </div>
+        {teamEdit && team.originalPitfalls.length > 0 && (
+          <div className={team.classes.editHint}>
+            <h4 className="font-semibold">买前留意</h4>
+            <p className="my-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+              官网详情和对比页会逐条展示。只改有依据的条目，保留原顺序。请由编辑投稿、站长审核。
+            </p>
+            <div className="space-y-3">
+              {team.originalPitfalls.map((original, i) => {
+                const value = car.groupAdvice.pitfalls[i];
+                const disabled = busy || isFieldDisabled('groupAdvice.pitfalls.' + i);
+                return (
+                  <div key={i}>
+                    <label className="block text-xs">
+                      <span className="font-semibold text-[var(--text-primary)]">买前留意 · 第 {i + 1} 条</span>
+                      <textarea
+                        data-testid={'wb-pitfall-' + i}
+                        className={team.classes.noteField}
+                        rows={3}
+                        maxLength={500}
+                        disabled={disabled}
+                        value={value}
+                        onChange={e => changePitfall(i, e.target.value)}
+                      />
+                    </label>
+                    {value !== original && (
+                      <button
+                        type="button"
+                        className="min-h-11 cursor-pointer text-left text-sm font-semibold text-[var(--accent)] disabled:opacity-50"
+                        disabled={disabled}
+                        onClick={() => changePitfall(i, original)}
+                      >
+                        恢复第 {i + 1} 条原文
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Reference links */}

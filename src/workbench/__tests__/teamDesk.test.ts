@@ -648,6 +648,61 @@ describe('团队审核 · 逐条核对来源', () => {
 });
 
 describe('团队车型修订 · 保留原始输入', () => {
+  it('买前留意按条保存和恢复，保留其他条目及未完成的输入', async () => {
+    const target = catalog.find(c => c.groupAdvice.pitfalls.length === 2)!;
+    const [a,b] = target.groupAdvice.pitfalls;
+    const key = 'groupAdvice.pitfalls.0';
+    const desk = await openDesk(false, undefined, 'edit_car', { ...payload.fields, [key]: '先前的建议' }, target.id);
+    const field = (i: number) => desk.get('[data-testid="wb-pitfall-' + i + '"]');
+    try {
+      expect(desk.container.textContent).toContain('建议值　先前的建议');
+      expect(desk.all('button').some(button => button.textContent === '恢复第 2 条原文')).toBe(false);
+      await desk.fill(field(1), '另一个建议');
+      await desk.click(desk.button('恢复第 1 条原文'));
+      expect(field(0).value).toBe(a);
+      expect(field(1).value).toBe('另一个建议');
+      expect(desk.button('提交审核').disabled).toBe(true);
+      expect(desk.writes).toHaveLength(0);
+      await desk.click(desk.button('保存修改'));
+      expect(desk.writes[0].payload?.fields).toEqual({ ...payload.fields, 'groupAdvice.pitfalls.1': '另一个建议' });
+      for (const invalid of ['　', ' ' + a, '含\t制表符']) {
+        await desk.fill(field(1), invalid);
+        expect(desk.button('保存修改').disabled).toBe(true);
+        expect(desk.button('提交审核').disabled).toBe(true);
+      }
+      await desk.fill(desk.get('[data-testid="wb-airbags-base-count"]'), '1.2');
+      await desk.click(desk.button('恢复第 2 条原文'));
+      expect(field(1).value).toBe(b);
+      expect(desk.button('保存修改').disabled).toBe(true);
+      expect(target.groupAdvice.pitfalls).toEqual([a,b]);
+      expect(desk.writes).toHaveLength(1);
+    } finally { await desk.close(); }
+  });
+  it('审核只读对照每一条买前留意，原文和自由文本不套用枚举', async () => {
+    const target = catalog.find(c => c.groupAdvice.pitfalls.length === 2)!;
+    const fields = { 'groupAdvice.pitfalls.0': 'unknown', 'groupAdvice.pitfalls.1': 'full' };
+    const desk = await openDesk(true, undefined, 'edit_car', fields, target.id);
+    try {
+      const text = desk.container.textContent;
+      expect(text).not.toContain('groupAdvice');
+      expect(text).not.toContain('恢复第');
+      expect(desk.all('[data-testid="wb-pitfall-0"]')).toHaveLength(0);
+      for (const [i, value] of target.groupAdvice.pitfalls.entries()) {
+        expect(text).toContain('已核对买前留意 · 第 ' + (i+1) + ' 条');
+        expect(text).toContain('原资料　' + value);
+      }
+      expect(text).toContain('建议值　unknown');
+      expect(text).toContain('建议值　full');
+      const checks = desk.all('input[type="checkbox"]');
+      await desk.fill(desk.get('textarea'), '合成核对意见');
+      checks[0].checked = true;
+      await desk.click(checks[0]);
+      expect(desk.button('确认采纳').disabled).toBe(true);
+      checks[1].checked = true;
+      await desk.click(checks[1]);
+      expect(desk.button('确认采纳').disabled).toBe(false);
+    } finally { await desk.close(); }
+  });
   it('原档没有气帘形态时，改回待核实只撤销形态建议，保留标配状态和其他编辑', async () => {
     const target = catalog.find(c => c.hardware.airbags.curtainType === undefined &&
       c.hardware.airbags.curtainStandard === false)!;
