@@ -860,7 +860,7 @@
           "testYear": 2025,
           "protocolVersion": "2025版欧规五星规程",
           "testedTrim": "欧规 GEELY EX5（Electric - Pro）",
-          "domesticDiffNote": "欧规出口版（EX5）标配 7 气囊（含前排远端中置气囊）及全系完整 ADAS；国内版取消了前排中置气囊（全系 6 气囊），且入门两个低配版砍掉 AEB 自动紧急制动。",
+          "domesticDiffNote": "Euro NCAP 测试的 EX5 Pro 配有自动紧急制动。EX5 救援图标出 7 个气囊，含前排中置气囊。国内初款银河 E5 的五个版本均列配 6 个气囊，配置表未列前排中置气囊。440 km 启航版未列配 AEB-P，440 km 探索版和 530 km 远航版曾限时赠送，530 km 探索+版和星舰版为常规配备。",
           "ncapScores": {
             "stars": 5,
             "occupantRate": 86.0,
@@ -915,15 +915,15 @@
         }
       },
       "groupAdvice": {
-        "oneLiner": "欧规版拿下 E-NCAP 五星但国内版减配中置气囊，且 10.98/11.98 万低配砍掉 AEB，至少买探索+版。",
+        "oneLiner": "初款银河 E5 的 440 km 探索版和 530 km 远航版曾限时赠送带行人识别的自动紧急制动（AEB-P）。请核对订单和实车。",
         "consensusLevel": "pending-review",
-        "recommendedTrim": "530km 探索+版（13.58 万起才带完整 AEB 与 L2 主动安全）",
+        "recommendedTrim": "想选常规配备 AEB-P 和自适应巡航的版本，可从 530 km 探索+版看起。探索版和远航版请核对订单中的「升舱礼」。",
         "highlights": [
           "神盾短刀电芯与 CTB 一体化底盘防护在 10–15 万纯电 SUV 里表现扎实",
           "全系标配前后排贯穿式侧气帘与铝合金前防撞梁"
         ],
         "pitfalls": [
-          "10.98 万 440km 启航版与 11.98 万探索版均无 AEB 主动刹车，低配主动安全缺失",
+          "初款 440 km 启航版的配置表未列配 AEB-P。440 km 探索版和 530 km 远航版曾限时赠送，各期对大定、锁单或提车时间的要求不同。",
           "国内版本比欧规送测车少了前排远端中置气囊，不能直接套用欧规 86% 乘员高分"
         ]
       },
