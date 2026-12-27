@@ -860,7 +860,7 @@
           "testYear": 2025,
           "protocolVersion": "2025版欧规五星规程",
           "testedTrim": "欧规 GEELY EX5（Electric - Pro）",
-          "domesticDiffNote": "欧规出口版（EX5）标配 7 气囊（含前排远端中置气囊）及全系完整 ADAS；国内版取消了前排中置气囊（全系 6 气囊）。国内初款 440 km 启航版未列配 AEB-P，440 km 探索版和 530 km 远航版为限时赠送，530 km 探索+版和星舰版为常规配备。",
+          "domesticDiffNote": "Euro NCAP 测试的 EX5 Pro 配有自动紧急制动。EX5 救援图标出 7 个气囊，含前排中置气囊。国内初款银河 E5 的五个版本均列配 6 个气囊，配置表未列前排中置气囊。440 km 启航版未列配 AEB-P，440 km 探索版和 530 km 远航版曾限时赠送，530 km 探索+版和星舰版为常规配备。",
           "ncapScores": {
             "stars": 5,
             "occupantRate": 86.0,

@@ -26,11 +26,12 @@
 
 ## 2026-12-27 初款银河 E5 选购提示专项复核
 
-独立数据 PR [#139](https://github.com/Kaga33/safecar-atlas/pull/139) 从 `dc0f68f` 同步至主线 `d8b997f`，车型文件与原提交 `04b93c9` 逐字节一致。仅修订 `geely-galaxy-e5-2024` 的一句话总结、版本建议、第一条「买前留意」和 Euro NCAP 报告的国产版差异说明。保留第二条提醒、送测信息、分数、原报告、车价字段、硬件、标签及待核验状态。另行核对安全带适用范围。
+独立数据 PR [#139](https://github.com/Kaga33/safecar-atlas/pull/139) 已同步主线 `d8b997f`。在 `39b1b65` 基础上，只调整第 4 处措辞，前三处不变。整份 PR 修订 `geely-galaxy-e5-2024` 的一句话总结、版本建议、第一条「买前留意」和 Euro NCAP 报告的国产版差异说明。保留第二条提醒、送测信息、分数、原报告、车价字段、硬件、标签及待核验状态。另行核对安全带适用范围。
 
-- **依据**　[吉利银河首发期原表存档](https://web.archive.org/web/20240804014751/https://www.galaxy-geely.com/E5)和[次年 6 月存档](https://web.archive.org/web/20250605003852/https://www.galaxy-geely.com/E5)的 AEB-P 与 ACC 两行中，440 km 启航版为「—」，440 km 探索版及 530 km 远航版为限时赠送，530 km 探索+版及星舰版为常规配备。[吉利配置表第 2 页](https://www.geely.com/-/media/project/web-portal/parallel-car/e5/geely-galaxy-e5-specification-table.pdf#page=2)交叉核对 AEB-P。分别对照[首发权益](https://dm30webimages.geely.com/GeelyPromotion/AYINHE/E5/2024/0802/qy.m2.jpg)、[11 月权益](https://dm30webimages.geely.com/GeelyPromotion/AYINHE/E5/2024/qy/1031m.jpg)和[次年 6 月权益](https://dm30webimages.geely.com/GeelyPromotion/AYINHE/E5/2025/qy/0604m.jpg)，核对大定、锁单或提车条件。结论不外推到后续 530/610 km 车型或任意具体订单。
-- **同步后验证**　相对 `d8b997f` 只有一车四处文字变化和本交接。165 份档案四组校验、类型检查、构建及 721 项前端测试通过。在 Chromium 320、WebKit 390 和 Firefox 1440 像素视口对照主线与候选，核对新版卡片摘要、展开后的完整提示、详情直达及两车和三车对比。未实测实体手机或微信。
-- **待站长复核**　无硬红线，三处选购提示为常规变更，仅欧规报告的国产版差异说明触发 `REPORT_CHANGED`。须对照 PR 最新提交、检查摘要和原始依据，按[专项复核规则](development/approvals.md)决定是否放行。尚未合入或上线。
+- **依据**　[吉利银河首发期原表存档](https://web.archive.org/web/20240804014751/https://www.galaxy-geely.com/E5)和[次年 6 月存档](https://web.archive.org/web/20250605003852/https://www.galaxy-geely.com/E5)的 AEB-P 与 ACC 两行中，440 km 启航版为「—」，440 km 探索版及 530 km 远航版为限时赠送，530 km 探索+版及星舰版为常规配备。[原厂配置表存档](https://web.archive.org/web/20261013235659/https://www.geely.com/-/media/project/web-portal/parallel-car/e5/geely-galaxy-e5-specification-table.pdf#page=2)第 1 页列出版型和 ACC，第 2 页列出 AEB-P 和气囊。原 PDF 直链已失效。已读[首发权益](https://dm30webimages.geely.com/GeelyPromotion/AYINHE/E5/2024/0802/qy.m2.jpg)、[11 月权益](https://dm30webimages.geely.com/GeelyPromotion/AYINHE/E5/2024/qy/1031m.jpg)和[次年 6 月权益](https://dm30webimages.geely.com/GeelyPromotion/AYINHE/E5/2025/qy/0604m.jpg)。三期「升舱礼」均列明探索版、远航版可享 L2 驾驶辅助，分别要求支付大定定金、大定并锁单、在指定日期提车。单项配置以同期表格为据，不外推到后续 530/610 km 车型或任意订单。
+- **报告适用范围**　[Euro NCAP](https://www.euroncap.com/assessments/geely/ex5/1136/)列明送测车为左舵 EX5 Pro，注明中置气囊和自动紧急制动。[EX5 救援图第 1 页](https://euroncaprescuesheets.blob.core.windows.net/rescuesheets/GEELY/GEELY_EX5__SUV_2024_5d_Electric_EN.pdf#page=1)标出 7 个气囊。国内初款配置表列出前排正面、前排侧面及两侧气帘共 6 个，未列前排中置气囊。[吉利说明](https://newsroom.geely.com/geely-ex5-euro-ncap-ancap-ratings)提示不同市场配置可能有差异。删除关于欧规全系配齐辅助驾驶功能和国内取消配置的推断。
+- **本地验证**　相对 `d8b997f` 只有一车四处文字变化和本交接。165 份档案四组校验、类型检查、构建及 721 项前端测试通过。在 Chromium 320、WebKit 390 和 Firefox 1440 像素视口对照主线与候选，核对新版卡片摘要、展开后的完整提示、详情直达及两车和三车对比。未实测实体手机或微信。
+- **待站长复核**　无硬红线，三处选购提示为常规变更，仅欧规报告的国产版差异说明触发 `REPORT_CHANGED`。第 4 处已变，须对照 PR 最新提交、检查摘要和原始依据，按[专项复核规则](development/approvals.md)决定是否放行。尚未合入或上线。
 
 ## 2026-12-27 主站历史落地价与手机对比
 
