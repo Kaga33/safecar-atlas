@@ -376,13 +376,16 @@ export interface CarCatalogData {
   cars: CarModel[];
 }
 
+/** 旧档案可保留钢材标签，主站不再按该标签展示或筛选。 */
+export type FilterTagId = Exclude<SafetyTagId, 'high-strength-steel-80'>;
+
 /** 前端筛选与排序状态 */
 export interface FilterState {
   query: string;
   priceRange: PriceRangeId;
   energyTypes: EnergyType[];
   bodyTypes: BodyType[];
-  safetyTags: SafetyTagId[];
+  safetyTags: FilterTagId[];
   sortBy: SortOption;
 }
 

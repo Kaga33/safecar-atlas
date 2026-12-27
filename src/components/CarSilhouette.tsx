@@ -7,6 +7,7 @@ import type {
   TestAgency,
 } from '../types/car';
 import { carCover } from '../config/illustrations';
+import { archiveSource } from '../utils/cardSummary';
 import { DataSourceBadge } from './SafetyMetaBadges';
 import { carTitle } from '../workbench/carDirectory';
 
@@ -258,7 +259,9 @@ export function CarSilhouette({
   const showImage = Boolean(imageUrl) && !imgFailed;
   const variant = resolveVariant(bodyType, energyType, silhouette);
   const heightClass = compact ? 'h-[128px]' : 'h-[148px]';
-  const agencyText = agency && testYear ? `${agency} · ${testYear}` : '暂无实测 · 硬件档案';
+  const archiveYear = car.crashTests.length === 0 ? archiveSource(car).year : undefined;
+  const agencyText = agency && testYear ? `${agency} · ${testYear}`
+    : archiveYear ? `${archiveYear} 款 · 硬件档案` : '暂无实测 · 硬件档案';
 
   if (showImage && imageUrl) {
     return (

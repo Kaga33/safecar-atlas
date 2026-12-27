@@ -1,30 +1,18 @@
-import { hasMaterial, hasUnresolvedEvidence, rearSeatScope, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
-import { effectiveSafetyTags, reportUncertain } from '../utils/fieldEvidence';
-import { airbagText, otdText, percentage, priceLabel, reviewed } from '../utils/hardwareDisplay';
+import { useRef, type ReactNode } from 'react';
+import { configurationView, hasMaterial, hasUnresolvedEvidence, seatbeltNeedsDltLabel, type ConfigurationView } from '../utils/configurationDisplay';
+import { advicePreview, archiveSource, beltSummary, overseasSummary, warningPreview } from '../utils/cardSummary';
+import { reportUncertain } from '../utils/fieldEvidence';
+import { airbagText, baseAirbagCount, otdText, priceLabel, reviewed } from '../utils/hardwareDisplay';
 import { agencyName } from '../utils/crashReportDisplay';
-import { NcapBreakdown, OverseasNotice, Stars } from './OverseasNotice';
-import { ConfigurationFact, PriceNote } from './HardwareDetails';
-import {
-  BODY_LABELS,
-  DATA_SOURCE_LABELS,
-  SAFETY_TAG_LABELS,
-  type CarModel,
-  type CrashTestRecord,
-} from '../types/car';
-import {
-  energyDisplay,
-  formatMsrp,
-  getSortedCrashTests,
-  getPrimaryCrashTest,
-  isOverseasAgency,
-} from '../utils/carFilters';
+import { BODY_LABELS, DATA_SOURCE_LABELS, type CarModel, type CrashTestRecord } from '../types/car';
+import { energyDisplay, formatMsrp, getSortedCrashTests, getPrimaryCrashTest, isOverseasAgency } from '../utils/carFilters';
+import { NcapBreakdown, Stars } from './OverseasNotice';
+import { FactValue } from './HardwareDetails';
 import { CarSilhouette } from './CarSilhouette';
 import { GradeBadge } from './GradeBadge';
-import { ArrowRightIcon, CheckIcon, CompareIcon } from './Icons';
-import {
-  VerificationBadge,
-  DltBadge,
-} from './SafetyMetaBadges';
+import { AlertIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, CloseIcon, CompareIcon, InfoIcon, ReportIcon } from './Icons';
+import { VerificationBadge, DltBadge } from './SafetyMetaBadges';
+import './CarCard.css';
 
 interface CarCardProps {
   car: CarModel;
@@ -34,75 +22,159 @@ interface CarCardProps {
   onOpenDetail: (car: CarModel, report?: CrashTestRecord) => void;
 }
 
-function renderCrashMatrix(test: CrashTestRecord) {
-  if (test.agency === 'C-IASI' && test.summary) {
-    const items = [
-      { label: '耐撞维修', grade: test.summary.crashworthinessAndRepair },
-      { label: '车内乘员', grade: test.summary.occupantSafety },
-      { label: '车外行人', grade: test.summary.pedestrianSafety },
-      { label: '辅助安全', grade: test.summary.safetyAssist },
-    ];
-    return (
-      <div className="grid grid-cols-4 gap-1.5 text-center">
-        {items.map((item) => (
-          <div
-            key={item.label}
-            className="bg-[var(--bg-canvas)] rounded-[2px] py-1.5 px-1 flex flex-col items-center gap-1"
-          >
-            <span className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
-              {item.label}
-            </span>
-            <GradeBadge grade={item.grade} size="sm" />
+// Keep secondary information on the card without stretching the other columns.
+// Native dialogs also work inside the version browser. Keep details accessible without showModal.
+function CardNote({ label, title, children, className = 'card-link' }: {
+  label: ReactNode;
+  title: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  function open() {
+    const node = dialog.current!;
+    if (node.open) return;
+    try {
+      node.showModal();
+    } catch {
+      node.setAttribute('open', '');
+      node.querySelector('button')?.focus();
+    }
+  }
+  function close() {
+    const node = dialog.current!;
+    if (typeof node.close === 'function') node.close();
+    else node.removeAttribute('open');
+    trigger.current?.focus({ preventScroll: true });
+  }
+  return <>
+    <button ref={trigger} type="button" className={className} aria-haspopup="dialog" title={title} onClick={open}>
+      {label}
+    </button>
+    <dialog ref={dialog} className="card-note" aria-label={title}
+      onCancel={event => {
+        // React also sends cancel to the parent version dialog unless stopped here.
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
+      onClick={event => { if (event.target === event.currentTarget) close(); }}>
+      <div>
+        <header>
+          <h3>{title}</h3>
+          <button type="button" onClick={close} aria-label="关闭说明"><CloseIcon /></button>
+        </header>
+        <div className="card-note-text">{children}</div>
+        <footer><button type="button" onClick={close}>知道了</button></footer>
+      </div>
+    </dialog>
+  </>;
+}
+
+function CrashMatrix({ test }: { test: CrashTestRecord }) {
+  const { summary, iihsSummary } = test;
+  const grades = test.agency === 'C-IASI' && summary ? [
+    ['耐撞维修', summary.crashworthinessAndRepair],
+    ['车内乘员', summary.occupantSafety],
+    ['车外行人', summary.pedestrianSafety],
+    ['辅助安全', summary.safetyAssist],
+  ] as const : test.agency === 'IIHS' && iihsSummary ? [
+    ['小偏置', iihsSummary.smallOverlapFront],
+    ['中度偏置', iihsSummary.moderateOverlapFront],
+    ['新版侧碰', iihsSummary.sideImpact],
+    ['前碰预防', iihsSummary.crashPrevention],
+  ] as const : null;
+  if (!grades) return <NcapBreakdown test={test} compact />;
+  return <div className="card-grades">
+    {grades.map(([label, grade]) => <div key={label}>{label}<GradeBadge grade={grade} size="sm" /></div>)}
+  </div>;
+}
+
+function CardPrice({ car }: { car: CarModel }) {
+  const { price } = car;
+  const msrp = formatMsrp(price);
+  const otd = otdText(price);
+  const label = <>
+    <span className="card-amount">
+      <span>{priceLabel(price)}</span>
+      <strong>{msrp.rangeText}{msrp.hasUnit && <small> 万</small>}</strong>
+    </span>
+    {(otd || price.note) && <span className="card-price-note">
+      {otd && <span className="font-mono-num">{otd}</span>}
+      {price.note && <span><InfoIcon /><span className={otd ? 'sr-only' : undefined}>价格备注</span></span>}
+    </span>}
+  </>;
+  return price.note ? (
+    <CardNote className="card-price" label={label} title={car.model + ' · 价格备注'}>
+      <p>{price.note}</p>
+    </CardNote>
+  ) : <div className="card-price">{label}</div>;
+}
+
+function Curtain({ view }: { view: ConfigurationView }) {
+  if (view.kind === 'evidence') {
+    const fact = view.evidence;
+    if (fact.state === 'present') {
+      if (fact.scope === 'standard') return <span className="card-standard"><CheckIcon />标配</span>;
+      if (fact.scope === 'partial') return <span className="card-partial">{fact.reason}</span>;
+      return fact.reason;
+    }
+    if (fact.state === 'absent') return '确认未配备';
+    if (fact.state === 'na') return '不适用';
+    return fact.reason.includes('冲突') ? '记录冲突，待核实' : '待核实';
+  }
+  if (view.kind === 'excerpt') {
+    if (view.qualifier === '按版本区分') return <span className="card-partial">分版本</span>;
+    return view.qualifier || view.coverage || '见配置说明';
+  }
+  return view.text;
+}
+
+function CardHardware({ car }: { car: CarModel }) {
+  const { airbags, seatbelts } = car.hardware;
+  const curtain = configurationView(car, 'curtainStandard');
+  const note = hasMaterial(airbags.note) &&
+    !(curtain.kind === 'excerpt' && curtain.quotes.includes(airbags.note)) ? airbags.note : undefined;
+  const belts = (['front', 'rear'] as const).map(key => ({
+    key, spec: seatbelts[key], ...beltSummary(car, key),
+  }));
+  const verified = reviewed(car);
+  const pending = verified ? '' : '待复核原注 · ';
+  return <section className="card-hardware">
+    <div className="card-line">
+      <h3>安全硬件</h3>
+      <CardNote title={car.model + ' · 配置与座位说明'} className="card-scope"
+        label={<>{verified ? '限本档所列版本' : '资料待复核'}<span className="sr-only">，查看配置与座位说明</span></>}>
+        <h4>气囊配置</h4>
+        <p>{airbagText(car)}</p>
+        <h4>侧气帘</h4>
+        <FactValue car={car} view={curtain} />
+        {note && <p>{pending}{note}</p>}
+        {belts.map(({ key, spec, full }) => (
+          <div key={key}>
+            <h4>{key === 'front' ? '前排' : '后排'}安全带 · {full}</h4>
+            {seatbeltNeedsDltLabel(spec) && <DltBadge status={spec.dlt} />}
+            {hasMaterial(spec.note) && <p>{pending}{spec.note}</p>}
           </div>
         ))}
-      </div>
-    );
-  }
-
-  if (test.agency === 'IIHS' && test.iihsSummary) {
-    const awardColor =
-      test.iihsSummary.award === 'TSP+'
-        ? { bg: '#064E3B', fg: '#FEF3C7' }
-        : test.iihsSummary.award === 'TSP'
-          ? { bg: '#15803D', fg: '#FFFFFF' }
-          : { bg: '#E5E7EB', fg: '#4B5563' };
-
-    return (
-      <div className="grid grid-cols-4 gap-1.5 text-center">
-        <div className="bg-[var(--bg-canvas)] rounded-[2px] py-1.5 px-1 flex flex-col items-center gap-1">
-          <span className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
-            年度奖项
-          </span>
-          <span
-            className="h-6 min-w-[38px] px-1.5 rounded-[2px] font-mono-num text-xs font-bold inline-flex items-center justify-center"
-            style={{ backgroundColor: awardColor.bg, color: awardColor.fg }}
-          >
-            {test.iihsSummary.award === 'None' ? '未获年度奖' : test.iihsSummary.award}
-          </span>
+      </CardNote>
+    </div>
+    <dl>
+      <div><dt>最低配气囊</dt><dd>{baseAirbagCount(car)}</dd></div>
+      <div><dt>侧气帘</dt><dd><Curtain view={curtain} /></dd></div>
+      {belts.map(({ key, label, value }) => (
+        <div key={key}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
         </div>
-        <div className="bg-[var(--bg-canvas)] rounded-[2px] py-1.5 px-1 flex flex-col items-center gap-1">
-          <span className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
-            正面偏置
-          </span>
-          <GradeBadge grade={test.iihsSummary.smallOverlapFront} size="sm" />
-        </div>
-        <div className="bg-[var(--bg-canvas)] rounded-[2px] py-1.5 px-1 flex flex-col items-center gap-1">
-          <span className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
-            新版侧碰
-          </span>
-          <GradeBadge grade={test.iihsSummary.sideImpact} size="sm" />
-        </div>
-        <div className="bg-[var(--bg-canvas)] rounded-[2px] py-1.5 px-1 flex flex-col items-center gap-1">
-          <span className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
-            前碰预防
-          </span>
-          <GradeBadge grade={test.iihsSummary.crashPrevention} size="sm" />
-        </div>
-      </div>
-    );
-  }
-
-  return <NcapBreakdown test={test} compact />;
+      ))}
+    </dl>
+    {belts.map(({ key, spec }) => spec.trimWarning && (
+      <p className="card-warning" key={key}>安全带低配差异 · {spec.trimWarning}</p>
+    ))}
+    {hasUnresolvedEvidence(car) && <p className="card-warning">部分配置的适用范围待核实，详见车型资料。</p>}
+  </section>;
 }
 
 export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
@@ -112,232 +184,110 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
   onOpenDetail?: CarCardProps['onOpenDetail'];
 }) {
   const power = energyDisplay(car);
-  const primaryTest = getPrimaryCrashTest(car);
-  const otherCount = car.crashTests.length - 1;
-  const euro = getSortedCrashTests(car).find(t => t.agency === 'Euro-NCAP' && t !== primaryTest);
-  const { seatbelts, bodyStructure } = car.hardware;
-  const overseasPrimary = primaryTest ? isOverseasAgency(primaryTest.agency) : false;
-  const msrp = formatMsrp(car.price);
+  const [primary, ...others] = getSortedCrashTests(car);
+  const euro = others.find(test => test.agency === 'Euro-NCAP');
+  const overseas = primary && isOverseasAgency(primary.agency) ? overseasSummary(primary) : null;
+  const { pitfalls, oneLiner, recommendedTrim } = car.groupAdvice;
+  const verified = reviewed(car);
+  const source = !primary ? archiveSource(car) : null;
 
-  const tags = effectiveSafetyTags(car);
-  const visibleTags = tags.slice(0, 3);
-  const extraTagCount = Math.max(0, tags.length - 3);
-
-  return (
-    <div className="p-3.5 sm:p-4 flex-1 flex flex-col gap-3">
-      {/* 车型核验与价格分列，避免把核验日期误读为报价日期。 */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-[17px] font-bold text-[var(--text-primary)] leading-snug">
-            {title}
-          </h2>
-          <div className="flex flex-wrap items-center gap-1.5 mt-1">
-            <VerificationBadge car={car} />
-            <span className="text-xs text-[var(--text-muted)]">
-              {energy ?? power.label} · {BODY_LABELS[car.bodyType]}
-            </span>
-          </div>
-        </div>
-        <div className="text-right shrink-0">
-          <div className="font-mono-num text-[15px] font-bold text-[var(--text-primary)] whitespace-nowrap">
-            <span className="block text-xs text-[var(--text-secondary)]">{priceLabel(car.price)}</span>
-            {msrp.rangeText}
-            {msrp.hasUnit && <span className="font-sans text-xs font-semibold"> 万</span>}
-          </div>
-          <div className="font-mono-num text-xs text-[var(--text-muted)]">{otdText(car.price)}</div>
+  return <div className="car-summary">
+    <div className="card-title">
+      <div>
+        <h2>{title}</h2>
+        <div className="card-meta">
+          <VerificationBadge car={car} />
+          <span>{energy ?? power.label} · {BODY_LABELS[car.bodyType]}</span>
         </div>
       </div>
-
-      <div className="flex flex-wrap justify-between items-center gap-x-2 text-xs text-[var(--text-secondary)]">
-        <span>报告来源 · {DATA_SOURCE_LABELS[car.dataSourceType]}</span>
-        <PriceNote car={car} />
-      </div>
-      {hasUnresolvedEvidence(car) && (
-        <p className="text-xs text-[var(--text-secondary)]">部分配置的适用范围待核实，详见车型资料。</p>
-      )}
-      {visibleTags.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
-          {visibleTags.map((tag) => (
-            <span
-              key={tag}
-              className="px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-subtle)] text-[var(--text-secondary)] text-xs font-medium whitespace-nowrap"
-            >
-              {!reviewed(car) && '待复核 · '}{SAFETY_TAG_LABELS[tag]}
-              {tag === 'rear-pretensioner' && rearSeatScope(seatbelts.rear)}
-            </span>
-          ))}
-          {extraTagCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-canvas)] font-mono-num text-xs text-[var(--text-muted)] whitespace-nowrap">
-              +{extraTagCount}
-            </span>
-          )}
-        </div>
-      )}
-
-      {primaryTest ? (
-        <>
-          <div className="bg-[var(--bg-subtle)] rounded-[2px] px-2.5 py-2 text-xs leading-relaxed">
-            <div className="flex flex-wrap items-center gap-2 font-semibold">
-              {agencyName(primaryTest.agency)}
-              {primaryTest.ncapScores && <Stars stars={primaryTest.ncapScores.stars} />}
-              {overseasPrimary && (
-                <span className="bg-[var(--overseas-warn-bg)] text-[var(--overseas-warn-fg)] px-1.5">海外测试</span>
-              )}
-            </div>
-            <p className="font-mono-num text-[var(--text-secondary)]">
-              {primaryTest.testYear} 发布 · {primaryTest.protocolVersion}
-            </p>
-            <p>实测版本 · {primaryTest.testedTrim || '待核实'}</p>
-            {power.note && <p className="text-[var(--overseas-warn-fg)] font-semibold">{power.note}</p>}
-            {onOpenDetail && otherCount > 0 && (
-              <button type="button" className="min-h-11 text-left text-[var(--accent)] font-semibold cursor-pointer"
-                onClick={() => onOpenDetail(car, euro)}>
-                另 {otherCount} 份报告{euro && ' · 含 Euro NCAP 海外测试'}
-              </button>
-            )}
-          </div>
-          {overseasPrimary && (
-            <div>
-              <OverseasNotice car={car} test={primaryTest} compact />
-              {onOpenDetail && <button type="button" className="min-h-11 text-xs text-[var(--accent)] font-semibold cursor-pointer"
-                onClick={() => onOpenDetail(car, primaryTest)}>查看完整差异与报告</button>}
-            </div>
-          )}
-          {reportUncertain(car, primaryTest) && <p className="text-xs">报告适用范围待核实</p>}
-          {renderCrashMatrix(primaryTest)}
-        </>
-      ) : (
-        <div className="border-l-[3px] border-[var(--untested-bar)] bg-[var(--untested-bg)] text-[var(--untested-fg)] px-3 py-2 text-xs leading-relaxed">
-          <strong>{car.verificationSource === 'community-submission' && '人工投稿 · '}暂未收录对应碰撞成绩</strong>
-          <p>{car.dataSourceNote}</p>
-        </div>
-      )}
-
-      <div className="pt-2 border-t border-[var(--border-subtle)] text-xs space-y-2">
-        <div className="flex flex-wrap gap-1">
-          <span>气囊</span>
-          <strong className="font-mono-num">{airbagText(car)}</strong>
-        </div>
-        <div>侧气帘 <ConfigurationFact car={car} field="curtainStandard" compact /></div>
-        <div className="grid grid-cols-2 gap-2 font-mono-num">
-          <span>高强钢铝 <strong>{percentage(bodyStructure.highStrengthSteelRatio)}</strong></span>
-          <span>热成型钢 <strong>{percentage(bodyStructure.hotFormedSteelRatio)}</strong></span>
-        </div>
-        {[seatbelts.front, seatbelts.rear].map((spec, i) => {
-          const rearNote = i === 1 && hasMaterial(spec.note) && (!primaryTest || tags.includes('rear-pretensioner') ||
-            seatbeltLabel(spec, 'rear') !== spec.type) ? spec.note : undefined;
-          if (primaryTest && !rearNote && !spec.trimWarning) return null;
-          return (
-            <div key={i}>
-              {!primaryTest && (
-                <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span>{i === 0 ? '前排' : '后排'}安全带 · {seatbeltLabel(spec, i === 0 ? 'front' : 'rear')}</span>
-                  {((!rearNote && hasMaterial(spec.note)) || seatbeltNeedsDltLabel(spec)) && <DltBadge status={spec.dlt} />}
-                </div>
-              )}
-              {rearNote && (
-                <p className="leading-relaxed text-[var(--text-secondary)]">
-                  {primaryTest && <strong>后排安全带 · </strong>}
-                  {!reviewed(car) && '待复核原注 · '}{rearNote}
-                </p>
-              )}
-              {spec.trimWarning && <p className="leading-relaxed text-[var(--overseas-warn-fg)]">安全带低配差异 · {spec.trimWarning}</p>}
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="mt-auto border-l-[3px] border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 text-sm leading-relaxed [text-wrap:pretty]">
-        <strong className="mr-1.5">{reviewed(car) ? '选购提示' : '待复核线索'}</strong>
-        {car.groupAdvice.oneLiner}
-        {car.crashTests.some(t => isOverseasAgency(t.agency)) && (
-          <p className="mt-1 text-xs text-[var(--overseas-warn-fg)]">海外结果仅供参考，国内配置请另核对。</p>
-        )}
-        {car.groupAdvice.recommendedTrim && (
-          <details className="mt-1 border-t border-[var(--border-subtle)]">
-            <summary className="min-h-11 leading-[44px] font-semibold text-[var(--accent)] cursor-pointer">
-              {reviewed(car) ? '版本怎么选' : '版本信息（待核验）'}
-            </summary>
-            <p className="pb-1 text-[var(--text-secondary)]">{car.groupAdvice.recommendedTrim}</p>
-          </details>
-        )}
-      </div>
+      <CardPrice car={car} />
     </div>
-  );
+
+    <section className={primary ? 'card-report' : 'card-report card-source'}>
+      <span className="sr-only">报告来源 · {DATA_SOURCE_LABELS[car.dataSourceType]}</span>
+      {primary ? <>
+        <div className="card-line">
+          <h3 title={primary.testedTrim}>
+            <ReportIcon />{agencyName(primary.agency)}
+            {primary.ncapScores && <Stars stars={primary.ncapScores.stars} />}
+            {overseas?.market ? ' · ' + overseas.market : <small>{primary.testYear}</small>}
+          </h3>
+          {onOpenDetail && (others.length ? (
+            <button type="button" className="card-link" onClick={() => onOpenDetail(car, euro)}>
+              查看 {others.length + 1} 份报告
+              {euro && <span className="sr-only">，含 Euro NCAP 海外测试，点击先看欧规报告</span>}
+              <ChevronDownIcon />
+            </button>
+          ) : (
+            <button type="button" className="card-link" onClick={() => onOpenDetail(car, primary)}>
+              {overseas ? '查看完整差异' : '查看报告'}<ChevronDownIcon />
+            </button>
+          ))}
+        </div>
+        <CrashMatrix test={primary} />
+        <p className={overseas?.market && onOpenDetail ? 'sr-only' : 'card-trim'} title={primary.testedTrim}>
+          实测版本 · {primary.testedTrim || '待核实'} · {primary.protocolVersion}
+        </p>
+        {overseas && <p className="card-warning"><AlertIcon /><span className="sr-only">海外测试 · </span>{overseas.warning}</p>}
+        {primary.trimWarning && <p className="card-warning">{primary.trimWarning}</p>}
+        {power.note && <p className="card-warning">{power.note}</p>}
+        {reportUncertain(car, primary) && <p className="card-warning">报告适用范围待核实</p>}
+      </> : <>
+        <div className="card-line">
+          <h3><ReportIcon />{car.verificationSource === 'community-submission' && '人工投稿 · '}暂未收录对应碰撞成绩</h3>
+          {car.dataSourceNote && <CardNote title={car.model + ' · 资料依据'} label={<>查看依据<ChevronDownIcon /></>}>
+            <p>{car.dataSourceNote}</p>
+          </CardNote>}
+        </div>
+        <p className="card-excerpt">{source?.text}{source?.scope && <><br />{source.scope}</>}</p>
+      </>}
+    </section>
+
+    <CardHardware car={car} />
+
+    <section className="card-cautions">
+      {pitfalls.length > 0 && <>
+        <div className="card-line">
+          <CardNote title={car.model + ' · 买前留意'} className="card-watch"
+            label={<><AlertIcon />买前留意{!verified && <small>待复核线索</small>}
+              <span className="sr-only">，查看全部 {pitfalls.length} 条</span></>}>
+            {!verified && <h4>待复核线索</h4>}
+            <ul>{pitfalls.map((text, i) => <li key={i}>{text}</li>)}</ul>
+          </CardNote>
+        </div>
+        <ul>{warningPreview(car).map((text, i) => <li key={i}><span className="card-excerpt">{text}</span></li>)}</ul>
+      </>}
+    </section>
+
+    <section className="card-advice">
+      <div className="card-line">
+        <h3>{verified ? '选购提示' : '待复核线索'}</h3>
+        <CardNote title={car.model + ' · 选购建议'} label={<>{verified ? '版本怎么选' : '版本信息（待核验）'}<ChevronDownIcon /></>}>
+          <h4>{verified ? '选购提示' : '待复核线索'}</h4>
+          <p>{oneLiner}</p>
+          <h4>版本怎么选</h4>
+          <p>{recommendedTrim || '待群友补充'}</p>
+        </CardNote>
+      </div>
+      <p className="card-excerpt">{advicePreview(car)}</p>
+    </section>
+  </div>;
 }
 
-export function CarCard({
-  car,
-  isCompared,
-  compareFull,
-  onToggleCompare,
-  onOpenDetail,
-}: CarCardProps) {
-  const primaryTest = getPrimaryCrashTest(car);
-  const compareDisabled = !isCompared && compareFull;
-
-  return (
-    <article
-      className={`[overflow-wrap:anywhere] bg-[var(--bg-surface)] rounded-[4px] transition-shadow duration-150 flex flex-col overflow-hidden ${
-        isCompared
-          ? 'shadow-[0_0_0_2px_var(--accent)]'
-          : 'shadow-[0_1px_3px_rgba(17,20,24,0.08),0_0_0_1px_rgba(216,221,228,0.85)] hover:shadow-[0_4px_12px_rgba(17,20,24,0.10),0_0_0_1px_var(--border-strong)]'
-      }`}
-    >
-      {/* 顶部 3px 工业识别色带 */}
-      <div
-        className="h-[3px] w-full shrink-0"
-        style={{
-          backgroundColor: isCompared ? 'var(--accent)' : '#111418',
-        }}
-      />
-
-      <CarSilhouette
-        car={car}
-        agency={primaryTest?.agency}
-        testYear={primaryTest?.testYear}
-        compact
-      />
-
-      <CarSummary car={car} onOpenDetail={onOpenDetail} />
-
-      {/* 底部操作栏 */}
-      <div className="px-4 py-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between gap-2">
-        <button
-          type="button"
-          data-testid={`toggle-compare-${car.id}`}
-          aria-pressed={isCompared}
-          disabled={compareDisabled}
-          onClick={() => onToggleCompare(car.id)}
-          className={`min-h-[44px] px-3 rounded-[2px] inline-flex items-center gap-1.5 text-sm font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-            isCompared
-              ? 'bg-[var(--accent)] text-white'
-              : 'bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[#E2E6EC]'
-          }`}
-        >
-          {isCompared ? (
-            <>
-              <CheckIcon className="w-4 h-4" />
-              <span>已入对比</span>
-            </>
-          ) : (
-            <>
-              <CompareIcon className="w-4 h-4" />
-              <span>{compareFull ? '对比已满(3/3)' : '加入对比'}</span>
-            </>
-          )}
-        </button>
-
-        <button
-          type="button"
-          data-testid={`open-detail-${car.id}`}
-          onClick={() => onOpenDetail(car)}
-          className="min-h-[44px] px-3.5 rounded-[2px] inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
-        >
-          <span>{primaryTest ? '碰撞细项与避坑' : '硬件参数与避坑'}</span>
-          <ArrowRightIcon className="w-4 h-4" />
-        </button>
-      </div>
-    </article>
-  );
+export function CarCard({ car, isCompared, compareFull, onToggleCompare, onOpenDetail }: CarCardProps) {
+  const primary = getPrimaryCrashTest(car);
+  return <article className={'catalog-card' + (isCompared ? ' compared' : '')}>
+    <CarSilhouette car={car} agency={primary?.agency} testYear={primary?.testYear} compact />
+    <CarSummary car={car} onOpenDetail={onOpenDetail} />
+    <footer className="card-actions">
+      <button type="button" className="card-compare" data-testid={'toggle-compare-' + car.id}
+        aria-pressed={isCompared} disabled={!isCompared && compareFull} onClick={() => onToggleCompare(car.id)}>
+        {isCompared ? <><CheckIcon />已入对比</> : <><CompareIcon />{compareFull ? '对比已满(3/3)' : '加入对比'}</>}
+      </button>
+      <button type="button" className="card-link" data-testid={'open-detail-' + car.id}
+        onClick={() => onOpenDetail(car)}>
+        {primary ? '碰撞细项与避坑' : '硬件参数与避坑'}<ArrowRightIcon />
+      </button>
+    </footer>
+  </article>;
 }

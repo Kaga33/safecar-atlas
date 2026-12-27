@@ -1,0 +1,254 @@
+/* One row for the cover, five for the summary, one for the actions.
+   Grid gaps belong between cars, not between sections within a card. */
+.catalog-card {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  border-top: 3px solid var(--text-primary);
+  background: var(--bg-surface);
+  box-shadow: 0 1px 3px #11141814, 0 0 0 1px var(--border-default);
+  transition: box-shadow .15s;
+}
+.catalog-card:hover { box-shadow: 0 4px 12px #11141819, 0 0 0 1px var(--border-strong); }
+.catalog-card.compared { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.catalog-card > .engineering-grid-bg { flex-shrink: 0; }
+.car-summary {
+  display: grid;
+  padding: 0 16px 15px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+}
+/* A query container on the subgrid itself would break row alignment. */
+.car-summary > * { container-type: inline-size; }
+@supports (grid-template-rows: subgrid) {
+  .catalog-card, .catalog-card > .car-summary {
+    display: grid;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  .catalog-card { grid-row: span 7; align-self: stretch; }
+  .catalog-card > .car-summary { grid-row: span 5; }
+}
+.car-summary button, .card-actions button {
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+}
+.card-line, .card-title, .card-actions, .card-note header, .card-note footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.card-line { min-height: 44px; }
+.card-line h3, .card-watch, .card-meta, .card-grades > div, .card-standard, .card-partial,
+.card-link, .card-compare, .card-price-note, .card-price-note > span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.card-line h3, .card-watch { font-weight: 700; line-height: 1.45; flex-wrap: wrap; row-gap: 2px; }
+.card-line small, .card-meta, .card-price small, .card-trim {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.card-link {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  justify-content: center;
+  gap: 3px;
+  flex: none;
+}
+.card-link svg { width: 14px; height: 14px; flex: none; }
+:is(.card-report, .card-advice) .card-link svg { transform: rotate(-90deg); }
+.card-link:hover, .card-scope:hover, .card-watch:hover, button.card-price:hover .card-price-note { text-decoration: underline; text-underline-offset: 3px; }
+
+.card-title { align-items: flex-start; padding: 15px 0 14px; flex-wrap: wrap; }
+.card-title > div:first-child { flex: 1; min-width: 0; }
+.card-title h2 { font-size: 18px; line-height: 1.35; letter-spacing: -.01em; font-weight: 700; }
+.card-meta { margin-top: 6px; flex-wrap: wrap; }
+.card-price { flex: none; text-align: right; margin-left: auto; }
+.card-amount { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; justify-content: flex-end; }
+.card-amount > span { font-size: 12px; color: var(--text-secondary); }
+.card-amount strong { font: 700 16px/1.4 var(--font-mono); letter-spacing: -.035em; white-space: nowrap; }
+.card-price-note { color: var(--text-muted); font-size: 12px; line-height: 20px; margin-top: 4px; justify-content: flex-end; }
+.card-price-note > span { gap: 4px; }
+.card-price-note svg { width: 14px; height: 14px; }
+
+.card-report {
+  padding: 0 12px 10px;
+  background: #f3f6fa;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  font-size: 13px;
+}
+.card-report .card-link { max-width: 62%; }
+.card-report .card-line { margin-bottom: 0; }
+.card-report .card-line h3 > svg { color: #53627b; flex-shrink: 0; }
+.card-source { display: flex; flex-direction: column; }
+.card-source > p { margin-block: auto; }
+.card-grades { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
+.card-grades > div { color: #344156; gap: 6px; font-size: 13px; }
+.card-grades > div > span { min-width: 28px; padding: 0 4px; height: 22px; }
+.card-trim, .card-warning { margin-top: 6px; }
+.card-trim { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.card-report .card-link > span { text-wrap: balance; }
+.card-warning { display: flex; align-items: flex-start; gap: 5px; color: var(--overseas-warn-fg); font-size: 12px; font-weight: 600; }
+.card-warning svg { width: 15px; height: 15px; margin-top: 2px; flex-shrink: 0; }
+.card-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.card-report .card-excerpt { color: var(--text-secondary); line-height: 1.85; }
+
+.card-hardware { padding-top: 1px; }
+.card-scope { color: var(--text-muted); font-size: 12px; }
+.card-hardware dl > div:first-child dd { font: 700 16px/1.35 var(--font-mono); }
+.card-hardware dd { letter-spacing: -.01em; }
+.card-hardware dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--border-subtle);
+}
+.card-hardware dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  padding: 6px 0;
+  position: relative;
+  min-height: 38px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+.card-hardware dl > div:nth-child(odd) { padding-right: 13px; }
+.card-hardware dl > div:nth-child(even) { padding-left: 13px; }
+.card-hardware dl > div:nth-child(odd)::after {
+  content: "";
+  position: absolute;
+  inset: 9px 0 9px auto;
+  width: 1px;
+  background: var(--border-subtle);
+}
+.card-hardware dt { color: var(--text-secondary); }
+.card-hardware dd { font-weight: 600; text-align: right; margin-left: auto; }
+.card-standard, .card-partial { gap: 3px; font-size: 12px; line-height: 21px; padding: 0 6px; border-radius: 2px; }
+.card-standard { color: var(--source-official-fg); background: var(--source-official-bg); }
+.card-standard svg { width: 14px; height: 14px; }
+.card-partial { color: #854506; background: #ffefd5; }
+
+.card-cautions { padding: 3px 0 15px; }
+.card-cautions:empty { padding-bottom: 8px; }
+.card-watch svg { width: 17px; height: 17px; color: #b75c12; }
+.card-cautions ul, .card-note ul { display: grid; gap: 5px; padding-left: 19px; list-style: disc; }
+.card-cautions li::marker { color: #74869d; }
+.card-cautions li { color: #27364b; line-height: 1.65; }
+.card-source, .card-advice, .card-cautions, .card-hardware { position: relative; }
+:is(.card-source, .card-advice) .card-link::after, .card-watch::after, .card-scope::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.card-advice { background: #f1f5fd; border-left: 3px solid #5177d7; padding: 0 12px 12px; color: #253755; }
+.card-advice h3 { color: #253f78; }
+.card-advice p { font-size: 13.5px; line-height: 1.65; text-wrap: pretty; }
+.card-advice .card-link { font-size: 13px; }
+.card-actions { padding: 8px 16px; margin-top: auto; border-top: 1px solid var(--border-subtle); }
+.card-actions button { font-size: 14px; }
+.card-actions .card-link { gap: 6px; }
+.card-actions svg { width: 16px; height: 16px; }
+.card-compare { color: #253149; padding: 0 13px; font-weight: 550; background: #f6f8fa; border: 1px solid var(--border-default); border-radius: 3px; }
+.card-compare:hover:not(:disabled) { background: var(--accent-soft); }
+.card-compare[aria-pressed=true], .card-compare[aria-pressed=true]:hover:not(:disabled) { background: var(--accent); color: white; border-color: var(--accent); }
+.card-compare:disabled { color: var(--text-muted); background: var(--bg-canvas); cursor: not-allowed; }
+
+body:has(.card-note:modal) { overflow: hidden; }
+.card-note {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  margin: auto;
+  padding: 0;
+  max-height: 86vh;
+  max-height: 86dvh;
+  width: min(460px, calc(100% - 32px));
+  overscroll-behavior: contain;
+  overflow: auto;
+  border: 1px solid var(--border-default);
+  border-radius: 5px;
+  box-shadow: 0 14px 48px #1018272d;
+  font-size: 14px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+}
+.card-note:not([open]) { display: none; }
+.card-note::backdrop { background: #0f1a2d70; }
+.card-note header { padding: 6px 12px 6px 18px; border-bottom: 1px solid var(--border-subtle); }
+.card-note header h3 { font-weight: 700; font-size: 16px; }
+.card-note header button { display: grid; place-items: center; }
+.card-note-text { display: grid; gap: 9px; padding: 18px; line-height: 1.75; }
+.card-note-text h4 { color: #1b355f; font-weight: 700; }
+.card-note footer { justify-content: flex-end; border-top: 1px solid var(--border-subtle); padding: 10px 18px; }
+.card-note footer button { border-radius: 3px; background: var(--accent); color: white; padding: 0 17px; }
+
+@container (max-width: 378px) {
+  .card-grades > div { font-size: 12px; gap: 4px; }
+  .card-grades > div > span { min-width: 25px; }
+}
+@container (max-width: 366px) {
+  .card-title h2 { font-size: 16px; }
+  .card-hardware dl > div:first-child dd { font-size: 14px; }
+  .card-meta { gap: 4px; }
+  .card-meta > span:first-child { gap: 3px; padding-inline: 4px; }
+  .card-price .card-amount { gap: 3px; }
+  .card-amount strong { font-size: 15px; }
+  .card-line h3, .card-watch, .card-cautions li, .card-advice p { font-size: 13px; }
+  .card-hardware dl > div { font-size: 12px; }
+  .card-hardware dl > div:nth-child(odd) { padding-right: 9px; }
+  .card-hardware dl > div:nth-child(even) { padding-left: 9px; }
+
+  .card-grades > div { gap: 3px; }
+  .card-grades > div > span { min-width: 24px; }
+}
+@container (max-width: 309px) {
+  .card-title > div:first-child, .card-price {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    flex-wrap: wrap;
+    flex: 1 1 100%;
+    align-items: center;
+  }
+  .card-meta, .card-price-note { margin-top: 0; }
+  .card-hardware dl > div { flex-direction: column; align-items: flex-start; }
+  .card-hardware dd { margin-left: 0; text-align: left; }
+}
+@container (max-width: 314px) {
+  .card-grades { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+  .card-grades > div { justify-content: space-between; }
+  .card-report .card-line h3 > svg { display: none; }
+  .card-report .card-line { padding-block: 3px; }
+}
+/* A single-column list can show more of each warning without stretching its neighbours. */
+@media (max-width: 767px) {
+  .card-cautions .card-excerpt, .card-advice .card-excerpt { -webkit-line-clamp: 3; }
+}
+@media (max-width: 360px) {
+  .card-advice .card-excerpt { -webkit-line-clamp: 4; }
+}
+@media (max-width: 420px) {
+  .car-summary, .card-actions { padding-inline: 13px; }
+  .card-report { padding-inline: 9px; }
+  .card-title { padding-block: 12px; }
+  .card-actions button { font-size: 13px; }
+  .card-compare { padding-inline: 7px; }
+}

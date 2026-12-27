@@ -78,6 +78,14 @@ export function AlertIcon({ className = 'w-4 h-4', ...rest }: IconProps) {
   );
 }
 
+export function ReportIcon({ className = 'w-4 h-4', ...rest }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} {...baseProps} {...rest}>
+      <path d="M5 2h9l5 5v15H5zM14 2v6h5M8 12h8M8 16h5" />
+    </svg>
+  );
+}
+
 export function InfoIcon({ className = 'w-4 h-4', ...rest }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" className={className} {...baseProps} {...rest}>
