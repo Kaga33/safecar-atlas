@@ -43,6 +43,24 @@ function entry(fields: Entry['payload']['fields'] = { keywords }, extra: Partial
 }
 
 describe('团队一键发布的目录差异', () => {
+  it('同车两稿不能按顺序套用，即使字段不重叠，联合改动也须作为完整的新建议独立采纳', () => {
+    const first = entry();
+    const fields = { 'groupAdvice.pitfalls.0': '合成提醒修订' };
+    const second = entry(fields, { id: '81ce9dba-4461-4e2c-8c2c-d1001d3fc751' });
+    const a = buildCandidate(first, source);
+    const b = buildCandidate(second, source);
+    expect(() => resolveCandidate(second, a)).toThrow(/原车型资料已变化/);
+    expect(() => resolveCandidate(first, b)).toThrow(/原车型资料已变化/);
+    const together = entry({ ...fields, keywords }, { independentlyAccepted: undefined });
+    expect(() => resolveCandidate(together, source)).toThrow(/独立审核/);
+    const accepted: Entry = { ...together, independentlyAccepted: true };
+    const result = buildCandidate(accepted, source);
+    expect(result).toBe(a.replace('合成提醒甲', '合成提醒修订'));
+    expect(resolveCandidate(accepted, result)).toBeNull();
+    expect(validatedTarget(first, result)).toBe(false);
+    expect(validatedTarget(second, result)).toBe(false);
+  });
+
   it('逐条定位买前留意，保留其他原文、转义和字节，同车变化仍阻断', () => {
     const key = 'groupAdvice.pitfalls.0';
     const item = entry({ [key]: '核对「版本」\n再看订单' });
@@ -95,6 +113,8 @@ describe('团队一键发布的目录差异', () => {
     expect(resolveCandidate(item, candidate)).toBeNull();
     const changed = JSON.stringify({ cars: [{ ...car, keywords, code: 'changed' }] });
     expect(() => resolveCandidate(item, changed)).toThrow(/原车型资料已变化/);
+    const verified = JSON.stringify({ cars: [{ ...car, keywords, verificationStatus: 'community-verified' }] });
+    expect(() => resolveCandidate(item, verified)).toThrow(/已核验.*专项复核/);
   });
 
   it('主线可有其他变化，公开目录可压缩或调换对象键序，目标车不能少字段或混淆类型', () => {

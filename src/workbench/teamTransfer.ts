@@ -17,12 +17,21 @@ export function reviewCommand(kind: Entry['kind'], task: 'fields' | 'gallery') {
     : '在数据分支预览用 py -3 -B -X utf8 scripts/apply_team_patch.py <仓外文件>' + extra + ' --dry-run';
 }
 
-// Preserved for teamPeer.ts contributor peer-review scope checks.
+// Shared by the editor's advisory text and the Worker's field check.
+// Membership, assignment and conflicts are checked only in teamPeer.ts.
 const ordinary = new Set([
   'price.msrpMin', 'price.msrpMax', 'price.note', 'keywords', 'dataSourceNote', 'referenceLinks',
 ]);
-export function isOrdinaryField(key: string) {
-  return ordinary.has(key);
+const hardware = new Set([
+  'hardware.airbags.baseCount', 'hardware.airbags.testedCount', 'hardware.airbags.curtainStandard',
+  'hardware.airbags.knee', 'hardware.airbags.center', 'hardware.airbags.rearSide',
+  'hardware.airbags.curtainType', 'hardware.airbags.note',
+  'hardware.seatbelts.front.type', 'hardware.seatbelts.rear.type',
+  'hardware.bodyStructure.frontBumperMaterial',
+  'hardware.activeSafety.aebStandard', 'hardware.activeSafety.l2Standard',
+]);
+export function isPeerField(key: string, scope: 'ordinary' | 'ordinary_and_hardware') {
+  return ordinary.has(key) || (scope === 'ordinary_and_hardware' && hardware.has(key));
 }
 
 export function publicationStep(item: Card) {

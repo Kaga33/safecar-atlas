@@ -347,9 +347,9 @@ describe('卡片到抽屉', () => {
       expect(open).toHaveBeenLastCalledWith(car, euro(car));
       click('碰撞细项与避坑');
       expect(open).toHaveBeenLastCalledWith(car);
-      expect(card(car)).toContain('另 ' + (car.crashTests.length - 1) + ' 份报告');
+      expect(card(car)).toContain('查看 ' + car.crashTests.length + ' 份报告');
     }
-    expect(card(find('tesla-model-y-2024'))).toContain('另 3 份报告');
+    expect(card(find('tesla-model-y-2024'))).toContain('查看 4 份报告');
   });
 
   it('3 台仅欧规卡保留实测版、警示、星级与儿童等四格', () => {
@@ -526,7 +526,7 @@ describe('筛选和 PK', () => {
   });
 
   it('折叠缺项提供独立计数与入口，含多标签 AND', () => {
-    const filters = { ...DEFAULT_FILTERS, safetyTags: ['standard-aeb', 'standard-curtain-airbag'] as CarModel['safetyTags'] };
+    const filters: typeof DEFAULT_FILTERS = { ...DEFAULT_FILTERS, safetyTags: ['standard-aeb', 'standard-curtain-airbag'] };
     const view = (pool: CarModel[]) => render(<FilterBar filters={filters} gaps={getFilterGaps(pool, filters)}
       resultCount={filterAndSortCars(pool, filters).length} verifiedResultCount={3}
       totalCount={pool.length} onChange={noop} onReset={noop} onOpenDetail={noop} />);
@@ -567,7 +567,7 @@ describe('筛选和 PK', () => {
     }
   });
 
-  it('完整显示低配警示，DLT 未知不造成对方获优，钢材缺值不补零', () => {
+  it('完整显示低配警示，DLT 未知不造成对方获优，不再列出两个车身比例', () => {
     const a = structuredClone(cars.find(c => c.hardware.seatbelts.rear.trimWarning)!);
     const b = structuredClone(a);
     b.id = 'b';
@@ -575,12 +575,27 @@ describe('筛选和 PK', () => {
     b.hardware.seatbelts.front.dlt = 'unknown';
     a.hardware.bodyStructure.highStrengthSteelRatio = 0;
     b.hardware.bodyStructure.highStrengthSteelRatio = null;
+    a.hardware.bodyStructure.hotFormedSteelRatio = 36.27;
+    b.hardware.bodyStructure.hotFormedSteelRatio = null;
     b.groupAdvice.consensusLevel = 'pending-review';
     const html = compare(a, b);
     expect(html).toContain(a.hardware.seatbelts.rear.trimWarning);
-    expect(html).toContain('暂无比例');
-    expect(html).toContain('>0%<');
-    expect(html).not.toContain('>优<');
+    expect(html).not.toMatch(/>高强钢铝<|>热成型钢<|暂无比例|>0%<|>36\.27%<|>优</);
+    expect(html).toContain('前防撞梁');
+    expect(html).toContain('后防撞梁');
+  });
+
+  it('历史钢材标签不再生成筛选项、检索词或详情徽章，仍可检索编辑原文', () => {
+    const car = structuredClone(find('haval-big-dog-2026'));
+    car.safetyTags = ['high-strength-steel-80', 'standard-aeb'];
+    const filter = render(<FilterBar filters={DEFAULT_FILTERS} gaps={[]} resultCount={1}
+      verifiedResultCount={1} totalCount={1} onChange={noop} onReset={noop} onOpenDetail={noop} />);
+    expect(filter).not.toContain('高强钢铝');
+    expect(filter).toContain('标配 AEB（限本档）');
+    expect(drawer(car)).not.toContain('高强钢铝');
+    expect(filterAndSortCars([car], { ...DEFAULT_FILTERS, query: '高强钢铝' })).toEqual([]);
+    expect(filterAndSortCars([car], { ...DEFAULT_FILTERS, query: '热成型门环' })).toEqual([car]);
+    expect(car.safetyTags).toEqual(['high-strength-steel-80', 'standard-aeb']);
   });
 
   it('1021 两列保留各自差异，跨新旧规程分开，第三车缺报告不误判', () => {

@@ -270,9 +270,6 @@ function hardwareRows(cars: CarModel[]): CompareRow[] {
       render: (car: CarModel) => drivingFeatures(car) || '未单列',
     }] : []),
     ...hardware(activeFields),
-    // v2 未记录钢材比例统计口径，仅并列展示。
-    { key: 'steel', label: '高强钢铝', render: car => percentage(car.hardware.bodyStructure.highStrengthSteelRatio) },
-    { key: 'hot', label: '热成型钢', render: car => percentage(car.hardware.bodyStructure.hotFormedSteelRatio) },
     { key: 'frontBeam', label: '前防撞梁', render: car => beamText(car.hardware.bodyStructure.frontBumperMaterial) },
     { key: 'rearBeam', label: '后防撞梁', render: car => beamText(car.hardware.bodyStructure.rearBumperMaterial) },
     { key: 'battery', label: '动力电池', render: car => <BatteryDetails car={car} /> },

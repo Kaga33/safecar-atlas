@@ -58,6 +58,7 @@ export type Entry = Card & {
   reason: string;
   authorActive: number;
   imagesRestricted?: boolean;
+  relatedChange?: true;
   peerReview?: true;
   peerTakeover?: true;
   independentlyAccepted?: true;

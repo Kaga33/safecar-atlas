@@ -7,8 +7,8 @@ import {
   type CarModel,
   type EnergyType,
   type FilterState,
+  type FilterTagId,
   type PriceRangeId,
-  type SafetyTagId,
   type SortOption,
 } from '../types/car';
 import { countActiveFilters, PRICE_RANGES, REPORT_QUERY, type FilterGap } from '../utils/carFilters';
@@ -37,12 +37,11 @@ interface FilterBarProps {
 
 const ENERGY_OPTIONS: EnergyType[] = ['ice', 'hybrid', 'ev'];
 const BODY_OPTIONS: BodyType[] = ['sedan', 'suv', 'mpv'];
-const SAFETY_TAG_OPTIONS: SafetyTagId[] = [
+const SAFETY_TAG_OPTIONS: FilterTagId[] = [
   'ciasi-core-all-g',
   'ciasi-all-g-plus',
   'safety-parity',
   'rear-pretensioner',
-  'high-strength-steel-80',
   'standard-curtain-airbag',
   'standard-center-airbag',
   'standard-aeb',

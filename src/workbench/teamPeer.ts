@@ -2,17 +2,7 @@ import { isActiveCar } from '../utils/catalogVisibility';
 import type { Env, Session } from './teamAuth';
 import { catalog, isId, only, teamBase, validatePayload, type Entry } from './teamContract';
 import { relationTo, validateBrief } from './teamSurvey';
-import { isOrdinaryField } from './teamTransfer';
-
-// New form fields need a separate decision. This list has no effect on downloads.
-const hardware = new Set([
-  'hardware.airbags.baseCount', 'hardware.airbags.testedCount', 'hardware.airbags.curtainStandard',
-  'hardware.airbags.knee', 'hardware.airbags.center', 'hardware.airbags.rearSide',
-  'hardware.airbags.curtainType', 'hardware.airbags.note',
-  'hardware.seatbelts.front.type', 'hardware.seatbelts.rear.type',
-  'hardware.bodyStructure.frontBumperMaterial',
-  'hardware.activeSafety.aebStandard', 'hardware.activeSafety.l2Standard',
-]);
+import { isPeerField } from './teamTransfer';
 
 function reviewScope(raw: string, user: Pick<Session, 'id' | 'generation'>) {
   const config: unknown = JSON.parse(raw);
@@ -78,8 +68,7 @@ export async function peerReviewAccess(env: Env, user: Session, item: Entry) {
     const payload = JSON.stringify(item.payload);
     const eligible = (member: Pick<Session, 'id' | 'generation'>) => {
       const scope = reviewScope(config, member);
-      return !!scope && Object.keys(checked.fields).every(
-        key => isOrdinaryField(key) || (scope === 'ordinary_and_hardware' && hardware.has(key)));
+      return !!scope && Object.keys(checked.fields).every(key => isPeerField(key, scope));
     };
     if (JSON.stringify(checked) !== payload || !eligible(user)) return;
     const conflict = (raw: string) => {
