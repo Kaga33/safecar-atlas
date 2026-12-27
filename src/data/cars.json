@@ -1383,9 +1383,9 @@
           "testedCount": 9,
           "curtainStandard": true,
           "knee": false,
-          "center": false,
+          "center": true,
           "rearSide": true,
-          "note": "全系 9 气囊配超长三排贯穿式侧气帘与二排侧气囊"
+          "note": "2024 年 10 月原厂配置表列出的四款六座版和三款五座版均配备 9 个气囊，含 1 个前排中央气囊、2 个第二排侧气囊和 2 条侧气帘。"
         },
         "seatbelts": {
           "front": {
@@ -1420,7 +1420,7 @@
       "groupAdvice": {
         "oneLiner": "玄武车身钢铝占比超 80% 且双机构拿高分、维修拿 G，配电机预紧安全带，三排旗舰家庭车标杆。",
         "consensusLevel": "pending-review",
-        "recommendedTrim": "增程 Max 版（安全结构、9气囊与智驾传感硬件与 Ultra 一致）",
+        "recommendedTrim": "2024 年 10 月原厂表中的增程 Max 五座版和六座版均配有前排中央气囊。中保研测评的是 42 kWh 六座版。",
         "highlights": [
           "中保研 2023 版规程下三项核心全 G+ 且维修拿 G，C-NCAP 2021 版规程综合得分率达 93.9%（5★+）",
           "三排贯穿侧气帘保压时间长，全系标配电机预紧安全带与 192 线激光雷达"
@@ -1531,13 +1531,13 @@
       ],
       "hardware": {
         "airbags": {
-          "baseCount": 9,
+          "baseCount": 10,
           "testedCount": 10,
           "curtainStandard": true,
           "knee": true,
           "center": true,
           "rearSide": true,
-          "note": "入门龙耀版 9 气囊已含膝部与中置气囊，高配增配后排侧气囊至 10 气囊"
+          "note": "帕萨特 Pro 380TSI 的 2025 款龙耀版、龙运版和 2027 款豪华版、领航版、旗舰版、行政版均配备 10 个气囊，含后排侧气囊和中央气囊。其他年款待核实。"
         },
         "seatbelts": {
           "front": {
@@ -1567,7 +1567,7 @@
       "groupAdvice": {
         "oneLiner": "新款彻底洗刷早年 A 柱阴影，中保研 2023 版拿下核心三项全 G+ 与耐撞维修 A，高强钢 84% 性价比突出。",
         "consensusLevel": "pending-review",
-        "recommendedTrim": "Pro 380TSI 龙耀版（入门已给 9 气囊与大疆智驾，性价比最高）",
+        "recommendedTrim": "2025 款 380TSI 龙耀版已标配后排侧气囊。2027 款另有 300TSI，选车时请核对排量和版名。",
         "highlights": [
           "C-IASI 2023 版拿下乘员/行人/辅助三项全 G+ 与耐撞维修 A，主副驾 25% 偏置均为 G",
           "全系标配前排远端中置气囊、膝部气囊及后排预紧限力安全带"
@@ -18456,9 +18456,9 @@
       "bodyType": "suv",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 0,
-        "msrpMax": 0,
-        "note": "待群友补充"
+        "msrpMin": 34.99,
+        "msrpMax": 34.99,
+        "note": "C-NCAP 送测车型官方指导价（全系区间及终端行情待群友补充）"
       },
       "safetyTags": [],
       "keywords": [
