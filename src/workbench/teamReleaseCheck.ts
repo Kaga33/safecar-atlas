@@ -22,9 +22,10 @@ export function targetCar(item: Entry) {
 // Historical records must not be materialized against the new catalog. Only
 // compare the recorded proposal and the current public value with the same ID.
 export function canCompare(item: Entry): boolean {
+  const car = targetCar(item);
   if (item.kind !== 'edit_car' || item.status !== 'accepted' || item.imagesRestricted ||
       !isId(item.id) || !validHash(teamBase) || !validHash(item.base) || item.base === teamBase ||
-      !Number.isSafeInteger(item.rev) || item.rev < 1 || !targetCar(item) ||
+      !Number.isSafeInteger(item.rev) || item.rev < 1 || !car ||
       !record(item.payload?.fields)) return false;
   const fields = Object.keys(item.payload.fields);
   const pictures = item.payload.images;
@@ -47,7 +48,7 @@ export function canCompare(item: Entry): boolean {
     }
   }
   return !!(fields.length || pictures?.length) &&
-    fields.every(key => validEditValue(key, item.payload.fields[key]));
+    fields.every(key => validEditValue(key, item.payload.fields[key], car));
 }
 
 export type Compared = {

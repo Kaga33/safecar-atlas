@@ -23,6 +23,7 @@ car.hardware.airbags.curtainStandard = false;
 delete car.hardware.airbags.curtainType;
 delete car.dataSourceNote;
 car.safetyTags = [];
+car.groupAdvice.pitfalls = ['合成提醒甲', '合成提醒乙'];
 const keywords = [...car.keywords, alias];
 const source = JSON.stringify({ cars: [car] }, null, 2).replace('"highStrengthSteelRatio": 75,', '"highStrengthSteelRatio": 75.0,') + '\n';
 
@@ -42,6 +43,21 @@ function entry(fields: Entry['payload']['fields'] = { keywords }, extra: Partial
 }
 
 describe('团队一键发布的目录差异', () => {
+  it('逐条定位买前留意，保留其他原文、转义和字节，同车变化仍阻断', () => {
+    const key = 'groupAdvice.pitfalls.0';
+    const item = entry({ [key]: '核对「版本」\n再看订单' });
+    const raw = source.replace('合成提醒乙', '合成提醒\\u4e59');
+    const updated = buildCandidate(item, raw);
+    expect(updated).toBe(raw.replace('合成提醒甲', '核对「版本」\\n再看订单'));
+    expect(validatedTarget(item, updated)).toBe(true);
+    expect(resolveCandidate(item, updated)).toBeNull();
+    expect(() => buildCandidate(item, source.replace('合成提醒乙','其他更新'))).toThrow(/原车型资料已变化/);
+    const both = entry({ [key]: '建议甲', 'groupAdvice.pitfalls.1': '建议乙' });
+    expect(buildCandidate(both, source)).toBe(source.replace('合成提醒甲','建议甲').replace('合成提醒乙','建议乙'));
+    for (const value of ['请联系 13800000000', '请联系 １３８００００００００', '请联系 138\u206000000000', '仅供核对\n联系 a＠example.com'])
+      expect(publishIssue(entry({ [key]: value }))).toMatch(/私人信息/);
+    expect(publishIssue({ ...item, independentlyAccepted: undefined })).toMatch(/独立审核/);
+  });
   it('英仕派七词只追加一项，整份文件其余字节和原稿不变，不能重复发布', () => {
     const item = entry();
     const snapshot = structuredClone({ item, car });

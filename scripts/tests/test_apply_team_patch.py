@@ -122,6 +122,63 @@ class ApplyTeamPatchTests(unittest.TestCase):
         self.assertEqual(edited["hardware"]["airbags"]["note"], "合成气囊核对说明")
         self.assertEqual(edited["verificationStatus"], "unverified")
 
+    def test_pitfall_preview_and_apply_touch_only_the_selected_item(self):
+        car = next(c for c in self.catalog["cars"] if patcher._is_active_car(c)
+                   and c["verificationStatus"] == "unverified" and len(c["groupAdvice"]["pitfalls"]) >= 2)
+        path, value = "groupAdvice.pitfalls.1", "合成第二条提醒"
+        patch_file = self._write_patch("pitfall.json", {
+            "schema": "SafeCarTeamReviewV1", "catalogSha256": self.catalog_sha,
+            "kind": "edit_car", "target": car["id"], "fields": {path: value},
+        })
+        rc, out, err = self._run(patch_file, dry_run=True)
+        self.assertEqual(rc, 0, err)
+        before = json.dumps(car["groupAdvice"]["pitfalls"][1], ensure_ascii=False)
+        self.assertIn(f'  - {path}: {before} -> "{value}"', out)
+        self.assertEqual(self.cars_path.read_bytes(), self.orig_cars_bytes)
+
+        private = dict(json.loads(patch_file.read_bytes()), title="仅供团队核对", note="合成审核依据")
+        with self.assertRaisesRegex(ValueError, "变更单格式无效"):
+            self._run(self._write_patch("private.json", private), dry_run=True)
+        rc, _, err = self._run(patch_file, dry_run=False)
+        self.assertEqual(rc, 0, err)
+        expected = json.loads(self.orig_cars_bytes)
+        expected["cars"][self.catalog["cars"].index(car)]["groupAdvice"]["pitfalls"][1] = value
+        self.assertEqual(json.loads(self.cars_path.read_bytes()), expected)
+
+    def test_pitfalls_use_existing_slots_and_clean_distinct_text(self):
+        car = dict(self.unverified, groupAdvice={"pitfalls": ["甲", "乙", "丙"]})
+        catalog = {"cars": [car]}
+        first, second, third = (f"groupAdvice.pitfalls.{i}" for i in range(3))
+
+        def apply(fields):
+            return patcher.apply_patch_to_catalog(catalog, {"kind": "edit_car", "target": car["id"], "fields": fields})
+
+        full = "😀" * 250
+        updated, _, diffs = apply({third: full, first: "合成\n提醒"})
+        self.assertEqual(updated["cars"][0]["groupAdvice"]["pitfalls"], ["合成\n提醒", "乙", full])
+        self.assertEqual(diffs, [(third, "丙", full), (first, "甲", "合成\n提醒")])
+        for key in ("groupAdvice.pitfalls", "groupAdvice.pitfalls[0]", "groupAdvice.highlights.0",
+                    *(f"groupAdvice.pitfalls.{i}" for i in ("3", "-1", "00", "０", "0.extra", "length"))):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "受限字段"):
+                apply({key: "合成提醒"})
+        for value in (None, False, 0, [], {}, "", " \ufeff　", "\u2060", "\u00ad", "\ufe0f",
+                      "甲\t乙", "甲\r乙", "\ud800", full + "字"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "买前留意"):
+                apply({first: value})
+        for fields in ({first: " 乙 "}, {first: "乙", second: "甲"}, {first: "新", second: "甲"},
+                       {first: "新", second: "\ufeff新 "}, {first: "\u2060乙"},
+                       {first: "甲 乙", second: "甲\n 乙"}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, "买前留意"):
+                apply(fields)
+        with self.assertRaisesRegex(ValueError, "没有实际字段变化"):
+            apply({first: "甲"})
+        with self.assertRaisesRegex(ValueError, "受限字段"):
+            patcher.apply_patch_to_catalog(catalog, {
+                "kind": "new_car", "target": patcher.NEW_CAR_EXPORT_TARGET,
+                "fields": {"brand": "合成", "model": "新车", "energyType": "ev", "bodyType": "suv", first: "提醒"},
+            }, public_id="synth-car-2026")
+        self.assertEqual(car["groupAdvice"]["pitfalls"], ["甲", "乙", "丙"])
+
     def test_team_catalog_accepts_only_unchanged_car_from_matching_ancestor(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
@@ -133,6 +190,7 @@ class ApplyTeamPatchTests(unittest.TestCase):
             path = repo / "src/data/cars.json"
             data = json.loads(path.read_bytes())
             target = next(c for c in data["cars"] if c.get("evidenceImages") and patcher._is_active_car(c)
+                          and c["groupAdvice"]["pitfalls"]
                           and type(c["hardware"]["airbags"]["baseCount"]) is int
                           and type(c["hardware"]["airbags"]["curtainStandard"]) is bool)
             other = next(c for c in data["cars"] if c["id"] != target["id"])
@@ -141,9 +199,13 @@ class ApplyTeamPatchTests(unittest.TestCase):
             git("commit", "-qam", "unrelated vehicle only")
             current = path.read_bytes()
             common = {"catalogSha256": original, "target": target["id"], "kind": "edit_car"}
-            patch_file = self._write_patch("review.json", dict(common, schema="SafeCarTeamReviewV1",
-                                                               fields={"price.note": "核对当前车型"}))
+            patch_file = self._write_patch("review.json", dict(common, schema="SafeCarTeamReviewV1", fields={
+                "price.note": "核对当前车型", "groupAdvice.pitfalls.0": "合成买前留意",
+            }))
             self.assertEqual(patcher.run_apply(patch_file, repo_root=repo, dry_run=True, source_ref=ref), 0)
+            with patch.dict(target["groupAdvice"], pitfalls=["已变化", *target["groupAdvice"]["pitfalls"][1:]]):
+                with self.assertRaisesRegex(ValueError, "原车型资料已变化"):
+                    patcher.review_catalog(common, json.dumps(data).encode(), repo, ref)
             airbags = target["hardware"]["airbags"]
             airbags["baseCount"] = float(airbags["baseCount"])
             patcher.review_catalog(common, json.dumps(data).encode(), repo, ref)

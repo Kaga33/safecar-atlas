@@ -66,6 +66,36 @@ describe('团队建议保留原始资料边界', () => {
     }
     expect(() => validatePayload('edit_car', car.id, { ...payload, fields: {} }, true, hosts)).toThrow();
   });
+  it('买前留意仅传已有条目的改动，恢复后不生成字段，原车不变', () => {
+    const target = catalog.find(c => c.groupAdvice.pitfalls.length >= 2)!;
+    const original = [...target.groupAdvice.pitfalls];
+    const fields = { 'groupAdvice.pitfalls.1': '核对具体版本\n再看实车' };
+    const updated = materialize('edit_car', target.id, fields, hosts);
+    expect(updated.groupAdvice.pitfalls).toEqual([original[0], fields['groupAdvice.pitfalls.1'], ...original.slice(2)]);
+    expect(fieldsFor('edit_car', updated)).toEqual(fields);
+    expect(target.groupAdvice.pitfalls).toEqual(original);
+    updated.groupAdvice.pitfalls[1] = original[1];
+    expect(fieldsFor('edit_car', updated)).toEqual({});
+  });
+  it('拒绝整组替换、删除、移动、重复、越界或给新车指定买前留意', () => {
+    const target = catalog.find(c => c.groupAdvice.pitfalls.length === 2)!;
+    const first = 'groupAdvice.pitfalls.0', second = 'groupAdvice.pitfalls.1';
+    const [a,b] = target.groupAdvice.pitfalls;
+    const write = (fields: Record<string, unknown>) => materialize('edit_car', target.id, fields, hosts);
+    for (const suffix of ['', '.2', '.01', '.-1', '[0]', '.0.x', '.length', '.__proto__', '.１']) {
+      expect(() => write({ ['groupAdvice.pitfalls' + suffix]: '合成原稿' })).toThrow();
+    }
+    for (const value of [null, 1, false, [], {}, ' ', '\n　', '\u2060', '\u00ad', '\ufe0f', '含\t制表符', '\ud800', '🚗'.repeat(251)]) {
+      expect(() => write({ [first]: value })).toThrow();
+    }
+    for (const fields of [
+      { 'groupAdvice.pitfalls': [a, b] }, { [first]: b, [second]: a },
+      { [first]: ' ' + b, [second]: '另一个建议' }, { [first]: '同文', [second]: '同文　' },
+      { [first]: '\u2060' + b }, { [first]: '甲 乙', [second]: '甲\n 乙' },
+    ]) expect(() => write(fields)).toThrow();
+    expect(() => write({ [first]: '🚗'.repeat(250) })).not.toThrow();
+    expect(() => materialize('new_car', 'car-' + 'a'.repeat(32), { [first]: '新建议' }, hosts)).toThrow();
+  });
   it('未填写的安全配置仍为未知，新车无报告或核验', () => {
     const blank = original('new_car', 'car-' + uid().replaceAll('-', ''));
     const row = materialize(
@@ -909,6 +939,24 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect(await detail(id)).not.toHaveProperty('peerReview');
       expect((await by(peer, id, 2, 'start')).status).toBe(403);
       expect((await by(peer, second.id, 1, 'archive', { reason: '归档' })).status).toBe(403);
+    });
+    it('两条买前留意必须由他人逐条核对，勾选其中一条不能采纳', async () => {
+      db.exec(surveyMigration + galleryMigration + reviewMigration);
+      env.TEAM_PEER_REVIEW = JSON.stringify({
+        enabled: true, reviewers: [{ id: peer, generation: 1, scope: 'ordinary_and_hardware' }],
+      });
+      const target = catalog.find(c => c.groupAdvice.pitfalls.length >= 2 && c.verificationStatus === 'unverified')!;
+      const fields = { 'groupAdvice.pitfalls.0': '核对版型', 'groupAdvice.pitfalls.1': '核对市场' };
+      const id = await submitted({ target: target.id, payload: { ...payload, fields } });
+      expect((await by(editor, id, 2, 'start')).status).toBe(403);
+      expect(await detail(id)).not.toHaveProperty('peerReview');
+      expect((await by(peer, id, 2, 'start')).status).toBe(403);
+      expect((await by('owner', id, 2, 'start')).ok).toBe(true);
+      const keys = Object.keys(fields);
+      for (const checked of [[keys[0]], [keys[0], keys[0]], ['groupAdvice.pitfalls']])
+        expect((await by('owner', id, 3, 'accept', { ...decision, checked })).status).toBe(400);
+      expect((await by('owner', id, 3, 'accept', { ...decision, checked: keys })).ok).toBe(true);
+      expect(await detail(id, 'owner')).toMatchObject({ status: 'accepted', payload: { fields } });
     });
     it('新车、碰撞、版本、已核验、退出公开目录、旧目录及购车建议均不能交叉审', async () => {
       db.exec(surveyMigration + galleryMigration + reviewMigration);

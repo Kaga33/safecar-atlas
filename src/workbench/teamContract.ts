@@ -172,11 +172,33 @@ const identity: Record<string, Rule> = {
   energyType: oneOf('ice', 'hybrid', 'ev'),
   bodyType: oneOf('sedan', 'suv', 'mpv'),
 };
-export function validEditValue(path: string, value: unknown) {
-  return Object.hasOwn(common, path) && common[path](value);
+// Compare what readers see. Keep the submitted text, including emoji and line breaks, intact.
+export function visibleText(value: string) {
+  return value.replace(/[\p{Cf}\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu, '').trim().replace(/\s+/g, ' ');
 }
-function rules(kind: Kind) {
-  return kind === 'new_car' ? { ...identity, ...common } : common;
+const pitfall: Rule = v => typeof v === 'string' && short(v) && !invalidText(v) && !!visibleText(v);
+function rules(kind: Kind, base: CarDraftModel): Record<string, Rule> {
+  if (kind === 'new_car') return { ...identity, ...common };
+  if (kind !== 'edit_car') return common;
+  // Only existing positions can travel as individual changes and review checks.
+  const allowed = { ...common };
+  base.groupAdvice.pitfalls.forEach((_, i) => { allowed['groupAdvice.pitfalls.' + i] = pitfall; });
+  return allowed;
+}
+export function validEditValue(path: string, value: unknown, base: CarDraftModel) {
+  const allowed = rules('edit_car', base);
+  return Object.hasOwn(allowed, path) && allowed[path](value);
+}
+export function teamPitfallIssue(before: string[], after: string[]) {
+  for (const [i, value] of after.entries()) {
+    if (value === before[i]) continue;
+    const label = '买前留意第 ' + (i + 1) + ' 条';
+    const suggestion = visibleText(value);
+    if (!suggestion) return label + '不能为空。若无需修改，请恢复原文。';
+    const other = (text: string, j: number) => j !== i && visibleText(text) === suggestion;
+    if (before.some(other) || after.some(other)) return label + '与其他条目重复，请保留原顺序，逐条修订。';
+  }
+  return '';
 }
 export function original(kind: Kind, target: string) {
   if (kind === 'new_car') {
@@ -188,13 +210,15 @@ export function original(kind: Kind, target: string) {
   return car as CarDraftModel;
 }
 export function valueAt(car: CarDraftModel, path: string): unknown {
+  const slot = /^groupAdvice\.pitfalls\.(0|[1-9]\d*)$/.exec(path);
+  if (slot) return car.groupAdvice.pitfalls[Number(slot[1])];
   return path.split('.').reduce<unknown>((x, k) => (record(x) ? x[k] : undefined), car);
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 export function fieldsFor(kind: Kind, car: CarDraftModel): Payload['fields'] {
   const base = original(kind, car.id);
   const fields: Payload['fields'] = {};
-  for (const key of Object.keys(rules(kind))) {
+  for (const key of Object.keys(rules(kind, base))) {
     const value = valueAt(car, key);
     if (!same(value, valueAt(base, key)) || (kind === 'new_car' && Object.hasOwn(identity, key))) {
       fields[key] = value ?? null;
@@ -235,7 +259,7 @@ export function materialize(
 ) {
   const before = original(kind, target);
   const car = structuredClone(before);
-  const permitted = rules(kind);
+  const permitted = rules(kind, before);
   only(fields, Object.keys(permitted));
   // Previously saved text stays readable for correction, return or cancellation.
   // Shape, link, field and safety checks apply in both modes.
@@ -251,6 +275,10 @@ export function materialize(
     );
     if (path === 'dataSourceNote' && value === null) delete part[end];
     else part[end] = value;
+  }
+  if (kind === 'edit_car') {
+    const issue = teamPitfallIssue(before.groupAdvice.pitfalls, car.groupAdvice.pitfalls);
+    check(!issue, issue);
   }
   if ('referenceLinks' in fields) validateLinks(before.referenceLinks, car.referenceLinks, hosts);
   if ('safetyTags' in fields) {

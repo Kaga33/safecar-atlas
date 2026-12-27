@@ -1,6 +1,6 @@
 import rules from '../../scripts/shared_rules.json';
 import {
-  catalog, check, materialize, Problem, record, validatePayload, valueAt, type Entry,
+  catalog, check, materialize, Problem, record, validatePayload, valueAt, visibleText, type Entry,
 } from './teamContract';
 import { transferIssue } from './teamTransfer';
 
@@ -20,7 +20,11 @@ const privateText = new RegExp(rules.publicTextForbiddenPattern, 'i');
 const unknownHardware = /^(?:未知|待核实|待核验|未核实|未记录|未提供|待(?:群友)?补充|unknown|n\/a)(?:$|[（(，。·：:\s])/i;
 function checkText(value: unknown) {
   if (typeof value === 'string') {
-    check(!value.split('\n').some(line => privateText.test(line)), '请先核对新增文字，移除私人信息或非公开内容。');
+    // Screen full-width digits and punctuation without rewriting the public text.
+    for (const line of value.split('\n')) {
+      const folded = visibleText(line.normalize('NFKC')).replace(/[İı]/g, 'i');
+      check(!privateText.test(line) && !privateText.test(folded), '请先核对新增文字，移除私人信息或非公开内容。');
+    }
   }
 }
 
@@ -98,7 +102,9 @@ function locate(source: string, target: string, allowList = false) {
     if (value === car) path = '';
     if (Array.isArray(value)) {
       check(first[0] === '[', badCatalog, 409);
-      for (const child of value) walk(child);
+      for (let i = 0; i < value.length; i++) {
+        walk(value[i], 0, path === 'groupAdvice.pitfalls' ? path + '.' + i : undefined);
+      }
       check(take()[0] === ']', badCatalog, 409);
     } else if (record(value)) {
       check(first[0] === '{', badCatalog, 409);

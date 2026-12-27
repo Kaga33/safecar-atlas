@@ -354,6 +354,13 @@ def load_patch(patch_path: Path, repo_root: Path) -> dict[str, Any]:
     return doc
 
 
+def _visible_text(value: str) -> str:
+    # Match teamContract.visibleText for comparisons only. JS whitespace excludes U+0085.
+    text = "".join(ch for ch in value if unicodedata.category(ch) != "Cf"
+                   and not ("\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef"))
+    return re.sub(r"[^\S\x1c-\x1f\x85]+", " ", text).strip(" ")
+
+
 def _validate_and_apply_car_fields(
     car: dict[str, Any],
     original: dict[str, Any],
@@ -363,7 +370,12 @@ def _validate_and_apply_car_fields(
     hosts: frozenset[str] = shared_rules.SOURCE_HOSTS,
 ) -> list[tuple[str, Any, Any]]:
     allowed = EDIT_FIELD_PATHS | (NEW_CAR_IDENTITY_PATHS if is_new else frozenset())
-    unknown = sorted(set(fields) - allowed)
+    # Only existing slots are editable. Keep generic nested paths object-only.
+    pitfalls = _get_nested(original, "groupAdvice.pitfalls")
+    slots = {}
+    if not is_new and isinstance(pitfalls, list) and all(isinstance(s, str) for s in pitfalls):
+        slots = {f"groupAdvice.pitfalls.{i}": i for i in range(len(pitfalls))}
+    unknown = sorted(set(fields) - allowed - slots.keys())
     _require(not unknown, f"包含不允许直接落盘的受限字段: {', '.join(unknown)}")
     diffs: list[tuple[str, Any, Any]] = []
     pending_safety_tags: Any = None
@@ -372,6 +384,20 @@ def _validate_and_apply_car_fields(
     for path, value in fields.items():
         if path == "safetyTags":
             pending_safety_tags = value
+            continue
+        if path in slots:
+            i = slots[path]
+            suggestion = _visible_text(value) if _is_clean_text(value, 500) else ""
+            _require(bool(suggestion),
+                     f"买前留意第 {i + 1} 条须为不超过 500 字的非空文本")
+            edited = car["groupAdvice"]["pitfalls"]
+            # Check both lists so replacing one item cannot free its text for another.
+            other_texts = (_visible_text(s) for items in (pitfalls, edited)
+                           for j, s in enumerate(items) if j != i)
+            _require(suggestion not in other_texts, "买前留意不能重复或移动其他条目")
+            if value != pitfalls[i]:
+                edited[i] = value
+                diffs.append((path, pitfalls[i], value))
             continue
         before = _get_nested(original, path)
         if path in ("brand", "model"):
