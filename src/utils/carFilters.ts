@@ -17,13 +17,18 @@ import {
   type CrashTestRecord,
   type CurtainAirbagType,
   type FilterState,
+  type FilterTagId,
   type PriceInfo,
   type PriceRangeId,
   type SafetyGrade,
-  type SafetyTagId,
   type SeatbeltRowSpec,
   type TestAgency,
 } from '../types/car';
+
+// Keep historical evidence intact. Only the public catalog retires this threshold.
+export function publicSafetyTags(car: CarModel): FilterTagId[] {
+  return effectiveSafetyTags(car).filter(tag => tag !== 'high-strength-steel-80');
+}
 
 export interface PriceRangeOption {
   id: PriceRangeId;
@@ -221,7 +226,7 @@ function getSearchHaystack(car: CarModel): string {
     car.hardware.activeSafety.aebStandard &&
       [undefined, 'standard'].includes(resolveFieldEvidence(car, 'hardware.activeSafety.aebStandard')?.state) ? 'aeb 标配' : '',
     car.crashTests.length > 0 ? REPORT_QUERY : '',
-    ...effectiveSafetyTags(car).map((tag) => SAFETY_TAG_LABELS[tag]),
+    ...publicSafetyTags(car).map((tag) => SAFETY_TAG_LABELS[tag]),
     ...car.crashTests.flatMap((test) => [
       test.agency,
       test.testedTrim ?? '',
@@ -330,7 +335,7 @@ export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarMo
     }
     if (
       filters.safetyTags.length > 0 &&
-      !filters.safetyTags.every((tag) => effectiveSafetyTags(car).includes(tag))
+      !filters.safetyTags.every((tag) => publicSafetyTags(car).includes(tag))
     ) {
       return false;
     }
@@ -383,8 +388,8 @@ export interface FilterGap {
 }
 
 // 缺少标签与明确不满足分开处理。仅使用结构化证据排除，原注不做关键词判定。
-function missingTagReason(car: CarModel, tag: SafetyTagId): string | null {
-  const { seatbelts, bodyStructure } = car.hardware;
+function missingTagReason(car: CarModel, tag: FilterTagId): string | null {
+  const { seatbelts } = car.hardware;
   const airbags = visibleCounts(car);
   const label = SAFETY_TAG_LABELS[tag];
   switch (tag) {
@@ -396,11 +401,6 @@ function missingTagReason(car: CarModel, tag: SafetyTagId): string | null {
       const evidence = hardwareEvidence(car, field);
       if (evidence.state === 'absent' || evidence.state === 'present') return null;
       return label + ' · ' + (evidence.reason === '见原注' ? '范围待核实' : evidence.reason);
-    }
-    case 'high-strength-steel-80': {
-      const ratio = bodyStructure.highStrengthSteelRatio;
-      if (ratio != null && Number.isFinite(ratio) && ratio >= 0 && ratio <= 80) return null;
-      break;
     }
     case 'rear-pretensioner':
       if (['仅限力式', '普通锁止式'].includes(seatbelts.rear.type)) return null;
@@ -436,7 +436,7 @@ export function getFilterGaps(cars: CarModel[], filters: FilterState): FilterGap
       reasons.push('指导价待补充');
     }
     const excluded = filters.safetyTags.some(tag => {
-      if (effectiveSafetyTags(car).includes(tag)) return false;
+      if (publicSafetyTags(car).includes(tag)) return false;
       const reason = missingTagReason(car, tag);
       if (!reason) return true;
       reasons.push(reason);
@@ -496,7 +496,7 @@ export function getBestSameAgencyGradeIds(
   return new Set(valid.filter((w) => w.weight === maxWeight).map((w) => w.id));
 }
 
-/** 计算数值最优项（如气囊数量最多、高强钢比例最高，或价格最低） */
+/** 计算数值最优项（如气囊数量最多，或价格最低） */
 export function getBestNumberIds(
   cars: CarModel[],
   getter: (car: CarModel) => number | null | undefined,

@@ -1,9 +1,9 @@
 import { FieldEvidenceDetails } from './FieldEvidenceDetails';
 import {
-  effectiveSafetyTags, evidencePhoto, officialReport, publicEvidenceUrl, resolveFieldEvidence, resolveReportEvidence,
+  evidencePhoto, officialReport, publicEvidenceUrl, resolveFieldEvidence, resolveReportEvidence,
 } from '../utils/fieldEvidence';
 import { useDialogFocus } from '../utils/useDialogFocus';
-import { activeFields, airbagFields, airbagText, otdText, percentage, priceLabel, reviewed } from '../utils/hardwareDisplay';
+import { activeFields, airbagFields, airbagText, otdText, priceLabel, reviewed } from '../utils/hardwareDisplay';
 import { agencyName, euroProtocol } from '../utils/crashReportDisplay';
 import { beamText, drivingFeatures, hasMaterial, rearSeatScope, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
 import { HardwareFields, BatteryDetails } from './HardwareDetails';
@@ -24,6 +24,7 @@ import {
   formatMsrp,
   getSortedCrashTests,
   isOverseasAgency,
+  publicSafetyTags,
 } from '../utils/carFilters';
 import { buildShareUrl, copyToClipboard } from '../utils/urlState';
 import { GradeBadge } from './GradeBadge';
@@ -225,7 +226,7 @@ export function CarDetailDrawer({
   const sortedTests = getSortedCrashTests(car);
   const activeTest = sortedTests.find(test => test === selection) ?? sortedTests[0];
   const reportKey = activeTest && officialReport(activeTest)?.key;
-  const tags = effectiveSafetyTags(car);
+  const tags = publicSafetyTags(car);
   const links = Object.hasOwn(car, 'safetyProfile') ? car.referenceLinks.filter(l =>
     publicEvidenceUrl(l.url) || car.crashTests.some(t => officialReport(t)?.url === l.url)) : car.referenceLinks;
   const extraNotes = activeTest?.agency !== 'Euro-NCAP' || euroProtocol(activeTest) === 'traditional'
@@ -639,21 +640,6 @@ export function CarDetailDrawer({
                     )}
                   </div>
                 ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div className="bg-[var(--bg-canvas)] p-3 rounded-[2px]">
-                <div className="text-[var(--text-muted)]">高强度钢（或钢铝）占比</div>
-                <div className="font-mono-num text-base font-bold text-[var(--text-primary)] mt-1">
-                  {percentage(hardware.bodyStructure.highStrengthSteelRatio)}
-                </div>
-              </div>
-              <div className="bg-[var(--bg-canvas)] p-3 rounded-[2px]">
-                <div className="text-[var(--text-muted)]">热成型钢占比</div>
-                <div className="font-mono-num text-base font-bold text-[var(--text-primary)] mt-1">
-                  {percentage(hardware.bodyStructure.hotFormedSteelRatio)}
-                </div>
               </div>
             </div>
 
