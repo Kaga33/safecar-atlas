@@ -1233,7 +1233,7 @@
         ],
         "pitfalls": [
           "九代车身热成型钢较八代减配：双层热成型仅保留在 A 柱，B 柱与上门槛后半段降为 1180MPa 超高强度钢",
-          "C-NCAP 50% MPDB 动对动正面碰撞表现不佳，主驾胸腹部仅得 1.496/4 分；且九代目前尚未参加中保研 C-IASI 测试",
+          "双擎 2.0HG 尊贵版在 C-NCAP 正面 50% 重叠碰撞（MPDB）中得 18.316/24 分，其中前排假人胸腹部得 1.496/4 分。中保研公布的 2018 款凯美瑞成绩不适用于第九代。",
           "前后防撞梁仍为冲压钢板材质且未设独立可拆卸吸能盒，2.0HE 精英/豪华版缺少 BSM 盲区监测"
         ]
       },
@@ -1274,12 +1274,6 @@
           "url": "/images/evidence/toyota-camry-2024/03-biw-steel-map.webp",
           "caption": "官方维修手册车身钢材分布图（1500 / 1180 / 980 / 780 MPa 各强度等级图例）",
           "category": "body-structure",
-          "source": "B站 @超能飞天猪（BV1gYetzPEKB）"
-        },
-        {
-          "url": "/images/evidence/toyota-camry-2024/04-cncap-mpdb.webp",
-          "caption": "C-NCAP 50% MPDB 工况假人胸腹部得分 1.496/4 分伤情说明截图",
-          "category": "other",
           "source": "B站 @超能飞天猪（BV1gYetzPEKB）"
         }
       ],
