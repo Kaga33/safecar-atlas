@@ -1949,16 +1949,12 @@
         "referenceOtdMax": 16.5,
         "note": "终端优惠约 1.5–2.2 万，2.0T 东方曜/长风版落地 13–15 万"
       },
-      "safetyTags": [
-        "standard-curtain-airbag",
-        "rear-pretensioner"
-      ],
+      "safetyTags": [],
       "keywords": [
         "星越L",
         "CMA架构",
         "吉利",
-        "燃油SUV",
-        "全G"
+        "燃油SUV"
       ],
       "crashTests": [
         {
@@ -1981,24 +1977,26 @@
       ],
       "hardware": {
         "airbags": {
-          "baseCount": 6,
+          "baseCount": 0,
           "testedCount": 6,
-          "curtainStandard": true,
+          "curtainStandard": false,
           "knee": false,
           "center": false,
           "rearSide": false,
-          "note": "全系标配 6 气囊含前后排贯穿侧气帘，无膝部或中置气囊"
+          "note": "吉利 2024 年 10 月配置表中，舒适型没有侧气帘，其余八款均有前后排一体式双侧气帘。舒适型的气囊总数待核实。"
         },
         "seatbelts": {
           "front": {
-            "type": "火药预紧限力",
-            "dlt": "yes",
-            "note": "前排全系标配火药预紧限力 + DLT"
+            "type": "待核实",
+            "dlt": "unknown",
+            "trimWarning": "2024 年 10 月表中，舒适型前排仅限力。",
+            "note": "吉利 2024 年 10 月配置表中，除舒适型外，其余八款前排均有预紧和限力。全新长风两款和全新东方曜三款也有这两项。预紧机构和动态锁舌待核实。"
           },
           "rear": {
-            "type": "火药预紧限力",
+            "type": "待核实",
             "dlt": "unknown",
-            "note": "中高配后排两侧配预紧限力，低配长风版 DLT 锁舌配置待进一步实车核实"
+            "trimWarning": "2024 年 10 月表中，长风版后排两侧仅限力，舒适型、豪华型未配预紧限力组合。",
+            "note": "吉利 2024 年 10 月表中，24 款尊贵型、智尊型、云起版、天际版和两款旗舰型的后排两侧有预紧和限力。11 月表中的云起版、天际版只列限力，全新长风和全新东方曜也只列限力，预紧待核实。后排中座、预紧机构和动态锁舌待核实。"
           }
         },
         "bodyStructure": {
@@ -2015,16 +2013,16 @@
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "CMA 架构 79% 高强钢与铝合金前防撞梁用料扎实，获 C-NCAP 2021 版五星（85.7%，暂缺中保研实测），避开无 AEB 最低配。",
+        "oneLiner": "2022 年 C-NCAP 五星（85.7%）对应 2.0T DCT EVO 智尊型。吉利 2024 年 10 月表中的长风版有 AEB，后排两侧安全带仅限力。",
         "consensusLevel": "pending-review",
-        "recommendedTrim": "东方曜 2.0TD 揽星版或两驱云起版（补齐 AEB 主动刹车与 L2 辅助）",
+        "recommendedTrim": "看重后排两侧预紧限力，可核对 2024 年 10 月表中的 24 款尊贵型。选云起版或天际版，先确认生产批次和随车配置。",
         "highlights": [
-          "13 万级燃油 SUV 获 C-NCAP 五星（85.7%），配备日字形铝合金前防撞梁及贯穿式侧气帘",
-          "CMA 架构 22% 热成型钢支撑车顶顶压与小偏置结构完整性"
+          "2022 年中汽测评测试的智尊型，前排和后排两侧均有安全带预紧器和限力器。",
+          "全新长风越山版、青云版都有 AEB、全速自适应巡航和侧气帘。青云版还配有盲区监测和远端安全气囊。"
         ],
         "pitfalls": [
-          "最低配长风版未标配 AEB 自动紧急制动与全速域巡航",
-          "需加注 95 号汽油，城区短途通勤燃油经济性不如同价位混动"
+          "吉利 2024 年 10 月表中，长风版有 AEB 自动紧急制动和全速自适应巡航。舒适型、豪华型均无 AEB，只有定速巡航。舒适型还缺少侧气帘。",
+          "全新长风越山版、青云版可加 92 号汽油。其他版本请按油箱盖标识或随车手册核对。"
         ]
       },
       "referenceLinks": [
@@ -2032,6 +2030,11 @@
           "label": "C-NCAP 2022 官方测评详情（2021版）",
           "url": "https://www.c-ncap.org.cn/evaluation/4c65a14db7cba02db7719bcff9ad251d",
           "type": "cncap"
+        },
+        {
+          "label": "吉利星越 L 现款配置（全新长风、全新东方曜）",
+          "url": "https://xingyue.geely.com/xingyuel",
+          "type": "official-spec"
         }
       ],
       "verificationStatus": "unverified",
