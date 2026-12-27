@@ -2296,19 +2296,19 @@
       "evidenceImages": [
         {
           "url": "/images/evidence/honda-civic-2023/01-airbag-10srs.webp",
-          "caption": "官方气囊布置图：主/副气囊、前后座椅侧气囊、前后双膝部气囊（配合贯穿侧气帘共 10 气囊）",
+          "caption": "图中主驾和副驾各有一只膝部气囊。前后排座椅外侧共有四只侧气囊。",
           "category": "airbag",
           "source": "B站 @超能飞天猪（BV1yVu3z1Epi）"
         },
         {
           "url": "/images/evidence/honda-civic-2023/02-seatbelt-pretensioner.webp",
-          "caption": "官方手册：安全带自动张紧器覆盖前排座椅与后排外侧座椅",
+          "caption": "后排外侧带星号，仅适用于部分车型。图中列出前排和后排外侧座椅的安全带自动张紧器。",
           "category": "seatbelt",
           "source": "B站 @超能飞天猪（BV1yVu3z1Epi）"
         },
         {
           "url": "/images/evidence/honda-civic-2023/03-biw-steel-map.webp",
-          "caption": "官方车身钢材分布图：A柱、B柱顶部、车顶横梁与门槛梁采用热成型钢板",
+          "caption": "图中用红色标出 A 柱、B 柱顶部加强件、车顶横梁和门槛梁的热成型钢板，未标明各处强度。",
           "category": "body-structure",
           "source": "B站 @超能飞天猪（BV1yVu3z1Epi）"
         }
@@ -12944,13 +12944,13 @@
         },
         {
           "url": "/images/evidence/honda-integra-2022/02-seatbelt-pretensioner-ref.webp",
-          "caption": "参照十一代思域同源手册：前排及后排外侧座椅安全带自动张紧器",
+          "caption": "型格的配置需按版本核实。与思域共用的手册截图中，后排外侧安全带自动张紧器带有星号。",
           "category": "seatbelt",
           "source": "B站 @超能飞天猪（BV1yVu3z1Epi，思域同源参照）"
         },
         {
           "url": "/images/evidence/honda-integra-2022/03-biw-steel-map-ref.webp",
-          "caption": "参照十一代思域同源白车身：A柱、B柱顶部与门槛梁热成型钢板分布图",
+          "caption": "型格各部件的用钢需另核。这张车身用钢示意图与思域共用，未标明各处强度。",
           "category": "body-structure",
           "source": "B站 @超能飞天猪（BV1yVu3z1Epi，思域同源参照）"
         }
@@ -19832,7 +19832,7 @@
         },
         {
           "url": "/images/evidence/haval-big-dog-2026/03-biw-structure.webp",
-          "caption": "官方车身结构示意（含 2000MPa 与类本田 ACE 上下纵梁结构说明）",
+          "caption": "两幅白车身示意图均未标明车型。下图的强度说明不完整，大狗各部件的用钢需另核。",
           "category": "body-structure",
           "source": "B站 @超能飞天猪（BV1dKRQBrE8k）"
         },
@@ -19910,7 +19910,7 @@
           "rear": {
             "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "后排两侧升级为预紧限力式安全带（优于普通大狗的限力式）；后排中间位配置与 DLT 动态锁舌待核实"
+            "note": "大狗 PLUS 燃油版的潮趣版、潮野版和四驱潮野版，后排两侧均配预紧限力式安全带，中座配三点式安全带。中座是否预紧或限力、后排 DLT 动态锁舌均待核实。配置拼图中的红框对应普通大狗。"
           }
         },
         "bodyStructure": {
@@ -19938,7 +19938,7 @@
         "pitfalls": [
           "国内版仍仅 6 气囊并缺少澳洲 H7 同款中央气囊，在侧碰与远端防护上吃亏",
           "暂无国内任何官方碰撞测试成绩；1.5T 驱动 1840kg 车身偏吃力，且与普通大狗实际落地差价达 1.5–2 万元",
-          "视频未展开具体 AEB/L2 标配层级及后排中座安全带形式，高强钢总占比、后防撞梁材质与 DLT 待核实"
+          "AEB 和 L2 的配置范围仍需按版本核对。大狗 PLUS 三款燃油版的原厂表均列出自动刹车辅助系统、自适应巡航和车道保持辅助。高强钢总占比、后防撞梁材质和动态锁舌待核实。"
         ]
       },
       "referenceLinks": [
@@ -19957,7 +19957,7 @@
         },
         {
           "url": "/images/evidence/haval-big-dog-plus-2026/02-biw-structure.webp",
-          "caption": "官方车身结构示意（含 2000MPa 与类本田 ACE 上下纵梁结构说明）",
+          "caption": "图中未标明车型，下图的强度说明也不完整。大狗 PLUS 各部件的用钢需另核。",
           "category": "body-structure",
           "source": "B站 @超能飞天猪（BV1dKRQBrE8k）"
         },
