@@ -7,6 +7,7 @@ import { CarDraftEditor } from './CarDraftEditor';
 import { carTitle } from '../carDirectory';
 import { REFERENCE_LINK_TYPE_LABELS, type ReferenceLink } from '../../types/car';
 import { powerNames } from '../../utils/versionRelease';
+import { isActiveCar } from '../../utils/catalogVisibility';
 import type { Power } from '../versionContract';
 import { formatBeijingTime, formatDiffValueZh, formatFieldPathZh } from '../zhLabels';
 import {
@@ -35,7 +36,7 @@ import {
   type Revision,
 } from '../teamContract';
 import type { RequestTeam } from '../team';
-import { publicationGuide, publicationStep, reviewCommand, transferContents, transferIssue } from '../teamTransfer';
+import { isPeerField, publicationGuide, publicationStep, reviewCommand, transferContents, transferIssue } from '../teamTransfer';
 import { checkBoard, type SurveyBoard } from '../teamSurvey';
 import { SurveyBadges, SurveyDesk, SurveyLinks, SurveySummary } from '../teamSurveyDesk';
 import { iihsYearWarning } from '../teamReportCorrection';
@@ -351,6 +352,26 @@ function ReviewFile({ item, api, busy }: { item: Entry; api: RequestTeam; busy: 
   );
 }
 
+// The owner keeps the same id in formal editing mode. The preview uses a
+// separate id and never submits a real draft. This note grants no access.
+function ownerReviewNote(item: Entry, paths: string[], hasImages: boolean, label: (path: string) => string) {
+  const car = catalog.find(c => c.id === item.target);
+  const outside = paths.find(key => !isPeerField(key, 'ordinary_and_hardware'));
+  const reason = item.kind === 'report' && Number.isInteger(item.payload.fields.reportIndex) ? '报告修正' :
+    item.kind !== 'edit_car' ? kinds[item.kind] :
+    !car || !isActiveCar(car) ? '非在售车型' :
+    car.verificationStatus !== 'unverified' ? '已核验车型' :
+    hasImages ? '带图稿件' :
+    outside ? '「' + label(outside) + '」' : '';
+  if (reason) {
+    const reserved = item.kind === 'edit_car' && item.rev > 0;
+    return reason + '超出编辑代审范围。你不能自审。' +
+      (reserved ? '草稿未结时同车不能另开修订，请先和编辑商量分工。' : '请先和编辑确认由谁投稿。');
+  }
+  if (paths.some(key => !isPeerField(key, 'ordinary')))
+    return '含硬件变更，请先确认有硬件审核权限的编辑能独立审核。';
+}
+
 function Editor({
   detail,
   api,
@@ -498,6 +519,9 @@ function Editor({
   const takeover = !admin && !mine && me.user.id !== 'preview' && item.peerTakeover === true;
   const canReview = !mine && (admin || peer);
   const reviewing = canReview && status === 'reviewing';
+  const reviewNote = edit && !pending && item.author === 'owner'
+    ? ownerReviewNote(item, paths, images.length > 0, label) : undefined;
+  const related = !pending && item.relatedChange === true;
   const heading = car.brand && car.model ? carTitle(car) : '新增车型';
   const topic = activeTopic(item);
   const ownerReview = admin && me.user.id === 'owner' && me.user.active === 1 && status === 'accepted' && !pending && !invalidField &&
@@ -581,6 +605,9 @@ function Editor({
           {peer || takeover ? <span className="inline-block">　交叉审核</span> : !mine && !admin ? ' · 同事的申请，仅可查看' : ''}
         </p>
         <PriorityNote topic={topic} readOnly={!edit} />
+        {related && <p id="related-change" className="border-l-4 border-amber-500 bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>同车另有稿件。</strong> 请先核对协作列表中的车型修订和报告修正。一份先上线后，另一份可能无法直接发布。
+        </p>}
         {takeover && <p className="border-l-4 border-blue-700 bg-blue-50 p-3 text-sm">
           原审核人已不能继续本轮。接手后请从头核实，本人提供过相关资料时请交给其他人。
         </p>}
@@ -936,6 +963,9 @@ function Editor({
         {edit && !note.trim() && <p className="text-sm text-amber-900">提交前请填写依据摘要，可先保存草稿。</p>}
         <fieldset disabled={!!pending} className={'flex min-w-0 flex-wrap gap-2 ' +
           (edit ? 'sticky bottom-0 z-10 border-t border-slate-300 bg-white py-2 pb-[max(.5rem,env(safe-area-inset-bottom))]' : '')}>
+          {reviewNote && <p role="status" id="review-note" className="w-full text-sm leading-5 text-amber-900">
+            {reviewNote}
+          </p>}
           {admin && !item.authorActive && editable(status) && (
             <button
               className={btn}
@@ -966,6 +996,7 @@ function Editor({
               {rev > 0 && (
                 <>
                   <button className={btn} disabled={!!pending || busy || imageBusy || changed || !!inputIssue || !note.trim()}
+                    aria-describedby={[reviewNote && 'review-note', related && 'related-change'].filter(Boolean).join(' ') || undefined}
                     onClick={() => change('submit')}>
                     提交审核
                   </button>

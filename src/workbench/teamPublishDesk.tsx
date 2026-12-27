@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Problem, type RequestTeam } from './teamSession';
 import type { Entry } from './teamContract';
-import { publicationRequest, type PublishAction, type PublishStatus } from './teamPublish';
+import { catalogConflicts, publicationRequest, type PublishAction, type PublishStatus } from './teamPublish';
 
 const stages = {
   review: ['待核对公开范围', '勾选后会立即在 GitHub 公开仓库创建独立数据 PR 并运行检查。检查通过后，仍需站长手动发布。'],
@@ -28,7 +28,9 @@ function validStatus(value: PublishStatus) {
 function readIssue(error: unknown) {
   if (error instanceof Problem) {
     if ([401, 403, 419].includes(error.status)) return '无法确认发布权限，请重新登录站长账号后核对。';
-    if (error.status === 409) return '原稿、主线或检查结果可能已有变化，请刷新稿件后重新核对。';
+    if (error.status === 409)
+      return Object.values(catalogConflicts).find(message => message === error.message) ??
+        '原稿、主线或检查结果可能已有变化，请刷新稿件后重新核对。';
     if (error.status === 503) return '暂时无法连接发布服务，请检查网络和仓库授权。';
   }
   return '暂时无法确认发布进度，请恢复连接后重新核对。';

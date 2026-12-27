@@ -3,6 +3,7 @@ import {
   catalog, check, materialize, Problem, record, validatePayload, valueAt, visibleText, type Entry,
 } from './teamContract';
 import { transferIssue } from './teamTransfer';
+import { catalogConflicts } from './teamPublish';
 
 // Match the guard's JSON semantics. Object order and 75 vs 75.0 do not
 // matter, but array order, missing keys, false, 0 and null all do.
@@ -141,7 +142,8 @@ export function resolveCandidate(item: Entry, source: string): string | null {
   const { before, after, fields } = proposal(item);
   const { car, spans } = locate(source, item.target);
   if (same(car, after)) return null;
-  check(same(car, before), '原车型资料已变化，请逐项复核，不可直接套用旧稿。', 409);
+  check(same(car, before), record(car) && car.verificationStatus === 'community-verified'
+    ? catalogConflicts.verified : catalogConflicts.car, 409);
   const edits: { start: number; end: number; text: string }[] = [];
   const indentAt = (pos: number) => source.slice(source.lastIndexOf('\n', pos) + 1, pos).match(/^ */)![0];
   const appendAt = (span: Span) => span.start + source.slice(span.start, span.end - 1).trimEnd().length;

@@ -9,6 +9,13 @@ export type PublishStatus = {
 };
 export type PublishAction = 'status' | 'prepare' | 'publish';
 
+// Safe, fixed messages shared by the Worker and the publication panel.
+export const catalogConflicts = {
+  car: '原车型资料已变化，请逐项复核，不可直接套用旧稿。',
+  verified: '主线中的这款车已核验，后续更正须单独进行专项复核。',
+  image: '原车型引用的图片有变化，请先逐图复核。',
+};
+
 // The browser can identify the record and attest to what it saw. It can never supply a
 // patch, a branch, a repository, a destination URL, or a replacement review decision.
 export async function publicationRequest(item: Entry, action: PublishAction, observed?: PublishStatus) {
