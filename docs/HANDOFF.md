@@ -2,18 +2,20 @@
 
 ## 2026-12-27 帕萨特 Pro、问界 M9 气囊与小鹏 G9 送测价
 
-**独立数据分支，待合入及官网验收。** 按 [`f6f1f25`](https://github.com/Kaga33/safecar-atlas/commit/f6f1f2598b5c431f056cd6fc4927b4b3f11b4c87) 核对原始档案，三车各改三处。除 G9 送测价外，各车价格均保留。所有碰撞报告、标签、图片、链接和核验状态不变。未操作工作台、原协作目录、原库、速腾 S 或两份未结稿。
+**[数据 PR #143](https://github.com/Kaga33/safecar-atlas/pull/143) 仅含三车数据和本交接。** 按 [`f6f1f25`](https://github.com/Kaga33/safecar-atlas/commit/f6f1f2598b5c431f056cd6fc4927b4b3f11b4c87) 核对原始档案，三车各改三处。除 G9 送测价外，各车价格均保留。所有碰撞报告、标签、图片、链接和核验状态不变。未操作工作台、原协作目录、原库、速腾 S 或两份未结稿。
 
 - **帕萨特 Pro 380TSI**　最低配气囊数从 9 改为 10，修正气囊说明与选购建议。[中保研两版配置](https://www.ciasi.org.cn/products/show-979.html)和[上汽大众同期说明](https://www.csvw.com/csvw-website/news/company-news.html?newsid=4042&brand=vw)支持 2025 款龙耀、龙运均标配后排侧气囊。[2027 款原厂配置表](https://m.svw-volkswagen.com/carconfig/newsummary?customSeriesCode=5e87e77704ef097d&customSubCode=2027_0)中 380TSI 豪华、领航、旗舰、行政均为 10 个。300TSI 舒适版为 6 个，不能推广至整个车系。其他年款另核。
 - **问界 M9**　补记前排中央气囊，更新气囊说明和版本建议，气囊总数仍为 9 个。[2024 年 10 月原表](https://web.archive.org/web/20241011025454/https://aito.auto/model/m9/configuration/)和[次年 1 月存档](https://web.archive.org/web/20250119201608/https://aito.auto/model/m9/configuration/)均列四款六座、三款五座。前排正面 2、前排侧面 2、前排中央 1、二排侧面 2、侧气帘 2。[中保研](https://www.ciasi.org.cn/products/show-977.html)测评的是增程 Max 42 kWh 六座版。未加全系中央气囊标签。
 - **小鹏 G9**　[C-NCAP 网页](https://www.c-ncap.org.cn/evaluation/e5d86bff33db1dab64b69a8c161549a9)价格栏为「/」，[原报告第 1 页](https://cncapcatarc.oss-cn-beijing.aliyuncs.com/cms/files/751262725706989568.pdf#page=1)与[小鹏价格表](https://ir.xiaopeng.com/news-releases/news-release-details/xpeng-adjusts-configurations-g9-flagship-suv-response-high)均列 702 Pro 为 34.99 万元。送测指导价上下限同填该值，同步补充价格说明。全系区间和落地价仍待补。
-- **本地验证**　数据差异检查 `PASS`，6 处安全相关、3 处价格字段，无专项复核项或硬红线。165 份档案四组校验及类型检查通过。旧测试把帕萨特历史数量写死为 9，纯测试修订单独验证，覆盖最低配 9 个、10 个和未知提示。隔离合测通过 723 项前端测试和生产构建，155 款公开车型仅上述 9 处变化，210 张图片未变。数据 PR 不含测试或业务代码。
+- **回归测试**　[首轮检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52108000637)在 [`21f9a03`](https://github.com/Kaga33/safecar-atlas/commit/21f9a032b473c97de5eb76bbe78a0bc7c63033e2) 发现 [safetyViews.test.tsx](../src/utils/__tests__/safetyViews.test.tsx) 把帕萨特过去的气囊数固定为 9。[纯测试 PR #144](https://github.com/Kaga33/safecar-atlas/pull/144) 改用独立样例，分别检查 9 和 10 个气囊的数值及原注提示，保留未知与已核验用例。[检查通过](https://github.com/Kaga33/safecar-atlas/actions/runs/52116887006)后手动合入 [`20a479d`](https://github.com/Kaga33/safecar-atlas/commit/20a479d33ffdd8ecf131709abde22cae88889dd9)。217 个构建文件与修订前逐字节一致。#143 同步该主线，车型数据与首轮提交相同。
+- **合入前验证**　差异检查 `PASS`，6 处安全相关、3 处价格字段，无专项复核项或硬红线。165 份档案四组校验及类型检查通过，干净提交上通过 340 项脚本和 176 项工作台测试。隔离合测通过 723 项前端测试和生产构建，155 款公开车仅上述 9 处变化，210 张图片未变。
+- **验收范围**　已在隔离构建的 Chromium 320、WebKit 390 和 Firefox 1440 像素视口核对检索、卡片、详情、三车对比各列和筛选。G9 仅匹配 30 万元以上档，M9 未计入标配中置气囊。官网此前回读的 12 个地址与旧基线一致。合入前以同步后的最新提交重新检查，合入后须回读官网。未测实体手机和微信。
 
 ### 分开复核的三车
 
 - **长安 UNI-V**　[中保研](https://www.ciasi.org.cn/products/show-733.html)的 2022 款卓越型对应乘员和车外行人保护，智慧领航型对应[辅助安全](https://www.ciasi.org.cn/uploads/files/6a671294ebe2bda7600758f5757db0c9.pdf#page=12)。[中国汽研第 5 页](https://autoindex.org.cn/upload/default/20230505/a29c0e0e994f8615334af5874560cd56.pdf#page=5)对车对车 AEB 注明全系标配，[第 6 页](https://autoindex.org.cn/upload/default/20230505/a29c0e0e994f8615334af5874560cd56.pdf#page=6)的行人与自行车骑行者测试限受测版本。中保研两款配置栏与脚注有分歧。仅建议分开修改两处文字，不增加通用 AEB 标签。
 - **奇骏**　[2022 年 5 月原站](https://web.archive.org/web/20220516061817/http://www.ciasi.org.cn/resultDetail?id=96)、[8 月同版存档](https://web.archive.org/web/20220810085051/https://ciasi.org.cn/resultDetail?id=96)及[报告第 2 页](https://www.ciasi.org.cn/uploads/files/dfa7c718cb146341dee8afb8be400992.pdf#page=2)均列 2021 款两驱舒适版 DFL6470VTNM2、豪华版 DFL6470VTNM3。[现站](https://www.ciasi.org.cn/products/show-782.html)两版均写 NM3。建议按同期送测资料注明差异，保留争议待机构确认，不能推广到全部市售版本。
-- **海鸥荣耀版**　[上市图转载](https://www.ithome.com/0/753/918.htm)提到标配 4 个气囊，未逐版列明前排座椅侧气囊。2024 荣耀版各配置气囊总数及前排座椅侧气囊均待核实。旧档多处断言高配只有 4 个，须逐项更正。以上三车均未随本次数据修订发布。
+- **海鸥荣耀版**　[上市图转载](https://www.ithome.com/0/753/918.htm)提到标配 4 个气囊，未逐版列明前排座椅侧气囊。2024 荣耀版各配置气囊总数及前排座椅侧气囊均待核实。旧档多处断言高配只有 4 个，须逐项更正。以上三车均未纳入 #143。仓外逐车预览和四组校验通过。奇骏与海鸥涉及现有报告文字，均触发 `REPORT_CHANGED`，须分别走[站长专项复核](development/approvals.md)。
 
 ## 2026-12-27 银河 E5 安全带逐版核对
 

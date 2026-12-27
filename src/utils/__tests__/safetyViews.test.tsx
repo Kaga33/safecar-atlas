@@ -316,14 +316,24 @@ describe('车型核验、送测版本与筛选', () => {
     expect(text(compare(g90, et))).toContain('行人保护');
   });
 
-  it('待核验气囊原注和最低配数值就近提示，未记录保持未知', () => {
-    const car = find('vw-passat-2024');
+  it.each([9, 10])('待核验最低配气囊为 %i 个时，数值和原注均带复核提示', baseCount => {
+    const car = structuredClone(find('vw-passat-2024'));
+    car.id = 'example-pending-airbags';
+    car.verificationStatus = 'unverified';
+    delete car.verifiedAt;
+    car.groupAdvice.consensusLevel = 'pending-review';
+    // 用同一送测数量覆盖最低配与送测版配置不同、相同两种情况。
+    car.hardware.airbags = {
+      ...car.hardware.airbags, baseCount, testedCount: 10, note: '购车前核对具体版本的气囊配置。',
+    };
     for (const view of [card(car), drawer(car), compare(car, et)]) {
-      expect(text(view)).toContain('9 个（待核实）');
+      const words = text(view);
+      expect(words).toContain(`${baseCount} 个（待核实）`);
+      expect(words).toContain('待复核原注 · ' + car.hardware.airbags.note);
     }
-    for (const view of [drawer(car), compare(car, et)]) {
-      expect(text(view)).toContain('待复核原注 · ' + car.hardware.airbags.note);
-    }
+  });
+
+  it('气囊未记录保持未知，已核验车型不显示待复核原注', () => {
     expect(text(card(g90))).toContain('气囊未知');
     expect(text(drawer(cars[0]))).not.toContain('待复核原注');
   });
