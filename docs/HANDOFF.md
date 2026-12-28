@@ -1,11 +1,19 @@
 # SafeCar Atlas 当前交接
 
+## 2026-12-28 十款车的历史指导价与适用版本
+
+**送审前记录。** 以 [ba72426](https://github.com/Kaga33/safecar-atlas/commit/ba7242682a3b7b3762ef9a9aef931258fa8ed90b) 为基线。十款车按原厂公布的版本和日期补历史指导价，保留测评机构列价及送测版本说明。价格区间不代表当前成交价或碰撞成绩适用范围。保留送测价出处、历史报价、成绩、硬件、标签、图片、署名和核验状态。未改工作台和稿件。
+
+- **依据**　[传祺 影豹](https://www.gacmotor.com/empow_new/)、[日产 N7](https://web.archive.org/web/20250427143815id_/https://www.dongfeng-nissan.com.cn/car/N7/detail)、[丰田 锋兰达](https://web.archive.org/web/20231102065136id_/https://www.gac-toyota.com.cn/vehicles/frontlander)、[日产 逍客](https://web.archive.org/web/20230926060304id_/https://www.dongfeng-nissan.com.cn/car/qashqai)、[丰田 铂智 3X](https://web.archive.org/web/20250507023513id_/https://www.gac-toyota.com.cn/minisite/Campaigns/bozhi3xTable)、[日产 NX8](https://web.archive.org/web/20260408123428id_/https://www.dongfeng-nissan.com.cn/car/NX8/detail)、[小鹏 P7+](https://www.xiaopeng.com/news/company_news/5413.html)、[起亚 狮铂拓界](https://www.kia.cn/brand/news/official-news/2022/20221103222/)、[本田 英仕派](https://www.dongfeng-honda.com/news_company_into2.shtml?type=event&where=1117)、[福特 蒙迪欧](https://web.archive.org/web/20220630184122id_/https://www.ford.com.cn/newsroom/2022/20220413/)。
+- **范围**　NX8 纯电版计入品牌大师版，狮铂拓界按同期 1.5T 和 2.0T 汽油版取值。小鹏 P7+ 的上限含首发限定版。蒙迪欧限首批，英仕派限燃油，锋兰达限双擎。其他车型价格不变。
+
 ## 2026-12-28 六款送测车的自动紧急制动差异
 
-**送审前记录。** 以 [05dd1b8](https://github.com/Kaga33/safecar-atlas/commit/05dd1b81b99e0e1d071bc8921cff25f490fb4385) 为基线。仅修改六款待核验车的「版本怎么选」。六款的乘员保护与辅助安全测试用车均不同。五款有一个送测版本未配自动紧急制动，凌渡 L 热辣款为选装。蒙迪欧另区分驾驶席膝部气囊。价格、成绩、报告链接、硬件、标签、图片、署名和核验状态均保留。未改工作台和稿件。
+**已上线。** [#153](https://github.com/Kaga33/safecar-atlas/pull/153) 的 `be9c50c` 通过[检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52260100103)后手动合并至 [`ba72426`](https://github.com/Kaga33/safecar-atlas/commit/ba7242682a3b7b3762ef9a9aef931258fa8ed90b)，[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52261143186)通过。以 [05dd1b8](https://github.com/Kaga33/safecar-atlas/commit/05dd1b81b99e0e1d071bc8921cff25f490fb4385) 为基线。仅修改六款待核验车的「版本怎么选」。六款的乘员保护与辅助安全测试用车均不同。五款有一个送测版本未配自动紧急制动，凌渡 L 热辣款为选装。蒙迪欧另区分驾驶席膝部气囊。价格、成绩、报告链接、硬件、标签、图片、署名和核验状态均保留。未改工作台和稿件。
 
 - **依据**　[江淮瑞风 RF8](https://www.ciasi.org.cn/uploads//push/d17ae1c93d2c403db9474f5fe2f9e3eb.pdf#page=2)、[本田皓影](https://www.ciasi.org.cn/uploads/files/888ca306556c0c8ee049297e46583a54.pdf#page=2)、[大众凌渡 L](https://www.ciasi.org.cn/uploads/files/20%20%E5%AE%89%E5%85%A8%E6%8C%87%E6%95%B0%E7%BB%93%E6%9E%9C%E5%8F%91%E5%B8%83PPT-%E5%87%8C%E6%B8%A1L.pdf#page=2)、[福特蒙迪欧](https://www.ciasi.org.cn/uploads/files/cd96fe6a6b283d405e643973d0107e9a.pdf#page=2)、[日产逍客](https://www.ciasi.org.cn/uploads/files/1547fb0c1c3e1bcd26b19e849a4e1098.pdf#page=2)、[本田 INSPIRE（英仕派）](https://www.ciasi.org.cn/uploads/files/INSPIRE.pdf#page=2)。
 - **范围**　依据中保研报告第 2 页配置表和各结果页高亮的车型，按配置全名对应测试项目。硬件栏仍显示「暂无资料」，保留原始记录和筛选范围。
+- **验收**　预览与主线 216 个构建文件一致。官网 10 个入口、5 份打包资源与 6 张插画匹配。155 款公开档案只变更 6 款的 6 处字段。226 条测评记录保留。Chromium、WebKit、Firefox 复测卡片、详情和对比。未测真机、微信及其他网络节点。
 
 ## 2026-12-28 第九代凯美瑞版本差异与用钢说明
 
@@ -18,7 +26,7 @@
 - **成绩与复核**　[中汽测评](https://www.c-ncap.org.cn/evaluation/f5c3d0c569a3ff5ab10a741b4794e8bb)中的五星和 88.9% 对应双擎 2.0HG 尊贵版，正面 50% MPDB 的 1.496/4 分为前排假人胸腹部得分。[IIHS](https://www.iihs.org/ratings/vehicle/toyota/camry-4-door-sedan/2026)仅限美规。本次按[专项复核规则](development/approvals.md)核对六项已核验字段，未触发硬红线。
 - **验收**　主线与送审预览的 216 个构建文件逐字节一致。官网 6 个入口、5 份构建资源和 4 张图与构建一致。155 款公开档案仅凯美瑞变化，226 条测评记录保留。三种浏览器复测搜索、卡片、详情、三张图、筛选和三车对比各列。「全系安全平权」由 8 款变为 7 款，只移出凯美瑞。本地 127 组安全筛选中，16 组的命中名单变化，均涉及该标签，24 组预算与排序不变。未测试实体手机、微信或全部网络节点。
 - **工作台**　相对原协作目录的差异仍为 22 款。凯美瑞合成稿在合入前后均被普通发布流程拦下。对照上次五份车型修订所涉 24 项，只有凯美瑞的一句话总结自 #149 后发生变化。此次按证据独立纠错，未按旧稿发布，未登记回执，未访问线上工作台或原库。
-- **剩余候选**　[四组资料](#四组资料的复核范围)中，前三次发布共涉及 7 款车、16 处变化。余下 12 款送测说明与 10 款历史指导价候选重合 5 款，合计 17 款。仅核对候选，未改相关字段。
+- **截至 #152 的候选**　[四组资料](#四组资料的复核范围)中，前三次发布共涉及 7 款车、16 处变化。余下 12 款送测说明与 10 款历史指导价候选重合 5 款，合计 17 款。后续进展见本页更新。
 
 ## 2026-12-28 帕萨特 Pro 送测版本与速腾 L 安全带
 
