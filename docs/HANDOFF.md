@@ -1,11 +1,19 @@
 # SafeCar Atlas 当前交接
 
+## 2026-12-28 六款车的送测项目与动力版本
+
+**送审前记录。** 以 [f6f1e08](https://github.com/Kaga33/safecar-atlas/commit/f6f1e088eda714e8f5499ebea03d8e032f9038ba) 为基线。仅修改六款待核验车的「版本怎么选」，对应碰撞报告中不同测试项目的实际用车。中保研与中汽测评按各自公布的配置分开说明。价格、成绩、报告链接、硬件、标签、图片、署名和核验状态均保留。未改工作台和稿件。
+
+- **依据**　[萤火虫](https://www.ciasi.org.cn/uploads//push/47028fc359464297835e9868bc83d2c0.pdf#page=2)、[丰田 bZ5](https://www.ciasi.org.cn/uploads//push/38040d92aeb64f86b42da0c4cab10c69.pdf#page=2)、[尚界 H5](https://www.ciasi.org.cn/uploads//push/e7a9310dfe4eb15ab788acfabfc67ce7.pdf#page=2)、[丰田卡罗拉锐放](https://www.ciasi.org.cn/uploads//push/6f22ab8d7845497c81667a1f5afcea6c.pdf#page=2)、[日产 N7](https://www.ciasi.org.cn/uploads//push/81a5411606d246acaf27e7eb1ba3c036.pdf#page=2)、[传祺影豹](https://www.ciasi.org.cn/uploads/files/d1b241c75b4b482644e944460fc4d7ec.pdf#page=2)。
+- **范围**　按原报告页码确认项目归属，不从年款推断测评年份或规程。保留中保研送测车型的原始记录。
+
 ## 2026-12-28 十款车的历史指导价与适用版本
 
-**送审前记录。** 以 [ba72426](https://github.com/Kaga33/safecar-atlas/commit/ba7242682a3b7b3762ef9a9aef931258fa8ed90b) 为基线。十款车按原厂公布的版本和日期补历史指导价，保留测评机构列价及送测版本说明。价格区间不代表当前成交价或碰撞成绩适用范围。保留送测价出处、历史报价、成绩、硬件、标签、图片、署名和核验状态。未改工作台和稿件。
+**已上线。** [#154](https://github.com/Kaga33/safecar-atlas/pull/154) 的 `597d173` 通过[检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52262303347)后手动合并至 [`f6f1e08`](https://github.com/Kaga33/safecar-atlas/commit/f6f1e088eda714e8f5499ebea03d8e032f9038ba)，[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52263089574)通过。以 [ba72426](https://github.com/Kaga33/safecar-atlas/commit/ba7242682a3b7b3762ef9a9aef931258fa8ed90b) 为基线。十款车按原厂公布的版本和日期补历史指导价，保留测评机构列价及送测版本说明。价格区间不代表当前成交价或碰撞成绩适用范围。保留送测价出处、历史报价、成绩、硬件、标签、图片、署名和核验状态。未改工作台和稿件。
 
 - **依据**　[传祺 影豹](https://www.gacmotor.com/empow_new/)、[日产 N7](https://web.archive.org/web/20250427143815id_/https://www.dongfeng-nissan.com.cn/car/N7/detail)、[丰田 锋兰达](https://web.archive.org/web/20231102065136id_/https://www.gac-toyota.com.cn/vehicles/frontlander)、[日产 逍客](https://web.archive.org/web/20230926060304id_/https://www.dongfeng-nissan.com.cn/car/qashqai)、[丰田 铂智 3X](https://web.archive.org/web/20250507023513id_/https://www.gac-toyota.com.cn/minisite/Campaigns/bozhi3xTable)、[日产 NX8](https://web.archive.org/web/20260408123428id_/https://www.dongfeng-nissan.com.cn/car/NX8/detail)、[小鹏 P7+](https://www.xiaopeng.com/news/company_news/5413.html)、[起亚 狮铂拓界](https://www.kia.cn/brand/news/official-news/2022/20221103222/)、[本田 英仕派](https://www.dongfeng-honda.com/news_company_into2.shtml?type=event&where=1117)、[福特 蒙迪欧](https://web.archive.org/web/20220630184122id_/https://www.ford.com.cn/newsroom/2022/20220413/)。
 - **范围**　NX8 纯电版计入品牌大师版，狮铂拓界按同期 1.5T 和 2.0T 汽油版取值。小鹏 P7+ 的上限含首发限定版。蒙迪欧限首批，英仕派限燃油，锋兰达限双擎。其他车型价格不变。
+- **验收**　预览与主线 216 个构建文件一致。官网 16 个入口、5 份打包资源与 10 张插画匹配。155 款公开档案只变更 10 款的 26 处字段。226 条测评记录保留。Chromium、WebKit、Firefox 复测卡片、详情和对比。十款价格备注和六档预算筛选均已复测。未测真机、微信及其他网络节点。
 
 ## 2026-12-28 六款送测车的自动紧急制动差异
 
@@ -65,11 +73,11 @@
 1. **购置税**　按[减免政策](https://www.miit.gov.cn/jgsj/zbys/wjfb/art/2023/art_eda11413329c4071ac3257da3615ed3b.html)及[目录条件](https://www.miit.gov.cn/zwgk/zcwj/wjfb/gg/art/2025/art_cc2e2f43c220460f96b57405b49bae7c.html)，本轮先处理银河 E5、小米 SU7、极氪 001 和 Model Y 的四条价格备注。符合条件的新能源乘用车在 2026 至 2027 年购置时减半征税，每辆最多减 1.5 万元，不能直接认定具体车辆免税。保留报价并标记历史落地价。完整历史副本通过四组校验、725 项前端测试、类型检查及构建。155 款公开档案仅四条备注不同。
 2. **三车补证**　[帕萨特 Pro 原报告](https://www.ciasi.org.cn/uploads//push/d0b93931bc8240319f6c200762cacbd2.pdf#page=2)分开龙耀版与龙运版的成绩，[厂方原稿](https://www.csvw.com/csvw-website/news/company-news.html?newsid=4042&brand=vw)支持高强度及以上钢材 90%，热成型钢占比仍待核实。[速腾 L](https://vw.faw-vw.com/#/CarParamDetails?vsid=26)仅补四款 300TSI 的安全带备注。两车五处在同一隔离副本通过常规门禁、四组校验、725 项前端测试、类型检查及构建，公开数据仅这五处不同。凯美瑞按[2024 年原厂配置表](https://web.archive.org/web/20240530130707id_/https://gcloudfile.gac-toyota.com.cn/library/CarComp/camry9.pdf#page=26)区分 2.0L 双擎的并线盲点监测，收窄用钢结论。六处文字与撤下「全系安全平权」已按六项已核验字段完成[专项复核并上线](#2026-12-28-第九代凯美瑞版本差异与用钢说明)。
 3. **送测版本**　核对 12 份中保研网页及原报告的 27 个配置、132 个结果页。九款车有配置共用公告型号，六款网页与报告列序相反，八款分版本测乘员保护与辅助安全。优先看 AEB 配置有差异的六款，见[瑞风 RF8](https://www.ciasi.org.cn/uploads//push/d17ae1c93d2c403db9474f5fe2f9e3eb.pdf#page=2)和[凌渡 L](https://www.ciasi.org.cn/uploads/files/20%20%E5%AE%89%E5%85%A8%E6%8C%87%E6%95%B0%E7%BB%93%E6%9E%9C%E5%8F%91%E5%B8%83PPT-%E5%87%8C%E6%B8%A1L.pdf#page=2)。仅预览推荐版本说明，未改成绩或标签。整组 12 款试算触发 BULK_SAFETY 硬红线，不得放行。
-   - **增量复查**　12 份中保研网页与留存版本逐字节相同。六款有 AEB 差异，其中凌渡 L 热辣款为选装，其他五款各有一个送测版本未配。基于 05dd1b8 逐车离线预览，修改推荐版本说明可在卡片、详情和对比表显示。六款的 AEB 硬件栏仍显示「暂无资料」，标配筛选不变。建议优先核对这六款的说明，后续发布另行授权。
+   - **增量复查**　12 份中保研网页与留存版本逐字节相同。六款有 AEB 差异，其中凌渡 L 热辣款为选装，其他五款各有一个送测版本未配。基于 05dd1b8 逐车离线预览，修改推荐版本说明可在卡片、详情和对比表显示。六款的 AEB 硬件栏仍显示「暂无资料」，标配筛选不变。这六款的说明已在 [#153](https://github.com/Kaga33/safecar-atlas/pull/153) 上线。
    - **规程与年份**　[丰田 bZ5](https://www.ciasi.org.cn/news/show-119.html)批次公告明确为 2023 版规程经 [2024 年修订](https://www.ciasi.org.cn/news/show-111.html)，[尚界 H5](https://www.ciasi.org.cn/news/show-124.html)批次公告只写 2023 版。两车沿用 2023 版。[萤火虫和日产 N7](https://www.ciasi.org.cn/news/show-116.html)属 2024 年测评车型，2025 年公布结果。保留原测评年份。
-4. **历史指导价**　41 款低价待核验车中继续搁置奇骏、海鸥、速腾 S。其余 38 款含 6 款已有区间和 32 款只记送测价。原 19 款试算中 8 款可按历史批次沿用，[日产 NX8 首发纯电四款](https://web.archive.org/web/20260408123428id_/https://www.dongfeng-nissan.com.cn/car/NX8/detail)上限重算为 20.99 万元，[狮铂拓界同期汽油五款](https://www.kia.cn/assets/~/media/images/dyk/brand/official/2022110311.jpg)为 22.28 万元。十款历史价的 26 处试算在独立副本通过四组校验、725 项前端测试、类型检查及构建。新增九次预算分档命中，其中五款也涉及送测说明。另 22 款中 9 款资料有限、7 款待补证、6 款有分歧。这 22 款保留原价及原备注。按现有[价格标识逻辑](../src/utils/hardwareDisplay.ts)，给 32 条单一送测价备注逐条追加普通说明，试算时全部失去送测价标识。
+4. **历史指导价**　41 款低价待核验车中继续搁置奇骏、海鸥、速腾 S。其余 38 款含 6 款已有区间和 32 款只记送测价。原 19 款试算中 8 款可按历史批次沿用，[日产 NX8 首发纯电四款](https://web.archive.org/web/20260408123428id_/https://www.dongfeng-nissan.com.cn/car/NX8/detail)上限重算为 20.99 万元，[狮铂拓界同期汽油五款](https://www.kia.cn/assets/~/media/images/dyk/brand/official/2022110311.jpg)为 22.28 万元。十款历史价的 26 处修订已在 [#154](https://github.com/Kaga33/safecar-atlas/pull/154) 上线。九款各新增一个预算档，原命中保留。十款中有五款也涉及送测说明。另 22 款中 9 款资料有限、7 款待补证、6 款有分歧。这 22 款保留原价及原备注。按现有[价格标识逻辑](../src/utils/hardwareDisplay.ts)，给 32 条单一送测价备注逐条追加普通说明，试算时全部失去送测价标识。
 
-**增量核对（仅本地）**　先改四条购置税备注、再补两车五处资料，逐步比较均通过。六款车的价格数字、五笔反馈（四款电动车四笔，帕萨特 Pro 一笔）、报告、图片、标签和署名不变。当前公开车中仅记送测价的仍为 129 款。另行采用十款历史区间的试算才会降至 119 款。给四条新备注在历史落地价提示之后追加文字，会让四款都失去历史标识。用模拟文字改在提示之前，四款均保留标识。仓外预检仅供比对，未改变主站识别规则、工作台或正式门禁。
+**增量核对（仅本地）**　先改四条购置税备注、再补两车五处资料，逐步比较均通过。六款车的价格数字、五笔反馈（四款电动车四笔，帕萨特 Pro 一笔）、报告、图片、标签和署名不变。当时仅记送测价的有 129 款。采用十款历史区间后，已降至 119 款。给四条新备注在历史落地价提示之后追加文字，会让四款都失去历史标识。用模拟文字改在提示之前，四款均保留标识。仓外预检仅供比对，未改变主站识别规则、工作台或正式门禁。
 
 ## 2026-12-28 五对跨车共用资料图
 
@@ -298,7 +306,7 @@
 | ② 团队升级 | [第 23 版](#2026-12-27-工作台送审前核对)已全量生效。按[只升级程序](development/team.md#只升级工作台程序)保留原协作目录 `cac17ba`、原库、手机入口和单仓发布应用。两个入口已回读。真人登录最近一次验收在第 19 版 | [最新只读核对](#2026-12-28-工作台稿件与四组资料核对)仍有 1 份草稿，原待审稿已采纳。不得直接换目录 |
 | ③ 真实发布 | [英仕派](#2026-12-27-首次真人发布验收)已完成第 1 次真人投稿、独立采纳、站长发布和官网回读。下一份来源补充仅作仓外准备和隔离演练，未创建真实稿件 | [逐项历史回执](#2026-12-27-目录与回执核对)尚未登记。保留原稿，待未结稿妥善处理并单独获准换目录和启用后再核对 |
 | ④ 历史资料 | 问卷附件、核对图、编辑上传及公开图库已分开对账。已收录图片不重复计入 | 未挂稿的图保留。逐项确认展示许可、适用车型和贡献，旧回执不可推断逐项采纳 |
-| ⑤ 低价车型 | 按 `87afd01` 复算，155 款公开车均有指导价记录，129 款标明为送测车价格。按档案价格分档的 41 款待核验车名单未变 | 其中 33 款只有送测价，见[分批核价](#四组资料的复核范围)。须逐版核实价格和配置，不能把送测价当作全系起价 |
+| ⑤ 低价车型 | 按 [#154](https://github.com/Kaga33/safecar-atlas/pull/154) 复算，155 款公开车中 119 款只标送测车价格。指导价下限不足 20 万元的 41 款待核验车名单未变 | 其中 23 款只有送测价，见[分批核价](#四组资料的复核范围)。须逐版核实价格和配置，不能把送测价当作全系起价 |
 | ⑥ 本机退役 | 已完成 1 次真人发布，保留本机工作台、旧库、附件和历史台账 | 是否退役由站长另行决定，未停用或清理 |
 
 普通修订按[工作台一键发布](development/team.md#工作台一键发布)操作。专项申请见[变更单流程](development/team.md#从团队采纳到本机直出落盘)。旧签批提示和重复输入校验已清理，无需另配本地签批密钥。登录、备份保护、历史库校验及高风险人工复核保留。团队构建与补丁脚本不依赖本机工作台服务。
