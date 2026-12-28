@@ -13215,7 +13215,7 @@
           "agency": "C-IASI",
           "testYear": 2021,
           "protocolVersion": "2020版规程",
-          "testedTrim": "DFL6470VTNM3 （2021款 两驱舒适版） / DFL6470VTNM3 （2021款 两驱豪华版）",
+          "testedTrim": "DFL6470VTNM2（2021款 两驱舒适版，按同期报告） / DFL6470VTNM3（2021款 两驱豪华版）",
           "summary": {
             "crashworthinessAndRepair": "M",
             "occupantSafety": "G",
@@ -13223,7 +13223,7 @@
             "safetyAssist": "G"
           },
           "reportUrl": "https://www.ciasi.org.cn/products/show-782.html",
-          "trimWarning": "中保研官方标注「* 表示高配车型测评结果」，购买中低配前请核对气囊与 AEB 主动安全配置是否一致。",
+          "trimWarning": "中保研同期网页和报告第 2 页将两驱舒适版列为 DFL6470VTNM2，现网页写作 DFL6470VTNM3，差异待机构确认。辅助安全成绩对应两驱豪华版。",
           "details": {
             "driverSmallOverlap25": "G",
             "sideImpact": "G",
@@ -13306,7 +13306,7 @@
       "groupAdvice": {
         "oneLiner": "中保研 2021 测（2020版规程）取得核心三项全 G 及以上（耐撞维修 M、乘员 G、行人 G、辅助 G）（标注*为高配车型结果，注意核对低配差异）；其余安全带与车身钢材参数待群友补充。",
         "consensusLevel": "pending-review",
-        "recommendedTrim": "参考中保研送测版本：DFL6470VTNM3 （2021款 两驱舒适版）（全系低配差异及推荐配置待群友补充）",
+        "recommendedTrim": "2021 款两驱舒适版和两驱豪华版都参加了中保研测评。舒适版的送测型号在新旧资料中有出入，待核实。选车时请按具体版本核对气囊和辅助安全配置。",
         "highlights": [
           "中保研 2021 实测：耐撞维修 M、乘员 G、行人 G、辅助 G",
           "核心成绩来源于 C-IASI 官方公示报告（可点击下方溯源链接核验）"
