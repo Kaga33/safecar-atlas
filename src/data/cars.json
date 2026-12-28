@@ -2645,7 +2645,7 @@
           "testYear": 2025,
           "protocolVersion": "2025版欧规五星规程",
           "testedTrim": "欧规 BYD DOLPHIN SURF（BEV - Comfort）",
-          "domesticDiffNote": "欧规 BYD DOLPHIN SURF（对应国内海鸥）标配 6 气囊（含前排座椅侧气囊）及全套 ADAS 主动安全；国内海鸥荣耀版仅配 4 气囊（缺前排胸腹侧气囊）且中低配无 AEB，严禁将欧规五星成绩直接套用于国内低配版。",
+          "domesticDiffNote": "Euro NCAP 测试的是欧规 BYD DOLPHIN SURF Comfort，配有 6 个气囊，含前排座椅侧气囊。国内海鸥荣耀版各版本的前排座椅侧气囊和气囊总数待核实。欧规五星成绩和辅助安全配置不能直接套用到国内版。",
           "ncapScores": {
             "stars": 5,
             "occupantRate": 82.0,
@@ -2662,12 +2662,12 @@
       "hardware": {
         "airbags": {
           "baseCount": 4,
-          "testedCount": 4,
+          "testedCount": 0,
           "curtainStandard": true,
           "knee": false,
           "center": false,
           "rearSide": false,
-          "note": "7 万级给到前后贯穿侧气帘值得肯定，但高配也只有 4 气囊（无前排胸腹侧气囊）"
+          "note": "2024 年海鸥荣耀版上市资料提到标配 4 个安全气囊。各版本的气囊总数和前排座椅侧气囊配置待核实。"
         },
         "seatbelts": {
           "front": {
@@ -2700,7 +2700,7 @@
         }
       },
       "groupAdvice": {
-        "oneLiner": "欧规版获 E-NCAP 五星但国内减配前排侧气囊（仅 4 气囊）且中低配无 AEB，暂缺中保研实测，仅建议城区代步。",
+        "oneLiner": "五星成绩来自欧规 DOLPHIN SURF。国内海鸥荣耀版各版本的前排座椅侧气囊和气囊总数待核实，选车时还需核对主动刹车配置。",
         "consensusLevel": "pending-review",
         "recommendedTrim": "405km 飞翔版加选智驾包（唯一可获 AEB 主动刹车的版本）",
         "highlights": [
@@ -2708,7 +2708,7 @@
           "刀片电池与电子手刹/ESP 全系标配"
         ],
         "pitfalls": [
-          "全系仅有 4 气囊，缺少保护前排胸腹的关键座椅侧气囊，且后排无预紧限力安全带",
+          "侧气帘和前排座椅侧气囊是两项配置。405 km 飞翔版是否配有前排座椅侧气囊仍待核实，购车前请查看对应年款的配置表，并核对后排安全带的预紧和限力功能。",
           "车长不足 3.8 米、物理溃缩区短，高速遇到大车追尾或对撞能量吸收上限低"
         ]
       },
@@ -2719,7 +2719,7 @@
           "type": "euroncap"
         }
       ],
-      "dataSourceNote": "国内暂缺 C-IASI 实测，引入同源欧规 BYD DOLPHIN SURF（2025 Euro-NCAP 五星）作参考，但国内减配前排座椅侧气囊与中低配 AEB。",
+      "dataSourceNote": "本档引用欧规 BYD DOLPHIN SURF 的 Euro NCAP 成绩。国内海鸥荣耀版各版本的前排座椅侧气囊和气囊总数待核实，主动安全配置请按版本核对。",
       "verificationStatus": "unverified",
       "verificationSource": "script-sync",
       "syncedAt": "2026-12-07"
