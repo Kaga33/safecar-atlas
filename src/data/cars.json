@@ -7248,9 +7248,9 @@
       "bodyType": "sedan",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 13.99,
-        "msrpMax": 13.99,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "msrpMin": 11.99,
+        "msrpMax": 14.99,
+        "note": "2025 年 4 月日产 N7 首发五款纯电版的指导价区间。中保研列价 13.99 万元，送测的 510 Max 与另售的 625 Pro 同价，送测的 510 Pro 为 12.99 万元。实际成交价请另询。"
       },
       "safetyTags": [
         "ciasi-core-all-g"
@@ -8491,8 +8491,8 @@
       "dataSourceType": "official-tested",
       "price": {
         "msrpMin": 14.98,
-        "msrpMax": 14.98,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "msrpMax": 18.48,
+        "note": "按广汽丰田 2023 年 11 月配置表，区间只含锋兰达智能电混双擎四款。中保研送测的双擎领先版为 14.98 万元。实际成交价请另询。"
       },
       "safetyTags": [
         "ciasi-core-all-g"
@@ -8601,9 +8601,9 @@
       "bodyType": "sedan",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 19.18,
-        "msrpMax": 19.18,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "msrpMin": 18.28,
+        "msrpMax": 22.98,
+        "note": "2023 年 7 月英仕派 SPORT TURBO 燃油四款的指导价区间，不含插混版。中保研列价 19.18 万元，与精致版一致。实际成交价请另询。"
       },
       "safetyTags": [
         "ciasi-core-all-g"
@@ -8969,9 +8969,9 @@
       "bodyType": "suv",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 15.49,
-        "msrpMax": 15.49,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "msrpMin": 13.99,
+        "msrpMax": 17.49,
+        "note": "2023 年下半年第三代逍客四款的指导价区间，不含经典版和荣誉版。中保研列价 15.49 万元，与豪华版一致，另一送测版本精英版为 13.99 万元。实际成交价请另询。"
       },
       "safetyTags": [
         "ciasi-core-all-g"
@@ -10592,9 +10592,9 @@
       "bodyType": "suv",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 18.98,
-        "msrpMax": 18.98,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "msrpMin": 17.98,
+        "msrpMax": 22.28,
+        "note": "2022 年 11 月上市的狮铂拓界汽油版五款指导价，含 1.5T 和 2.0T，不含混动。中保研列价 18.98 万元，与 1.5T 尊贵版一致。受测两款均为 1.5T，成绩不推及 2.0T。实际成交价请另询。"
       },
       "safetyTags": [],
       "keywords": [
@@ -11443,9 +11443,9 @@
       "bodyType": "sedan",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 19.98,
-        "msrpMax": 19.98,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "msrpMin": 15.98,
+        "msrpMax": 21.68,
+        "note": "2022 年 4 月蒙迪欧 EcoBoost 245 首批四款的指导价区间，不含后续新增版本。中保研列价 19.98 万元，与至尊型一致。实际成交价请另询。"
       },
       "safetyTags": [
         "ciasi-core-all-g"
@@ -12484,9 +12484,9 @@
       "bodyType": "sedan",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 12.8,
+        "msrpMin": 9.83,
         "msrpMax": 12.8,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "note": "2021 年 8 月 J10 调价后，影豹 270T 四款燃油版的指导价区间，不含其他特别版。中保研列价 12.80 万元，与 J16 版一致。实际成交价请另询。"
       },
       "safetyTags": [],
       "keywords": [
@@ -13718,9 +13718,9 @@
       "bodyType": "suv",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 16.99,
-        "msrpMax": 16.99,
-        "note": "C-NCAP 送测车型官方指导价（全系区间及终端行情待群友补充）"
+        "msrpMin": 15.99,
+        "msrpMax": 20.99,
+        "note": "2026 年 4 月 NX8 首发四款纯电版的指导价区间，含 630 公里品牌大师版，不含增程版和限时权益。中汽测评送测的纯电 580 Max 为 16.99 万元。实际成交价请另询。"
       },
       "safetyTags": [],
       "keywords": [
@@ -15664,8 +15664,8 @@
       "dataSourceType": "official-tested",
       "price": {
         "msrpMin": 18.68,
-        "msrpMax": 18.68,
-        "note": "C-NCAP 送测车型官方指导价（全系区间及终端行情待群友补充）"
+        "msrpMax": 21.88,
+        "note": "2024 年 11 月小鹏 P7+ 首发三款的指导价区间。上限是限量 500 台的限定版 Max，常规两款为 18.68 万元和 19.88 万元。中汽测评送测的长续航 Max 为 18.68 万元。实际成交价请另询。"
       },
       "safetyTags": [],
       "keywords": [
@@ -16067,9 +16067,9 @@
       "bodyType": "suv",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 15.98,
+        "msrpMin": 10.98,
         "msrpMax": 15.98,
-        "note": "C-NCAP 送测车型官方指导价（全系区间及终端行情待群友补充）"
+        "note": "按广汽丰田 2025 年 5 月官网价表，区间覆盖铂智 3X 当时七款纯电版。中汽测评送测的 520 Pro+ 智驾版为 15.98 万元，非智驾版价格不同。实际成交价请另询。"
       },
       "safetyTags": [],
       "keywords": [
