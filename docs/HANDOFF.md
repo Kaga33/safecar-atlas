@@ -1,12 +1,24 @@
 # SafeCar Atlas 当前交接
 
+## 2026-12-28 第九代凯美瑞版本差异与用钢说明
+
+**专项复核前记录。** 以 [#151 的合入版本 241bf65](https://github.com/Kaga33/safecar-atlas/commit/241bf65d9451599b8950e96e416f83d1064625f4) 为基线。仅更正第九代凯美瑞六处文字并撤下「全系安全平权」标签。保留三张原图、来源、贡献者、硬件字段、价格、报告成绩与原核验记录。未修改工作台和其他车型。
+
+- **适用配置**　[广汽丰田 2024 年产品手册第 26 页](https://web.archive.org/web/20240530130707id_/https://gcloudfile.gac-toyota.com.cn/library/CarComp/camry9.pdf#page=26)列出五款 2.0L 双擎，[第 27 页](https://web.archive.org/web/20240530130707id_/https://gcloudfile.gac-toyota.com.cn/library/CarComp/camry9.pdf#page=27)说明标记含义。BSM 并线盲点监测在 2.0HE 精英版、2.0HGVP 豪华版两列为横线，在 2.0HG 尊贵版、2.0HS 运动版、2.0HXS 运动Plus版三列为实心圆。据此更正推荐版本和第三条买前留意。全系气囊数量相同不足以证明其他安全配置一致，故撤下该标签。
+- **用钢与图片**　[原册第 23 页](https://web.archive.org/web/20240530130707id_/https://gcloudfile.gac-toyota.com.cn/library/CarComp/camry9.pdf#page=23)支持 10 个气囊与车身框架说明，未给出各段钢材强度和层数。[视频片段](https://www.bilibili.com/video/BV1gYetzPEKB/?t=225)中的[第 3 张图](../public/images/evidence/toyota-camry-2024/03-biw-steel-map.webp)只显示局部，画面没有强度图例。修改一句话总结、第二条亮点、第一条买前留意和图注。两代各段用钢差异仍待核实。
+- **成绩与复核**　[中汽测评](https://www.c-ncap.org.cn/evaluation/f5c3d0c569a3ff5ab10a741b4794e8bb)中的五星和 88.9% 对应双擎 2.0HG 尊贵版，正面 50% MPDB 的 1.496/4 分为前排假人胸腹部得分。[IIHS](https://www.iihs.org/ratings/vehicle/toyota/camry-4-door-sedan/2026)仅限美规。本站已核验车型的本次纠错须按[专项复核规则](development/approvals.md)核对最新提交、原始依据和检查摘要后再决定是否放行。
+
 ## 2026-12-28 帕萨特 Pro 送测版本与速腾 L 安全带
 
-**合入前记录。** 以 [ef1c688](https://github.com/Kaga33/safecar-atlas/commit/ef1c6885f3d40ddc47266619a2e4a97418dbeaab) 为基线。两款待核验车型共改五处，保留原报告、成绩、价格、图片、安全标签和核验状态。未改凯美瑞、速腾 S 或工作台。
+**已上线。** [#151](https://github.com/Kaga33/safecar-atlas/pull/151) 的[必需检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52209591956)通过后，锁定 [93b0a31](https://github.com/Kaga33/safecar-atlas/commit/93b0a31c021d8d58b1f57ab7f1c3773dcdd0095e) 手动合并为 [241bf65](https://github.com/Kaga33/safecar-atlas/commit/241bf65d9451599b8950e96e416f83d1064625f4)。[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52210105671)和[官网回读](https://www.safecar.dpdns.org/?car=vw-passat-2024)通过。预合并与主线的 216 个构建文件逐一相同。官网 11 个页面入口、5 个构建资源及 155 款车型的公开数据均与构建一致。三种浏览器已核对两车详情和三车对比，帕萨特 Pro 的原价反馈保留。未测试实体手机或微信。
+
+以 [ef1c688](https://github.com/Kaga33/safecar-atlas/commit/ef1c6885f3d40ddc47266619a2e4a97418dbeaab) 为基线。两款待核验车型共改五处，保留原报告、成绩、价格、图片、安全标签和核验状态。未改凯美瑞、速腾 S 或工作台。
 
 - **帕萨特 Pro**　[中保研报告第 2 页](https://www.ciasi.org.cn/uploads//push/d0b93931bc8240319f6c200762cacbd2.pdf#page=2)区分 2025 款 380TSI 龙耀版的车内乘员、车外行人和车辆辅助安全三项与龙运版的耐撞性与维修经济性。按[上汽大众说明](https://www.csvw.com/csvw-website/news/company-news.html?newsid=4042&brand=vw)和[另一篇厂方原稿](https://www.csvw.com/csvw-website/news/company-news.html?newsid=4068&brand=vw)，高强度及以上钢材占比从 84% 更正为 90%。厂方提到关键部位采用热成型钢，无法据此确认全车占比，原 27.6% 改为待核实。公开页面继续隐藏钢材比例。
 - **速腾 L**　[一汽-大众配置表](https://vw.faw-vw.com/#/CarParamDetails?vsid=26)中 300TSI 时尚版、舒享时尚版、精英版、豪华版四列均列前排高度可调预紧式和后排固定三点式安全带。仅补两条备注，前排预紧机构、数量和限力方式以及后排各座位预紧、限力情况仍待核实，保留原枚举。
-- **核对范围**　按已验收的四款车购置税备注继续比对，两车五处与[前次隔离核对](#四组资料的复核范围)一致。两组共九处，未调整关联稿件或更换协作目录。凯美瑞、其他送测版本和历史指导价仍为候选。
+- **核对范围**　按已验收的四款车购置税备注继续比对，两车五处与[前次隔离核对](#四组资料的复核范围)一致。未调整关联稿件或更换协作目录。当时保留凯美瑞六处文字、12 款送测版本说明和 10 款历史指导价候选。后两组重合五款，三组涉及的 18 款在本轮发布中均未改动。凯美瑞后续进展见首页专项复核记录。
+- **两项合并验收**　相对 [#149](https://github.com/Kaga33/safecar-atlas/pull/149)，逐字段核对仅六款九处差异。五笔反馈和全部原价格数值保留，209 个图片文件的构建摘要不变。11 个官网入口携带前版缓存标识均收到新版。Chromium 320、WebKit 390、Firefox 1440 像素宽度复测，四款价格备注仍显示历史标识，两条安全带说明在详情和对比中均可见。未覆盖全部网络节点。
+- **原协作目录**　保留工作台第 23 版、协作目录 `cac17ba` 和原库。相对该目录有差异的车型由 18 款增至 21 款，再增至 22 款。离线演练使用同一批 165 份合成价格备注，能生成普通发布候选的数量依次为 133、130、129。最终 12 份因原车变化需复核，24 份在此前的资格检查中止。本次新增差异的小米 SU7、极氪 001、Model Y、速腾 L 与原本已有差异的银河 E5、帕萨特 Pro 均未被旧稿覆盖。本轮六款与上次五份已采纳车型修订的目标无重合。演练未访问线上工作台或改动真人稿件。
 
 ## 2026-12-28 四款新能源乘用车购置税备注
 
