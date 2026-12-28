@@ -1546,8 +1546,8 @@
           }
         },
         "bodyStructure": {
-          "highStrengthSteelRatio": 84.0,
-          "hotFormedSteelRatio": 27.6,
+          "highStrengthSteelRatio": 90.0,
+          "hotFormedSteelRatio": null,
           "frontBumperMaterial": "加厚铝合金前防撞梁（高覆盖率）",
           "rearBumperMaterial": "高强度钢后防撞梁"
         },
@@ -1559,7 +1559,7 @@
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "新款彻底洗刷早年 A 柱阴影，中保研 2023 版拿下核心三项全 G+ 与耐撞维修 A，高强钢 84% 性价比突出。",
+        "oneLiner": "中保研测评 2025 款帕萨特 Pro 380TSI 时，龙耀版的车内乘员、车外行人和车辆辅助安全三项均为 G+，龙运版的耐撞性与维修经济性为 A。",
         "consensusLevel": "pending-review",
         "recommendedTrim": "2025 款 380TSI 龙耀版已标配后排侧气囊。2027 款另有 300TSI，选车时请核对排量和版名。",
         "highlights": [
@@ -20223,12 +20223,12 @@
           "front": {
             "type": "待核实",
             "dlt": "unknown",
-            "note": "前排预紧器数量和限力方式待核实。"
+            "note": "一汽-大众速腾 L 300TSI 配置表所列四款均配前排高度可调预紧式安全带。预紧机构、数量和限力方式待核实。"
           },
           "rear": {
             "type": "待核实",
             "dlt": "unknown",
-            "note": "后排各座位的预紧限力规格待核实。"
+            "note": "一汽-大众速腾 L 300TSI 配置表所列四款均配后排固定三点式安全带。各座位是否具备预紧或限力功能待核实。"
           }
         },
         "bodyStructure": {
