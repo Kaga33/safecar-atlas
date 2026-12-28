@@ -1,8 +1,18 @@
 # SafeCar Atlas 当前交接
 
+## 2026-12-28 帕萨特 Pro 送测版本与速腾 L 安全带
+
+**合入前记录。** 以 [ef1c688](https://github.com/Kaga33/safecar-atlas/commit/ef1c6885f3d40ddc47266619a2e4a97418dbeaab) 为基线。两款待核验车型共改五处，保留原报告、成绩、价格、图片、安全标签和核验状态。未改凯美瑞、速腾 S 或工作台。
+
+- **帕萨特 Pro**　[中保研报告第 2 页](https://www.ciasi.org.cn/uploads//push/d0b93931bc8240319f6c200762cacbd2.pdf#page=2)区分 2025 款 380TSI 龙耀版的车内乘员、车外行人和车辆辅助安全三项与龙运版的耐撞性与维修经济性。按[上汽大众说明](https://www.csvw.com/csvw-website/news/company-news.html?newsid=4042&brand=vw)和[另一篇厂方原稿](https://www.csvw.com/csvw-website/news/company-news.html?newsid=4068&brand=vw)，高强度及以上钢材占比从 84% 更正为 90%。厂方提到关键部位采用热成型钢，无法据此确认全车占比，原 27.6% 改为待核实。公开页面继续隐藏钢材比例。
+- **速腾 L**　[一汽-大众配置表](https://vw.faw-vw.com/#/CarParamDetails?vsid=26)中 300TSI 时尚版、舒享时尚版、精英版、豪华版四列均列前排高度可调预紧式和后排固定三点式安全带。仅补两条备注，前排预紧机构、数量和限力方式以及后排各座位预紧、限力情况仍待核实，保留原枚举。
+- **核对范围**　按已验收的四款车购置税备注继续比对，两车五处与[前次隔离核对](#四组资料的复核范围)一致。两组共九处，未调整关联稿件或更换协作目录。凯美瑞、其他送测版本和历史指导价仍为候选。
+
 ## 2026-12-28 四款新能源乘用车购置税备注
 
-**本地核对完成，待合入及官网验收。** 以 [1cdae51](https://github.com/Kaga33/safecar-atlas/commit/1cdae512d2c3eb8f20e25cd7dc27330996e3300a) 为基线。仅调整银河 E5、小米 SU7、极氪 001 和 Model Y 的价格备注。保留指导价、落地金额与四笔车主反馈，不改安全数据、车型核验状态或工作台。
+**已上线。** [#150](https://github.com/Kaga33/safecar-atlas/pull/150) 的[必需检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52207768190)通过后，锁定 [900240b](https://github.com/Kaga33/safecar-atlas/commit/900240bfa941699cc454730859372d7767ad4a5e) 手动合并为 [ef1c688](https://github.com/Kaga33/safecar-atlas/commit/ef1c6885f3d40ddc47266619a2e4a97418dbeaab)。[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52208389985)和[官网回读](https://www.safecar.dpdns.org/?car=geely-galaxy-e5-2024)通过。预合并与主线的 216 个构建文件逐一相同。官网 8 个页面入口、5 个构建资源及 155 款车型的公开数据均与构建一致。三种浏览器已核对四款车的卡片、详情和四条反馈。未测试实体手机或微信。
+
+以 [1cdae51](https://github.com/Kaga33/safecar-atlas/commit/1cdae512d2c3eb8f20e25cd7dc27330996e3300a) 为基线。仅调整银河 E5、小米 SU7、极氪 001 和 Model Y 的价格备注。保留指导价、落地金额与四笔车主反馈，不改安全数据、车型核验状态或工作台。
 
 - [三部门公告](https://www.miit.gov.cn/jgsj/zbys/wjfb/art/2023/art_eda11413329c4071ac3257da3615ed3b.html)和[目录技术要求](https://www.miit.gov.cn/zwgk/zcwj/wjfb/gg/art/2025/art_cc2e2f43c220460f96b57405b49bae7c.html)明确，2026 至 2027 年购置符合条件的新能源乘用车减半征收车辆购置税，每辆最多减税 1.5 万元。购置日期看有效凭证的开具日期，具体车辆另核当期目录和减免条件。
 - 银河 E5 区分[首发限时先享价格](https://web.archive.org/web/20240804014751/https://www.galaxy-geely.com/E5)与当前报价。[极氪原文](https://www.zeekrlife.com/global/posts/the-all-new-zeekr-001-is-now-coming)仅用于说明对应电池版本的电气系统。小米 SU7 区分新车保险与续保，Model Y 的历史优惠只对应车主当次反馈。
