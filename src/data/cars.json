@@ -2719,7 +2719,7 @@
           "type": "euroncap"
         }
       ],
-      "dataSourceNote": "本档引用欧规 BYD DOLPHIN SURF 的 Euro NCAP 成绩。国内海鸥荣耀版各版本的前排座椅侧气囊和气囊总数待核实，主动安全配置请按版本核对。",
+      "dataSourceNote": "2024 年海鸥荣耀版上市图写有“标配 4 个安全气囊”，未单列 405 km 飞翔版的气囊总数。",
       "verificationStatus": "unverified",
       "verificationSource": "script-sync",
       "syncedAt": "2026-12-07"
