@@ -36,6 +36,42 @@ function buttons(tree: ReactNode): { children: ReactNode; onClick: () => void }[
 }
 
 describe('核验与选购建议分开', () => {
+  it('同源手册或图注明确限版本时保留原文，明确标出旧档说法', () => {
+    const car = structuredClone(find('geely-preface-2025'));
+    car.id = 'older-belt-claim';
+    const note = '全系标配后排预紧限力安全带。';
+    car.groupAdvice.oneLiner = note;
+    car.hardware.seatbelts.rear = { type: '火药预紧限力', dlt: 'unknown', note };
+    car.evidenceImages = [{
+      category: 'seatbelt', url: '/example.webp', caption: '后排外侧带星号，仅适用于部分车型。',
+    }];
+    for (const view of [card(car), drawer(car), compare(car, find('geely-preface-2025'))]) {
+      expect(text(view)).toContain('原档说法（后排预紧适用版本待核实）· ' + note);
+      expect(text(view)).toContain('资料有分歧，适用版本待核实');
+    }
+    expect(text(drawer(car))).not.toContain('后排预紧安全带');
+    expect(car.groupAdvice.oneLiner).toBe(note);
+  });
+
+  it('后排适用版本不明时，卡片、抽屉与对比标出范围，详情撤下肯定徽章', () => {
+    const car = structuredClone(find('toyota-corolla-l-18-hev'));
+    car.id = 'sample-limited-belt';
+    car.verificationStatus = 'community-verified';
+    car.safetyTags = ['rear-pretensioner'];
+    car.hardware.seatbelts.rear = {
+      type: '火药预紧限力', dlt: 'unknown',
+      trimWarning: '后排外侧自动张紧器仅部分车型配备。', note: '中座与限力待核实。',
+    };
+    for (const view of [card(car), drawer(car), compare(car, find('geely-preface-2025'))]) {
+      expect(text(view)).toContain('适用版本待核实');
+      expect(text(view)).toContain('后排外侧自动张紧器仅部分车型配备。');
+      expect(text(view)).not.toContain('安全带低配差异：后排外侧');
+    }
+    expect(text(drawer(car))).not.toContain('后排预紧安全带');
+    expect(text(drawer(car))).toContain('中座与限力待核实');
+    expect(text(drawer(find('geely-preface-2025')))).toContain('后排预紧安全带');
+  });
+
   it('通用预紧限力保留原厂说明、座位范围与未知动态锁舌，未细分的机构不判优', () => {
     const car = structuredClone(find('toyota-corolla-l-18-hev'));
     car.id = 'example-general-belt';

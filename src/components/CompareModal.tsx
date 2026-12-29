@@ -1,4 +1,4 @@
-import { beamText, configurationRows, drivingFeatures, hasMaterial, seatbeltLabel } from '../utils/configurationDisplay';
+import { beamText, configurationRows, drivingFeatures, hasMaterial, qualifyBeltClaim, seatbeltLabel } from '../utils/configurationDisplay';
 import { reportUncertain } from '../utils/fieldEvidence';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -248,9 +248,9 @@ function hardwareRows(cars: CarModel[]): CompareRow[] {
       render: car => {
         const spec = get(car);
         return <>
-          <strong>{seatbeltLabel(spec, seat)}</strong>
+          <strong>{seatbeltLabel(spec, seat, car.evidenceImages)}</strong>
           {spec.trimWarning && <p className="text-[var(--overseas-warn-fg)]">{spec.trimWarning}</p>}
-          {hasMaterial(spec.note) && <p className="mt-1 text-[var(--text-secondary)]">{spec.note}</p>}
+          {hasMaterial(spec.note) && <p className="mt-1 text-[var(--text-secondary)]">{qualifyBeltClaim(car, spec.note)}</p>}
         </>;
       },
     }, {

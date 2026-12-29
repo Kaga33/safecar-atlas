@@ -1,5 +1,6 @@
 import { GENERAL_PRETENSIONER, safetyHardwareKeys, type CarModel, type SeatbeltRowSpec } from '../types/car';
 import { effectiveSafetyTags, resolveFieldEvidence } from './fieldEvidence';
+import { seatbeltScopeIssue } from './seatbeltScope';
 import { editorWording } from './editorNotes';
 import { hardwareEvidence, hardwareKey, standardTags, type Evidence, type HardwareField } from './hardwareDisplay';
 
@@ -86,12 +87,24 @@ export function rearSeatScope(spec: SeatbeltRowSpec) {
   return spec.type === GENERAL_PRETENSIONER ? ' · 适用座位另核' : '';
 }
 
+// Keep the editorial wording searchable and intact, but distinguish an older
+// all-trim claim from the evidence warning shown in the hardware section.
+export function qualifyBeltClaim(car: CarModel, text: string) {
+  if (/后排[^。；]*预紧/.test(text) && seatbeltScopeIssue(car.hardware.seatbelts.rear, car.evidenceImages) === 'conflict') {
+    return '原档说法（后排预紧适用版本待核实）· ' + text;
+  }
+  return text;
+}
+
 // Keep the row's note visible next to this label. A generic manufacturer
 // description does not establish whether the tensioner uses a pyrotechnic charge.
-export function seatbeltLabel(spec: SeatbeltRowSpec, row: 'front' | 'rear') {
+export function seatbeltLabel(spec: SeatbeltRowSpec, row: 'front' | 'rear', photos?: CarModel['evidenceImages']) {
   const note = spec.note ?? '';
   if (spec.type === '待核实' && !hasMaterial(note) && !spec.trimWarning) return '暂无资料';
-  if (/按老款暂标|沿用旧款待核/.test(note)) return '老款有记录，现款待核实';
+  const issue = seatbeltScopeIssue(spec, photos);
+  if (issue === 'historical') return '老款有记录，现款待核实';
+  if (issue === 'conflict') return '资料有分歧，适用版本待核实';
+  if (issue === 'unresolved') return '适用版本待核实';
   if (spec.trimWarning) return '按配置区分';
   if (row === 'rear' && spec.type === GENERAL_PRETENSIONER && !hasMaterial(note)) {
     return spec.type + ' · 适用座位另核';

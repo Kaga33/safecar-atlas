@@ -5,7 +5,7 @@ import {
 import { useDialogFocus } from '../utils/useDialogFocus';
 import { activeFields, airbagFields, airbagText, otdText, priceLabel, reviewed } from '../utils/hardwareDisplay';
 import { agencyName, euroProtocol } from '../utils/crashReportDisplay';
-import { beamText, drivingFeatures, hasMaterial, rearSeatScope, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
+import { beamText, drivingFeatures, hasMaterial, qualifyBeltClaim, rearSeatScope, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
 import { HardwareFields, BatteryDetails } from './HardwareDetails';
 import { OverseasNotice, OfficialLink, NcapBreakdown, Stars } from './OverseasNotice';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -553,7 +553,7 @@ export function CarDetailDrawer({
               <h3 className="text-sm font-bold">选购建议与注意事项</h3>
             </div>
             <p className="text-sm leading-relaxed">
-              {!reviewed(car) && '待复核线索 · '}{groupAdvice.oneLiner}
+              {!reviewed(car) && '待复核线索 · '}{qualifyBeltClaim(car, groupAdvice.oneLiner)}
             </p>
             <div className="text-xs leading-relaxed bg-white/85 px-3 py-2 rounded-[2px]">
               <span className="block font-bold text-[var(--text-primary)] mb-0.5">版本怎么选</span>
@@ -566,7 +566,7 @@ export function CarDetailDrawer({
                 <div className="font-bold text-[#14532D] mb-1">安全亮点</div>
                 <ul className="space-y-1 text-[var(--text-secondary)] list-disc pl-4">
                   {groupAdvice.highlights.map((item) => (
-                    <li key={item}>{item}</li>
+                    <li key={item}>{qualifyBeltClaim(car, item)}</li>
                   ))}
                 </ul>
               </div>
@@ -622,7 +622,7 @@ export function CarDetailDrawer({
                           {rowLabel}
                         </span>
                         <span className="font-bold text-[var(--text-primary)]">
-                          {seatbeltLabel(spec, key)}
+                          {seatbeltLabel(spec, key, car.evidenceImages)}
                         </span>
                       </div>
                       {seatbeltNeedsDltLabel(spec) && <DltBadge status={spec.dlt} />}
@@ -630,12 +630,12 @@ export function CarDetailDrawer({
                     {spec.trimWarning && (
                       <p className="text-[#B91C1C] font-semibold flex items-start gap-1.5 leading-relaxed">
                         <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span>安全带低配差异：{spec.trimWarning}</span>
+                        <span>安全带适用范围 · {spec.trimWarning}</span>
                       </p>
                     )}
                     {hasMaterial(spec.note) && (
                       <p className="text-[var(--text-secondary)] leading-relaxed">
-                        {spec.note}
+                        {qualifyBeltClaim(car, spec.note)}
                       </p>
                     )}
                   </div>
