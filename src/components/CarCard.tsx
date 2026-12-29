@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react';
-import { configurationView, hasMaterial, hasUnresolvedEvidence, seatbeltNeedsDltLabel, type ConfigurationView } from '../utils/configurationDisplay';
+import { configurationView, hasMaterial, hasUnresolvedEvidence, qualifyBeltClaim, seatbeltNeedsDltLabel, type ConfigurationView } from '../utils/configurationDisplay';
 import { advicePreview, archiveSource, beltSummary, overseasSummary, warningPreview } from '../utils/cardSummary';
 import { reportUncertain } from '../utils/fieldEvidence';
 import { airbagText, baseAirbagCount, otdText, priceLabel, reviewed } from '../utils/hardwareDisplay';
@@ -155,7 +155,7 @@ function CardHardware({ car }: { car: CarModel }) {
           <div key={key}>
             <h4>{key === 'front' ? '前排' : '后排'}安全带 · {full}</h4>
             {seatbeltNeedsDltLabel(spec) && <DltBadge status={spec.dlt} />}
-            {hasMaterial(spec.note) && <p>{pending}{spec.note}</p>}
+            {hasMaterial(spec.note) && <p>{pending}{qualifyBeltClaim(car, spec.note)}</p>}
           </div>
         ))}
       </CardNote>
@@ -171,7 +171,7 @@ function CardHardware({ car }: { car: CarModel }) {
       ))}
     </dl>
     {belts.map(({ key, spec }) => spec.trimWarning && (
-      <p className="card-warning" key={key}>安全带低配差异 · {spec.trimWarning}</p>
+      <p className="card-warning" key={key}>安全带适用范围 · {spec.trimWarning}</p>
     ))}
     {hasUnresolvedEvidence(car) && <p className="card-warning">部分配置的适用范围待核实，详见车型资料。</p>}
   </section>;
@@ -264,12 +264,12 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
         <h3>{verified ? '选购提示' : '待复核线索'}</h3>
         <CardNote title={car.model + ' · 选购建议'} label={<>{verified ? '版本怎么选' : '版本信息（待核验）'}<ChevronDownIcon /></>}>
           <h4>{verified ? '选购提示' : '待复核线索'}</h4>
-          <p>{oneLiner}</p>
+          <p>{qualifyBeltClaim(car, oneLiner)}</p>
           <h4>版本怎么选</h4>
           <p>{recommendedTrim || '待群友补充'}</p>
         </CardNote>
       </div>
-      <p className="card-excerpt">{advicePreview(car)}</p>
+      <p className="card-excerpt">{qualifyBeltClaim(car, advicePreview(car))}</p>
     </section>
   </div>;
 }
