@@ -1,5 +1,14 @@
 # SafeCar Atlas 当前交接
 
+## 2026-12-30 第 15 代轩逸与换代威兰达插画
+
+**站长已核准两张修正版。** [发布前主线 da49431](https://github.com/Kaga33/safecar-atlas/commit/da49431ac5e3f4a523fa21980693ddd83d3d6c57) 的 157 款公开车中，155 张插画均可访问且文件摘要与清单相符。另两款此前显示通用轮廓。10 份非公开档案不在本次范围。
+
+- **外观范围**　[第 15 代轩逸](https://www.safecar.dpdns.org/?car=nissan-sylphy-gen15-16)参照[东风日产 1.6L CVT 光翼前脸](https://www.dongfeng-nissan.com.cn/car/sylphy-15th)，[全新换代威兰达](https://www.safecar.dpdns.org/?car=toyota-wildlander-gen2-20)参照国内 2.0L 汽油 PRO 的[正面](https://www.autohome.com.cn/cars/imgs-5472-75769-1-5996/12620165.html)和[车侧](https://www.autohome.com.cn/cars/imgs-5472-75769-1-x/12763709.html)。按自绘结构草图分别制作。车灯、轮辋细节有简化，威兰达的无标小图易与荣放混淆。仅供辨认车型，不用于判断具体配置。参考图、原件及提示词保存在仓外。
+- **图片**　[#163](https://github.com/Kaga33/safecar-atlas/pull/163) 的 `9b19012` 通过[分支检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52633756744)后手动合并为 [069802b](https://github.com/Kaga33/safecar-atlas/commit/069802bca577435b89b8ec85a41a4fbe12992ae3)。[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52634365156)通过，仅新增两张 600×400 WebP。目录护栏只发现两张新增图片，733 项前端测试通过。合入后 224 个构建文件与基线逐个一致。
+- **展示**　按[插画清单](../src/config/illustrations.ts)中的精确编号与 SHA-256 启用两张插画。增加新旧轩逸、威兰达与荣放的防串图测试。原车档、`imageUrl`、资料图、核验状态及既有插画均不变。加载失败仍显示通用轮廓。
+- **本地验证**　车型校验、类型检查、734 项前端测试、文档测试、备份白名单和生产构建通过。157 款公开车各有一张独立插画，原有 209 个图片文件及车型数据包不变。Chromium、Firefox、WebKit 在 390 与 1440 像素宽度下复测检索、待核验区、按版本查找、详情、对比和插画加载失败降级。未测真机与微信。
+
 ## 2026-12-29 后排预紧适用范围
 
 **官网代码送审。** 基线为 [#160 的合并提交 6ec39de](https://github.com/Kaga33/safecar-atlas/commit/6ec39defc70465e8da380cec5782612a5ac70332)。只调整官网查询、提示与相应的比较逻辑，保留正式车档、标签、原注、图注和核验历史。
