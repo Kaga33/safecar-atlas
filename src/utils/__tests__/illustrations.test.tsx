@@ -17,7 +17,7 @@ const render = (car: CarModel) => renderToStaticMarkup(<CarSilhouette compact ca
 
 describe('已核准的主站插画封面', () => {
   it('按核准的档案编号使用独立插画，保留原档案与资料图', () => {
-    expect(reviewed).toHaveLength(155);
+    expect(reviewed).toHaveLength(157);
     expect(new Set(reviewed.map(car => carCover(car).sha256)).size).toBe(reviewed.length);
     expect(toyota.imageUrl).toBeNull();
     expect(haval.imageUrl).toBe('/images/cars/haval-big-dog-2026.webp');
@@ -64,8 +64,10 @@ describe('已核准的主站插画封面', () => {
     checkIllustrations([unlisted(haval)], () => { throw Error('不应读取普通封面'); });
   });
 
-  it('同车系不同年款或版本保持各自的封面，陌生编号不借用插画', () => {
+  it('相近车型和同车系不同年款保持各自的封面，陌生编号不借用插画', () => {
     for (const [a, b] of [
+      ['nissan-sylphy-2024', 'nissan-sylphy-gen15-16'],
+      ['toyota-rav4-gen6-20', 'toyota-wildlander-gen2-20'],
       ['vw-lavida-xr-2023', 'vw-lavida-pro-2026'],
       ['haval-big-dog-2026', 'haval-big-dog-plus-2026'],
       ['toyota-corolla-l-18-hev', 'toyota-corolla-2019'],
@@ -77,6 +79,16 @@ describe('已核准的主站插画封面', () => {
       expect(carCover(other).kind).toBe('illustration');
       expect(() => checkIllustrations([car], () => carCover(other).sha256!)).toThrow(a);
       expect(carCover(unlisted(car))).toEqual({ kind: 'reference', url: car.imageUrl });
+    }
+  });
+
+  it('第 15 代轩逸与换代威兰达保留空的原图字段，同名未登记版本显示通用轮廓', () => {
+    for (const id of ['nissan-sylphy-gen15-16', 'toyota-wildlander-gen2-20']) {
+      const car = find(id);
+      expect(car.imageUrl).toBeNull();
+      expect(carCover(car).url).toBe('/images/cars/' + id + '-illustration.webp');
+      expect(render(car)).toContain('AI 生成示意图');
+      expect(render(unlisted(car))).toContain('通用轮廓示意');
     }
   });
 
