@@ -10,5 +10,8 @@
 /images/*
   Cache-Control: public, max-age=0, must-revalidate
 
+/site.webmanifest
+  Content-Type: application/manifest+json
+
 /index.html
   Cache-Control: public, max-age=0, must-revalidate

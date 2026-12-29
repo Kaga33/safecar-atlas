@@ -39,8 +39,14 @@ describe('静态主站响应头和首屏', () => {
       expect(headers('/assets/' + all)['Cache-Control']).toContain('immutable');
       for (const path of ['/images/' + all, '/index.html'])
         expect(headers(path)['Cache-Control']).toBe('public, max-age=0, must-revalidate');
-      for (const { key } of config.filter(r => r.source !== '/' + all).flatMap(r => r.headers))
-        expect(key).toBe('Cache-Control');
+      const manifest = '/site.webmanifest';
+      expect(config.filter(r => r.source === manifest).flatMap(r => r.headers)).toEqual([
+        { key: 'Content-Type', value: 'application/manifest+json' },
+      ]);
+      for (const rule of config) {
+        if (rule.source === '/' + all || rule.source === manifest) continue;
+        for (const { key } of rule.headers) expect(key).toBe('Cache-Control');
+      }
     }
   });
 
