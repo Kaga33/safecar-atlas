@@ -2163,10 +2163,10 @@
       "dataSourceType": "official-tested",
       "price": {
         "msrpMin": 12.99,
-        "msrpMax": 17.79,
+        "msrpMax": 15.99,
         "referenceOtdMin": 10.2,
         "referenceOtdMax": 14.5,
-        "note": "2025款 1.5T 燃油 12.99–15.99 万（含混动上限 17.79 万）；次低配 240TURBO CVT 智趣 Plus 指导价 13.99 万、经销商参考价约 11.19 万"
+        "note": "按本田 2025 年 3 月公布的燃油版定价记录。原档上限 17.79 万元属于混动版。官网目前另列燃油版现时售价，不能据此更新指导价。落地价仅供历史参考。"
       },
       "safetyTags": [
         "ciasi-core-all-g",
@@ -2193,7 +2193,7 @@
             "safetyAssist": "G"
           },
           "reportUrl": "https://www.ciasi.org.cn/products/show-743.html",
-          "trimWarning": "中保研官方标注「* 表示高配车型测评结果」，购买中低配前请核对气囊与 AEB 主动安全配置是否一致。",
+          "trimWarning": "2022 款尚动版测乘员和行人安全，劲动版测耐撞维修，燃擎版测车辆辅助安全。尚动版未配 AEB，其余两款配备。",
           "details": {
             "driverSmallOverlap25": "G",
             "sideImpact": "G",
@@ -2230,18 +2230,20 @@
           "knee": true,
           "center": false,
           "rearSide": true,
-          "note": "全系最低配起标配 10 气囊（前排正面/前后排座椅侧气囊/前后贯穿侧气帘/主副驾膝部气囊），无前排中央远端气囊"
+          "note": "东风本田 2022 年资料列出 10 个气囊。现行燃油四款的配置表均列前排正面、前排侧面、后排侧面、前排膝部气囊和前后排贯穿式侧气帘。"
         },
         "seatbelts": {
           "front": {
             "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "全系标配预紧限力式安全带；具体预紧形式与 DLT 动态锁舌待核实"
+            "note": "2025 款三厢汽油版手册列出前排自动张紧器。原档记录为火药预紧限力，驱动方式、限力和动态锁舌（DLT）仍待核实。",
+            "trimWarning": "现行燃油版配置表仅列三点式安全带，前排自动张紧器适用版本待核实。"
           },
           "rear": {
             "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "全系标配后排预紧限力式安全带（官方手册标注覆盖前排与后排外侧座椅，未含后排中间位），具体预紧形式与 DLT 待核实"
+            "note": "2025 款三厢汽油版手册的张紧器条目仅在后排外侧标有星号。现售四款的三点式安全带与未系提醒不能证明各自配有张紧器。后排中座、预紧机构、限力方式及动态锁舌（DLT）仍待核实。",
+            "trimWarning": "2025 款三厢汽油版手册注明，后排外侧自动张紧器仅部分车型配备。"
           }
         },
         "bodyStructure": {
@@ -2258,18 +2260,18 @@
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "全系最低配起标配 10 气囊（含双膝部与后排侧）及前后排预紧限力安全带，A 柱双层 1500MPa 热成型配前后贯穿 1500MPa 门槛梁，中保研三项核心全 G；但最低配智趣版缺 L2/AEB 且耐撞维修获 P。",
+        "oneLiner": "中保研测评的 2022 款思域中，尚动版未配自动紧急制动（AEB），劲动版和燃擎版配备。车辆辅助安全 G 对应燃擎版，耐撞性与维修经济性 P 对应劲动版。",
         "consensusLevel": "caution-low-trim",
-        "recommendedTrim": "2025款次低配 240TURBO CVT 智趣 Plus 版（补齐 L2/AEB 主动刹车与 1.5T 高功率；避开无 L2 的最低配智趣版）",
+        "recommendedTrim": "需要 CMBS 碰撞缓解制动、ACC 主动巡航和 LKAS 车道保持，可看燃油版 2026 智趣 Plus 版、中国 20 年限定版或 2026 智趣 Max 版。",
         "highlights": [
-          "10 气囊（含主副驾膝部与后排侧气囊）与前后排外侧预紧限力安全带全系最低配即齐，前后排安全配置无区别对待",
-          "A 柱采用双层 1500MPa 热成型钢、上下门槛梁前后贯穿 1500MPa 热成型钢、B 柱内层 980MPa+，配合 HONDA ACE 三传力路径，侧碰 B 柱距座椅中心线达 21cm",
-          "中保研 C-IASI 三项核心全 G、北美 IIHS 获 2025 TSP，车头配铝合金前防撞梁与双铝合金吸能盒"
+          "中保研列出的 2022 款三辆送测车均有前后贯穿式头部气帘、后排侧气囊和主副驾驶膝部气囊。",
+          "2022 款尚动版的车内乘员和车外行人安全指数均为 G。侧面碰撞试验中，B 柱与驾驶员座椅中心线的距离为 21 厘米。",
+          "燃油四款中，2026 智趣 Plus 版和智趣 Max 版配有 BSI 盲区监测，智趣版与中国 20 年限定版未配。"
         ],
         "pitfalls": [
-          "最低配（智趣版）缺少 L2 辅助驾驶与 AEB 主动刹车，且为 1.5T 低功率版本",
-          "中保研耐撞性与维修经济性仅获 P（较差），低速碰撞维修成本偏高",
-          "全系无前排中央远端气囊；全车精确高强钢/热成型钢总占比未公开，DLT 动态锁舌待核实"
+          "燃油版 2026 智趣版未配 CMBS 碰撞缓解制动、ACC 主动巡航和 LKAS 车道保持。请逐项看配置，辅助驾驶等级另核。",
+          "2022 款劲动版的耐撞性与维修经济性综合评价为 P。选购其他年款时，请分开核对维修费用。",
+          "2025 年上市车型的手册把后排外侧自动张紧器标为部分车型配备。后排中座另查。美规 IIHS 成绩不代表国产车。"
         ]
       },
       "referenceLinks": [
@@ -2286,6 +2288,46 @@
         {
           "label": "B站 @超能飞天猪 安全解析（BV1yVu3z1Epi）",
           "url": "https://www.bilibili.com/video/BV1yVu3z1Epi",
+          "type": "other"
+        },
+        {
+          "label": "中保研 2022 款思域 · 第 2 页三车装备与测试项目",
+          "url": "https://www.ciasi.org.cn/uploads/files/44e5a56b8475abaca5d2b33339e7d3f7.pdf#page=2",
+          "type": "other"
+        },
+        {
+          "label": "东风本田 2022 年发布 · 第十一代思域气囊配置",
+          "url": "https://www.dongfeng-honda.com/news_company_into2.shtml?type=news&where=1054",
+          "type": "other"
+        },
+        {
+          "label": "东风本田思域用户手册 · 2025 年上市车型与星号说明",
+          "url": "https://www.dongfeng-honda.com/html/userguide/4d/index.html",
+          "type": "other"
+        },
+        {
+          "label": "东风本田思域用户手册 · 安全带自动张紧器",
+          "url": "https://www.dongfeng-honda.com/html/userguide/4d/aqjs_page20.html",
+          "type": "other"
+        },
+        {
+          "label": "本田中国 2025 年 3 月上市资料 · 燃油与混动定价分列",
+          "url": "https://www.honda.com.cn/news/20250302.html",
+          "type": "other"
+        },
+        {
+          "label": "东风本田思域 · 选择燃油版查看四款装备与现时售价",
+          "url": "https://www.dongfeng-honda.com/civic/HEV/configuration.html?tab=1",
+          "type": "official-spec"
+        },
+        {
+          "label": "东风本田手册目录 · 25 款思域三厢汽油版",
+          "url": "https://www.dongfeng-honda.com/service_handbook_civic.shtml",
+          "type": "other"
+        },
+        {
+          "label": "东风本田气囊系统部件 · 核对前排和后排外侧张紧器的星号",
+          "url": "https://www.dongfeng-honda.com/html/userguide/4d/aqjs_page30.html",
           "type": "other"
         }
       ],
@@ -2819,11 +2861,11 @@
       "bodyType": "sedan",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 10.86,
-        "msrpMax": 14.3,
+        "msrpMin": 8.49,
+        "msrpMax": 9.49,
         "referenceOtdMin": 8.2,
         "referenceOtdMax": 11.4,
-        "note": "终端优惠极高（含经典轩逸老平台仅 7 万出头），选购时务必分清经典与 14 代"
+        "note": "第 14 代 1.6L CVT 舒适版指导价 8.49 万元，舒享版 9.49 万元。旧档 10.86–14.30 万元未能对应同一组年款和配置，不用于现售两款的比价。落地价仅供历史参考。"
       },
       "safetyTags": [
         "ciasi-core-all-g",
@@ -2832,8 +2874,14 @@
       "keywords": [
         "轩逸",
         "日产",
-        "经典轩逸",
-        "丐版减配",
+        "东风日产",
+        "第十四代轩逸",
+        "十四代轩逸",
+        "第14代轩逸",
+        "14代轩逸",
+        "轩逸14代",
+        "Sylphy",
+        "1.6L CVT",
         "10万家轿"
       ],
       "crashTests": [
@@ -2849,7 +2897,7 @@
             "safetyAssist": "G"
           },
           "reportUrl": "https://www.ciasi.org.cn/products/show-755.html",
-          "trimWarning": "中保研官方标注「* 表示高配车型测评结果」，购买中低配前请核对气囊与 AEB 主动安全配置是否一致。",
+          "trimWarning": "2022 款悦享版用于乘员和行人安全测评，未配 AEB。智享版配有 AEB，用于耐撞维修和车辆辅助安全测评。",
           "details": {
             "driverSmallOverlap25": "G",
             "sideImpact": "G",
@@ -2863,7 +2911,7 @@
           "testYear": 2026,
           "protocolVersion": "TSP+ · 更新侧碰与防撞标准",
           "testedTrim": "美规 2026 Nissan Sentra 4-door sedan",
-          "domesticDiffNote": "美规 Sentra 与国内 14 代轩逸同平台，但美规全系标配更完整的安全气囊与 AEB 主动刹车，国内轩逸经典款与 14 代低配存在明显气囊及主动安全减配，不可直接照搬美规成绩。",
+          "domesticDiffNote": "本报告针对美规 2026 款 Sentra。国内第 14 代轩逸的气囊和辅助驾驶装备须按国内年款、配置另查，不能沿用美规成绩。",
           "iihsSummary": {
             "award": "TSP+",
             "smallOverlapFront": "G",
@@ -2886,26 +2934,28 @@
           "knee": false,
           "center": false,
           "rearSide": false,
-          "note": "现售第 14 代 1.6L CVT 舒适版、舒享版均列前排正面、前排侧面和左右窗帘式气囊，共 6 个。最低配数量按这两款统计。气帘展开长度待核实，旧年款、轩逸经典和第 15 代请分别核对。",
+          "note": "现售第 14 代 1.6L CVT 舒适版、舒享版均列前排正面、前排侧面和左右窗帘式气囊，共 6 个。气帘展开长度待核实。中保研报告中的前后贯穿式头部气帘对应 2022 款悦享版和智享版。",
           "curtainType": "unknown"
         },
         "seatbelts": {
           "front": {
             "type": "火药预紧限力",
-            "dlt": "no",
-            "note": "现款 14 代全系已将老款前排双预紧+DLT 减配为前排单预紧（轩逸家族目前仅第 15 代保留前排双预紧+DLT）"
+            "dlt": "unknown",
+            "note": "舒适版、舒享版均列前席三点式预张紧安全带。限力和预紧机构沿用旧款待核，动态锁舌（DLT）待核实。",
+            "trimWarning": "两款均有前排预张紧，单预紧还是双预紧需按年款和实车核对。"
           },
           "rear": {
             "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "老款 14 代为后排单预紧限力；现款 14 代后排是否同步减配暂未知（按老款暂标，待群友实拍进一步核实）"
+            "note": "日产 B18 手册提到后排外侧有预紧器，同时提醒部分内容可能不适用于具体车辆。老款样车有单预紧限力记录。现售舒适版、舒享版的后排外侧与中座均需核对，驱动方式、限力和动态锁舌（DLT）待核实。",
+            "trimWarning": "B18 手册没有区分舒适版和舒享版，后排预紧适用版本待核实。"
           }
         },
         "bodyStructure": {
           "highStrengthSteelRatio": 55.0,
           "hotFormedSteelRatio": 10.0,
-          "frontBumperMaterial": "普通冲压钢板防撞梁",
-          "rearBumperMaterial": "钢制后防撞梁（部分经典版简配泡沫）"
+          "frontBumperMaterial": "高强度防撞钢梁（1.6L CVT 舒适版、舒享版）。钢材牌号及厚度待核实。",
+          "rearBumperMaterial": "高强度防撞钢梁（1.6L CVT 舒适版、舒享版）。钢材牌号及厚度待核实。"
         },
         "activeSafety": {
           "aebStandard": false,
@@ -2915,16 +2965,17 @@
         "batterySafety": null
       },
       "groupAdvice": {
-        "oneLiner": "现售第 14 代 1.6L CVT 舒适版和舒享版均配 6 气囊，含侧气帘。中保研 2022 年报告含高配选测。选车时还要分清年款和前排安全带预紧结构。",
+        "oneLiner": "现售第 14 代轩逸舒适版、舒享版均配 6 个气囊。中保研送测的 2022 款悦享版未配自动紧急制动（AEB），智享版配备。",
         "consensusLevel": "caution-low-trim",
-        "recommendedTrim": "选第 14 代现售舒适版或舒享版时，可按实际需求比较配置。看重前排双预紧和 DLT 动态锁舌的车友，请对照年款和实车核验，后排预紧规格也需另查。",
+        "recommendedTrim": "需要倒车影像可选舒享版。看重前排双预紧或动态锁舌时，请核对具体年款和实车，不能只看配置名。",
         "highlights": [
-          "C-IASI 2022 实测车内乘员、车外行人、辅助安全三项获 G（耐撞维修 M）",
-          "老款 14 代曾配备前排双预紧+DLT 与后排单预紧；日常通勤舒适省油、维保门槛低"
+          "2022 款悦享版的车内乘员和车外行人安全指数均为 G。智享版的车辆辅助安全指数为 G。",
+          "现售舒适版和舒享版均列前排预张紧安全带、前后高强度防撞钢梁。"
         ],
         "pitfalls": [
-          "跨年款减配：群友实拍核实现款 14 代全系前排由双预紧+DLT 减配为单预紧（轩逸家族目前仅第 15 代保留前排双预紧+DLT）；现款后排是否同步减配待进一步核实",
-          "同名配置可能随年款变化。原档的低配气囊提醒不能套到现售两款。轩逸经典、第 15 代及美规 Sentra 的配置和碰撞结论均须分开核对。"
+          "2022 款智享版的耐撞性与维修经济性为 M。购买其他版本时，请另查维修费用。",
+          "早期样车记录提到前排双预紧和动态锁舌，另一辆样车记录为单预紧。实拍照片无法确认两款现售车的机构。",
+          "轩逸经典、第 15 代和美规 Sentra 的价格、配置及碰撞结果须分开核对。"
         ]
       },
       "referenceLinks": [
@@ -2942,6 +2993,41 @@
           "label": "东风日产第 14 代轩逸 1.6L CVT 配置表",
           "url": "https://www.dongfeng-nissan.com.cn/car/sylphy-14th/detail",
           "type": "official-spec"
+        },
+        {
+          "label": "中保研 2022 款轩逸 · 第 2 页气帘和测试用车",
+          "url": "https://www.ciasi.org.cn/uploads/files/765695e446dda8e9677ef62a0f09f721.pdf#page=2",
+          "type": "other"
+        },
+        {
+          "label": "东风日产第 14 代轩逸 · 车身用钢分区",
+          "url": "https://www.dongfeng-nissan.com.cn/car/sylphy-14th",
+          "type": "other"
+        },
+        {
+          "label": "东风日产 2019 年第 14 代上市价格",
+          "url": "https://www.dongfeng-nissan.com.cn/about/news/review/2019/08/2019080804",
+          "type": "other"
+        },
+        {
+          "label": "东风日产 2023 年车系回顾 · 轩逸与轩逸经典分列",
+          "url": "https://www.dongfeng-nissan.com.cn/about/news/review/2023/11/2023110702",
+          "type": "other"
+        },
+        {
+          "label": "东风日产 B18 用户手册 · 安全带预张紧系统与后排外侧",
+          "url": "https://omd.dongfeng-nissan.com.cn/df_nissan/server/omcontent/B18OM202506/CIN/topic-1466-A453F2F8.html",
+          "type": "other"
+        },
+        {
+          "label": "东风日产 B18 用户手册 · 前排与后排预紧器部件",
+          "url": "https://omd.dongfeng-nissan.com.cn/df_nissan/server/omcontent/B18OM202506/CIN/topic-1464-A453F4AC.html",
+          "type": "other"
+        },
+        {
+          "label": "东风日产 B18 用户手册 · 各项配置的适用范围",
+          "url": "https://omd.dongfeng-nissan.com.cn/df_nissan/server/omcontent/B18OM202506/CIN/topic-1224-A3F46354.html",
+          "type": "other"
         }
       ],
       "verificationStatus": "community-verified",
@@ -2961,13 +3047,13 @@
       "evidenceImages": [
         {
           "url": "/images/evidence/nissan-sylphy-2024/01-old-14th-front-dual-pretensioner-dlt.webp",
-          "caption": "老款 14 代轩逸实拍：B 柱下锚点带钢丝拉索第二级预紧结构，且锁舌带 DLT 动态锁舌",
+          "caption": "第 14 代轩逸老款样车。可见前排安全带带身、锁舌和 B 柱下方连接处。仅凭此角度无法判断锁舌功能。",
           "category": "seatbelt",
           "source": "@耄耋 提交"
         },
         {
           "url": "/images/evidence/nissan-sylphy-2024/02-current-14th-front-single-pretensioner.webp",
-          "caption": "现款 14 代轩逸实拍对比：B 柱下锚点已减配为普通固定铁片支架，全系前排双预紧减配为单预紧",
+          "caption": "第 14 代轩逸另一辆样车。可见 B 柱下方的安全带固定支架。此处外观不足以确定各年款的预紧器数量。",
           "category": "seatbelt",
           "source": "@耄耋 提交"
         }
