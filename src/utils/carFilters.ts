@@ -1,4 +1,5 @@
 import { effectiveSafetyTags, officialReport, resolveFieldEvidence } from './fieldEvidence';
+import { currentBeltType, seatbeltScopeIssue } from './seatbeltScope';
 import { hardwareEvidence, positive, reviewed, visibleCounts } from './hardwareDisplay';
 import { brandAliases, carTitle } from '../workbench/carDirectory';
 import { modelSearchTerms, modelSearchText } from './modelSearch';
@@ -25,9 +26,11 @@ import {
   type TestAgency,
 } from '../types/car';
 
-// Keep historical evidence intact. Only the public catalog retires this threshold.
+// Keep the source tags intact. Badges, search and filters share this public subset.
 export function publicSafetyTags(car: CarModel): FilterTagId[] {
-  return effectiveSafetyTags(car).filter(tag => tag !== 'high-strength-steel-80');
+  return effectiveSafetyTags(car)
+    .filter(tag => tag !== 'high-strength-steel-80')
+    .filter(tag => tag !== 'rear-pretensioner' || currentBeltType(car, 'rear')?.includes('预紧'));
 }
 
 export interface PriceRangeOption {
@@ -216,10 +219,10 @@ function getSearchHaystack(car: CarModel): string {
     car.hardware.airbags.note ?? '',
     counts.baseCount > 0 ? `${counts.baseCount}气囊` : '',
     counts.testedCount > 0 ? `${counts.testedCount}气囊` : '',
-    car.hardware.seatbelts.front.type,
+    currentBeltType(car, 'front'),
     car.hardware.seatbelts.front.dlt === 'yes' ? DLT_LABELS.yes : '',
     car.hardware.seatbelts.front.note ?? '',
-    car.hardware.seatbelts.rear.type,
+    currentBeltType(car, 'rear'),
     car.hardware.seatbelts.rear.dlt === 'yes' ? DLT_LABELS.yes : '',
     car.hardware.seatbelts.rear.note ?? '',
     car.hardware.bodyStructure.frontBumperMaterial ?? '',
@@ -244,8 +247,31 @@ function getSearchHaystack(car: CarModel): string {
   return haystack;
 }
 
+// Short equipment requests cannot borrow a positive from the other row or
+// from a historical note. Keep literal matches (including entire quotations)
+// as a separate requirement so a broad tag never expands a specific query.
+function matchesBeltScope(car: CarModel, terms: string[]) {
+  const rear = terms.some(t => /^后排(?:(?:左右)?(?:外侧|两侧)(?:座椅|座位)?)?(?:安全带)?$/.test(t));
+  for (const term of terms) {
+    const request = /^(后排(?:(?:左右)?(?:外侧|两侧)(?:座椅|座位)?)?(?:安全带)?)?(火药双?|电机|双|单)?预张?紧(?:器|限力式?)?(?:安全带)?$/.exec(term);
+    if (!request) continue;
+    const mechanism = request[2] || terms.find(t => t === '电机' || t === '火药' || t === '双' || t === '单');
+    if (!rear && !request[1]) {
+      if (mechanism && /^(火药|电机)/.test(mechanism) &&
+          !(['front', 'rear'] as const).some(row => currentBeltType(car, row)?.includes(mechanism + '预紧'))) return false;
+      continue;
+    }
+    if (!publicSafetyTags(car).includes('rear-pretensioner')) return false;
+    if (mechanism === '单') {
+      if (!car.hardware.seatbelts.rear.note?.includes('单预紧')) return false;
+    } else if (mechanism && !currentBeltType(car, 'rear')?.includes(mechanism + '预紧')) return false;
+  }
+  return true;
+}
+
 function matchesQuery(car: CarModel, name: string, terms: string[]): boolean {
   const haystack = getSearchHaystack(car);
+  if (!matchesBeltScope(car, terms)) return false;
   return terms.every(part => {
     // A note such as “暂无官方碰撞测试成绩” must not count as a report.
     if (part === REPORT_QUERY) return car.crashTests.length > 0;
@@ -269,8 +295,8 @@ function getDefaultVerificationTier(car: CarModel): number {
 function getVerifiedEvidenceTier(car: CarModel): number {
   if (!isVerifiedCar(car)) return 0;
   if (car.crashTests.length > 0) return 4;
-  const frontType = car.hardware.seatbelts.front.type;
-  const rearType = car.hardware.seatbelts.rear.type;
+  const frontType = currentBeltType(car, 'front');
+  const rearType = currentBeltType(car, 'rear');
   if (
     frontType === '火药双预紧限力' ||
     frontType === '电机预紧限力' ||
@@ -316,6 +342,18 @@ function getCrashTestPerformanceScore(car: CarModel): number {
     return awardScore + detailWeight * 20;
   }
   return 0;
+}
+
+// Treat the standalone tag name like the filter chip. Strip only that
+// condition from the text query when building the evidence-gap list.
+function gapConditions(filters: FilterState): FilterState {
+  const query = filters.query.replace(/(^|\s)后排\s*预紧(?:安全带)?(?=\s|$)/g, ' ');
+  if (query === filters.query) return filters;
+  return {
+    ...filters, query: query.trim(),
+    safetyTags: filters.safetyTags.includes('rear-pretensioner')
+      ? filters.safetyTags : [...filters.safetyTags, 'rear-pretensioner'],
+  };
 }
 
 export function filterAndSortCars(cars: CarModel[], filters: FilterState): CarModel[] {
@@ -403,6 +441,7 @@ function missingTagReason(car: CarModel, tag: FilterTagId): string | null {
       return label + ' · ' + (evidence.reason === '见原注' ? '范围待核实' : evidence.reason);
     }
     case 'rear-pretensioner':
+      if (seatbeltScopeIssue(seatbelts.rear, car.evidenceImages)) return label + ' · 适用版本待核实';
       if (['仅限力式', '普通锁止式'].includes(seatbelts.rear.type)) return null;
       break;
     case 'safety-parity':
@@ -420,7 +459,8 @@ function missingTagReason(car: CarModel, tag: FilterTagId): string | null {
   return label + ' · 标签资料待核实';
 }
 
-export function getFilterGaps(cars: CarModel[], filters: FilterState): FilterGap[] {
+export function getFilterGaps(cars: CarModel[], input: FilterState): FilterGap[] {
+  const filters = gapConditions(input);
   if (filters.priceRange === 'all' && !filters.safetyTags.length && !filters.energyTypes.length) return [];
   const pool = filterAndSortCars(cars, { ...filters, priceRange: 'all', safetyTags: [], energyTypes: [] });
   const gaps: FilterGap[] = [];
@@ -532,7 +572,8 @@ export function getBestSeatbeltIds(
 ): Set<string> {
   return getBestNumberIds(cars, car => {
     const spec = getter(car);
-    return reviewed(car) && !spec.trimWarning ? SEATBELT_WEIGHT[spec.type] || null : null;
+    if (!reviewed(car) || spec.trimWarning || seatbeltScopeIssue(spec, car.evidenceImages)) return null;
+    return SEATBELT_WEIGHT[spec.type] || null;
   });
 }
 

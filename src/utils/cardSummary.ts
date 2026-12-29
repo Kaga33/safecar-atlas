@@ -6,7 +6,7 @@ import { reviewed } from './hardwareDisplay';
 // from seatbeltLabel take priority over the recorded mechanism.
 export function beltSummary(car: CarModel, row: 'front' | 'rear') {
   const spec = car.hardware.seatbelts[row];
-  const full = seatbeltLabel(spec, row);
+  const full = seatbeltLabel(spec, row, car.evidenceImages);
   const value = full === '火药双预紧限力' ? '双预紧限力'
     : full === '电机预紧限力' || full === '火药预紧限力' || full === GENERAL_PRETENSIONER
       ? '预紧限力' : full;

@@ -7,6 +7,8 @@ import {
   getBestSameAgencyGradeIds,
   getCurtainAirbagStatus,
   getFilterGaps,
+  getBestSeatbeltIds,
+  publicSafetyTags,
   isVerifiedCar,
 } from '../carFilters';
 
@@ -268,6 +270,107 @@ describe('getBestSameAgencyGradeIds', () => {
     expect([...getBestSameAgencyGradeIds([ciasiGPlus, ciasiG], getOcc)]).toEqual(['ciasi-gp']);
     expect([...getBestSameAgencyGradeIds([ciasiGPlus, iihsG], getOcc)]).toEqual([]);
     expect([...getBestSameAgencyGradeIds([ciasiG, ciasiG], getOcc)]).toEqual([]);
+  });
+});
+
+describe('后排预紧的适用范围', () => {
+  const filter: FilterState = { ...DEFAULT_FILTERS, safetyTags: ['rear-pretensioner'] };
+  const tagged = () => makeCar({ safetyTags: ['rear-pretensioner'] });
+  const scope = (car: CarModel) => car.hardware.seatbelts.rear;
+
+  it('老款暂标、未明确版本和资料冲突的车仅列入资料不足，原始标签和完整原注仍保留', () => {
+    const old = tagged();
+    scope(old).note = '后排预紧安全带按老款暂标，现售两款待核实。';
+    const partial = tagged();
+    scope(partial).trimWarning = '手册注明后排外侧自动张紧器仅部分车型配备。';
+    const conflict = tagged();
+    scope(conflict).note = '全系标配后排预紧限力式安全带。';
+    conflict.evidenceImages = [{
+      category: 'seatbelt', url: '/sample.webp', caption: '后排外侧带星号，仅适用于部分车型。图中列出安全带自动张紧器。',
+    }];
+    const shared = tagged();
+    scope(shared).note = '参照其他车型同源手册，后排外侧座椅配备预紧限力式安全带。';
+    shared.evidenceImages = [{
+      category: 'seatbelt', url: '/other.webp', caption: '配置需按版本核实。后排外侧安全带自动张紧器带有星号。',
+    }];
+    for (const car of [old, partial, conflict, shared]) {
+      const original = structuredClone(car);
+      expect(publicSafetyTags(car)).not.toContain('rear-pretensioner');
+      expect(filterAndSortCars([car], filter)).toEqual([]);
+      const gap = getFilterGaps([car], filter);
+      expect(gap.map(g => g.car)).toEqual([car]);
+      expect(gap[0].reasons[0]).toMatch(/后排预紧安全带.*待核实/);
+      for (const q of ['后排预紧安全带', '后排预紧', '后排 预紧', '测试车型 后排预紧限力式', '后排 火药预紧限力',
+        '后排 双预紧', '后排外侧 预紧', '后排 预紧器', '后排安全带 预紧']) {
+        expect(queryCars([car], q)).toEqual([]);
+      }
+      expect(queryCars([car], '测试车型')).toEqual([car.id]);
+      expect(queryCars([car], '火药预紧限力')).toEqual([car.id]); // 独立的前排记录
+      expect(car).toEqual(original);
+      const basic = makeCar({ id: 'basic' });
+      scope(basic).type = '普通锁止式';
+      expect(getBestSeatbeltIds([car, basic], scope).size).toBe(0);
+    }
+    conflict.hardware.seatbelts.rear.trimWarning = 'DLT 需另查。';
+    expect(publicSafetyTags(conflict)).not.toContain('rear-pretensioner');
+    expect(queryCars([old], '后排预紧安全带按老款暂标')).toEqual([old.id]);
+    for (const f of [filter, DEFAULT_FILTERS]) {
+      const query = '测试车型 后排预紧安全带';
+      expect(getFilterGaps([old], { ...f, query }).map(g => g.car)).toEqual([old]);
+      expect(getFilterGaps([old], { ...f, query: '别的车 后排预紧' })).toEqual([]);
+    }
+    expect(getFilterGaps([old], { ...filter, priceRange: 'under-10' })).toEqual([]);
+  });
+
+  it('不把暂标的旧机构拼进搜索或用于无报告车型的排序', () => {
+    const car = tagged();
+    car.crashTests = [];
+    car.hardware.seatbelts.front.note = '前排预紧机构沿用旧款待核。';
+    scope(car).trimWarning = '后排预紧适用版本待核实。';
+    scope(car).note = '原档记录为火药预紧限力，机构待核实。';
+    const basic = makeCar({ id: 'basic', crashTests: [] });
+    basic.hardware.seatbelts.front.type = basic.hardware.seatbelts.rear.type = '普通锁止式';
+    expect(queryCars([car], '火药预紧限力')).toEqual([]);
+    expect(queryCars([car], '原档记录为火药预紧限力')).toEqual([car.id]);
+    expect(filterAndSortCars([basic, car], DEFAULT_FILTERS)).toEqual([basic, car]);
+  });
+
+  it('明确到具体高配的记录、仅中座待核、其他项目的星号和前排警示不影响后排', () => {
+    const car = tagged();
+    car.hardware.seatbelts.front.trimWarning = '适用版本待核实。';
+    scope(car).trimWarning = '最低配仅前排预紧，豪华版起配备后排预紧。';
+    scope(car).note = '后排两侧预紧，后排中座及 DLT 待核实。';
+    car.evidenceImages = [{ category: 'airbag', url: '/sample.webp', caption: '后排外侧带星号，仅适用于部分车型。' }];
+    expect(filterAndSortCars([car], filter)).toEqual([car]);
+    expect(queryCars([car], '后排预紧安全带')).toEqual([car.id]);
+    expect(queryCars([car], '后排预紧限力式安全带')).toEqual([]);
+    for (const warning of ['仅部分车型配备，豪华版及以上配备后排预紧。', '后排中座仅部分车型配备。']) {
+      scope(car).trimWarning = warning;
+      expect(publicSafetyTags(car)).toContain('rear-pretensioner');
+    }
+    expect(getFilterGaps([car], filter)).toEqual([]);
+  });
+
+  it('后排只匹配自身机构，前排有具体配置的原文仍可检索', () => {
+    const car = tagged();
+    car.hardware.seatbelts.front = { type: '电机预紧限力', dlt: 'unknown', note: '前排单预紧器。' };
+    scope(car).note = '后排外侧预紧限力式安全带。';
+    for (const q of ['后排 单预紧', '后排 电机 预紧', '后排 预紧 电机', '后排外侧 电机预紧限力']) {
+      expect(queryCars([car], q)).toEqual([]);
+    }
+    expect(queryCars([car], '后排 火药预紧限力')).toEqual([car.id]);
+    const named = makeCar();
+    named.hardware.seatbelts.front = { type: '待核实', dlt: 'unknown', note: '豪华版列配前排预紧限力安全带。' };
+    expect(queryCars([named], '前排预紧限力安全带')).toEqual([named.id]);
+  });
+
+  it('明确仅限力的后排不进入资料不足，不能因出现同名词自动补标签', () => {
+    const car = makeCar();
+    scope(car).type = '仅限力式';
+    scope(car).note = '非后排预紧安全带。';
+    expect(queryCars([car], '后排预紧安全带')).toEqual([]);
+    expect(filterAndSortCars([car], filter)).toEqual([]);
+    expect(getFilterGaps([car], filter)).toEqual([]);
   });
 });
 
