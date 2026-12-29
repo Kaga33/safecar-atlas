@@ -2236,14 +2236,14 @@
           "front": {
             "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "2025 年上市车型手册列出前排自动张紧器。原档记录为火药预紧限力，驱动方式、限力和动态锁舌（DLT）仍待核实。",
-            "trimWarning": "现行燃油版配置表只列三点式安全带，预紧机构需按版本核对。"
+            "note": "2025 款三厢汽油版手册列出前排自动张紧器。原档记录为火药预紧限力，驱动方式、限力和动态锁舌（DLT）仍待核实。",
+            "trimWarning": "现行燃油版配置表仅列三点式安全带，前排自动张紧器适用版本待核实。"
           },
           "rear": {
             "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "手册的星号只对应后排外侧座椅。具体配置、中座、预紧机构、限力方式及动态锁舌（DLT）仍待核实。",
-            "trimWarning": "2025 年上市车型手册注明，后排外侧自动张紧器仅部分车型配备。"
+            "note": "2025 款三厢汽油版手册的张紧器条目仅在后排外侧标有星号。现售四款的三点式安全带与未系提醒不能证明各自配有张紧器。后排中座、预紧机构、限力方式及动态锁舌（DLT）仍待核实。",
+            "trimWarning": "2025 款三厢汽油版手册注明，后排外侧自动张紧器仅部分车型配备。"
           }
         },
         "bodyStructure": {
@@ -2319,6 +2319,16 @@
           "label": "东风本田思域 · 选择燃油版查看四款装备与现时售价",
           "url": "https://www.dongfeng-honda.com/civic/HEV/configuration.html?tab=1",
           "type": "official-spec"
+        },
+        {
+          "label": "东风本田手册目录 · 25 款思域三厢汽油版",
+          "url": "https://www.dongfeng-honda.com/service_handbook_civic.shtml",
+          "type": "other"
+        },
+        {
+          "label": "东风本田气囊系统部件 · 核对前排和后排外侧张紧器的星号",
+          "url": "https://www.dongfeng-honda.com/html/userguide/4d/aqjs_page30.html",
+          "type": "other"
         }
       ],
       "verificationStatus": "community-verified",
@@ -2931,14 +2941,14 @@
           "front": {
             "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "舒适版、舒享版均列前席三点式预张紧安全带。限力与预紧机构沿用旧款待核，动态锁舌（DLT）待核实。",
+            "note": "舒适版、舒享版均列前席三点式预张紧安全带。限力和预紧机构沿用旧款待核，动态锁舌（DLT）待核实。",
             "trimWarning": "两款均有前排预张紧，单预紧还是双预紧需按年款和实车核对。"
           },
           "rear": {
             "type": "火药预紧限力",
             "dlt": "unknown",
-            "note": "老款样车有后排单预紧限力记录，按老款暂标。现售舒适版、舒享版的后排外侧与中座均待核实。",
-            "trimWarning": "后排预紧只有老款记录，现售两款待核。"
+            "note": "日产 B18 手册提到后排外侧有预紧器，同时提醒部分内容可能不适用于具体车辆。老款样车有单预紧限力记录。现售舒适版、舒享版的后排外侧与中座均需核对，驱动方式、限力和动态锁舌（DLT）待核实。",
+            "trimWarning": "B18 手册没有区分舒适版和舒享版，后排预紧适用版本待核实。"
           }
         },
         "bodyStructure": {
@@ -3002,6 +3012,21 @@
         {
           "label": "东风日产 2023 年车系回顾 · 轩逸与轩逸经典分列",
           "url": "https://www.dongfeng-nissan.com.cn/about/news/review/2023/11/2023110702",
+          "type": "other"
+        },
+        {
+          "label": "东风日产 B18 用户手册 · 安全带预张紧系统与后排外侧",
+          "url": "https://omd.dongfeng-nissan.com.cn/df_nissan/server/omcontent/B18OM202506/CIN/topic-1466-A453F2F8.html",
+          "type": "other"
+        },
+        {
+          "label": "东风日产 B18 用户手册 · 前排与后排预紧器部件",
+          "url": "https://omd.dongfeng-nissan.com.cn/df_nissan/server/omcontent/B18OM202506/CIN/topic-1464-A453F4AC.html",
+          "type": "other"
+        },
+        {
+          "label": "东风日产 B18 用户手册 · 各项配置的适用范围",
+          "url": "https://omd.dongfeng-nissan.com.cn/df_nissan/server/omcontent/B18OM202506/CIN/topic-1224-A3F46354.html",
           "type": "other"
         }
       ],
