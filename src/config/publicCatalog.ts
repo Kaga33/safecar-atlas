@@ -5,6 +5,7 @@ import type { HtmlTagDescriptor, Plugin } from 'vite';
 import type { CarCatalogData, CarModel } from '../types/car';
 import { isActiveCar } from '../utils/catalogVisibility';
 import { carCover } from './illustrations';
+import { siteBrandFiles } from './siteBrand';
 import { evidencePhoto } from '../utils/fieldEvidence';
 import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from '../utils/carFilters';
 
@@ -148,6 +149,7 @@ export function publicCatalog(): Plugin {
       checkIllustrations(cars, digest);
       const shared = sharedEvidenceUrls(cars, digest);
       assets.add('_headers');
+      for (const file of siteBrandFiles) assets.add(file);
       const json = JSON.stringify({ ...full, cars });
       return 'export default JSON.parse(' + JSON.stringify(json) + ');' +
         'export const sharedPhotos = new Set(' + JSON.stringify(shared) + ');';

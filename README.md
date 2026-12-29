@@ -1,4 +1,6 @@
-# 车安图鉴（safecar-atlas）
+# <img src="src/brand/book-car.svg" width="32" height="32" alt="" /> 车安图鉴（safecar-atlas）
+
+<img align="right" src="public/brand/ajian-120.png" width="88" height="88" alt="车安图鉴吉祥物阿鉴正在读一本夹着黄书签的蓝书" />
 
 车安图鉴面向国内新车选购者，可按车型和配置查阅碰撞报告、约束系统与资料来源，也可并排核对多款车型。
 

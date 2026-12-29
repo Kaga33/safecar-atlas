@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
+import { siteBrandFiles } from './siteBrand';
 
 export interface PublicDates {
   site: string | null;
@@ -10,6 +11,7 @@ export interface PublicDates {
 
 const sitePaths = [
   'index.html', 'vite.config.ts', 'edgeone.json', 'public/_headers', 'scripts/build_versions.py',
+  ...siteBrandFiles.map(file => 'public/' + file),
   'src/', ':(exclude)src/data/', ':(exclude)src/workbench/', ':(exclude)src/**/__tests__/**',
 ];
 const modelPaths = ['src/data/cars.json', 'src/data/versions.json'];

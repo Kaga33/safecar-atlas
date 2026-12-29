@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import bookCar from '../brand/book-car.svg?inline';
 import { SUBMISSION_FORM_URL } from '../config/links';
 import type { PublicDates } from '../config/publicDates';
 import { GRADE_LABELS, type SafetyGrade } from '../types/car';
 import { GradeBadge } from './GradeBadge';
-import { CloseIcon, InfoIcon, PlusSquareIcon, ShieldIcon } from './Icons';
+import { CloseIcon, InfoIcon, PlusSquareIcon } from './Icons';
 
 interface HeaderBarProps {
   verifiedCount: number;
@@ -64,9 +65,7 @@ export function HeaderBar({
           href="#top"
           className="flex items-center gap-2 min-w-0 w-fit h-14 text-[var(--text-primary)] no-underline"
         >
-          <span className="w-8 h-8 rounded-[2px] bg-[#111418] text-white flex items-center justify-center shrink-0">
-            <ShieldIcon className="w-4 h-4" />
-          </span>
+          <img src={bookCar} width={32} height={32} alt="" className="shrink-0" />
           <span className="flex items-baseline gap-2 min-w-0">
             <span className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap">
               车安图鉴
@@ -134,7 +133,8 @@ export function HeaderBar({
               className="absolute right-0 top-[calc(100%+8px)] w-[min(92vw,380px)] overflow-y-auto z-40 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] shadow-[0_12px_32px_rgba(17,20,24,0.14)] p-4"
             >
               <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--border-subtle)]">
-                <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                  <img src="/brand/ajian-120.png" width={40} height={40} alt="" className="shrink-0" />
                   碰撞评级与数据来源说明
                 </h2>
                 <button
