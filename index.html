@@ -13,12 +13,16 @@
       content="买车前先看低配少了什么，再核对安全配置、送测版本和适用范围。支持车型搜索、碰撞报告和多车对比。"
     />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://www.safecar.dpdns.org/brand/ajian.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="车安图鉴吉祥物阿鉴正在读一本夹着黄书签的蓝书" />
     <title>车安图鉴 SafeCar Atlas · 查安全配置、选车型版本</title>
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111418' stroke-width='2'%3E%3Cpath d='M12 2L4 5v6c0 5.25 3.4 9.74 8 11 4.6-1.26 8-5.75 8-11V5l-8-3z'/%3E%3Cpath d='M9 12l2 2 4-4' stroke='%2315803D'/%3E%3C/svg%3E"
-    />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
   </head>
   <body>
     <div id="root">
@@ -33,7 +37,6 @@
           #catalog-start strong{line-height:56px}
           #catalog-start .updates{display:flex;flex-wrap:wrap;gap:4px 12px;width:100%;padding-bottom:8px;color:#525b66;font-size:12px;line-height:16px;letter-spacing:normal;white-space:nowrap}
           #catalog-start time{font-variant-numeric:tabular-nums;color:#4b5563}
-          #catalog-start header svg{padding:8px;background:#111418;border-radius:2px;color:white;box-sizing:content-box}
           #catalog-start small{display:none;color:#525b66;font:600 12px "JetBrains Mono","DIN Alternate",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.05em}
           #catalog-start section .wrap{padding-block:10px}
           #catalog-start label:not([hidden]){position:relative;display:block}
@@ -61,9 +64,7 @@
         </style>
         <header>
           <div class="wrap">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
-              <path d="M12 2.5L4 5.5v6.2c0 5.1 3.4 9.5 8 10.8 4.6-1.3 8-5.7 8-10.8V5.5l-8-3zM8.75 12l2.25 2.25 4.5-4.5"/>
-            </svg>
+            <img src="/src/brand/book-car.svg?inline" width="32" height="32" alt="" />
             <strong>车安图鉴</strong><small>SAFECAR ATLAS</small>
             <div class="updates">
               <span>网站更新 __SITE_UPDATE__</span>

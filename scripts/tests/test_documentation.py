@@ -10,6 +10,21 @@ import backup_catalog
 
 
 class Documentation(unittest.TestCase):
+    def test_site_brand_backup_is_limited_to_public_files(self):
+        for path in (
+            "src/brand/book-car.svg", "public/favicon.svg", "public/favicon.ico",
+            "public/apple-touch-icon.png", "public/site.webmanifest",
+            "public/brand/ajian.png", "public/brand/ajian-120.png",
+            "public/brand/icon-192.png", "public/brand/icon-512.png",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                self.assertTrue(backup_catalog.allowed(path))
+        for path in ("src/brand/draft.svg", "public/brand/raw.png", "public/favicon.svg.bak",
+                     "public/brand/private/ajian.png", "public/site-preview.webmanifest"):
+            with self.subTest(path=path):
+                self.assertFalse(backup_catalog.allowed(path))
+
     def test_team_recovery_guide_follows_migrations_and_uses_local_export(self):
         guide = (ROOT / "docs/development/team.md").read_text(encoding="utf-8")
         chapter = guide.split("### 协作列表与恢复演练\n", 1)[1].split("\n### ", 1)[0]
