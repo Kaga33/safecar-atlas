@@ -19994,7 +19994,9 @@
         "msrpMax": 14.68,
         "note": "1.8L 双擎先锋版、精英版、旗舰版。厂商指导价分别为 12.68、13.68、14.68 万元。"
       },
-      "safetyTags": [],
+      "safetyTags": [
+        "rear-pretensioner"
+      ],
       "keywords": [
         "卡罗拉L",
         "全新智混卡罗拉",
@@ -20013,16 +20015,16 @@
           "knee": false,
           "center": false,
           "rearSide": false,
-          "note": "原厂表列前排正面、前排侧面和左右帘式气囊。入门双擎先锋版的 6 个气囊来自该配置的车型参数页。气帘长度和其他版本的数量仍待核实。"
+          "note": "一汽丰田产品手册第 10 页列出 6 个气囊。第 12 页的 1.8L 双擎三款均列前排正面、前排侧面和左右帘式气囊。本档数量按先锋版记录，气帘长度和其他版本的数量仍待核实。"
         },
         "seatbelts": {
           "front": {
-            "type": "待核实",
+            "type": "预紧限力式（机构未细分）",
             "dlt": "unknown",
             "note": "原厂表列前排预紧限力式三点安全带，未细分预紧机构。"
           },
           "rear": {
-            "type": "待核实",
+            "type": "预紧限力式（机构未细分）",
             "dlt": "unknown",
             "note": "原厂表列后排预紧限力式三点安全带，中央座位的机构需另查。"
           }
@@ -20041,7 +20043,7 @@
       "groupAdvice": {
         "oneLiner": "先按动力和轴距辨认版本。1.8L 双擎的配置不能套用到 1.2T 车型，也不沿用旧款碰撞成绩。",
         "consensusLevel": "pending-review",
-        "recommendedTrim": "对照 1.8L 双擎先锋、精英、旗舰版的配置表。",
+        "recommendedTrim": "1.8L 双擎先锋版配 10.25 英寸多媒体屏和 195/65 R15 轮胎。精英版、旗舰版均有 12.9 英寸多媒体屏和骁龙 8155P 芯片，轮胎分别为 205/55 R16 和 225/45 R17。需要外后视镜加热，可选旗舰版。",
         "highlights": [
           "三款双擎均列 PCS 预碰撞、DRCC 动态雷达巡航及 LTA 车道循迹。",
           "前后排预紧限力式三点安全带均有原厂配置记录。"
@@ -20061,6 +20063,11 @@
           "url": "https://price.pcauto.com.cn/pk/m138409-m136940.html",
           "label": "太平洋汽车 · 卡罗拉 1.8L 双擎先锋版（左列）",
           "type": "other"
+        },
+        {
+          "label": "一汽丰田卡罗拉产品手册 · PDF 第 10、12 页",
+          "url": "https://operate-static.ftms.com.cn/operate/fae9230d-a028-42bc-9255-1c0340d570db.pdf",
+          "type": "official-spec"
         }
       ],
       "verificationStatus": "unverified",
@@ -20468,6 +20475,197 @@
         }
       ],
       "verifiedAt": "2026-12-22"
+    },
+    {
+      "id": "nissan-sylphy-gen15-16",
+      "brand": "日产",
+      "model": "轩逸（第 15 代）",
+      "code": "NS-SYL-15G",
+      "imageUrl": null,
+      "energyType": "ice",
+      "bodyType": "sedan",
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "东风日产第 15 代轩逸，限国内 1.6L CVT 科技版、舒享科技版、豪华科技版和旗舰版。",
+      "price": {
+        "msrpMin": 10.49,
+        "msrpMax": 11.99,
+        "note": "1.6L CVT 科技版、舒享科技版、豪华科技版和旗舰版的厂商指导价依次为 10.49、10.99、11.49 和 11.99 万元。2026 年 2 月上市时公布的 9.49 万元起是当时三款车的限时价。"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "东风日产",
+        "第十五代轩逸",
+        "十五代轩逸",
+        "第15代轩逸",
+        "15代轩逸",
+        "轩逸15代",
+        "Sylphy",
+        "1.6L CVT"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 6,
+          "testedCount": 0,
+          "curtainStandard": true,
+          "curtainType": "unknown",
+          "knee": false,
+          "center": false,
+          "rearSide": false,
+          "note": "东风日产车型页列出 6 个气囊。四款均标配前排正面气囊、前排侧气囊和两侧气帘，气帘展开长度待核实。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "四款均列前排预张紧安全带。预紧器数量、限力方式和动态锁舌待核实。"
+          },
+          "rear": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "后排各座位的预紧、限力和动态锁舌配置待核实。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "高强度防撞钢梁，具体钢材牌号及厚度待核实",
+          "rearBumperMaterial": "高强度防撞钢梁，具体钢材牌号及厚度待核实"
+        },
+        "activeSafety": {
+          "aebStandard": false,
+          "l2Standard": false
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "四款均配 6 个气囊，只有旗舰版配备自动紧急制动（IEB）、盲区预警和 L2 辅助驾驶。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "四款均配骁龙 8155 车载芯片。需要倒车影像可从舒享科技版看起。需要自动紧急制动、变道盲区预警或 L2 辅助驾驶，可选旗舰版。",
+        "highlights": [
+          "四款均配前排预张紧安全带和前后高强度防撞钢梁。",
+          "旗舰版的 IEB 可识别自行车，另有后方预碰撞智能刹车（RAB）。"
+        ],
+        "pitfalls": [
+          "入门科技版没有倒车影像。舒享科技版和豪华科技版虽有倒车影像，但均未配 IEB。",
+          "气帘示意图无法量出实际覆盖长度，前排安全带是否有双预紧和动态锁舌也需按实车核对。"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "东风日产第 15 代轩逸 · 四款指导价与配置",
+          "url": "https://www.dongfeng-nissan.com.cn/car/sylphy-15th/detail",
+          "type": "official-spec"
+        },
+        {
+          "label": "东风日产第 15 代轩逸 · 气囊与车身示意",
+          "url": "https://www.dongfeng-nissan.com.cn/car/sylphy-15th",
+          "type": "other"
+        },
+        {
+          "label": "东风日产 2026 年 2 月上市说明 · 限时价",
+          "url": "https://www.dongfeng-nissan.com.cn/about/news/brand/2026/02/20260224",
+          "type": "other"
+        }
+      ],
+      "verificationStatus": "unverified",
+      "verificationSource": "community-submission"
+    },
+    {
+      "id": "toyota-wildlander-gen2-20",
+      "brand": "丰田",
+      "model": "威兰达（全新换代 2.0L 汽油）",
+      "code": "TY-WLD-20",
+      "imageUrl": null,
+      "energyType": "ice",
+      "bodyType": "suv",
+      "dataSourceType": "community-untested",
+      "dataSourceNote": "广汽丰田全新换代威兰达，限国内 2.0L 汽油 AIR、光辉版、PRO、PRO+ 和四驱 PRO+。",
+      "price": {
+        "msrpMin": 16.98,
+        "msrpMax": 20.18,
+        "note": "2.0L 汽油版建议零售价为 AIR 16.98 万、光辉版 17.28 万、PRO 18.18 万、PRO+ 19.18 万、四驱 PRO+ 20.18 万元。"
+      },
+      "safetyTags": [],
+      "keywords": [
+        "广汽丰田",
+        "威兰达",
+        "全新换代威兰达",
+        "第二代威兰达",
+        "威兰达第二代",
+        "威兰达燃油版",
+        "WILDLANDER",
+        "2.0L 汽油"
+      ],
+      "crashTests": [],
+      "hardware": {
+        "airbags": {
+          "baseCount": 0,
+          "testedCount": 0,
+          "curtainStandard": true,
+          "curtainType": "unknown",
+          "knee": true,
+          "center": true,
+          "rearSide": false,
+          "note": "汽油五款均列前排正面气囊、驾驶席膝部气囊、前排中间气囊、前排侧气囊和侧气帘。原表未列气囊总数，气帘覆盖长度待核实。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "汽油版手册第 31 页图示肩带和腰带预张紧器，腰带一项标明前排。手册含选装设备，各款实配、限力方式和动态锁舌待核实。"
+          },
+          "rear": {
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "手册提及后排外侧座椅的预张紧器。各款实配、限力方式及后排中间座位的配置待核实。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "待核实"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": false,
+          "blindSpotWarning": true
+        },
+        "batterySafety": null
+      },
+      "groupAdvice": {
+        "oneLiner": "汽油五款均有预碰撞安全系统和并线盲点监测。需要全景影像，可从 PRO 看起。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "AIR 和光辉版配倒车影像。PRO、PRO+ 和四驱 PRO+ 另配全景监控系统和骁龙 SA8155P 芯片。",
+        "highlights": [
+          "五款均列 PCS 预碰撞安全系统、DRCC 动态雷达巡航和 LTA 车道循迹。",
+          "汽油版手册第 199 页说明，PCS 判断极有可能发生碰撞时可自动紧急制动。这一功能不能替代驾驶员正常制动。",
+          "五款均配 BSM 并线盲点监测和 RCTA 倒车侧后方盲点警示。"
+        ],
+        "pitfalls": [
+          "同名配置还出现在双擎车型上。比较价格和装备时，请先选中原厂表的 2.0L 汽油栏。",
+          "原厂表按功能列出驾驶辅助配置，辅助驾驶等级和安全带预紧机构需逐款核实。"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "广汽丰田威兰达配置表 · 选 2.0L 汽油五款",
+          "url": "https://www.gac-toyota.com.cn/specs/4",
+          "type": "official-spec"
+        },
+        {
+          "label": "汽油版用户手册 · 第 6 页适用范围、第 31 页安全带",
+          "url": "https://ts-manual-sr.dms.gtmc.com.cn/srv/userManual/2025-12-25/78e71a7193d24c8a8fedc316b3072c42.pdf#page=31",
+          "type": "other"
+        },
+        {
+          "label": "汽油版用户手册 · 第 199 页 PCS 制动条件",
+          "url": "https://ts-manual-sr.dms.gtmc.com.cn/srv/userManual/2025-12-25/78e71a7193d24c8a8fedc316b3072c42.pdf#page=199",
+          "type": "other"
+        }
+      ],
+      "verificationStatus": "unverified",
+      "verificationSource": "community-submission"
     }
   ]
 }
