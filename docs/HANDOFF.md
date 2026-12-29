@@ -1,14 +1,24 @@
 # SafeCar Atlas 当前交接
 
+## 2026-12-29 第 14 代轩逸与第十一代思域专项复核
+
+**待站长逐项复核。** 基线为 [#160 合入后的 6ec39de](https://github.com/Kaga33/safecar-atlas/commit/6ec39defc70465e8da380cec5782612a5ac70332)。两款均为已有核验记录的车型。本组只送审，未放行或上线。
+
+- **轩逸**　[东风日产配置表](https://www.dongfeng-nissan.com.cn/car/sylphy-14th/detail)列 1.6L CVT 舒适版、舒享版指导价 8.49 万及 9.49 万元。原区间未能对应同组配置，保留在备注。调整代际检索词，分开轩逸经典。前后梁按表记录，不再给整梁标单一强度。按[中保研报告第 2 页](https://www.ciasi.org.cn/uploads/files/765695e446dda8e9677ef62a0f09f721.pdf#page=2)区分悦享与智享的项目，限定美规送测范围。已有两幅图仅改图注。前排动态锁舌改为未知。
+- **思域**　[本田中国 2025 年 3 月公告](https://www.honda.com.cn/news/20250302.html)列燃油版 12.99–15.99 万元，17.79 万元为混动上限。[现行燃油表](https://www.dongfeng-honda.com/civic/HEV/configuration.html?tab=1)按功能分版本，现时售价不作指导价。按[中保研报告第 2 页](https://www.ciasi.org.cn/uploads/files/44e5a56b8475abaca5d2b33339e7d3f7.pdf#page=2)区分尚动、劲动、燃擎的项目。保留[手册](https://www.dongfeng-honda.com/html/userguide/4d/aqjs_page20.html)对后排外侧张紧器的部分车型限制。
+- **须裁决**　两车沿用既有安全带类型及后排预紧标签，仍可被该标签筛中。已明示年款、座位和配置限制。原厂表或手册无法完整确认火药驱动和限力方式，轩逸现售后排、思域具体适用版本仍须独立证据。两车原有落地价仅作历史参考。
+- **本地检查**　车型校验、类型检查、726 项前端测试、生产构建与 157 款公开档案及 209 个图片文件比对通过。核对了检索、详情、对比和筛选。目录护栏 33 项均须人工复核，包含 30 项已核验字段和 3 项报告说明。硬红线为零。报告成绩、送测车型、原始链接、图片文件、核验状态及署名均保留。站长须按[复核规则](development/approvals.md)核对最新提交的检查摘要和原始依据。
+
 ## 2026-12-29 第 15 代轩逸、换代威兰达和卡罗拉 L 双擎
 
-**文字送审。** 对照 [#159 合入后的主线 f826fcb](https://github.com/Kaga33/safecar-atlas/commit/f826fcb069b5d0101c8dfde2467042c140f0f8e9)。本组只新增两款待核验车并补充一款既有待核验车。没有沿用旧款的报告、插图或核验状态。
+**文字已上线。** 对照 [#159 合入后的主线 f826fcb](https://github.com/Kaga33/safecar-atlas/commit/f826fcb069b5d0101c8dfde2467042c140f0f8e9)。本组只新增两款待核验车并补充一款既有待核验车。没有沿用旧款的报告、插图或核验状态。
 
 - [第 15 代轩逸](https://www.dongfeng-nissan.com.cn/car/sylphy-15th/detail)限定国内 1.6L CVT 四款。把指导价和[上市时三款限时价](https://www.dongfeng-nissan.com.cn/about/news/brand/2026/02/20260224)分开。自动紧急制动、盲区预警和 L2 辅助驾驶仅见于旗舰版。
 - [换代威兰达](https://www.gac-toyota.com.cn/specs/4)限定 2.0L 汽油五款。[手册第 31 页](https://ts-manual-sr.dms.gtmc.com.cn/srv/userManual/2025-12-25/78e71a7193d24c8a8fedc316b3072c42.pdf#page=31)说明预张紧器结构，不能单独确定各款实配。[第 199 页](https://ts-manual-sr.dms.gtmc.com.cn/srv/userManual/2025-12-25/78e71a7193d24c8a8fedc316b3072c42.pdf#page=199)说明 PCS 制动条件。气囊总数和气帘覆盖长度仍待查。
 - [卡罗拉产品手册](https://operate-static.ftms.com.cn/operate/fae9230d-a028-42bc-9255-1c0340d570db.pdf)第 10、12 页与[原厂配置表](https://www.ftms.com.cn/next/car-type/car-detail/94)仅取 1.8L 双擎三款。前后排预紧限力式安全带未细分机构，后排标签与类型同步。后排中座和动态锁舌待核。
 - **本地验证**　目录护栏 16 项差异通过。167 款档案、157 款可见、15 款已核验，238 份报告不变。车型校验、类型检查、726 项前端测试和生产构建通过。逐项核对构建中的公开车档和 209 个图片文件。桌面及手机宽度下检查检索、详情、对比和卡罗拉 L 的筛选范围。
-- **后续**　合并后核对主线与官网。第 14 代轩逸和思域另行专项复核。五稿的 22 张随稿图均未确认展示许可，未加入公开目录。原件和逐图记录保留在仓外。未改工作台、审核记录、署名或回执。
+- **发布验收**　[#160](https://github.com/Kaga33/safecar-atlas/pull/160) 的 [0198d00](https://github.com/Kaga33/safecar-atlas/commit/0198d007c78b54046773a026c90b860329317cc5) 通过[分支检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52478617233)后手动合并至 [6ec39de](https://github.com/Kaga33/safecar-atlas/commit/6ec39defc70465e8da380cec5782612a5ac70332)，[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52479146731)通过。干净提交本机 341 项脚本测试、176 项工作台测试通过。官网 223 个文件与 6 个车型或对比地址的响应逐一匹配构建。Chromium、Firefox、WebKit 在 390 和 1440 像素宽度检索、详情及对比通过。未测真机和微信。
+- **收录边界**　工作台独立采纳与官网收录分别核对。本次三款仅收录已核对的文字和依据，其余两款单独送审。五稿的 22 张图片均未确认展示许可，未加入公开目录。原件和逐图记录保留在仓外。未改工作台、审核记录、署名或回执。
 
 ## 2026-12-29 书页小车与黄书签阿鉴
 
