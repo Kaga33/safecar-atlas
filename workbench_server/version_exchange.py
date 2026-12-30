@@ -7,6 +7,7 @@ import math
 import re
 
 from . import versions
+from .db import CLEAR_EVALUATION_SQL
 from .errors import WorkbenchError
 from .rules_engine import _git_in_repo, _preserve_base_numeric_repr, validate_car_payload_strict
 
@@ -159,13 +160,20 @@ def rebind(service, conn, session, body, snapshot, now):
     car = entry["record"]
     versions.check_scope(conn, base, car, body["versionId"], body["mappingRevision"], snapshot)
     versions.claim_draft(conn, sid, session)
-    payload = json.loads(row["payload_json"])
+    if conn.execute("SELECT 1 FROM evidence_assets WHERE submission_id=? AND deleted=0", (sid,)).fetchone():
+        versions.conflict("REBIND_PROTECTED")
+    payload_json = row["payload_json"]
+    payload = json.loads(payload_json)
+    # Legacy removal of the last uploaded image left [] even when the original
+    # omitted this field. An actual removal of a base image is still protected.
+    if "evidenceImages" not in car and payload.get("evidenceImages") == []:
+        del payload["evidenceImages"]
+        payload_json = json.dumps(payload, ensure_ascii=False)
     # Do not silently transfer evidence or protected fields to another version.
     allowed = {"keywords", "price", "dataSourceNote", "referenceLinks", "groupAdvice"}
     def fixed(value):
         return {k: v for k, v in value.items() if k not in allowed}
-    if (encoded(fixed(_preserve_base_numeric_repr(payload, car))) != encoded(fixed(car))
-            or conn.execute("SELECT 1 FROM evidence_assets WHERE submission_id=? AND deleted=0", (sid,)).fetchone()):
+    if encoded(fixed(_preserve_base_numeric_repr(payload, car))) != encoded(fixed(car)):
         versions.conflict("REBIND_PROTECTED")
     validate_car_payload_strict(payload, kind="edit_car", target_car_id=cid, base_car=car,
         staged_evidence_urls=set(), submission_mode=row["submission_mode"],
@@ -174,15 +182,9 @@ def rebind(service, conn, session, body, snapshot, now):
         ON CONFLICT(submission_id) DO UPDATE SET version_id=excluded.version_id,
         mapping_revision=excluded.mapping_revision""", (sid, body["versionId"], body["mappingRevision"]))
     after = row["status"] if returned else "draft"
-    conn.execute("""UPDATE submissions SET status=?,version=version+1,updated_at=?,
-        frozen_rules_digests_json=NULL,frozen_base_raw_sha256=NULL,frozen_target_car_sha256=NULL,
-        frozen_updated_at=NULL,frozen_candidate_raw_json=NULL,frozen_candidate_raw_sha256=NULL,
-        frozen_candidate_json_sha256=NULL,frozen_images_manifest_json=NULL,frozen_images_manifest_sha256=NULL,
-        frozen_evidence_bindings_json=NULL,frozen_evidence_bindings_sha256=NULL,frozen_diff_json=NULL,
-        frozen_diff_sha256=NULL,frozen_structural_diffs_sha256=NULL,risk_class=NULL,risk_reasons_json=NULL,
-        eligible_03c_scopes_json=NULL,validation_errors_json=NULL,validation_warnings_json=NULL,
-        human_approved_by=NULL,human_approved_at=NULL,last_review_reason=? WHERE id=?""",
-        (after, now, row["last_review_reason"] if returned else None, sid))
+    conn.execute(f"""UPDATE submissions SET status=?,version=version+1,updated_at=?,payload_json=?,
+        {CLEAR_EVALUATION_SQL}, last_review_reason=? WHERE id=?""",
+        (after, now, payload_json, row["last_review_reason"] if returned else None, sid))
     return row["status"], after, dict(carId=cid, oldVersionId=prior, oldRevision=revision,
                                versionId=body["versionId"], mappingRevision=body["mappingRevision"])
 

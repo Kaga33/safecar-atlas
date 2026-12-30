@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -103,6 +103,7 @@ class StartLocalWorkbenchTests(unittest.TestCase):
         self.assertGreaterEqual(len(token), 32)
 
         cmd = launcher.build_backend_command(cfg, python_executable="/usr/bin/python3")
+        self.assertEqual(cmd[1:5], ["-B", "-X", "utf8", "-m"])
         self.assertIn("--local-token-mode", cmd)
         self.assertIn("--enable", cmd)
         self.assertNotIn("--synthetic-demo-mode", cmd)
@@ -111,6 +112,9 @@ class StartLocalWorkbenchTests(unittest.TestCase):
 
         env = launcher.build_backend_env(token, base_env={"PATH": "/usr/bin"})
         self.assertEqual(env[LOCAL_TOKEN_ENV_VAR], token)
+        self.assertRegex(env[launcher.LAUNCH_ID_ENV_VAR], r"^[a-f0-9]{32}$")
+        self.assertNotEqual(env[launcher.LAUNCH_ID_ENV_VAR], token)
+        self.assertNotEqual(env[launcher.LAUNCH_ID_ENV_VAR], launcher.build_backend_env(token)[launcher.LAUNCH_ID_ENV_VAR])
         self.assertEqual(env["PYTHONDONTWRITEBYTECODE"], "1")
         # Parent environment is never mutated
         self.assertNotIn(LOCAL_TOKEN_ENV_VAR, os.environ)
@@ -126,9 +130,10 @@ class StartLocalWorkbenchTests(unittest.TestCase):
         token = launcher.generate_one_time_token()
         vite_env = launcher.build_vite_env(
             cfg,
-            base_env={"PATH": "/usr/bin", LOCAL_TOKEN_ENV_VAR: token},
+            base_env={"PATH": "/usr/bin", LOCAL_TOKEN_ENV_VAR: token, launcher.LAUNCH_ID_ENV_VAR: "stale"},
         )
         self.assertNotIn(LOCAL_TOKEN_ENV_VAR, vite_env)
+        self.assertNotIn(launcher.LAUNCH_ID_ENV_VAR, vite_env)
         self.assertEqual(vite_env["VITE_WORKBENCH_ENABLED"], "true")
         self.assertEqual(vite_env["VITE_WORKBENCH_API_BASE"], "http://127.0.0.1:8787")
 
@@ -190,6 +195,33 @@ class StartLocalWorkbenchTests(unittest.TestCase):
         for name in ("BROWSER", "BROWSER_ARGS"):
             self.assertEqual(vite.kwargs["env"][name], "")
         self.assertNotIn(LOCAL_TOKEN_ENV_VAR, vite.kwargs["env"])
+
+    def test_health_has_to_belong_to_this_live_child(self) -> None:
+        expected = "a" * 32
+        url = "http://127.0.0.1:8787/api/workbench/health"
+        with patch.object(launcher.urllib.request, "build_opener") as make:
+            process = MagicMock()
+            process.poll.return_value = None
+            response = make.return_value.open.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{"localTokenAuthEnabled": true}'
+            for headers in ({}, {launcher.LAUNCH_ID_HEADER: "b" * 32}):
+                response.headers = headers
+                with self.assertRaisesRegex(RuntimeError, "本次启动"):
+                    launcher.wait_for_backend_health(url, process, launch_id=expected)
+            response.read.assert_not_called()
+            response.headers = {launcher.LAUNCH_ID_HEADER: expected}
+            response.read.return_value = b'{"localTokenAuthEnabled": true}'.ljust(65537)
+            with self.assertRaisesRegex(RuntimeError, "自检响应超限"):
+                launcher.wait_for_backend_health(url, process, launch_id=expected)
+            response.read.assert_called_with(65537)
+            response.read.return_value = b'{"localTokenAuthEnabled": true}'
+            self.assertTrue(launcher.wait_for_backend_health(url, process, launch_id=expected)["localTokenAuthEnabled"])
+            process.poll.side_effect = [None, 1]
+            with self.assertRaisesRegex(RuntimeError, "自检期间退出"):
+                launcher.wait_for_backend_health(url, process, launch_id=expected)
+            with self.assertRaisesRegex(RuntimeError, "跳转"):
+                make.call_args.args[1].redirect_request(None, None, 302, "", {}, "https://example.invalid/")
 
     def test_repeated_launch_stops_before_new_token_or_browser(self) -> None:
         for port in (8787, 5173):

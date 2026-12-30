@@ -70,6 +70,24 @@ import {
 } from './zhLabels';
 
 const QUEUE_PAGE_SIZE = 20;
+type Catalog = Awaited<ReturnType<typeof fetchBaseCatalog>>;
+
+// A commit pins the public catalog, but locally approved versions can still
+// change in another tab. Missing identifiers on legacy replies mean reload.
+function catalogStamp(value: { baseCommit?: string; approvedMappingsSha256?: string } | null) {
+  const { baseCommit, approvedMappingsSha256 } = value ?? {};
+  return typeof baseCommit === 'string' && /^[a-f0-9]{40}$/.test(baseCommit) &&
+    typeof approvedMappingsSha256 === 'string' && /^[a-f0-9]{64}$/.test(approvedMappingsSha256)
+    ? baseCommit + approvedMappingsSha256 : null;
+}
+
+// Both the queue and the version panel can refresh this directory. An older
+// response may only replace a concurrent read if its revision is still known.
+function catalogSuperseded(previous: Catalog | null, current: Catalog | null, incoming: Catalog | null) {
+  if (current === previous) return false;
+  const stamp = catalogStamp(current);
+  return !stamp || (stamp !== catalogStamp(previous) && stamp !== catalogStamp(incoming));
+}
 
 interface EvidenceChange {
   id: string;
@@ -92,7 +110,14 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
     sessionRef.current = next;
     renderSession(next);
   }, []);
-  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof fetchBaseCatalog>> | null>(null);
+  const [catalog, renderCatalog] = useState<Catalog | null>(null);
+  const loadedCatalog = useRef<Catalog | null>(null);
+  const setCatalog = useCallback((next: Catalog | null, previous?: Catalog) => {
+    if (previous && catalogSuperseded(previous, loadedCatalog.current, next))
+      throw new WorkbenchApiError(200, 'OUTDATED_RESPONSE', 'Catalog changed while reading versions');
+    loadedCatalog.current = next;
+    renderCatalog(next);
+  }, []);
   const catalogCars = catalog?.cars ?? [];
   const priorities = useMemo(() => reviewPriorities(
     catalog?.cars.filter(car => !catalog.versionsByCar?.[car.id]?.some(v => v.market === 'CN')) ?? [],
@@ -201,6 +226,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
   const requestSeqRef = useRef(0);
   const selectSeqRef = useRef(0);
   const bootstrapSeqRef = useRef(0);
+  const bootstrapError = useRef<FormattedApiError | null>(null);
   const healthSeqRef = useRef(0);
   const draftCarRef = useRef<CarDraftModel | null>(draftCar);
   draftCarRef.current = draftCar;
@@ -271,6 +297,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
     revisions.current.clear();
     setSession(null);
     setCatalog(null);
+    bootstrapError.current = null;
     setScope({ versionId: '', mappingRevision: 0 });
     setStatusFilter('');
     setRiskFilter('');
@@ -307,7 +334,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
     setGlobalAuditEvents(clean.globalAuditEvents);
     setAuditVerification(clean.auditVerification);
     setEditorInstanceKey((k) => k + 1);
-  }, [replaceDraftCar, setSession]);
+  }, [replaceDraftCar, setCatalog, setSession]);
 
   const runWithUnsavedGuard = useCallback(
     (label: string, action: () => void) => {
@@ -379,7 +406,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
     }
   }, []);
 
-  const loadBootstrap = useCallback(async (resetQueue = false) => {
+  const loadBootstrap = useCallback(async (mode: 'queue' | 'refresh' | 'reset' = 'refresh') => {
     const bootSeq = ++bootstrapSeqRef.current;
     let queueSeq = ++queueSeqRef.current;
     let ctx = beginTrackedRequest({ trackBusy: false });
@@ -416,28 +443,50 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
         }
         if (queueSeq !== queueSeqRef.current) return;
         const expectedUid = s.user.userId;
-        const [cat, q] = await Promise.all([
-          fetchBaseCatalog(ctx.signal),
-          resetQueue
+        const current = () => queueSeq === queueSeqRef.current && shouldAcceptAsyncResponse({
+          requestEpoch: ctx.reqEpoch,
+          currentEpoch: sessionEpochRef.current,
+          currentRole: sessionRef.current?.user?.role ?? null,
+          requestUserId: expectedUid,
+          currentUserId: sessionRef.current?.user?.userId ?? null,
+          requestSeq: bootSeq,
+          latestSeq: bootstrapSeqRef.current,
+        });
+        // Only filter/page changes may reuse a catalog. Login, manual refresh,
+        // recovery after an error and a new session always read the full copy.
+        let priorCatalog = loadedCatalog.current;
+        const reuse = mode === 'queue' && previous?.authenticated && !changed &&
+          catalogStamp(priorCatalog) !== null && !bootstrapError.current;
+        const [initial, q] = await Promise.all([
+          reuse ? null : fetchBaseCatalog(ctx.signal),
+          mode === 'reset'
             ? listSubmissions({ page: 1, pageSize: QUEUE_PAGE_SIZE }, ctx.signal)
             : fetchQueueWithFilters(queuePage, ctx.signal),
         ]);
-        if (
-          !shouldAcceptAsyncResponse({
-            requestEpoch: ctx.reqEpoch,
-            currentEpoch: sessionEpochRef.current,
-            currentRole: sessionRef.current?.user?.role ?? null,
-            requestUserId: expectedUid,
-            currentUserId: sessionRef.current?.user?.userId ?? null,
-            requestSeq: bootSeq,
-            latestSeq: bootstrapSeqRef.current,
-          })
-        ) {
-          return;
+        if (!current()) return;
+        const stamp = catalogStamp(q);
+        let latest = initial;
+        if (reuse && (!stamp || stamp !== catalogStamp(loadedCatalog.current))) {
+          priorCatalog = loadedCatalog.current;
+          latest = await fetchBaseCatalog(ctx.signal);
+          if (!current()) return;
         }
-        if (queueSeq !== queueSeqRef.current) return;
-        setCatalog(cat);
+        if (latest) {
+          const nextStamp = catalogStamp(latest);
+          // A version-panel reload may also have replaced the catalog in flight.
+          if ((q.baseCommit && latest.baseCommit && q.baseCommit !== latest.baseCommit) ||
+              (stamp && nextStamp && stamp !== nextStamp) ||
+              catalogSuperseded(priorCatalog, loadedCatalog.current, latest)) {
+            throw new WorkbenchApiError(200, 'OUTDATED_RESPONSE', 'Catalog changed while reading the queue');
+          }
+        }
         applyQueue(q);
+        if (latest) setCatalog(latest);
+        const recovered = bootstrapError.current;
+        if (recovered) {
+          bootstrapError.current = null;
+          setBannerError(error => error === recovered ? null : error);
+        }
       } else {
         if (sessionRef.current?.authenticated) applySessionCleanup();
         const tokenAccs = s.localTokenAccounts ?? [];
@@ -458,14 +507,15 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (ctx.reqEpoch !== sessionEpochRef.current || bootSeq !== bootstrapSeqRef.current || queueSeq !== queueSeqRef.current) return;
-      setBannerError(formatApiErrorZh(err, '无法连接本地工作台后端服务'));
+      bootstrapError.current = formatApiErrorZh(err, '无法连接本地工作台后端服务');
+      setBannerError(bootstrapError.current);
     }
   }, [applyQueue, applySessionCleanup, beginTrackedRequest, carIdFilter, fetchQueueWithFilters, queuePage,
-    refreshHealth, riskFilter, setSession, statusFilter]);
+    refreshHealth, riskFilter, setCatalog, setSession, statusFilter]);
 
   useEffect(() => {
     // Resetting filters during logout must not start another request with the old cookie.
-    if (sessionEpochRef.current === 0 || sessionRef.current?.authenticated) void loadBootstrap();
+    if (sessionEpochRef.current === 0 || sessionRef.current?.authenticated) void loadBootstrap('queue');
   }, [loadBootstrap]);
 
   const executeSelectSubmission = useCallback(
@@ -545,7 +595,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
         return;
       }
       setSession(nextSession);
-      await loadBootstrap(true);
+      await loadBootstrap('reset');
       if (ctx.reqEpoch !== sessionEpochRef.current) {
         return;
       }
@@ -588,7 +638,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
       }
       setLocalTokenInput('');
       setSession(nextSession);
-      await loadBootstrap(true);
+      await loadBootstrap('reset');
       if (ctx.reqEpoch !== sessionEpochRef.current) {
         return;
       }
@@ -801,6 +851,8 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
       }, ctx.signal);
       if (!isTrackedRequestValid(ctx, { requireSubmissionMatch: true })) return;
       applyDetail(updated, true);
+      // Rebinding can restore an originally absent evidenceImages field after the last upload was removed.
+      replaceDraftCar(structuredClone(updated.carPayload));
       setEvidenceEditorKey(k => k + 1);
       setPendingSwitchAction(null);
       setCheckedDiffGroups({});
@@ -1294,12 +1346,12 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
               <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 items-start gap-2 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-4 [&>details]:col-span-full [&>details]:border-t [&>details]:border-[var(--border-subtle)] lg:[&>details]:col-span-1 lg:[&>details[open]]:col-span-full">
                 <CarPicker cars={catalogCars} priorities={priorities} onPick={(id) => handleStartEditCar(id)} />
                 {catalog?.versionMappings && session?.csrfToken && (
-                  <VersionPanel key={sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
+                  <VersionPanel key={'version-' + sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
                     busy={busy} onLoad={(car) => handleStartEditCar(car.id, car)}
                     catalog={catalog} admin={currentUser.role === 'admin'} csrf={session.csrfToken} update={setCatalog} />
                 )}
                 {catalog?.versionsByCar && session?.csrfToken && (
-                  <ReportPanel key={sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
+                  <ReportPanel key={'report-' + sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
                     catalog={catalog} admin={currentUser.role === 'admin'} csrf={session.csrfToken} />
                 )}
                 <button
