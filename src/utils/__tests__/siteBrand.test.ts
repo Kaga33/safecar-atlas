@@ -38,6 +38,8 @@ it('主站只发布登记的品牌文件，首屏与交互顶栏共用内联站�
   if (!mark) throw Error('首屏缺少内联站标');
   const entry = files.find(file => file.type === 'chunk' && file.isEntry);
   if (entry?.type !== 'chunk') throw Error('缺少主站脚本');
+  expect(html).toContain('src="/' + entry.fileName + '"');
+  expect(html).not.toContain('/src/main.tsx');
   expect(entry.code.includes(mark)).toBe(true);
   expect(entry.code.includes('/brand/ajian-120.png')).toBe(true);
   expect(html).not.toContain('/brand/ajian-120.png');
