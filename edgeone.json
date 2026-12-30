@@ -2,12 +2,6 @@
   "installCommand": "npm ci",
   "buildCommand": "if [ \"$(git rev-parse --is-shallow-repository)\" = true ]; then git fetch --quiet --unshallow --no-tags origin \"$(git rev-parse HEAD)\"; fi && ATLAS_REQUIRE_DATES=1 npm run build",
   "outputDirectory": "dist",
-  "rewrites": [
-    {
-      "source": "/*",
-      "destination": "/index.html"
-    }
-  ],
   "headers": [
     {
       "source": "/*",
@@ -27,15 +21,6 @@
         {
           "key": "Content-Security-Policy",
           "value": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
-        }
-      ]
-    },
-    {
-      "source": "/assets/*",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
         }
       ]
     },
@@ -63,6 +48,24 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/404.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
         }
       ]
     }

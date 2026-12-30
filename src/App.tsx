@@ -522,7 +522,8 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
       />
 
       <CompareDock
-        selectedCars={compareModalOpen || detailCar !== null ? [] : selectedCars}
+        compareOpen={compareModalOpen}
+        selectedCars={detailCar !== null ? [] : selectedCars}
         onRemove={handleToggleCompare}
         onClear={() => {
           setCompareIds([]);

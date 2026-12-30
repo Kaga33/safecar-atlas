@@ -1,11 +1,12 @@
 import type { CarModel, CrashTestRecord, EnergyType, TestAgency } from '../types/car';
 import { officialReport } from '../utils/fieldEvidence';
+import { energyDisplay, type EnergyRecord } from '../utils/vehicleEnergy';
 
 const powers = ['ICE', 'HEV', 'PHEV', 'REEV', 'BEV', 'unknown'] as const;
 export type Power = typeof powers[number];
 const legacyPower: Record<EnergyType, Power> = { ice: 'ICE', hybrid: 'unknown', ev: 'BEV' };
 
-type LegacyCar = Pick<CarModel, 'id' | 'brand' | 'model' | 'energyType' | 'crashTests' | 'safetyProfile'>;
+type LegacyCar = EnergyRecord & Pick<CarModel, 'id' | 'brand' | 'model' | 'safetyProfile'>;
 
 // Independent of safetyProfile. Only explicit, sourced mappings can group public IDs.
 export interface VersionMapping {
@@ -63,6 +64,28 @@ function validText(value: unknown): value is string {
   return typeof value === 'string' && !!value && value.trim() === value;
 }
 
+// Check the original spelling, before a URL parser can discard a port or normalize the host.
+export function versionSourceIssue(raw: string, hosts?: readonly string[]) {
+  const value = raw.trim();
+  if (!value) return '';
+  // The Python snapshot contract counts Unicode code points, not UTF-16 units.
+  if (value.length > 4096 || (value.length > 2048 && [...value].length > 2048)) return '请缩短公开详情页链接。';
+  const parts = /^https:\/\/((?:[a-z0-9-]+\.)+[a-z]+)\/([^\s\\?#]+)$/.exec(value);
+  if (!parts) return '请使用 HTTPS 详情页，域名用小写，不带端口、问号或井号。';
+  if (hosts && !hosts.includes(parts[1])) return '该来源域名暂未收录，请换用支持的公开来源或联系站长。';
+  try {
+    const path = decodeURIComponent(parts[2]);
+    if (path.replaceAll('/', '').trim() && !/[\\?#%\p{C}\p{Z}]/u.test(path.replaceAll(' ', '')) &&
+        !path.split('/').some(s => s === '.' || s === '..')) return '';
+  } catch { /* Invalid percent encoding. */ }
+  return '请填写有效的公开详情页链接。';
+}
+
+export function validVersionSources(values: unknown, hosts?: readonly string[]): boolean {
+  return Array.isArray(values) && values.length > 0 &&
+    values.every(url => validText(url) && !versionSourceIssue(url, hosts));
+}
+
 function readVersion(row: VersionMapping): Version {
   const { carId, versionId, market, modelYear, generation, trim, sourceIds } = row;
   const power = row.power === 'EREV' ? 'REEV' : row.power;
@@ -70,7 +93,7 @@ function readVersion(row: VersionMapping): Version {
       !powers.includes(power) || (trim !== null && !validText(trim)) ||
       (modelYear !== 'unknown' && (!Number.isInteger(modelYear) || modelYear < 1000 || modelYear > 9999)) ||
       (generation !== 'unknown' && (!Number.isSafeInteger(generation) || generation < 1)) ||
-      !Array.isArray(sourceIds) || !sourceIds.length || !sourceIds.every(validText)) {
+      !validVersionSources(sourceIds)) {
     throw new Error('Invalid version mapping');
   }
   // Project only identity fields. Never spread a draft or an old vehicle into a new version.
@@ -99,7 +122,8 @@ export function buildSeries(cars: readonly LegacyCar[], mappings: readonly Versi
     }
     const versions: Version[] = rows ? rows.map(readVersion) : [{
       carId: car.id, versionId: car.id, market: 'unknown', modelYear: 'unknown', generation: 'unknown',
-      power: legacyPower[car.energyType], trim: null, sourceIds: [],
+      // An unresolved domestic test conflict also excludes this archive from definite power filters.
+      power: energyDisplay(car).conflict ? 'unknown' : legacyPower[car.energyType], trim: null, sourceIds: [],
     }];
     if (rows?.some(r => r.seriesId !== id || r.seriesName !== name)) throw new Error('Conflicting series');
     for (const version of versions) {

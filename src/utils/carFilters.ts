@@ -1,13 +1,14 @@
-import { effectiveSafetyTags, officialReport, resolveFieldEvidence } from './fieldEvidence';
+import { effectiveSafetyTags, resolveFieldEvidence } from './fieldEvidence';
+import { energyDisplay } from './vehicleEnergy';
+export { energyDisplay, isOverseasAgency } from './vehicleEnergy';
 import { currentBeltType, seatbeltScopeIssue } from './seatbeltScope';
 import { hardwareEvidence, positive, reviewed, visibleCounts } from './hardwareDisplay';
 import { brandAliases, carTitle } from '../workbench/carDirectory';
-import { modelSearchTerms, modelSearchText } from './modelSearch';
+import { isPowerQuery, modelSearchTerms, modelSearchText, normalizePowerToken } from './modelSearch';
 import {
   BODY_LABELS,
   DATA_SOURCE_LABELS,
   DLT_LABELS,
-  ENERGY_LABELS,
   GENERAL_PRETENSIONER,
   GRADE_WEIGHT,
   SAFETY_TAG_LABELS,
@@ -62,38 +63,6 @@ const AGENCY_PRIORITY: Record<TestAgency, number> = {
   IIHS: 3,
   'Euro-NCAP': 4,
 };
-
-/** 判断是否为海外测试机构（需叠加国产差异警示） */
-export function isOverseasAgency(agency: TestAgency): boolean {
-  return agency === 'IIHS' || agency === 'Euro-NCAP';
-}
-
-// 只提示国内送测配置与档案之间的疑点。不根据车名、海外配置或备注给车换动力。
-export function energyDisplay(car: CarModel) {
-  const label = ENERGY_LABELS[car.energyType];
-  if (car.verificationStatus === 'unverified' && car.dataSourceType === 'official-tested') {
-    for (const test of car.crashTests) {
-      if (isOverseasAgency(test.agency) || !officialReport(test)) continue;
-      const trim = test.testedTrim ?? '';
-      const engine = trim.match(/(?:^|[（(\s])([1-9]\.\dT)(?=[\s)）]|$)/i);
-      if (car.energyType === 'ev' && engine) {
-        return {
-          label: '动力待核实',
-          conflict: true,
-          note: `${test.agency} 送测配置写有 ${engine[1]}，与档案的纯电标注有出入。请核对年款和动力。`,
-        };
-      }
-      if (car.energyType === 'hybrid' && /(?:^|[（(\s])纯电(?!\s*(?:续航|里程))/.test(trim)) {
-        return {
-          label,
-          conflict: false,
-          note: `${test.agency} 报告含纯电版，成绩不能直接套用到混动版。`,
-        };
-      }
-    }
-  }
-  return { label, conflict: false, note: null };
-}
 
 /** 机构优先级数字（越小越靠前：C-IASI -> C-NCAP -> IIHS -> Euro-NCAP） */
 export function getAgencyPriority(agency: TestAgency): number {
@@ -186,9 +155,6 @@ const QUERY_SYNONYMS: [RegExp, string][] = [
   [/主动刹车/g, 'aeb'],
   [/自动紧急制动/g, 'aeb'],
   [/中保研/g, 'c-iasi'],
-  [/电动车|电车/g, '纯电'],
-  [/汽油车|油车/g, '燃油'],
-  [/混动车|插混|增程/g, '混动'],
   [/动态锁舌/g, 'dlt'],
 ];
 
@@ -197,7 +163,7 @@ function normalizeSearchToken(token: string): string {
   for (const [pattern, replacement] of QUERY_SYNONYMS) {
     result = result.replace(pattern, replacement);
   }
-  return result;
+  return normalizePowerToken(result);
 }
 
 const searchHaystackCache = new WeakMap<CarModel, string>();
@@ -275,6 +241,7 @@ function matchesQuery(car: CarModel, name: string, terms: string[]): boolean {
   return terms.every(part => {
     // A note such as “暂无官方碰撞测试成绩” must not count as a report.
     if (part === REPORT_QUERY) return car.crashTests.length > 0;
+    if (isPowerQuery(part) && energyDisplay(car).conflict) return false;
     if (name.includes(part) || haystack.includes(part) || brandAliases(car.brand).includes(part)) return true;
     const normalized = normalizeSearchToken(part);
     return normalized !== part && haystack.includes(normalized);

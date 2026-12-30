@@ -1,5 +1,6 @@
 import type { CarModel } from '../types/car';
-import type { VersionMapping } from '../workbench/versionContract';
+import { validVersionSources, type VersionMapping } from '../workbench/versionContract';
+import rules from '../../scripts/shared_rules.json';
 import { versionDirectory } from './versionRelease';
 
 type Manifest = { sha256: string; size: number };
@@ -39,7 +40,12 @@ async function verifiedDirectory(cars: CarModel[], manifest: Manifest, signal: A
   const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   if (data?.schema !== 'SafeCarVersionCatalogV1' || !Array.isArray(data.mappings) || !data.mappings.length)
     throw new Error('Unexpected version format');
-  const mappings = data.mappings.map(({ revision: _revision, ...identity }: VersionMapping & { revision: number }) => identity);
+  const hosts = [...rules.agencySourceHosts, ...rules.officialEvidenceHosts, ...rules.mediaSourceHosts];
+  const mappings = data.mappings.map(({ revision: _revision, ...identity }: VersionMapping & { revision: number }) => {
+    if (!validVersionSources(identity.sourceIds, hosts) || identity.sourceIds.length !== 1)
+      throw new Error('Invalid version source');
+    return identity;
+  });
   return versionDirectory(cars, mappings);
 }
 

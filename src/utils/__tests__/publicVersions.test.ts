@@ -70,7 +70,10 @@ describe('正式版本资源与本机预览', () => {
 
   it('即使摘要一致，候选格式、空包、无效行、重复版本或第二行指向缺失车型也整包回退', async () => {
     for (const input of ['{', { ...catalog, schema: 'SafeCarVersionV1' }, { ...catalog, mappings: [] },
-      ...[null, mapping, { ...other, generation: true }, { ...other, carId: 'absent' }]
+      ...[null, mapping, { ...other, generation: true }, { ...other, carId: 'absent' },
+        { ...other, sourceIds: ['http://www.miit.gov.cn/detail'] },
+        { ...other, sourceIds: ['https://example.com/detail'] },
+        { ...other, sourceIds: [...mapping.sourceIds, 'https://www.miit.gov.cn/second'] }]
         .map(row => ({ ...catalog, mappings: [mapping, row] }))]) {
       const body = typeof input === 'string' ? input : JSON.stringify(input);
       vi.stubGlobal('fetch', async () => new Response(body));

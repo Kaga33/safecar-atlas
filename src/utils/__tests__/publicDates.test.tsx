@@ -43,6 +43,8 @@ describe('官网顶部更新日期', () => {
       expect(readPublicDates(root)).toEqual({ site: '2025-01-02', models: '2025-01-04' });
       change('2025-01-06T01:00:00Z', 'public/brand/ajian.png');
       expect(readPublicDates(root)).toEqual({ site: '2025-01-06', models: '2025-01-04' });
+      change('2025-01-07T01:00:00Z', 'public/404.html');
+      expect(readPublicDates(root)).toEqual({ site: '2025-01-07', models: '2025-01-04' });
       const shallow = join(root, 'copy');
       git('2025-01-06T10:00:00Z', 'clone', '-q', '--no-local', '--depth=1', '.', shallow);
       expect(readPublicDates(shallow)).toEqual({ site: null, models: null });

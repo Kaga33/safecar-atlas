@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { HtmlTagDescriptor, Plugin } from 'vite';
 import type { CarCatalogData, CarModel } from '../types/car';
 import { isActiveCar } from '../utils/catalogVisibility';
@@ -127,6 +127,25 @@ export function publicCatalog(): Plugin {
       root = config.root;
       localWorkbench = config.env.VITE_WORKBENCH_ENABLED === 'true';
     },
+    configurePreviewServer(server) {
+      // Preview can run in a different shell. Only the built entry knows which
+      // routes exist, regardless of the preview process's environment.
+      const out = resolve(root, server.config.build.outDir);
+      const hasWorkbench = readFileSync(join(out, 'index.html'), 'utf8')
+        .includes('<meta name="atlas-local-workbench" content="enabled">');
+      const missing = readFileSync(join(out, '404.html'));
+      // Real files have already been served. The SPA fallback rewrites misses to
+      // /index.html, so use the original request to distinguish the catalog.
+      return () => {
+        server.middlewares.use((req, res, next) => {
+          const path = (req.originalUrl ?? req.url)?.split('?')[0];
+          if (path === '/' || path === '/index.html' || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
+          if (hasWorkbench && path && /^\/workbench(?:\/[\w-]+)*\/?$/.test(path)) return next();
+          res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(req.method === 'HEAD' ? undefined : missing);
+        });
+      };
+    },
     resolveId(id) { if (id === 'virtual:active-catalog') return activeCatalogId; },
     load(id) {
       if (id !== activeCatalogId) return;
@@ -149,6 +168,7 @@ export function publicCatalog(): Plugin {
       checkIllustrations(cars, digest);
       const shared = sharedEvidenceUrls(cars, digest);
       assets.add('_headers');
+      assets.add('404.html');
       for (const file of siteBrandFiles) assets.add(file);
       const json = JSON.stringify({ ...full, cars });
       return 'export default JSON.parse(' + JSON.stringify(json) + ');' +
@@ -161,6 +181,9 @@ export function publicCatalog(): Plugin {
         "const l=document.createElement('link');l.rel='preload';l.as='image';l.href=" +
         JSON.stringify(cover) + ";document.head.append(l)}");
       const tags: HtmlTagDescriptor[] = [];
+      if (ctx.bundle && localWorkbench) {
+        tags.push({ tag: 'meta', attrs: { name: 'atlas-local-workbench', content: 'enabled' } });
+      }
       // A failed import stays in the browser's module map. Record the emitted
       // filename for an explicit retry, without preloading this optional chunk.
       const versions = Object.values(ctx.bundle ?? {}).find(item => item.type === 'chunk' &&

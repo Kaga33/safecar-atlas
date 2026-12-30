@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
-import { startupPolicy } from '../../config/publicCatalog';
+import { preview } from 'vite';
+import { publicCatalog, startupPolicy } from '../../config/publicCatalog';
 
 const read = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
 const source = read('index.html');
@@ -20,6 +23,8 @@ describe('静态主站响应头和首屏', () => {
   it('所有托管配置覆盖根路径和直达入口，保留资源各自的缓存策略', () => {
     type Rule = { source: string; headers: { key: string; value: string }[] };
     const edge = JSON.parse(read('edgeone.json'));
+    const vercel = JSON.parse(read('vercel.json'));
+    for (const config of [edge, vercel]) expect(config.rewrites ?? []).toEqual([]);
     expect(edge.installCommand).toBe('npm ci');
     expect(edge.buildCommand).toContain('ATLAS_REQUIRE_DATES=1');
     const pages = read('public/_headers').trim().split('\n\n').map(block => {
@@ -30,14 +35,17 @@ describe('静态主站响应头和首屏', () => {
       }) };
     });
     const rules: [Rule[], string][] = [
-      [edge.headers, '*'], [JSON.parse(read('vercel.json')).headers, '(.*)'], [pages, '*'],
+      [edge.headers, '*'], [vercel.headers, '(.*)'], [pages, '*'],
     ];
     for (const [config, all] of rules) {
       const headers = (source: string) => Object.fromEntries(
         config.filter(r => r.source === source).flatMap(r => r.headers.map(h => [h.key, h.value])));
       expect(headers('/' + all)).toMatchObject(security);
-      expect(headers('/assets/' + all)['Cache-Control']).toContain('immutable');
-      for (const path of ['/images/' + all, '/index.html'])
+      // EdgeOne recognizes hashed files. A blanket /assets/* rule would also match a missing script.
+      if (config === edge.headers) expect(headers('/assets/*')['Cache-Control']).toBeUndefined();
+      else expect(headers('/assets/' + all)['Cache-Control']).toContain('immutable');
+      expect(headers('/404.html')['Cache-Control']).toBe('no-store');
+      for (const path of ['/images/' + all, '/', '/index.html'])
         expect(headers(path)['Cache-Control']).toBe('public, max-age=0, must-revalidate');
       const manifest = '/site.webmanifest';
       expect(config.filter(r => r.source === manifest).flatMap(r => r.headers)).toEqual([
@@ -47,6 +55,56 @@ describe('静态主站响应头和首屏', () => {
         if (rule.source === '/' + all || rule.source === manifest) continue;
         for (const { key } of rule.headers) expect(key).toBe('Cache-Control');
       }
+    }
+  });
+
+  it('缺失文件使用独立错误页，无外部资源依赖，保留回首页入口', () => {
+    const page = read('public/404.html');
+    expect(page).toContain('404');
+    expect(page).toContain('content="noindex"');
+    // WebKit may otherwise skip links when tabbing from the error page.
+    expect(page).toContain('<a href="/" tabindex="0">');
+    expect(page).not.toMatch(/<(?:script|link|img|iframe)\b|url\s*\(|@import|https?:\/\//i);
+  });
+
+  it.each([
+    { workbench: false, flag: undefined }, { workbench: false, flag: 'true' },
+    { workbench: true, flag: undefined }, { workbench: true, flag: 'true' },
+  ])('按实际构建识别预览路由，缺失资源返回 404（工作台 $workbench，预览开关 $flag）', async ({ workbench, flag }) => {
+    const outDir = mkdtempSync(join(tmpdir(), 'atlas-preview-'));
+    const missing = read('public/404.html');
+    const entry = workbench ? '<meta name="atlas-local-workbench" content="enabled">catalog' : 'catalog';
+    try {
+      vi.stubEnv('VITE_WORKBENCH_ENABLED', flag);
+      writeFileSync(join(outDir, 'index.html'), entry);
+      writeFileSync(join(outDir, '404.html'), missing);
+      writeFileSync(join(outDir, 'app.js'), 'app()');
+      const server = await preview({
+        configFile: false, envFile: false, plugins: [publicCatalog()], build: { outDir },
+        preview: { host: '127.0.0.1', port: 0, open: false },
+      });
+      try {
+        const url = server.resolvedUrls!.local[0];
+        const routes = ['workbench', 'workbench/', 'workbench/submissions?x=1'];
+        for (const path of ['', 'index.html', '?car=test', '?compare=one,two', 'app.js', ...(workbench ? routes : [])]) {
+          const response = await fetch(url + path);
+          expect(response.status, path).toBe(200);
+          expect(await response.text()).toBe(path === 'app.js' ? 'app()' : entry);
+        }
+        for (const path of ['assets/missing.js?retry=1', 'unknown', 'missing.css', 'workbench/missing.js',
+          'workbench-other', ...(workbench ? [] : routes)]) {
+          const response = await fetch(url + path);
+          expect(response.status, path).toBe(404);
+          expect(response.headers.get('cache-control')).toBe('no-store');
+          expect(await response.text()).toBe(missing);
+        }
+        const head = await fetch(url + 'assets/missing.js', { method: 'HEAD' });
+        expect(head.status).toBe(404);
+        expect(await head.text()).toBe('');
+      } finally { await server.close(); }
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(outDir, { recursive: true, force: true });
     }
   });
 

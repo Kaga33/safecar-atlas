@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { changeVersion, clearPendingWrites, reviewTransition, sendReportLead } from '../api';
 import { formatApiErrorZh } from '../zhLabels';
+import { energyDisplay } from '../../utils/vehicleEnergy';
 import catalog from '../../data/cars.json';
 import type { CarCatalogData, CrashTestRecord } from '../../types/car';
 import { buildSeries, filterSeries, readReportLead, type VersionMapping } from '../versionContract';
@@ -12,13 +13,14 @@ const report: CrashTestRecord = {
 };
 const car = {
   id: 'example-2024', brand: '示例', model: '甲（2023款）', energyType: 'hybrid' as const,
-  verificationStatus: 'community-verified', crashTests: [report, { ...report, reportUrl: null }],
+  verificationStatus: 'community-verified' as const, dataSourceType: 'official-tested' as const,
+  crashTests: [report, { ...report, reportUrl: null }],
 };
 const row: VersionMapping = {
   carId: car.id, seriesId: 'example', seriesName: '甲', versionId: 'a', market: 'CN',
-  modelYear: 2023, generation: 1, power: 'PHEV', trim: '基础', sourceIds: ['source-a'],
+  modelYear: 2023, generation: 1, power: 'PHEV', trim: '基础', sourceIds: ['https://example.com/source-a'],
 };
-const next = { ...row, versionId: 'b', power: 'EREV', sourceIds: ['source-b'] } as const;
+const next = { ...row, versionId: 'b', power: 'EREV', sourceIds: ['https://example.com/source-b'] } as const;
 
 describe('车系与版本只读视图', () => {
   it('旧目录逐项保留公开 ID、报告次序及原文，混动不猜子类', () => {
@@ -27,7 +29,7 @@ describe('车系与版本只读视图', () => {
     expect(series.map(s => s.id)).toEqual(cars.map(c => c.id));
     expect(series.map(s => s.reports.map(r => r.report))).toEqual(cars.map(c => c.crashTests));
     expect(series.map(s => s.versions[0].power)).toEqual(cars.map(c =>
-      c.energyType === 'hybrid' ? 'unknown' : c.energyType === 'ev' ? 'BEV' : 'ICE'));
+      energyDisplay(c).conflict || c.energyType === 'hybrid' ? 'unknown' : c.energyType === 'ev' ? 'BEV' : 'ICE'));
   });
 
   it('不从名称、ID、机构或测试年推断适用范围，不丢失无链接报告', () => {
@@ -43,7 +45,7 @@ describe('车系与版本只读视图', () => {
   it('显式归组跨年款、换代及多动力，多选只返回一次，版本不继承安全数据', () => {
     const newer = { ...car, id: 'another', crashTests: [report] };
     const third = { ...row, carId: newer.id, versionId: 'c', generation: 2, modelYear: 2026,
-      power: 'BEV' as const, sourceIds: ['source-c'], verificationStatus: 'community-verified',
+      power: 'BEV' as const, sourceIds: ['https://example.com/source-c'], verificationStatus: 'community-verified',
       crashTests: [report], hardware: {}, contributors: [], safetyProfile: {} };
     const series = buildSeries([car, newer], [row, next, third]);
     expect(filterSeries(series, ['REEV', 'BEV'])).toHaveLength(1);
@@ -51,7 +53,7 @@ describe('车系与版本只读视图', () => {
     expect(filterSeries(series, [])).toHaveLength(1);
     expect(series[0].versions.map(v => v.power)).toEqual(['PHEV', 'REEV', 'BEV']);
     expect(series[0].versions[2]).toEqual({ carId: newer.id, versionId: 'c', generation: 2,
-      modelYear: 2026, power: 'BEV', trim: '基础', sourceIds: ['source-c'], market: 'CN' });
+      modelYear: 2026, power: 'BEV', trim: '基础', sourceIds: ['https://example.com/source-c'], market: 'CN' });
     expect(series[0].reports.map(r => r.carId)).toEqual([car.id, car.id, newer.id]);
   });
 
@@ -63,8 +65,21 @@ describe('车系与版本只读视图', () => {
     expect(() => buildSeries([car, { ...car, id: row.seriesId, model: row.seriesName }], [row])).toThrow();
   });
 
+  it('按公开快照的字符数和解码后可打印范围核对来源', () => {
+    const prefix = 'https://example.com/';
+    const make = (path: string) => buildSeries([car], [{ ...row, sourceIds: [prefix + path] }]);
+    for (const path of ['a%C2%A0b', 'a%E3%80%80b', 'a%E2%80%A8b']) expect(() => make(path)).toThrow();
+    expect(make('a%20b')).toHaveLength(1);
+    const limit = '𠮷'.repeat(2048 - prefix.length);
+    expect(make(limit)).toHaveLength(1);
+    expect(() => make(limit + 'a')).toThrow();
+  });
+
   it.each([{ generation: true }, { generation: Infinity }, { modelYear: NaN }, { modelYear: 2024.5 },
-    { power: 'hybrid' }, { sourceIds: [] }, { sourceIds: [' '] }, { market: 'US' }])(
+    { power: 'hybrid' }, { sourceIds: [] }, { sourceIds: [' '] }, { market: 'US' },
+    { sourceIds: ['http://example.com/a'] }, { sourceIds: [...row.sourceIds, 'no-url'] },
+    { sourceIds: ['https://user@example.com/path'] }, { sourceIds: ['https://example.com:443/item'] },
+    { sourceIds: ['https://example.com/%2e%2e/item'] }])(
     '拒绝错误版本字段 %j', patch => {
       expect(() => buildSeries([car], [{ ...row, ...patch } as VersionMapping])).toThrow();
     });
