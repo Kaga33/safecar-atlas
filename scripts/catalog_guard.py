@@ -214,17 +214,14 @@ def check_path(name: str):
         raise ValueError(f"unsafe path: {name!r}")
 
 
+def is_catalog_image_file(path: str) -> bool:
+    # Tracked files include approved illustrations, but never URL cache versions.
+    return path.startswith(IMAGES) and _SHARED["CATALOG_IMAGE_PATH_RE"].fullmatch(path[len("public"):]) is not None
+
+
 def catalog_image_path(url: str, *, evidence: bool) -> str:
-    # The validator and the BASE guard run independently. Match the entire
-    # original spelling before stripping the optional cache version.
-    folder = r"evidence/(?!(?:tests|__tests__)/)[a-z0-9_-]+" if evidence else "cars"
-    if not isinstance(url, str) or not re.fullmatch(
-            r"/images/" + folder + r"/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.webp(?:\?v=[0-9]+)?", url):
-        raise ValueError("invalid catalog image URL")
-    path = "public" + url.partition("?")[0]
+    path = "public" + _SHARED["catalog_image_url_path"](url, evidence=evidence)
     check_path(path)
-    if not evidence and path.endswith("-illustration.webp"):
-        raise ValueError("illustrations require separate approval")
     return path
 
 
@@ -316,6 +313,8 @@ def _check_optional_date(obj, key):
 
 def check_containers(car):
     """Guard structural invariants independently of the candidate's validator."""
+    if not _SHARED["is_car_id"](car.get("id")):
+        raise ValueError("invalid car id")
     require_types(car, price=dict, hardware=dict, groupAdvice=dict, imageUrl=(str, type(None)))
     for key in ("brand", "model", "code"):
         if not isinstance(car.get(key), str) or not car[key].strip():
@@ -354,8 +353,8 @@ def check_containers(car):
     for key in ("highlights", "pitfalls"):
         array(car["groupAdvice"], key, str)
     hw = car["hardware"]
-    require_types(hw, airbags=dict, seatbelts=dict, activeSafety=dict, bodyStructure=dict,
-                  batterySafety=(dict, type(None)))
+    require_types(hw, airbags=dict, seatbelts=dict, activeSafety=dict, bodyStructure=dict)
+    _SHARED["validate_battery_safety"](hw)
     require_types(hw["seatbelts"], front=dict, rear=dict)
     for row in ("front", "rear"):
         require_types(hw["seatbelts"][row], type=str, dlt=str)
@@ -364,11 +363,6 @@ def check_containers(car):
     require_types(hw["activeSafety"], aebStandard=bool, l2Standard=bool)
     if "blindSpotWarning" in hw["activeSafety"]:
         require_types(hw["activeSafety"], blindSpotWarning=bool)
-    if hw["batterySafety"] is not None:
-        require_types(hw["batterySafety"], chemistry=str, packProtection=str)
-        for key in ("cellSupplier", "note"):
-            if key in hw["batterySafety"]:
-                require_types(hw["batterySafety"], **{key: str})
     ratio = (int, float, type(None))
     require_types(hw["bodyStructure"], highStrengthSteelRatio=ratio, hotFormedSteelRatio=ratio)
     for test in array(car, "crashTests"):
@@ -415,6 +409,8 @@ def snapshot(files: dict[str, bytes], rev: str | None) -> dict:
     for path, content in files.items():
         if path.startswith(IMAGES):
             check_path(path)
+            if not is_catalog_image_file(path):
+                raise ValueError(f"invalid catalog image file: {path!r}")
             images[path] = {"sha256": digest(content), "size": len(content), "references": []}
     if not isinstance(data, dict):
         raise ValueError("catalog must be an object")
@@ -424,8 +420,8 @@ def snapshot(files: dict[str, bytes], rev: str | None) -> dict:
     for car in array(data, "cars"):
         check_containers(car)
         cid = car["id"]
-        if not isinstance(cid, str) or not cid.strip() or cid in cars:
-            raise ValueError(f"invalid/duplicate car id: {cid!r}")
+        if cid in cars:
+            raise ValueError(f"duplicate car id: {cid!r}")
         cars[cid] = {"sha256": digest(encoded(car)), "url": SITE + "?car=" + quote(cid, safe=""),
                      "record": car}
         if car.get("verificationStatus") == "community-verified":
@@ -464,11 +460,14 @@ def read_snapshot(ref: str):
 
 
 def summary(s):
+    version = s["metadata"].get("version")
+    if not isinstance(version, str) or not version.strip():
+        raise ValueError("catalog version must be a non-empty string")
     versions = s.get("versions")
     extra = {} if not versions else {"versions": {"rawSha256": versions["rawSha256"],
             "jsonSha256": versions["jsonSha256"], "revision": versions["catalog"]["revision"],
             "count": len(versions["catalog"]["mappings"])}}
-    return {**extra, "commit": s["commit"], "version": s["metadata"]["version"],
+    return {**extra, "commit": s["commit"], "version": version,
             "cars": len(s["cars"]), "verified": len(s["verified"]),
             "reports": sum(s["agencyCounts"].values()), "agencyCounts": s["agencyCounts"],
             "links": sum(map(len, s["links"].values())), "images": len(s["images"]),

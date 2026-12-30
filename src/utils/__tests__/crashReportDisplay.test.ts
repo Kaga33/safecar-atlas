@@ -37,6 +37,7 @@ describe('E1–E4 机构、规程与报告身份', () => {
     test.testYear = 2026;
     delete test.ncapScores!.childOccupantRate;
     expect(euroProtocol(test)).toBe('traditional');
+    expect(euroProtocol({ ...test, testYear: 2027 })).toBe('traditional');
     test.protocolVersion = '其他规程';
     expect(euroProtocol(test)).toBe('unknown');
   });
@@ -46,6 +47,7 @@ describe('E1–E4 机构、规程与报告身份', () => {
     expect(modern.filter(t => euros.includes(t)).map(t => officialReport(t)?.key))
       .toEqual(['Euro-NCAP:1231', 'Euro-NCAP:1268']);
     for (const test of modern) {
+      expect(euroProtocol({ ...test, testYear: 2027 })).toBe('new');
       expect(test.ncapScores?.overallRate).toBeUndefined();
       expect(test.ncapScores?.childOccupantRate).toBeUndefined();
       expect(euroProtocol({ ...test, details: {} })).toBe('unknown');

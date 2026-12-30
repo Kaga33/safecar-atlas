@@ -40,10 +40,22 @@ export function publicEvidenceUrl(url: string) {
     !evidenceUrlForbiddenPathRe.test(match[2] ?? '');
 }
 
+const carIdRe = new RegExp('^' + sharedRules.carIdPattern + '$');
+const catalogImageUrlRe = new RegExp('^' + sharedRules.catalogImagePathPattern + '(?:\\?v=[0-9]+)?$');
+
+// Verify the original spelling and kind before removing the numeric cache version.
+export function catalogImagePath(url: string, kind: 'cars' | 'evidence') {
+  const match = typeof url === 'string' && catalogImageUrlRe.exec(url);
+  if (!match || match[0] !== url || match[1].split('/')[0] !== kind ||
+      (kind === 'cars' && match[2].endsWith('-illustration.webp')) ||
+      /\/(?:aux|con|nul|prn|com[1-9]|lpt[1-9])(?:\.|\/)/.test(url)) return;
+  return url.split('?')[0].slice(1);
+}
+
 export function evidencePhoto(car: CarModel, url: string) {
-  return typeof url === 'string' && /^[a-z0-9][a-z0-9_-]*$/.test(car.id) &&
-    /^\/images\/evidence\/[a-z0-9_-]+\/[a-z0-9_-]+\.webp$/.test(url) &&
-    url.split('/')[3] === car.id;
+  // A frozen field reference must still point to this car's exact, unversioned photo.
+  return typeof url === 'string' && !url.includes('?') && typeof car.id === 'string' && carIdRe.test(car.id) &&
+    catalogImagePath(url, 'evidence')?.split('/')[2] === car.id;
 }
 
 function check(condition: unknown): asserts condition {

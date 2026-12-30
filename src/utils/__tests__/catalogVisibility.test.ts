@@ -143,12 +143,16 @@ describe('在售车型与原始档案', () => {
     const photo = (url: string) => ({ ...car, evidenceImages: [{ url, category: 'other' as const, caption: '合成' }] });
     expect(publicImages([photo('/images/evidence/another/image.webp?v=12')]))
       .toContain('images/evidence/another/image.webp');
+    expect(publicImages([photo('/images/evidence/tests-1/detail_v2.webp?v=1')]))
+      .toContain('images/evidence/tests-1/detail_v2.webp');
     for (const url of ['/images/cars/a.webp?other=1', '/images/cars/a.webp?v=3\n', '/images/cars/a.webp?v=0#x',
       '/images/cars/a.webp?v=-1', '/images/cars/aux.webp', '/images/cars/a..b.webp', '/images/cars/.a.webp',
+      '/images/cars/vw-id.4.webp?v=1', '/images/cars/Upper.webp', '/images/cars/合成.webp',
       '/images/cars/image-illustration.webp', '/images/evidence/example/image.webp']) {
       expect(() => publicImages([{ ...car, imageUrl: url }])).toThrow();
     }
     for (const url of ['/images/cars/image.webp', '/images/evidence/tests/image.webp', '/images/evidence/aux/x.webp',
+      '/images/evidence/car/detail.v2.webp', '/images/evidence/目录/file.webp', '/images/evidence/Upper/file.webp',
       '/images/evidence/example/image.webp?x=3', '/images/evidence/__tests__/image.webp']) {
       expect(() => publicImages([photo(url)])).toThrow();
     }

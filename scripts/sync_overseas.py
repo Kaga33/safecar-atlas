@@ -15,7 +15,7 @@ import re
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
@@ -36,6 +36,13 @@ def load_blacklist_ids() -> set[str]:
 
 EN_LIST_API = "https://www.euroncap.com/api/CarListRoute"
 IIHS_BASE = "https://www.iihs.org"
+# Only the observation window changes at a year boundary. Protocols require
+# independent confirmation of their exact fields before we can read scores.
+OBSERVATION_YEARS = (2023, 2027)
+EURO_TRADITIONAL = {"adultOccupant": "Adult Occupant", "childOccupant": "Child Occupant",
+                    "vulnerableRoadUsers": "Vulnerable Road Users", "safetyAssist": "Safety Assist"}
+EURO_FOUR_PILLARS = {"crashProtection": "Crash Protection", "postCrashSafety": "Post Crash Safety",
+                     "crashAvoidance": "Crash Avoidance", "safeDriving": "Safe Driving"}
 
 BASE_HEADERS = {
     "User-Agent": (
@@ -181,6 +188,17 @@ def build_euroncap_url(item: dict[str, Any]) -> str:
     return f"https://www.euroncap.com/assessments/{mk}/{md}/{item['id']}/"
 
 
+def in_observation_window(year: Any) -> bool:
+    return (bool(re.fullmatch("[0-9]{4}", str(year)))
+            and OBSERVATION_YEARS[0] <= int(year) <= OBSERVATION_YEARS[1])
+
+
+def euro_rating_year(item):
+    # The page labels the rating. Some older index entries only list publication.
+    year = item.get("ratingYear")
+    return item.get("publicationYear") if year in (None, "") else year
+
+
 def fetch_euroncap_index(client: httpx.Client) -> dict[str, dict[str, Any]]:
     by_id: dict[str, dict[str, Any]] = {}
     offset = 0
@@ -215,8 +233,10 @@ def fetch_euroncap_index(client: httpx.Client) -> dict[str, dict[str, Any]]:
             if not re.fullmatch("[0-9][0-9a-z]*", str(it.get("id"))) or str(it["id"]) in seen:
                 raise ValueError("Euro-NCAP 报告 ID 缺失或重复")
             seen.add(str(it["id"]))
-            yr = int(it.get("ratingYear") or it.get("publicationYear") or 0)
-            if 2023 <= yr <= 2026:
+            year = euro_rating_year(it)
+            if year not in (None, "") and not re.fullmatch("[0-9]+", str(year)):
+                raise ValueError(f"Euro-NCAP 报告 {it['id']} 年份格式异常，请人工核对")
+            if in_observation_window(year):
                 by_id[str(it["id"])] = it
         offset += len(items)
         if offset == expected:
@@ -235,10 +255,20 @@ def check_page(soup, agency, expected_url, final_url):
 
 
 def parse_euroncap_record(item, final_url, html_text):
-    yr = int(item.get("ratingYear") or item.get("publicationYear"))
-    protocol = (item.get("protocol") or {}).get("protocolYear")
-    if not re.fullmatch("202[3-6]", str(protocol)) or not 2023 <= yr <= 2026:
-        raise ValueError("Euro-NCAP 测评年或规程缺失、超出范围")
+    yr = euro_rating_year(item)
+    published = item.get("publicationYear")
+    if not in_observation_window(yr) or (published not in (None, "") and not in_observation_window(published)):
+        raise ValueError("Euro-NCAP 测评年或发布年缺失、超出核对范围，请人工核对")
+    definition = item.get("protocol")
+    protocol = str(definition.get("protocolYear")) if isinstance(definition, dict) else ""
+    if protocol in ("2023", "2024", "2025"):
+        labels = EURO_TRADITIONAL
+    elif protocol == "2026":
+        labels = EURO_FOUR_PILLARS
+    else:
+        raise ValueError(f"Euro-NCAP 规程缺失或未确认（{protocol}），请人工核对规程和分项")
+    if not isinstance(item.get("pillars"), dict) or item["pillars"].keys() != labels.keys():
+        raise ValueError(f"Euro-NCAP 分项与 {protocol} 版规程不符，请人工核对")
     make = clean_text(item["make"]["name"])
     model = clean_text(item["model"]["name"])
     variant = clean_text(
@@ -247,20 +277,13 @@ def parse_euroncap_record(item, final_url, html_text):
     soup = BeautifulSoup(html_text, "html.parser")
     check_page(soup, "Euro-NCAP", build_euroncap_url(item), final_url)
     year_box = soup.select_one('[data-component="vehicle-year-stars"][data-rating-type="safety"]')
-    if not year_box or str(yr) not in year_box.get_text(strip=True):
+    if not year_box or re.findall(r"(?<!\d)[0-9]{4}(?!\d)", year_box.get_text(" ", strip=True)) != [str(yr)]:
         raise ValueError("Euro-NCAP 页面年份与列表不符")
     stars = str((item.get("carSafety") or {}).get("safetyRatingStars"))
     page_stars = re.search(r'safetyRatingStars[\\"]+:(\d+)', html_text)
     if not re.fullmatch("[0-5]", stars) or not page_stars or page_stars[1] != stars:
         raise ValueError("Euro-NCAP 星级缺失或与列表不符")
 
-    labels = ({"crashProtection": "Crash Protection", "postCrashSafety": "Post Crash Safety",
-               "crashAvoidance": "Crash Avoidance", "safeDriving": "Safe Driving"}
-              if str(protocol) == "2026" else
-              {"adultOccupant": "Adult Occupant", "childOccupant": "Child Occupant",
-               "vulnerableRoadUsers": "Vulnerable Road Users", "safetyAssist": "Safety Assist"})
-    if set(item["pillars"]) != labels.keys():
-        raise ValueError("Euro-NCAP 分项与规程不符")
     values = {}
     parts = list(soup.stripped_strings)
     for field, label in labels.items():
@@ -273,15 +296,19 @@ def parse_euroncap_record(item, final_url, html_text):
         values[field] = value
 
     # The old catalog holds only three 2026 numbers. Keep all four under their actual names.
-    if str(protocol) == "2026":
+    if labels is EURO_FOUR_PILLARS:
         fields = {"stars": int(stars), **values}
     else:
         fields = {"stars": int(stars), "occupantRate": values["adultOccupant"],
                   "childOccupantRate": values["childOccupant"],
                   "pedestrianRate": values["vulnerableRoadUsers"], "activeSafetyRate": values["safetyAssist"]}
-    return {"agency": "Euro-NCAP", "testYear": yr, "protocolVersion": f"{protocol}版欧规五星规程",
-            "testedTrim": f"欧规 {make} {model}" + (f"（{variant}）" if variant else ""),
-            "ncapScores": fields, "reportUrl": final_url}
+    report = {"agency": "Euro-NCAP", "protocolVersion": f"{protocol}版欧规五星规程",
+              "testedTrim": f"欧规 {make} {model}" + (f"（{variant}）" if variant else ""),
+              "ncapScores": fields, "reportUrl": final_url}
+    # A rating year alone does not establish the publication year.
+    if published not in (None, ""):
+        report["testYear"] = int(published)
+    return report
 
 
 def map_iihs_grade(raw: str) -> str:
@@ -304,6 +331,77 @@ def map_iihs_grade(raw: str) -> str:
 
 
 IIHS_GRADE_ORDER = {"G+": 5, "G": 4, "A": 3, "M": 2, "P": 1, "N/A": 0}
+IIHS_AWARD_ICON = re.compile(r"tsp(Plus)?20[0-9]{2}\.svg")
+CSS_IMAGE_URL = re.compile(r"""\burl\(\s*(["']?)([^"'\s()]+)\1\s*\)""", re.I)
+
+
+def _outside_iihs_report(node, report_url):
+    if (node.name in ("aside", "nav", "footer", "template", "dialog")
+            or {"sidebar", "footer", "related", "related-vehicles"}.intersection(node.get("class", []))
+            or node.get("role") in ("complementary", "navigation", "contentinfo", "banner")
+            or node.has_attr("hidden") or node.get("aria-hidden") == "true"
+            or re.search(r"(?:display\s*:\s*none|visibility\s*:\s*hidden)\b", node.get("style", ""), re.I)):
+        return True
+    if node.name == "a" and node.get("href"):
+        target = urljoin(report_url, node["href"]).partition("#")[0]
+        return target.rstrip("/") != report_url.rstrip("/")
+    return False
+
+
+def _iihs_vehicle_heading(heading, title):
+    label = clean_text(heading.get_text(" "))
+    vehicle = clean_text(re.sub(r"Top Safety Pick\s*\+?", "", label, flags=re.I)).casefold()
+    # Preserve model variants. A heading may omit the leading year or the
+    # report's body style, but a shorter model name is not interchangeable.
+    full = clean_text(title).casefold()
+    model = re.sub(r"^20[0-9]{2} ", "", full)
+    return bool(re.search("[a-z]", vehicle)) and any(
+        vehicle == name or vehicle == re.sub(r" [24]-door (?:sedan|suv|hatchback|wagon|coupe)$", "", name)
+        for name in (full, model)
+    )
+
+
+def iihs_award(soup, report_url, title):
+    # A dedicated main report badge or a badge paired with the vehicle heading.
+    # Without a main landmark, never treat a site-wide badge as a vehicle award.
+    main = soup.select_one("main, [role=main]")
+    report_heading = (main or soup).find("h1")
+    awards = set()
+    for badge in (main or soup).select(".tsp-award, h1 .tsp, h1 span[style*='tsp'], h1 img[src*='tsp']"):
+        if any(_outside_iihs_report(node, report_url) for node in (badge, *badge.parents, *badge.find_all(True))):
+            continue
+        heading = badge.find_parent("h1")
+        if heading is None:
+            block = badge.parent if badge.parent.name == "a" else badge
+            container = block.parent
+            # A later section (e.g. related models) ends the vehicle heading's scope.
+            previous = block.find_previous_sibling(["h1", "h2", "h3", "h4", "h5", "h6"])
+            if previous is not None and previous.name != "h1":
+                continue
+            headings = container.find_all("h1", recursive=False)
+            if len(headings) > 1 or (not headings and container is not main):
+                continue
+            heading = headings[0] if headings else None
+        if heading is not report_heading or (heading is not None and not _iihs_vehicle_heading(heading, title)):
+            continue
+        icons = [badge, *badge.select("img, [style]")]
+        for label in [badge.get_text(" "), *(icon.get("alt") for icon in icons)]:
+            if match := re.fullmatch(r"Top Safety Pick\s*(\+)?", clean_text(label), re.I):
+                awards.add("TSP+" if match[1] else "TSP")
+        for icon in icons:
+            urls = [m[2] for m in CSS_IMAGE_URL.finditer(icon.get("style", ""))]
+            if icon.name == "img":
+                urls.append(icon.get("src", ""))
+            for url in urls:
+                try:
+                    filename = urlsplit(url).path.rsplit("/", 1)[-1]
+                except ValueError:
+                    continue
+                if match := IIHS_AWARD_ICON.fullmatch(filename):
+                    awards.add("TSP+" if match[1] else "TSP")
+    if len(awards) > 1:
+        raise ValueError("IIHS 奖项标识冲突，请人工核对")
+    return next(iter(awards), None)
 
 
 def parse_iihs_page(expected_url, url, html_text):
@@ -311,17 +409,9 @@ def parse_iihs_page(expected_url, url, html_text):
     check_page(soup, "IIHS", expected_url, url)
     title = clean_text(soup.title.get_text()) if soup.title else ""
     year = url.rstrip("/").split("/")[-1]
-    if not re.fullmatch("202[3-6]", year) or not re.search(rf"\b{year}\b", title):
+    if not in_observation_window(year) or not re.search(rf"\b{year}\b", title):
         raise ValueError("IIHS 年款与报告地址不符或超出范围")
-    test_year = int(year)
-
-    award = "None"
-    badge = soup.select_one(".tsp-award, [class*='tsp'], span[style*='tsp']")
-    badge_txt = clean_text(badge.get_text()) if badge else ""
-    if "Top Safety Pick +" in badge_txt or "Top Safety Pick+" in badge_txt or re.search(r"tspPlus202\d\.svg", html_text):
-        award = "TSP+"
-    elif "Top Safety Pick" in badge_txt or re.search(r"tsp202\d\.svg", html_text):
-        award = "TSP"
+    award = iihs_award(soup, url, title)
 
     small_overlap = "N/A"
     small_overlap_driver = "N/A"
@@ -393,22 +483,25 @@ def parse_iihs_page(expected_url, url, html_text):
         raise ValueError("IIHS 详情没有有效核心评级")
 
     iihs_summary: dict[str, Any] = {
-        "award": award,
         "smallOverlapFront": small_overlap,
         "moderateOverlapFront": moderate_overlap,
         "sideImpact": side_impact,
         "crashPrevention": crash_prev,
     }
+    if award:
+        iihs_summary["award"] = award
     if headlights != "N/A":
         iihs_summary["headlights"] = headlights
 
-    return ({"agency": "IIHS", "testYear": test_year, "testedTrim": f"美规 {title}",
+    # The URL documents a model year, not the publication year (testYear).
+    return ({"agency": "IIHS", "testedTrim": f"美规 {title}",
              "iihsSummary": iihs_summary, "reportUrl": url},
-            {"modelYear": test_year, "ratingRows": source_rows})
+            {"modelYear": int(year), "ratingRows": source_rows})
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="只读核对 Euro-NCAP / IIHS 2023–2026 官方成绩和既有报告")
+    parser = argparse.ArgumentParser(description=(
+        f"只读核对 Euro-NCAP / IIHS {OBSERVATION_YEARS[0]}–{OBSERVATION_YEARS[1]} 官方成绩和既有报告"))
     parser.add_argument("--agencies", default="euroncap,iihs", help="要采集的机构列表（默认 euroncap,iihs）")
     parser.add_argument("--delay-min", type=float, default=0.3, help="请求最小间隔（秒）")
     parser.add_argument("--delay-max", type=float, default=0.7, help="请求最大间隔（秒）")
@@ -439,6 +532,8 @@ def main() -> None:
             for idx, (cid, ref) in enumerate(selected):
                 try:
                     if agency == "Euro-NCAP":
+                        if ref not in index:
+                            raise ValueError(f"Euro-NCAP 报告 {ref} 缺失或年份超出核对范围，请人工核对")
                         item = index[ref]
                         if not re.fullmatch("[0-9]+", ref) or str(item["id"]) != ref:
                             raise ValueError("Euro-NCAP 映射与列表 ID 不符")
@@ -450,7 +545,9 @@ def main() -> None:
                         raise ValueError(f"HTTP {response.status_code}")
                     if agency == "Euro-NCAP":
                         report = parse_euroncap_record(item, str(response.url), response.text)
-                        evidence = {"assessmentId": ref, "pillars": {
+                        evidence = {"assessmentId": ref, "ratingYear": item.get("ratingYear"),
+                                    "publicationYear": item.get("publicationYear"),
+                                    "protocolYear": item["protocol"]["protocolYear"], "pillars": {
                             key: p["normalisedScore"] for key, p in item["pillars"].items()}}
                     else:
                         report, evidence = parse_iihs_page(url, str(response.url), response.text)
@@ -463,7 +560,7 @@ def main() -> None:
                     time.sleep(random.uniform(args.delay_min, args.delay_max))
     if failed or not all(any(o["report"]["agency"] == a for o in observations) for a in agencies):
         raise SystemExit("海外机构无有效结果或请求不完整，未生成候选。")
-    output.finish_reports(original, observations, scope={"agencies": agencies, "yearRange": [2023, 2026],
+    output.finish_reports(original, observations, scope={"agencies": agencies, "yearRange": list(OBSERVATION_YEARS),
                           "limit": args.limit, "mappedCarsOnly": True}, restricted=len(agencies) != 2)
 
 

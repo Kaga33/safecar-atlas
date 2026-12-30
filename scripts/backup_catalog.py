@@ -19,7 +19,7 @@ if __name__ == "__main__":
 
 from external_paths import external_path
 from catalog_guard import (CATALOG, VERSIONS, VERSION_RULE, catalog_image_references, check_version_history, check_path, commit, digest, encoded, git, git_file_modes, git_files, local_files,
-                           regular, snapshot, summary)
+                           is_catalog_image_file, regular, snapshot, summary)
 
 ROOT = Path(__file__).resolve().parents[1]
 CHUNK = 65536
@@ -45,13 +45,12 @@ RESTORE_REQUIRED = {CATALOG, "scripts/validate_cars.py", "scripts/discontinued_b
 
 def allowed(name):
     check_path(name)
-    return name in PUBLIC_FILES or bool(re.fullmatch(
+    return name in PUBLIC_FILES or is_catalog_image_file(name) or bool(re.fullmatch(
         r"docs/development/[a-z0-9-]+\.md"
         r"|src/(?:components/|utils/(?:__tests__/)?|types/|config/)?[\w.-]+\.(?:ts|tsx|css)"
         r"|src/workbench/(?:(?:components|__tests__)/)?[A-Za-z0-9_][\w.-]*\.(?:ts|tsx|css)"
         r"|workbench_server/(?:tests/)?[A-Za-z0-9_][\w-]*\.py"
-        r"|scripts/(?:tests/)?[\w-]+\.py"
-        r"|public/images/(?:cars/|evidence/[\w-]+/)[\w.-]+\.webp", name))
+        r"|scripts/(?:tests/)?[\w-]+\.py", name))
 
 
 def source(rev):

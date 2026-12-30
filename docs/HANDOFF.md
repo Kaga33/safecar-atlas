@@ -1,16 +1,21 @@
 # SafeCar Atlas 当前交接
 
-## 2026-12-30 官网与 404 修复已上线，资源缓存单独调整
+## 2026-12-30 目录规则、只读采集和 CI
 
-[#165](https://github.com/Kaga33/safecar-atlas/pull/165) 从 [9bfda93](https://github.com/Kaga33/safecar-atlas/commit/9bfda931390291ab0d7f38e90b167c3249454c36) 出发，[分支检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52712202484)通过后手动合并为 [3b80e60](https://github.com/Kaga33/safecar-atlas/commit/3b80e604eecee00b9dfdc79fb9b2b4044567bd90)。[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52714324391)通过，七项摘要与本地合并构建相符。目录规则与 CI、团队服务、本机工作台 API 及后端修复仍分开处理。
+本组基于 [#167 合入后的 87d1bd2](https://github.com/Kaga33/safecar-atlas/commit/87d1bd273267d6d07b1f77666e7d3da97b129989)。沿用官网两次补修，团队工作台和本机后端分开提交。
 
-- **官网实测**　[官网](https://www.safecar.dpdns.org/)的 226 个公开文件与 6 个页面地址均与合并构建逐字节一致。157 张插画均可解码且摘要与车型清单吻合。Chromium、Firefox、WebKit 在 390 和 1440 像素宽度复测查询、详情、对比及前进后退的焦点，Chromium 另测 320 和 768 像素。网站更新为 2026-12-30，车型数据更新为 2026-12-29。
-- **错误响应**　#165 上线后，缺失脚本仍会收到 200 和首页。[#166](https://github.com/Kaga33/safecar-atlas/pull/166) 改用 Vite 解析的模块导入，[分支检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52716393916)通过后手动合并为 [56b38df](https://github.com/Kaga33/safecar-atlas/commit/56b38df198b78253c821bf6a1da9a7915a241144)。[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52717080958)通过，227 个构建文件逐字节不变。线上新旧缺失地址 24 次 GET 和 HEAD、5 次携带旧首页缓存标识的请求均返回 404。缺失页面显示[独立错误页](../public/404.html)，缺失脚本、样式及图片返回空正文。三种浏览器均可从错误页用键盘回首页。
-- **缓存问题**　#166 上线后，当前节点对 `/assets/` 下看似带摘要的缺失脚本和样式仍返回 `max-age=31536000`。短时重复请求中，Chromium 复用了 404，强制重新加载会访问网络。Firefox 与 WebKit 的同组默认请求未观察到相同复用。
-- **本次调整**　只给 EdgeOne 的 `/assets/*` 增加 `public, max-age=0, must-revalidate`。复访时正常文件也要验证，内容未变可用 304 复用。配置校验、756 项前端测试及构建通过。本地模拟文件从缺失变为可用，三种浏览器后续普通请求均取回正文。未清除既有客户端缓存。
-- **查车**　[首页和版本查询](development/site.md)的纯电筛选均为 70 款，燃油筛选均为 57 款，逐项比对公开编号一致。文本搜索仍可查原注。大通 G90 保留送测配置与「动力待核实」。用合成旧关键词验证独立动力词和同义词不会据此命中。未改车型、图片、核验状态或历史报告。
-- **本地验收**　#165 的 754 项前端、341 项脚本和 176 项本机后端测试通过，零跳过。补修后 755 项前端测试通过，含旧入口上先失败的回归用例。车型四组校验、两套类型检查、官网和本机包构建、EdgeOne 配置、文档与白名单通过。两套构建与两种预览开关交叉检查 144 次 GET 和 HEAD。Chromium、Firefox、WebKit 复测查询、详情、对比和 404。保留数据包大于 500 kB 的构建提示。
-- **待核对**　缓存调整上线后复核正常文件的 200 和 304、缺失资源的 404 与缓存头、首屏和版本分块。实体手机和微信未测。G90 正式动力及送测版本归属仍待专项核实，保留 `IDENTITY` 硬阻断。[#161](https://github.com/Kaga33/safecar-atlas/pull/161)、稿件和回执继续独立处理。正式版本签发和 03-C 仍关闭，`data-rollback` 仍冻结。
+- [高风险复核](development/approvals.md)按来源分支的服务器活动时间检查最新提交。活动缺失、时间无法区分、来源改动或仍有未解决的修改请求时阻断。用历史只读记录和模拟场景验证，未操作真实标签或权限。
+- [目录和采集](development/catalog.md)统一车档编号、电池结构和图片路径校验。海外观察年份与正式收录分开。IIHS 奖项排除相邻车型、截短的车型名、次级标题及图标查询参数。抓图限制来源、跳转、体积与解码规模。未采集新资料。
+- **本地验证**　757 项前端、360 项脚本和 176 项本机后端测试通过。车型四组校验、类型、公开构建、文档和备份白名单通过。目录护栏零差异，157 款公开车的数据包与 #167 相同。未改车档、图片或核验状态。
+- **后续核对**　合并后检查主线构建与官网资源。G90 保留 `IDENTITY` 阻断。正式版本签发和 03-C 仍关闭，`data-rollback` 仍冻结。
+
+## 2026-12-30 官网组已合并部署，生产回查通过
+
+从 `9bfda93` 依次手动合并 [#165 官网组](https://github.com/Kaga33/safecar-atlas/pull/165)、[#166 缺失资源 404](https://github.com/Kaga33/safecar-atlas/pull/166) 和 [#167 资源复用前验证](https://github.com/Kaga33/safecar-atlas/pull/167)。主线依次为 `3b80e60`、`56b38df` 和 [87d1bd2](https://github.com/Kaga33/safecar-atlas/commit/87d1bd273267d6d07b1f77666e7d3da97b129989)。三个 PR 及对应主线检查均通过，未开启自动合并。EdgeOne 跟随 `main` 构建。正式车档、图片、CI 和工作台后端未改。
+
+- **最终验收**　Windows 本地 756 项前端、341 项脚本和 176 项本机后端测试通过，零跳过。[主线检查](https://github.com/Kaga33/safecar-atlas/actions/runs/52719062773)仅跳过 Windows 目录联接用例，7 项摘要一致。[官网](https://www.safecar.dpdns.org/)的 226 个公开文件和 6 个页面地址与合并构建逐字节匹配。157 张插画均能解码，摘要与车型编号匹配。查车、版本查询、详情、对比、键盘焦点、首屏输入和错误页返回通过三种浏览器复测。网站更新为 2026-12-30，车型资料为 2026-12-29。
+- **错误响应与缓存**　#165 后未命中请求仍收到 200 和首页。#166 修复响应状态，部分缺失资源仍带一年缓存。#167 在 EdgeOne 为 `/assets/*` 设置 `public, max-age=0, must-revalidate`。当前访问节点 32 次新旧缺失地址 GET 和 HEAD 及 5 次携带旧首页 ETag 的请求均返回 404，有效期为零。缺失页面显示独立错误页，缺失脚本和样式返回空正文。5 个正常脚本及样式均可用 ETag 获得 304。已打开的 Chromium 会话仍可复用旧缓存，强制重新加载后采用新规则。
+- **验证范围**　Firefox 的自动化接口读取部分压缩响应时失败。用浏览器原生请求核对正文摘要、显示与键盘返回，复测通过。未覆盖所有 CDN 节点、实体手机及微信。保留数据包大于 500 kB 的构建提示。G90 仍标「动力待核实」，正式纠错、[#161](https://github.com/Kaga33/safecar-atlas/pull/161) 和真实稿件回执继续独立处理。
 
 ## 2026-12-30 第 15 代轩逸与换代威兰达插画
 

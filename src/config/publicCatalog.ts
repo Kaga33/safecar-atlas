@@ -6,7 +6,7 @@ import type { CarCatalogData, CarModel } from '../types/car';
 import { isActiveCar } from '../utils/catalogVisibility';
 import { carCover } from './illustrations';
 import { siteBrandFiles } from './siteBrand';
-import { evidencePhoto } from '../utils/fieldEvidence';
+import { catalogImagePath, evidencePhoto } from '../utils/fieldEvidence';
 import { DEFAULT_FILTERS, filterAndSortCars, isVerifiedCar } from '../utils/carFilters';
 
 export const activeCatalogId = '\0virtual:active-catalog';
@@ -43,22 +43,11 @@ export function firstCover(cars: CarModel[]): string | undefined {
   if (!first) return;
   const cover = carCover(first);
   if (cover.kind === 'illustration') return cover.url;
-  return cover.url && imagePath(cover.url, 'cars') ? cover.url : undefined;
-}
-
-// Same complete URL and kind as the offline validators. Check the original
-// spelling before removing the optional cache version for filesystem access.
-function imagePath(url: string, kind: 'cars' | 'evidence') {
-  const match = typeof url === 'string' &&
-    /^\/images\/(cars|evidence\/(?!tests\/|__tests__\/)[a-z0-9_-]+)\/([a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.webp)(?:\?v=[0-9]+)?$/.exec(url);
-  if (!match || match[0] !== url || match[1].split('/')[0] !== kind ||
-      (kind === 'cars' && match[2].endsWith('-illustration.webp')) ||
-      /\/(?:aux|con|nul|prn|com[1-9]|lpt[1-9])(?:\.|\/)/.test(url)) return;
-  return url.split('?')[0].slice(1);
+  return cover.url && catalogImagePath(cover.url, 'cars') ? cover.url : undefined;
 }
 
 function catalogImage(url: string, kind: 'cars' | 'evidence'): string {
-  const file = imagePath(url, kind);
+  const file = catalogImagePath(url, kind);
   if (!file) throw Error('车型或证据图片路径不符合公开目录规范');
   return file;
 }

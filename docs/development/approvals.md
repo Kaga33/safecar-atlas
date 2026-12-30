@@ -22,10 +22,10 @@
 由单站长核对 Job Summary 和原始依据后在最新提交打标，无需自审 `APPROVED`。CI 使用只读 `GITHUB_TOKEN`（仅 `contents: read`、`issues: read`、`pull-requests: read`）核验放行条件。无法确认时继续阻断人工复核项。
 
 1. **权限核验**：标签当前存在且最新一次 `labeled` 事件由具备仓库 `admin` 或 `maintain` 权限的账号触发（`triage`、普通 `write`、`read` 及外部贡献者均被拒绝；在受限 Fork PR 返回 HTTP 403 时仅允许个人仓库所有者账号本身兜底）。
-2. **最新提交绑定**：
-   - `pull_request` 的 `synchronize` 事件一律不采信原有标签并阻断放行；
-   - 通过 PR 实时详情与时间线校验最新一次 `labeled` 发生在当前 `head.sha` 进入时间线之后，且打标之后不存在新的 `committed`、`head_ref_force_pushed`、`base_ref_changed`、`base_ref_force_pushed`、`reopened` 或该标签的 `unlabeled` 事件；
-   - 若打标后又推送了新提交，CI 自动阻断并提示站长复核最新差异后**移除并重新添加** `maintainer-approved-high-risk` 标签。
+2. **最新提交绑定**
+   - `pull_request` 的 `synchronize` 事件一律不采信原有标签。核验前后读取 PR 的来源仓库、分支、当前提交、标签和更新时间，检查期间若有变化须重新核对。
+   - PR 时间线须能确认当前 `head.sha` 先于最近一次 `labeled` 出现。标签之后不得有提交、强推、变更目标分支、重新打开或移除该标签等事件。另用[仓库活动接口](https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#list-repository-activities)核对来源仓库精确分支的最新活动、提交和服务器时间。提交者填写的日期不作为推送时间。
+   - 标签须严格晚于该分支的最新变更。同秒、缺记录、来源不一致或无读取权限时均不放行。若发生新推送或时间重合，站长须先复核最新差异，再移除并重新添加 `maintainer-approved-high-risk`。来源分支不可读时先排查可见性，重复打标无法代替核验。
 3. **修改请求**　在 PR 上按时间顺序逐页检查全部审查记录。任何审查人仍有有效的 `changes_requested` 时，即使打标也不能放行。须由同一审查人重新批准，或按权限正式撤销该请求。评论、待提交的审查和他人的批准都不能替代处理。即使先打了标签，后续审查提交、编辑或撤销也会触发 `pull_request_review` 重新检查。
 
 ### 合并 P0-PR2 前必须核验的 GitHub 分支保护清单
