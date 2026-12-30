@@ -65,6 +65,9 @@ export async function imageHash(data: Uint8Array<ArrayBuffer>) {
   return Array.from(new Uint8Array(sha), b => b.toString(16).padStart(2,'0')).join('');
 }
 
+// Compare the exact encoded prefix, including base64 padding, before resuming.
+export const prefixDigest = (content:string) => imageHash(new TextEncoder().encode(content));
+
 export async function confirmedJpeg(file: unknown) {
   validateFile(file);
   const data = fromBase64(file.content);

@@ -3,6 +3,7 @@
 export const entryPath = '/__team/entry';
 export const bodyLimit = 32 * 1024;
 export const mobileCookie = '__Host-atlas_mobile_';
+export const cookieHelp = '登录信息异常。请关闭其他工作台页面，清除此站点的 Cookie 后重新登录。';
 export const entryOrigin = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 export const tokenPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 

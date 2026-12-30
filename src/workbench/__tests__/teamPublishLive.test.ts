@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { build } from 'vite';
 import { catalog, teamBase, type Entry } from '../teamContract';
-import { publishedOnSite } from '../teamPublishLive';
+import { checkPublishedSite } from '../teamPublishLive';
 
 vi.hoisted(() => {
   vi.stubGlobal('__TEAM_BASE__', 'a'.repeat(64));
@@ -49,9 +50,24 @@ describe('官网静态目录只读回查', () => {
     vi.unstubAllGlobals();
   });
 
+  it('用真实主站构建验证入口和目录解析，未发布的合成变更仍等待更新', async () => {
+    const result = await build({
+      configLoader: 'runner', envFile: false, logLevel: 'silent', build: { write: false },
+    });
+    if (Array.isArray(result) || !('output' in result)) throw Error('需要单次生产构建');
+    fetchMock.mockImplementation(async url => {
+      const path = String(url).slice(site.length + 1) || 'index.html';
+      const file = result.output.find(f => f.fileName === path);
+      if (!file) throw Error('未找到构建文件');
+      return file.type === 'asset' ? response(String(file.source), 'text/html') : response(file.code);
+    });
+    expect(await checkPublishedSite(item)).toEqual({ state: 'deploying' });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  }, 30000);
+
   it('沿当前入口的静态导入逐次回查英仕派，GET 不带凭据、申请字段或可控域名', async () => {
     mockSite();
-    expect(await publishedOnSite(item)).toBe(true);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'live' });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       site + '/', site + '/assets/index-a_B-49xy.js', site + '/assets/cars-data-X_z-354k.js',
     ]);
@@ -65,17 +81,17 @@ describe('官网静态目录只读回查', () => {
 
   it.each([false, true])('无预加载也能定位，正确还原引号和反斜杠（双引号 %s）', async double => {
     mockSite(html.replace(hint, ''), index, bundle([{ id: 'other', text: "甲'乙\"丙\\丁\n戊" }, after], double));
-    expect(await publishedOnSite(item)).toBe(true);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'live' });
   });
 
   it.each([
-    ['仍为旧版', [before]],
-    ['关键词相同，其他字段不同', [{ ...after, code: 'changed' }]],
-    ['目标重复', [after, after]],
-    ['其他车包含相同关键词', [{ ...after, id: 'another' }]],
-  ] as const)('%s 时不能确认已发布', async (_, cars) => {
+    ['仍为旧版', [before], { state: 'deploying' }],
+    ['关键词相同，其他字段不同', [{ ...after, code: 'changed' }], { state: 'unconfirmed', issue: 'different' }],
+    ['目标重复', [after, after], { state: 'unconfirmed', issue: 'target' }],
+    ['其他车包含相同关键词', [{ ...after, id: 'another' }], { state: 'unconfirmed', issue: 'target' }],
+  ] as const)('%s 时不能确认已发布', async (_, cars, expected) => {
     mockSite(html, index, bundle([...cars]));
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toEqual(expected);
   });
 
   it.each([
@@ -86,7 +102,7 @@ describe('官网静态目录只读回查', () => {
     html.replace(hint, hint + hint), html.replace(hint, hint.replace('/assets/', 'https://elsewhere.invalid/assets/')),
   ])('不跟随可疑或不唯一的首页引用 %#', async page => {
     mockSite(page);
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'unconfirmed', issue: 'homepage' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -98,7 +114,7 @@ describe('官网静态目录只读回查', () => {
     'import("./cars-data-X_z-354k.js");', 'const d=["assets/cars-data-X_z-354k.js"];',
   ])('只认一致且唯一的静态导入 %#', async main => {
     mockSite(html, main);
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'unconfirmed', issue: 'entry' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -109,7 +125,7 @@ describe('官网静态目录只读回查', () => {
     bundle() + 'throw Error("unexpected script");',
   ])('拒绝截断、含表达式或不明确的数据产物 %#', async source => {
     mockSite(html, index, source);
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toMatchObject({ state: 'unconfirmed' });
   });
 
   it.each([
@@ -124,7 +140,7 @@ describe('官网静态目录只读回查', () => {
     () => response(html, 'application/javascript'),
   ])('拒绝跳转、部分响应、超限和错误类型 %#', async failure => {
     fetchMock.mockResolvedValueOnce(failure());
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'unconfirmed', issue: 'response' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -135,17 +151,17 @@ describe('官网静态目录只读回查', () => {
       cancel,
     });
     mockSite(html, index, response(huge));
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'unconfirmed', issue: 'response' });
     expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('遇到资源跳转或损坏的流立即退出，不重试或回退到预加载', async () => {
     fetchMock.mockResolvedValueOnce(response(html, 'text/html'))
       .mockResolvedValueOnce(Response.redirect(site + '/assets/index-alternate.js', 301));
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'unconfirmed', issue: 'response' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     mockSite(html, index, response(new ReadableStream({ start(controller) { controller.error(Error('broken')); } })));
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'unconfirmed', issue: 'response' });
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
@@ -153,21 +169,21 @@ describe('官网静态目录只读回查', () => {
     const damaged = new TextEncoder().encode(bundle([{ id: 'xyz' }, after]));
     damaged[damaged.indexOf(120)] = 255;
     mockSite(html, index, response(damaged));
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'unconfirmed', issue: 'response' });
     mockSite(html, index, response(bundle(), 'text/html'));
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'unconfirmed', issue: 'response' });
   });
 
   it('网络失败返回未确认，整条回查共用一个超时并取消在途请求', async () => {
     vi.useFakeTimers();
     fetchMock.mockRejectedValueOnce(Error('offline'));
-    expect(await publishedOnSite(item)).toBe(false);
+    expect(await checkPublishedSite(item)).toEqual({ state: 'unconfirmed', issue: 'response' });
     fetchMock.mockImplementationOnce(() => new Promise(resolve => {
       setTimeout(() => resolve(response(html, 'text/html')), 6000);
     })).mockImplementationOnce(() => new Promise(() => {}));
-    const pending = publishedOnSite(item);
+    const pending = checkPublishedSite(item);
     await vi.advanceTimersByTimeAsync(8000);
-    expect(await pending).toBe(false);
+    expect(await pending).toEqual({ state: 'unconfirmed', issue: 'timeout' });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);

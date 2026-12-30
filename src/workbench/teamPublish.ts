@@ -1,8 +1,18 @@
 import { check, type Entry } from './teamContract';
 import { transferContents } from './teamTransfer';
 
-export type PublishStatus = {
-  state: 'review' | 'checking' | 'ready' | 'blocked' | 'deploying' | 'live';
+export const siteIssues = {
+  timeout: '官网响应超时。',
+  response: '官网资源读取失败或响应异常。',
+  homepage: '无法识别官网首页的脚本入口。',
+  entry: '无法从首页脚本确认所用的车型目录。',
+  catalog: '无法读取官网的车型目录格式。',
+  target: '无法在官网目录中核对唯一的目标车型。',
+  different: '官网车型与原车和本稿都不一致，请核对后续变更。',
+};
+export type SiteCheck = { state: 'deploying' | 'live' } |
+  { state: 'unconfirmed'; issue: keyof typeof siteIssues };
+export type PublishStatus = (SiteCheck | { state: 'review' | 'checking' | 'ready' | 'blocked' }) & {
   main: string;
   pr?: number;
   head?: string;

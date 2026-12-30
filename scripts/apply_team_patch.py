@@ -34,7 +34,6 @@ import validate_cars as validator
 MAX_PATCH_BYTES = 65536
 NEW_CAR_EXPORT_TARGET = "new-car-proposal"
 LEGACY_TEMP_CAR_ID_RE = re.compile(r"^car-[0-9a-f]{32}$")
-PUBLIC_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,80}$")
 CONTROL_CHAR_RE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
 DETAIL_URL_RE = re.compile(r"https://([a-z0-9.-]+)/([^\s\\?#]+)")
 RATE_DECIMAL_RE = re.compile(r"^\d+(?:\.\d{1,4})?$")
@@ -214,6 +213,7 @@ def _is_official_report(agency: Any, report_url: Any) -> bool:
 
 
 def _euro_protocol(report: dict[str, Any]) -> str:
+    # Publication year is independent of the scoring scheme.
     scores = report.get("ncapScores")
     if report.get("agency") != "Euro-NCAP" or not isinstance(scores, dict):
         return "unknown"
@@ -264,7 +264,7 @@ def _allowed_report_fields(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
             add(f"iihsSummary.{k}", "grade", iihs.get(k), GRADES)
 
     euro = _euro_protocol(report)
-    if isinstance(scores, dict) and agency in ("C-NCAP", "Euro-NCAP"):
+    if isinstance(scores, dict) and (agency == "C-NCAP" or euro != "unknown"):
         add("ncapScores.stars", "stars", scores.get("stars"), CNCAP_STARS if agency == "C-NCAP" else EURONCAP_STARS)
         if agency == "C-NCAP":
             for k in ("overallRate", "occupantRate", "pedestrianRate", "activeSafetyRate"):
@@ -330,6 +330,13 @@ def _validate_report_field_value(report: dict[str, Any], spec: dict[str, Any], v
     )
     if input_kind == "url":
         _require(_is_official_report(report.get("agency"), value), f"{subpath} 须为同一机构的官方报告详情链接")
+    if (report.get("agency") == "Euro-NCAP" and isinstance(report.get("ncapScores"), dict)
+            and subpath in ("protocolVersion", "details.additionalNotes")):
+        original = _euro_protocol(report)
+        proposed = deepcopy(report)
+        _set_nested(proposed, subpath, value)
+        _require(original != "unknown" and _euro_protocol(proposed) == original,
+                 "欧规指标口径未确认或发生变化，请人工核对原规程和全部成绩")
 
 
 def load_patch(patch_path: Path, repo_root: Path) -> dict[str, Any]:
@@ -616,8 +623,7 @@ def apply_patch_to_catalog(
             f"new_car 目标必须为脱敏占位标识 {NEW_CAR_EXPORT_TARGET!r}（禁止含内部申请 UUID）",
         )
         _require(
-            bool(public_id)
-            and bool(PUBLIC_ID_RE.fullmatch(public_id))
+            shared_rules.is_car_id(public_id)
             and not LEGACY_TEMP_CAR_ID_RE.fullmatch(public_id)
             and public_id not in OFF_SALE_IN_CHINA
             and public_id not in by_id,

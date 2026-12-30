@@ -3,7 +3,7 @@ import {
   catalog, check, materialize, Problem, record, validatePayload, valueAt, visibleText, type Entry,
 } from './teamContract';
 import { transferIssue } from './teamTransfer';
-import { catalogConflicts } from './teamPublish';
+import { catalogConflicts, type SiteCheck } from './teamPublish';
 
 // Match the guard's JSON semantics. Object order and 75 vs 75.0 do not
 // matter, but array order, missing keys, false, 0 and null all do.
@@ -202,10 +202,14 @@ export function buildCandidate(item: Entry, source: string): string {
   return result;
 }
 
-export function validatedTarget(item: Entry, source: string): boolean {
+export function checkPublishedTarget(item: Entry, source: string): SiteCheck {
   try {
-    return same(proposal(item).after, locate(source, item.target, true).car);
+    const { before, after } = proposal(item);
+    const { car } = locate(source, item.target, true);
+    if (same(after, car)) return { state: 'live' };
+    if (same(before, car)) return { state: 'deploying' };
+    return { state: 'unconfirmed', issue: 'different' };
   } catch {
-    return false;
+    return { state: 'unconfirmed', issue: 'target' };
   }
 }

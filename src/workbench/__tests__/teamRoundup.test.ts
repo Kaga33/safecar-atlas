@@ -1,6 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, it, expect, vi } from 'vitest';
 import { getRoundup, summarize, validRoundup } from '../teamRoundup';
+import { Counts } from '../teamPublicationDesk';
 import { migration } from '../teamSchema';
 import { galleryMigration, reviewMigration } from '../teamGallerySchema';
 import { teamBase, type Card } from '../teamContract';
@@ -33,7 +36,16 @@ describe('团队工作台的全库汇总', () => {
       }) }) } } as unknown as Env;
       const expected = { drafts:1, returned:1, submitted:0, reviewing:2, historicalOpen:4,
         accepted:43, historicalAccepted:1 };
-      expect(await getRoundup(env,true)).toEqual({ ...expected, uploads:2 });
+      const render = async () => renderToStaticMarkup(createElement(Counts, {
+        data: await getRoundup(env, true), busy: false, filter: 'all', select: () => {},
+      }));
+      expect(await getRoundup(env,true)).toEqual({ ...expected, uploads:2, expiredParts:3 });
+      expect(await render()).toContain('3 个分段已过期');
+      expect(await render()).toContain('暂存已清空');
+      db.exec('UPDATE gallery_staging SET updated=unixepoch() WHERE part=1');
+      expect(await getRoundup(env,true)).toEqual({ ...expected, uploads:2, expiredParts:2 });
+      expect(await render()).toContain('2 个分段已过期');
+      expect(db.prepare('SELECT count(*) AS n FROM gallery_staging').get()?.n).toBe(3);
       expect(await getRoundup(env,false)).toEqual(expected);
       db.exec("UPDATE revisions SET status='accepted' WHERE rev=2 AND status='reviewing' AND base<>'older'");
       expect(await getRoundup(env,true)).toMatchObject({ submitted:0, reviewing:0, drafts:1, accepted:45 });
@@ -46,7 +58,10 @@ describe('团队工作台的全库汇总', () => {
     for (const v of [null, true, false, '0', -1, NaN, Infinity, 1.2, Number.MAX_SAFE_INTEGER + 1]) {
       expect(validRoundup({ ...row, reviewing:v })).toBe(false);
       expect(validRoundup({ ...row, uploads:v })).toBe(false);
+      expect(validRoundup({ ...row, uploads:1, expiredParts:v })).toBe(false);
     }
+    expect(validRoundup({ ...row, uploads:0, expiredParts:1 })).toBe(false);
+    expect(validRoundup({ ...row, expiredParts:1 })).toBe(false);
     expect(validRoundup({ ...row, drafts:undefined })).toBe(false);
   });
 

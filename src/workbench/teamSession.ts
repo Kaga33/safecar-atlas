@@ -1,4 +1,6 @@
 // Keep the first request independent of React, the editor and the full vehicle catalog.
+import { cookieHelp } from './teamTransport';
+
 declare const __TEAM_BASE__: string;
 export const teamBase = typeof __TEAM_BASE__ === 'string' ? __TEAM_BASE__ : '';
 export type Member = {
@@ -75,8 +77,9 @@ export function createRequest(me: Identity | null, locked: (message: string) => 
     }
     // Lock even if an intermediary replaced the authentication response with HTML.
     if (response.status === 401 || response.status === 419) {
-      const message = me ? '账号状态已变化，请重新登录' : '请先登录';
-      locked(me ? message : '');
+      const invalid = response.status === 419 && response.headers.get('X-Atlas-Session') === 'invalid-cookie';
+      const message = invalid ? cookieHelp : me ? '账号状态已变化，请重新登录' : '请先登录';
+      locked(me || invalid ? message : '');
       throw new Problem(message, response.status);
     }
     const result: unknown = await response.json().catch(() => null);

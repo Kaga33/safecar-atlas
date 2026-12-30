@@ -11,6 +11,7 @@ import {
   type Revision,
 } from '../teamContract';
 import type { RequestTeam } from '../team';
+import { euroProtocol } from '../../utils/crashReportDisplay';
 import { clickElement, installFakeDom, setInputValue, setSelectValue, type FakeElement } from './domTestHarness';
 
 vi.hoisted(() => {
@@ -334,6 +335,51 @@ describe('已有测试修正 · 编辑与审核', () => {
     } finally {
       await close();
     }
+  });
+
+  it('旧欧规修正可查看、退回或撤销，有问题的建议仍显示，修正前禁止采纳和导出', async () => {
+    const source = catalog.find(c => c.crashTests.some(t => euroProtocol(t) === 'new'))!;
+    const reportIndex = source.crashTests.findIndex(t => euroProtocol(t) === 'new');
+    const { agency, reportUrl } = source.crashTests[reportIndex];
+    const valid = { agency, reportUrl, reportIndex, 'fix.testedTrim': '合成送测配置' };
+    const note = '历史建议没有列出四个分项';
+    const old = { ...valid, 'fix.details.additionalNotes': note };
+    const review = await openDesk(true, undefined, 'report', old, source.id);
+    try {
+      expect(review.container.textContent).toContain('修正对照 · 2 项修改');
+      expect(review.container.textContent).toContain('建议值　' + note);
+      expect(review.container.textContent).toContain('建议值　合成送测配置');
+      expect(review.container.textContent).toContain('人工核对原规程');
+      const checks = review.all('input[type="checkbox"]');
+      expect(checks).toHaveLength(5);
+      for (const c of checks) await review.click(c);
+      await review.fill(review.get('textarea'), '请核对规程');
+      expect(review.button('接收修正建议').disabled).toBe(true);
+      expect(review.button('退回修改').disabled).toBe(false);
+      expect(review.writes).toEqual([]);
+    } finally { await review.close(); }
+    const edit = await openDesk(false, undefined, 'report', old, source.id);
+    try {
+      const input = edit.all('textarea').find(t => t.defaultValue === note)!;
+      expect(input).toBeDefined();
+      expect(edit.button('撤销草稿').disabled).toBe(false);
+      expect(edit.button('提交审核').disabled).toBe(true);
+      await edit.fill(input, '尚未补齐');
+      expect(input.value).toBe('尚未补齐');
+      expect(edit.button('保存修改').disabled).toBe(true);
+      expect(edit.writes).toEqual([]);
+      await edit.click(edit.button('恢复原值 · 细项说明（含撞后救援）'));
+      await edit.click(edit.button('保存修改'));
+      expect(edit.writes[0].payload?.fields).toEqual(valid);
+      expect(edit.button('提交审核').disabled).toBe(false);
+    } finally { await edit.close(); }
+    const history = await openDesk(true, undefined, 'report', old, source.id, 'accepted');
+    try {
+      expect(history.container.textContent).toContain('建议值　' + note);
+      expect(history.container.textContent).toContain('人工核对原规程');
+      expect(history.container.textContent).not.toContain('导出脱敏变更单');
+      expect(history.writes).toEqual([]);
+    } finally { await history.close(); }
   });
 
   it('刷新遇到换绑到同车另一份有效报告的异常回复，保留原申请', async () => {

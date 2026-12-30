@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Problem, type RequestTeam } from './teamSession';
 import type { Entry } from './teamContract';
-import { catalogConflicts, publicationRequest, type PublishAction, type PublishStatus } from './teamPublish';
+import { catalogConflicts, publicationRequest, siteIssues, type PublishAction, type PublishStatus } from './teamPublish';
 
 const stages = {
   review: ['待核对公开范围', '勾选后会立即在 GitHub 公开仓库创建独立数据 PR 并运行检查。检查通过后，仍需站长手动发布。'],
@@ -9,6 +9,7 @@ const stages = {
   ready: ['发布检查已通过', '请核对上方变更。点击发布后会将本次变更合入主线，官网随后更新。'],
   blocked: ['发布已暂停', '请核对数据 PR 的检查结果。若旧分支或主线已有变化，须先对照原稿复核差异，刷新进度不会修改分支。'],
   deploying: ['主线已收录，等待官网更新', '此页会自动核对官网。更新可能需要几分钟，请勿重复发布。'],
+  unconfirmed: ['主线已收录，暂时无法核对官网', '请稍后刷新发布进度，无需重复发布。'],
   live: ['已在官网核对', '官网已显示本稿的变更。历史收录明细需在工作台开放登记后另行逐项核对。'],
 };
 const progressText = {
@@ -20,6 +21,7 @@ const commit = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{40}$/
 
 function validStatus(value: PublishStatus) {
   return value && typeof value.state === 'string' && Object.hasOwn(stages, value.state) &&
+    (value.state !== 'unconfirmed' || (typeof value.issue === 'string' && Object.hasOwn(siteIssues, value.issue))) &&
     commit(value.main) && (value.head === undefined || commit(value.head)) &&
     (value.pr === undefined || (Number.isSafeInteger(value.pr) && value.pr > 0)) &&
     (value.state !== 'ready' || (value.pr !== undefined && value.head !== undefined));
@@ -117,8 +119,8 @@ export function PublishDesk({ item, api, busy, setWriting }: {
     {error && !action && <p role="alert" className="bg-amber-50 p-3 text-amber-900">{error}</p>}
     <div role="status" className="space-y-1">
       {action ? <p>{progressText[action]}</p> : !error && stage && <>
-        <strong className={status.state === 'blocked' ? 'text-amber-900' : 'text-blue-900'}>{stage[0]}</strong>
-        <p>{stage[1]}</p>
+        <strong className={status.state === 'blocked' || status.state === 'unconfirmed' ? 'text-amber-900' : 'text-blue-900'}>{stage[0]}</strong>
+        <p>{status.state === 'unconfirmed' && siteIssues[status.issue]}{stage[1]}</p>
       </>}
     </div>
     {!error && status?.pr && <a className="inline-flex min-h-11 items-center font-semibold text-blue-800 underline"

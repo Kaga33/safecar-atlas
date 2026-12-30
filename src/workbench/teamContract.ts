@@ -357,7 +357,7 @@ export function validatePayload(
   if (kind === 'report') {
     const base = original(kind, target);
     if (Object.hasOwn(fields, 'reportIndex'))
-      return { title, note, fields: validateCorrection(base.crashTests, fields), ...extra };
+      return { title, note, fields: validateCorrection(base.crashTests, fields, purpose), ...extra };
     only(fields, ['agency', 'reportUrl']);
     const agency = text(fields.agency, 20, true) as TestAgency;
     const reportUrl = text(fields.reportUrl, 1024, true);

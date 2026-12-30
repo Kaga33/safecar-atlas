@@ -1,14 +1,17 @@
 import type { Env } from './teamAuth';
 import { record, teamBase } from './teamSession';
 import type { Card } from './teamContract';
+import { stagingLifetimeSeconds } from './teamGallery';
 
 const counts = ['drafts','returned','submitted','reviewing','historicalOpen','accepted','historicalAccepted'] as const;
-export type Roundup = Record<(typeof counts)[number], number> & { uploads?: number };
+export type Roundup = Record<(typeof counts)[number], number> & { uploads?: number; expiredParts?: number };
 
 export function validRoundup(value: unknown): value is Roundup {
   const count = (n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0;
   return record(value) && counts.every(key => count(value[key])) &&
-    (value.uploads === undefined || count(value.uploads));
+    (value.uploads === undefined || count(value.uploads)) &&
+    (value.expiredParts === undefined || (count(value.expiredParts) && value.uploads !== undefined &&
+      (value.expiredParts === 0 || value.uploads !== 0)));
 }
 
 // Aggregate in D1 over the latest revision of each application, not over
@@ -25,7 +28,8 @@ export async function getRoundup(env: Env, admin: boolean): Promise<Roundup | nu
       count(CASE WHEN NOT current AND status IN ('draft','returned','submitted','reviewing') THEN 1 END) AS historicalOpen,
       count(CASE WHEN current AND status='accepted' THEN 1 END) AS accepted,
       count(CASE WHEN NOT current AND status='accepted' THEN 1 END) AS historicalAccepted
-      ${admin ? ', (SELECT count(DISTINCT photo) FROM gallery_staging) AS uploads' : ''}
+      ${admin ? `, (SELECT count(DISTINCT photo) FROM gallery_staging) AS uploads,
+        (SELECT count(*) FROM gallery_staging WHERE updated<=unixepoch()-${stagingLifetimeSeconds}) AS expiredParts` : ''}
       FROM head`).bind(teamBase).first<Roundup>();
   return validRoundup(data) ? data : null;
 }

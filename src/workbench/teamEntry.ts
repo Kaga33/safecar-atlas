@@ -1,4 +1,5 @@
 import { createRequest, Problem, teamBase, type Identity } from './teamSession';
+import { cookieHelp } from './teamTransport';
 
 const entry = document.getElementById('entry')!;
 const message = document.getElementById('entry-status')!;
@@ -58,7 +59,8 @@ async function start() {
   try {
     me = await createRequest(null, () => {})<Identity>('session');
   } catch (error) {
-    if (error instanceof Problem && (error.status === 401 || error.status === 419)) showLogin(issue);
+    if (error instanceof Problem && (error.status === 401 || error.status === 419))
+      showLogin(error.message === cookieHelp ? cookieHelp : issue);
     else showLogin('暂时无法核对登录状态，请检查网络后重新加载。', true);
     return;
   } finally {

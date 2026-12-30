@@ -13,11 +13,24 @@ export type GalleryProposal = {
   photo?: string;
 };
 export type FileRow = { photo: string; sha: string; width: number; height: number; content: string };
+export type PendingUpload = { photo: string; parts: number; updated: number; stamp: string; hasGap?: true };
 export type SurveyImage = { position: number; caption: string; sha: string; width: number; height: number; preview: string };
 
 export const maxPhotos = 12;
 export const maxBytes = 368640;
 export const pieceLength = 30720;
+export const maxParts = maxBytes * 4 / 3 / pieceLength;
+export const maxStagedParts = 96;
+export const stagingLifetimeSeconds = 24 * 60 * 60;
+export function validUploadStamp(s: unknown, parts: number): s is string {
+  if(typeof s !== 'string' || s.length > maxParts * 20)return false;
+  if(parts===0)return s==='';
+  const ids=s.split(',');
+  return ids.length===parts && ids.every(id=>/^[1-9][0-9]{0,18}$/.test(id));
+}
+export type UploadProgress = {
+  draft:string; rev:number; base:string; photo:string; parts:number; stamp:string; digest:string;
+};
 export const categoryOptions = Object.entries(EVIDENCE_CATEGORY_LABELS);
 export const isPhotoId = (x: unknown): x is string =>
   typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);

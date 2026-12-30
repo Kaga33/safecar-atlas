@@ -3,14 +3,16 @@ import { chinaFields, euroFields, euroProtocol } from '../utils/crashReportDispl
 import { officialReport } from '../utils/fieldEvidence';
 import { check } from './teamSession';
 
-// A correction remains a report lead. Never apply these flat keys to a vehicle or export them.
+// A correction remains a report lead. Only checked changes can enter the separate review file.
 type Input = 'text' | 'note' | 'year' | 'rate' | 'grade' | 'award' | 'stars' | 'url';
+type Purpose = 'write' | 'stored';
 export type ReportField = {
   key: string;
   label: string;
   input: Input;
   original: string | number | undefined;
   choices?: readonly (string | number)[];
+  storedOnly?: boolean;
 };
 const grades = ['G', 'A', 'M', 'P', 'N/A'];
 const ciasiGrades = ['G+', ...grades];
@@ -34,7 +36,7 @@ export function iihsYearWarning(fields: Record<string, unknown>): string {
     ' 年。年款和发布年份可能不同，请核对送测车、代际和各分项，避免用另一年款的成绩覆盖原报告。';
 }
 
-export function reportFields(test: CrashTestRecord): ReportField[] {
+export function reportFields(test: CrashTestRecord, purpose: Purpose = 'write'): ReportField[] {
   const rows: ReportField[] = [];
   function add(key: string, label: string, input: Input, original: ReportField['original'],
     choices?: ReportField['choices']) {
@@ -61,8 +63,12 @@ export function reportFields(test: CrashTestRecord): ReportField[] {
   }
   const euro = euroProtocol(test);
   if (scores && (agency === 'C-NCAP' || agency === 'Euro-NCAP')) {
-    add('ncapScores.stars', '星级', 'stars', scores.stars,
-      agency === 'C-NCAP' ? [0, 1, 2, 3, 4, 5, 5.5] : [0, 1, 2, 3, 4, 5]);
+    // Older drafts allowed a star correction even when the Euro protocol was unknown.
+    const storedOnly = agency === 'Euro-NCAP' && euro === 'unknown';
+    if (!storedOnly || purpose === 'stored') rows.push({
+      key: 'fix.ncapScores.stars', label: '星级', input: 'stars', original: scores.stars, storedOnly,
+      choices: agency === 'C-NCAP' ? [0, 1, 2, 3, 4, 5, 5.5] : [0, 1, 2, 3, 4, 5],
+    });
     if (agency === 'C-NCAP') {
       add('ncapScores.overallRate', '综合得分率', 'rate', scores.overallRate);
       for (const [key, label] of chinaFields(test)) add('ncapScores.' + key, label, 'rate', scores[key]);
@@ -94,7 +100,8 @@ export function fieldLimit(input: Input) {
   return input === 'url' ? 1024 : input === 'text' ? 240 : 600;
 }
 
-export function correctionIssue(test: CrashTestRecord, field: ReportField, value: unknown): string {
+export function correctionIssue(test: CrashTestRecord, field: ReportField, value: unknown, purpose: Purpose = 'write'): string {
+  if (field.storedOnly && purpose === 'write') return '欧规指标口径未确认，请人工核对原规程后另提建议';
   if (field.choices) return field.choices.some(v => v === value) ? '' : '请选择列表中的建议值';
   if (field.input === 'year') return typeof value === 'number' && Number.isInteger(value) &&
     value >= 1000 && value <= 9999 ? '' : '请填写四位发布年份';
@@ -106,10 +113,19 @@ export function correctionIssue(test: CrashTestRecord, field: ReportField, value
     (field.input !== 'note' && /[\n\r]/.test(value))) return '请填写有效建议，不要清空原资料';
   if (field.input === 'url' && !officialReport({ agency: test.agency, reportUrl: value }))
     return '请填写同一机构的官方报告详情链接';
+  if (purpose === 'write' && test.agency === 'Euro-NCAP' && test.ncapScores &&
+      (field.key === 'fix.protocolVersion' || field.key === 'fix.details.additionalNotes')) {
+    const original = euroProtocol(test);
+    const proposed = field.key === 'fix.protocolVersion'
+      ? { ...test, protocolVersion: value }
+      : { ...test, details: { ...test.details, additionalNotes: value } };
+    if (original === 'unknown' || euroProtocol(proposed) !== original)
+      return '欧规指标口径未确认或发生变化，请人工核对原规程和全部成绩';
+  }
   return '';
 }
 
-export function validateCorrection(tests: CrashTestRecord[], fields: Record<string, unknown>) {
+export function validateCorrection(tests: CrashTestRecord[], fields: Record<string, unknown>, purpose: Purpose = 'write') {
   const index = fields.reportIndex;
   check(typeof index === 'number' && Number.isSafeInteger(index) && index >= 0 && index < tests.length,
     '找不到这份原报告，请重新选择');
@@ -117,12 +133,12 @@ export function validateCorrection(tests: CrashTestRecord[], fields: Record<stri
   check(fields.agency === test.agency && fields.reportUrl === test.reportUrl && officialReport(test),
     '报告与原车型不一致，请重新选择');
   const result: Record<string, unknown> = { agency: test.agency, reportUrl: test.reportUrl, reportIndex: index };
-  const allowed = reportFields(test);
+  const allowed = reportFields(test, purpose);
   for (const key of Object.keys(fields)) {
     if (Object.hasOwn(result, key)) continue;
     const field = allowed.find(f => f.key === key);
     check(field, '只能建议修正这份报告的指定项目');
-    const issue = correctionIssue(test, field, fields[key]);
+    const issue = correctionIssue(test, field, fields[key], purpose);
     check(!issue, field.label + ' · ' + issue);
     check(fields[key] !== field.original, field.label + '与原资料相同');
     result[key] = fields[key];
