@@ -41,9 +41,7 @@ describe('静态主站响应头和首屏', () => {
       const headers = (source: string) => Object.fromEntries(
         config.filter(r => r.source === source).flatMap(r => r.headers.map(h => [h.key, h.value])));
       expect(headers('/' + all)).toMatchObject(security);
-      // EdgeOne recognizes hashed files. A blanket /assets/* rule would also match a missing script.
-      if (config === edge.headers) expect(headers('/assets/*')['Cache-Control']).toBeUndefined();
-      else expect(headers('/assets/' + all)['Cache-Control']).toContain('immutable');
+      if (config !== edge.headers) expect(headers('/assets/' + all)['Cache-Control']).toContain('immutable');
       expect(headers('/404.html')['Cache-Control']).toBe('no-store');
       for (const path of ['/images/' + all, '/', '/index.html'])
         expect(headers(path)['Cache-Control']).toBe('public, max-age=0, must-revalidate');
@@ -56,6 +54,15 @@ describe('静态主站响应头和首屏', () => {
         for (const { key } of rule.headers) expect(key).toBe('Cache-Control');
       }
     }
+  });
+
+  it('EdgeOne 的脚本和样式复用前须验证，避免带摘要的 404 被长期缓存', () => {
+    const { headers } = JSON.parse(read('edgeone.json'));
+    const rules = headers.filter(({ source }: { source: string }) => source.startsWith('/assets/'));
+    expect(rules).toEqual([{
+      source: '/assets/*',
+      headers: [{ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' }],
+    }]);
   });
 
   it('入口由 Vite 打包，避免 EdgeOne 按带 src 的独立模块入口回退到首页', () => {

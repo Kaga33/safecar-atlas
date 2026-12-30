@@ -60,7 +60,9 @@
 
 `npm.cmd run preview` 根据已构建的入口识别工作台，换终端或切换预览进程的环境变量不能改变路由。只有本机包保留 `/workbench` 和工作台子路由。两种构建缺失的静态资源均返回 404 和 `no-store`。
 
-EdgeOne 会[自动识别单页应用](https://pages.edgeone.ai/zh/document/edgeone-json)。调整入口或构建方式时，即使静态文件摘要不变，也要复核未命中请求是否仍返回[独立错误页](https://pages.edgeone.ai/zh/document/custom-404-page)。发布后核对[带摘要文件的默认缓存](https://pages.edgeone.ai/zh/document/configuring-cache)，分别用全新地址和原地址检查缺失脚本与样式的状态、正文及缓存头。区分节点当前响应和客户端已有缓存。
+EdgeOne 会[自动识别单页应用](https://pages.edgeone.ai/zh/document/edgeone-json)。调整入口或构建方式时，即使静态文件摘要不变，也要复核缺失页面是否仍返回 404 与[独立错误页](https://pages.edgeone.ai/zh/document/custom-404-page)。缺失的脚本和样式可以返回空正文，不能返回首页。
+
+EdgeOne 的[默认缓存](https://pages.edgeone.ai/zh/document/configuring-cache)可能让带摘要文件名的 404 在浏览器中长期复用。官网通过 [edgeone.json](../../edgeone.json) 要求 `/assets/*` 在复用前验证，接受正常文件复访时多一次往返。用有效文件的 ETag 核对 304，同时用全新地址和原地址验证缺失脚本、样式的 404 与重新验证策略。区分当前节点响应和客户端此前已保存的缓存。
 
 ### 5.1 公开目录和在售范围
 
