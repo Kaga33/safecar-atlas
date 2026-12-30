@@ -1,6 +1,7 @@
 """E2E and security tests for loopback-only one-time local token authentication."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
 import copy
 import io
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -24,6 +26,7 @@ from workbench_server.config import (
     WorkbenchConfig,
     format_http_origin,
 )
+from workbench_server.errors import WorkbenchError
 from workbench_server.http_server import build_config_from_cli_args, create_workbench_server
 from workbench_server.service import WorkbenchService
 from workbench_server.tests.fixtures import REAL_REPO_ROOT, create_synthetic_repo
@@ -105,6 +108,33 @@ class LocalTokenAuthTest(unittest.TestCase):
         if status == 200 and body.get("csrfToken"):
             client.csrf_token = body["csrfToken"]
         return status, body
+
+    def test_health_reuses_only_the_pinned_summary(self) -> None:
+        service = self.service
+        with patch.object(service.rules, "read_base_snapshot", side_effect=WorkbenchError(409, "BASE_RECHECK_FAILED", "retry")):
+            with self.assertRaises(WorkbenchError):
+                service.get_health()
+        with patch.object(service.rules, "read_base_snapshot", wraps=service.rules.read_base_snapshot) as reads:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                states = list(pool.map(lambda _: service.get_health(), range(6)))
+            reads.assert_called_once_with(self.base_commit)
+            self.assertTrue(all(s["enabled"] and not s["localTokenConsumed"] for s in states))
+            self.assertNotIn("approvedMappingsSha256", states[0])
+            states[0]["carCount"] = -1
+            admin = service.auth.login_local_token("local_maintainer", self.token)
+            service.set_enabled(admin, False, "合成测试")
+            current = service.get_health()
+            self.assertTrue(current["localTokenConsumed"])
+            self.assertFalse(current["enabled"])
+            self.assertEqual(current["carCount"], states[1]["carCount"])
+            with patch.dict(service._binding, ACTIVE_BASE_COMMIT="mismatch"):
+                with self.assertRaises(WorkbenchError) as mismatch:
+                    service.get_health()
+                self.assertEqual(mismatch.exception.code, "SYNTHETIC_WORKSPACE_REQUIRED")
+            reads.assert_called_once_with(self.base_commit)
+            catalog = service.list_base_catalog(admin)
+            self.assertEqual(current["carCount"], len(catalog["cars"]))
+            self.assertEqual(reads.call_count, 2)
 
     # 1. Non-loopback bind_host rejected fail-closed
     def test_01_rejects_non_loopback_bind_host(self) -> None:

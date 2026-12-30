@@ -98,10 +98,23 @@ class ResponseDisconnectTests(unittest.TestCase):
                 self.assertTrue(self.handler.close_connection)
 
     def test_service_failures_still_return_an_internal_error(self) -> None:
-        self.service.get_health.side_effect = ConnectionResetError()
-        self.handler.do_GET()
+        self.service.get_health.side_effect = ConnectionResetError("private detail")
+        self.handler.path += "?value=private"
+        with self.assertLogs("workbench_server.http_server", level="ERROR") as observed:
+            self.handler.do_GET()
+        self.assertEqual([r.getMessage() for r in observed.records], ["workbench failed stage=health category=io"])
+        self.assertIsNone(observed.records[0].exc_info)
         self.handler.send_response.assert_called_once_with(500)
         self.assertIn(b"INTERNAL_ERROR", self.handler.wfile.write.call_args.args[0])
+        self.assertNotIn(b"private", self.handler.wfile.write.call_args.args[0])
+
+    def test_unexpected_failure_never_logs_a_path_or_exception_text(self) -> None:
+        self.handler.path = "/api/workbench/private-id/?name=private"
+        self.handler._route = Mock(side_effect=RuntimeError("private detail"))
+        with self.assertLogs("workbench_server.http_server", level="ERROR") as observed:
+            self.handler.do_GET()
+        self.assertEqual([r.getMessage() for r in observed.records], ["workbench failed stage=request category=internal"])
+        self.assertNotIn("private", str(observed.output))
 
     def test_a_closed_idle_connection_stops_before_any_request_or_response(self) -> None:
         self.handler.rfile = Mock()
@@ -1461,6 +1474,9 @@ class WorkbenchE2ETests(unittest.TestCase):
         )
         self.assertEqual(st_upd, 200)
         self.assertEqual(upd["status"], "draft")
+        self.assertIsNone(upd["frozenDiffSha256"])
+        self.assertIsNone(upd["riskClass"])
+        self.assertEqual(upd["validationErrors"], [])
 
         st_s2, sub2, _ = contrib.json(
             "POST",
@@ -2422,6 +2438,16 @@ class WorkbenchE2ETests(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM evidence_assets WHERE deleted = 0").fetchone()[0], 1)
 
             # (C) Delete pre-commit failure -> live staging file NOT deleted!
+            with self.assertRaises(WorkbenchError) as busy:
+                svc2.delete_evidence(
+                    c_sess2, submission_id=draft["id"], asset_id=replayed["assetId"],
+                    expected_version=replayed["submissionVersion"], idempotency_key="r208-del-pre",
+                )
+            self.assertEqual(busy.exception.code, "DEVICE_BUSY")
+            # The old receipt is replayable, but new writes must wait for lease expiry.
+            lease_clock = patch("workbench_server.versions.time")
+            self.addCleanup(lease_clock.stop)
+            lease_clock.start().time.return_value = int(time.time()) + 120
             svc2._test_hook_before_delete_commit = lambda: (_ for _ in ()).throw(RuntimeError("del-pre-commit-fail"))
             with self.assertRaises(RuntimeError):
                 svc2.delete_evidence(

@@ -4,12 +4,12 @@ import {
   changeVersion, clearPendingWrites, createSubmission, deleteEvidence, fetchBaseCatalog, fetchHealth, fetchSession,
   listReportLeads, pendingReports, previewMapping, receiveReportLead, reviewTransition, sendReportLead,
   submitDraft, toggleKillSwitch, updateDraft, uploadEvidence, validQueue, versionRequests,
-  type Proposal, type VersionRequest, type WorkbenchApiError,
+  type Proposal, type VersionRequest, WorkbenchApiError,
 } from '../api';
 import type { CarModel } from '../../types/car';
 import type { SubmissionSummary } from '../types';
 import { createBlankNewCarDraft } from '../formHints';
-import { formatDiffValueZh, formatFieldPathZh, formatActorLabel } from '../zhLabels';
+import { formatApiErrorZh, formatDiffValueZh, formatFieldPathZh, formatActorLabel } from '../zhLabels';
 import { ReportPanel } from '../components/ReportPanel';
 import { VersionPanel } from '../components/VersionPanel';
 import { clickElement, FakeEvent, installFakeDom, setInputValue } from './domTestHarness';
@@ -247,10 +247,16 @@ describe('本机版本申请与报告线索回执', () => {
   it('目录允许无映射的原车型和已映射车型，拒绝缺车、缺目标或不配套的版本资料', async () => {
     const mapped = { ...target, versionId: 'v1', market: 'CN', origin: 'local', modelYear: 2026 };
     const mapping = { ...mapped, carId: car.id, seriesId: car.id, seriesName: car.model, sourceIds: [proposal.sourceUrl] };
-    const current = { ...catalog, versionsByCar: { [car.id]: [mapped] }, mappingRevisions: { [car.id]: 1 },
+    const current = { ...catalog, versionSourceHosts: ['example.test'],
+      versionsByCar: { [car.id]: [mapped] }, mappingRevisions: { [car.id]: 1 },
       versionMappings: { [car.id]: [mapping] } };
     const wrong = [{}, { cars: [null] }, { ...catalog, versionsByCar: {} }, { ...catalog, versionMappings: null },
       { ...current, mappingRevisions: { [car.id]: true } }, { ...current, versionMappings: {} },
+      { ...current, versionSourceHosts: ['elsewhere.test'] },
+      ...[['http://example.test/a'], [' '], 'https://example.test/a', ['https://example.test:443/a']]
+        .map(sourceIds => ({ ...current, versionMappings: { [car.id]: [{ ...mapping, sourceIds }] } })),
+      { ...current, versionsByCar: { [car.id]: [{ ...mapped, origin: 'correction' }] },
+        publishedMappings: { v1: { ...mapping, sourceIds: ['https://elsewhere.test/a'] } } },
       { ...current, versionsByCar: { [car.id]: [{ ...mapped, origin: 'correction' }] } }];
     service(...wrong.map(value => reply(value)), reply({ cars: [car] }), reply(catalog), reply(current));
     for (const _ of wrong) await expect(fetchBaseCatalog()).rejects.toMatchObject(invalid);
@@ -286,12 +292,26 @@ describe('本机版本申请与报告线索回执', () => {
     }
   }
 
-  it.each(['网络中断', '回执残缺', '审计冻结'])('版本自动保存遇到%s后，继续输入不重发，手动重试确认后恢复自动保存', async failure => {
+  it('草稿保护提示仅接收有效的剩余秒数，不显示设备标识或错误原文', () => {
+    const busy = (retryAfterSeconds: unknown) => formatApiErrorZh(new WorkbenchApiError(409, 'DEVICE_BUSY',
+      'private', { reasonCode: 'private', device: 'private', retryAfterSeconds }));
+    const legacy = formatApiErrorZh(new WorkbenchApiError(409, 'DEVICE_BUSY', 'private'));
+    expect(legacy.message).toContain('两分钟');
+    expect(busy(120).message).toContain('120 秒');
+    expect(busy(0).message).toContain('现在可手动重试');
+    expect(busy(20)).toEqual({ message: expect.stringContaining('20 秒'), technicalCode: 'DEVICE_BUSY' });
+    for (const value of [undefined, null, false, '12', -1, 1.5, NaN, Infinity, 121, {}]) {
+      expect(busy(value)).toEqual(legacy);
+    }
+  });
+
+  it.each(['网络中断', '回执残缺', '审计冻结', '草稿保护'])('版本自动保存遇到%s后，继续输入不重发，手动重试确认后恢复自动保存', async failure => {
     const saved = { ...row, revision: 2, proposal: { ...proposal, seriesName: '新名称' } };
     const next = { ...row, revision: 3, proposal: { ...proposal, seriesName: '再次修改' } };
     const keys = service(reply({ items: [row], baseCommit: scope.baseCommit }),
       failure === '网络中断' ? new Error('offline') : failure === '回执残缺' ? reply({}) :
-        reply({ error: { code: 'AUDIT_ANCHOR_FROZEN' } }, 409), reply(saved), reply(next));
+        failure === '草稿保护' ? reply({ error: { code: 'DEVICE_BUSY', details: { retryAfterSeconds: 32 } } }, 409) :
+          reply({ error: { code: 'AUDIT_ANCHOR_FROZEN' } }, 409), reply(saved), reply(next));
     const panel = await renderPanel(createElement(VersionPanel, {
       catalog: { ...catalog, versionSourceHosts: ['example.test'] }, csrf: 'actor', admin: false,
       busy: false, update: vi.fn(), onLoad: vi.fn(),
@@ -309,6 +329,11 @@ describe('本机版本申请与报告线索回执', () => {
         await waitForWrite(1);
       });
       expect(panel.container.textContent).toContain('自动保存已暂停');
+      if (failure === '草稿保护') {
+        expect(panel.container.textContent).toContain('32 秒');
+        await act(async () => { await vi.advanceTimersByTimeAsync(33000); });
+        expect(keys.filter(Boolean)).toHaveLength(1);
+      }
       for (const value of ['其他输入', '新名称 ']) {
         await edit(value);
         await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
@@ -321,7 +346,8 @@ describe('本机版本申请与报告线索回执', () => {
         clickElement(panel.button('保存修改')!);
         await waitForWrite(2);
       });
-      expect(keys[2]).toBe(keys[1]);
+      if (failure === '草稿保护') expect(keys[2]).not.toBe(keys[1]);
+      else expect(keys[2]).toBe(keys[1]);
       expect(panel.container.textContent).toContain('已保存 · 第 2 次修订');
       await panel.click('返回修改');
       await edit('再次修改');

@@ -1,5 +1,4 @@
-import { readReportLead, type Lead, type Power, type VersionMapping } from './versionContract';
-import { versionSourceIssue } from './versionPreview';
+import { readReportLead, validVersionSources, versionSourceIssue, type Lead, type Power, type VersionMapping } from './versionContract';
 import { powerNames } from '../utils/versionRelease';
 import type { CarModel } from '../types/car';
 import type {
@@ -444,6 +443,7 @@ export function receiveReportLead(csrfToken: string, id: string, signal: AbortSi
 interface BaseCatalog {
   baseCommit: string;
   baseCatalogJsonSha256: string;
+  approvedMappingsSha256?: string;
   version: string;
   updatedAt: string;
   cars: CarModel[];
@@ -471,8 +471,9 @@ function validCatalog(catalog: BaseCatalog) {
     return Array.isArray(mappings) && mappings.length === targets.length &&
       Number.isSafeInteger(mappingRevisions[id]) && mappingRevisions[id] >= 0 &&
       mappings.every((row, i) => row?.carId === id && row.versionId === targets[i].versionId && targets[i].market === 'CN' &&
-        nonempty(row.seriesId) && nonempty(row.seriesName) && nonempty(row.sourceIds?.[0]) &&
-        (targets[i].origin !== 'correction' || nonempty(publishedMappings[row.versionId]?.sourceIds?.[0])));
+        nonempty(row.seriesId) && nonempty(row.seriesName) && validVersionSources(row.sourceIds, catalog.versionSourceHosts) &&
+        (targets[i].origin !== 'correction' ||
+          validVersionSources(publishedMappings[row.versionId]?.sourceIds, catalog.versionSourceHosts)));
   });
 }
 
@@ -490,6 +491,7 @@ export function listSubmissions(
   },
   signal?: AbortSignal,
 ): Promise<{ items: SubmissionSummary[]; total: number; page: number; pageSize: number;
+  baseCommit?: string; approvedMappingsSha256?: string;
   newCars?: import('./carDirectory').DirectoryCar[] }> {
   const q = new URLSearchParams();
   if (params?.status) q.set('status', params.status);

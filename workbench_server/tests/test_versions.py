@@ -1,3 +1,4 @@
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import secrets
@@ -11,6 +12,7 @@ from workbench_server.audit import verify_audit_chain
 from workbench_server.db import read_conn
 from workbench_server import versions, rules_engine
 from workbench_server.errors import WorkbenchError
+from workbench_server.service import _approved_mappings_digest
 
 
 class VersionWorkflow(unittest.TestCase):
@@ -60,6 +62,34 @@ class VersionWorkflow(unittest.TestCase):
         self.assertEqual(row["state"], "approved")
         self.rev += 1
         return self.catalog()["versionMappings"][self.car]
+
+    def test_queue_tracks_approved_mapping_changes_at_the_same_count(self):
+        def queue_digest():
+            status, queue, _ = self.author.json("GET", "/api/workbench/submissions?page=1")
+            self.assertEqual(status, 200)
+            self.assertEqual(queue["baseCommit"], self.base_commit)
+            return queue["approvedMappingsSha256"]
+
+        self.assertEqual(queue_digest(), self.initial["approvedMappingsSha256"])
+        first = self.approve()[0]
+        before = queue_digest()
+        self.assertNotEqual(before, self.initial["approvedMappingsSha256"])
+        self.assertEqual(before, self.catalog()["approvedMappingsSha256"])
+        self.proposal.update(kind="correction", versionId=first["versionId"],
+                             sourceUrl="https://www.example.com/details")
+        self.assertEqual(len(self.approve()), 1)
+        after = queue_digest()
+        self.assertNotEqual(before, after)
+        self.assertEqual(after, self.catalog()["approvedMappingsSha256"])
+        # Simulate the same row count and revision with different source content.
+        # Roll back the synthetic fixture before any service request.
+        with read_conn(self.config.db_path) as db:
+            db.execute("BEGIN")
+            db.execute("UPDATE approved_versions SET mapping=replace(mapping, 'details', 'revised') "
+                       "WHERE base_commit=? AND mapping_revision=2", (self.base_commit,))
+            self.assertNotEqual(_approved_mappings_digest(db, self.base_commit), after)
+            db.rollback()
+        self.assertEqual(queue_digest(), after)
 
     def test_pinned_public_snapshot_and_legacy_history(self):
         engine = self.service.rules
@@ -153,6 +183,43 @@ class VersionWorkflow(unittest.TestCase):
         self.change("save", saved, device="tablet", expected=409)
         self.change("cancel", next_row, device="tablet")
         self.change("create", client=self.other)
+
+    def test_device_busy_wait_is_scoped_to_the_draft_and_expires_without_a_retry_reset(self):
+        device = self._client("contrib_a")
+        path = "/api/workbench/submissions"
+        car = next(c for c in self.initial["cars"] if c["id"] == self.car)
+        body = dict(kind="edit_car", targetCarId=self.car, title="合成修订", carPayload=car)
+
+        def ordinary(draft, expected=409):
+            status, response, _ = device.json("PUT", path + "/" + draft["id"],
+                json_body={"expectedVersion": 1, "title": "合成修改"}, idempotency_key=secrets.token_hex(8))
+            self.assertEqual(status, expected, response)
+            return response
+
+        def busy(response, seconds):
+            self.assertEqual(response["error"]["code"], "DEVICE_BUSY")
+            self.assertEqual(response["error"]["details"], {"retryAfterSeconds": seconds})
+
+        with patch.object(versions, "time") as clock:
+            clock.time.return_value = 10000
+            version = self.change("create")
+            busy(self.change("save", version, device="other-tab", expected=409), 120)
+            forbidden = self.change("save", version, client=self.other, expected=403)
+            self.assertNotIn("details", forbidden["error"])
+            clock.time.return_value = 10030
+            first = self.author.json("POST", path, json_body=body, idempotency_key="first")[1]
+            clock.time.return_value = 10070
+            second = self.author.json("POST", path, json_body=body, idempotency_key="second")[1]
+            busy(self.change("save", version, client=device, expected=409), 50)
+            busy(ordinary(first), 80)
+            busy(ordinary(second), 120)
+            clock.time.return_value = 10119
+            busy(self.change("save", version, client=device, expected=409), 1)
+            clock.time.return_value = 10120
+            self.assertEqual(self.change("save", version, client=device)["revision"], 2)
+            clock.time.return_value = 10150
+            self.assertEqual(ordinary(first, expected=200)["version"], 2)
+            busy(ordinary(second), 40)
 
     def test_return_resubmit_withdraw_reviewer_and_self_review(self):
         draft = self.change("create", client=self.admin)
@@ -259,6 +326,11 @@ class VersionWorkflow(unittest.TestCase):
         self.assertEqual(post(dict(body, mappingRevision=1, versionId="other"))[0], 400)
         self.assertEqual(self.author.json("PUT", path+"/"+old["id"], json_body=dict(expectedVersion=1),
                                           idempotency_key="stale")[0], 409)
+        status, stale, _ = self.author.json("POST", path+"/"+old["id"]+"/evidence",
+            json_body=dict(expectedVersion=1, imageBase64=base64.b64encode(suite.make_webp_bytes()).decode(),
+                           caption="旧绑定", category="other"), idempotency_key="old-image")
+        self.assertEqual(status, 409)
+        self.assertEqual(stale["error"]["code"], "VERSION_CONFLICT")
         status, draft = post(dict(body, mappingRevision=1, versionId=first["versionId"]))
         self.assertEqual(status, 201, draft)
         self.assertEqual(draft["versionId"], first["versionId"])

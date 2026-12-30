@@ -157,6 +157,75 @@ class AnchorRecovery(unittest.TestCase):
         sent = self.submit(self.create())
         result = self.interrupted("review:request_changes", lambda: self.review(sent, "request_changes"))
         self.assertEqual(result["status"], "changes_requested")
+        saved = self.interrupted("update_draft", lambda: self.service.update_draft(
+            self.author, submission_id=result["id"], expected_version=result["version"],
+            title="按意见修订", idempotency_key="edit-returned",
+        ))
+        self.assertEqual(saved["status"], "changes_requested")
+        self.assertEqual(saved["lastReviewReason"], result["lastReviewReason"])
+        self.assertIsNone(saved["frozenCandidateJsonSha256"])
+        self.assertIsNone(saved["diff"])
+        self.assertIsNone(saved["riskClass"])
+        self.assertEqual(saved["reviewHistory"][:-1], result["reviewHistory"])
+
+    def test_evidence_respects_same_account_lease_without_extending_rejected_attempts(self):
+        other = self.service.auth.login_local(self.author.user_id)
+        with patch("workbench_server.versions.time") as clock:
+            clock.time.return_value = 10000
+            draft = self.create()
+            upload = dict(submission_id=draft["id"], expected_version=1, raw_bytes=make_webp_bytes(),
+                          caption="合成图", category="spec-sheet", idempotency_key="upload")
+            clock.time.return_value = 10060
+            with self.assertRaises(WorkbenchError) as busy:
+                self.service.upload_evidence(other, **upload)
+            self.assertEqual(busy.exception.code, "DEVICE_BUSY")
+            self.assertEqual(self.counts(), (1, 0, 1))
+            self.assertFalse(list(self.config.staging_dir.glob("*.webp")))
+            clock.time.return_value = 10120
+            image = self.service.upload_evidence(other, **upload)
+            self.assertEqual(self.service.upload_evidence(self.author, **upload), image)
+            delete = dict(submission_id=draft["id"], asset_id=image["assetId"],
+                          expected_version=image["submissionVersion"], idempotency_key="delete")
+            with self.assertRaises(WorkbenchError) as busy:
+                self.service.delete_evidence(self.author, **delete)
+            self.assertEqual(busy.exception.code, "DEVICE_BUSY")
+            self.assertEqual(self.counts(), (2, 0, 2))
+            self.assertEqual(len(list(self.config.staging_dir.glob("*.webp"))), 1)
+            clock.time.return_value = 10240
+            self.assertTrue(self.service.delete_evidence(self.author, **delete)["deleted"])
+            self.assertTrue(self.verify()["ok"])
+
+    def test_evidence_edits_invalidate_only_the_previous_evaluation(self):
+        self.cars[self.car_id]["price"].update(msrpMin=30, msrpMax=10)
+        failed = self.submit(self.create())
+        self.assertEqual(failed["status"], "validation_failed")
+        self.assertTrue(failed["validationErrors"])
+        sid = failed["id"]
+        raw = make_webp_bytes()
+        image = self.interrupted("upload_evidence", lambda: self.service.upload_evidence(
+            self.author, submission_id=sid, expected_version=failed["version"], raw_bytes=raw,
+            caption="合成图", category="spec-sheet", idempotency_key="upload",
+        ))
+        def assert_unrated(previous):
+            current = self.service.get_submission(self.author, sid)
+            self.assertEqual(current["status"], "draft")
+            self.assertEqual(current["reviewHistory"][:-1], previous["reviewHistory"])
+            self.assertEqual(current["validationErrors"], [])
+            self.assertEqual(current["validationWarnings"], [])
+            self.assertIsNone(current["riskClass"])
+            self.assertIsNone(current["diff"])
+            with read_conn(self.config.db_path) as db:
+                row = db.execute("SELECT * FROM submissions WHERE id=?", (sid,)).fetchone()
+                self.assertFalse([k for k in row.keys() if k.startswith("frozen_") and row[k] is not None])
+        assert_unrated(failed)
+        again = self.service.submit_submission(self.author, submission_id=sid,
+            expected_version=image["submissionVersion"], idempotency_key="resubmit")
+        self.assertEqual(again["status"], "validation_failed")
+        self.interrupted("delete_evidence", lambda: self.service.delete_evidence(
+            self.author, submission_id=sid, expected_version=again["version"], asset_id=image["assetId"],
+            idempotency_key="delete",
+        ))
+        assert_unrated(again)
 
     def test_reject(self):
         sent = self.submit(self.create())
@@ -632,6 +701,22 @@ class AnchorRecovery(unittest.TestCase):
         self.assertEqual(self.counts(), (2, 0, 2))
         self.assertTrue(self.verify()["ok"])
 
+    def test_anchor_lock_rejects_nested_acquisition_and_releases_cleanly(self):
+        path = self.config.anchor_lock_path
+
+        def try_lock():
+            with audit.acquire_file_lock(path, timeout_seconds=0):
+                return True
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with audit.acquire_file_lock(path):
+                for attempt in (try_lock, lambda: pool.submit(try_lock).result(timeout=5)):
+                    with self.assertRaises(WorkbenchError) as timeout:
+                        attempt()
+                    self.assertEqual(timeout.exception.code, "LOCK_TIMEOUT")
+            self.assertTrue(pool.submit(try_lock).result(timeout=5))
+            self.assertTrue(try_lock())
+
     def test_upload_retry_while_first_caller_commits_then_loses_anchor(self):
         draft = self.create()
         raw = make_webp_bytes()
@@ -670,6 +755,45 @@ class AnchorRecovery(unittest.TestCase):
         self.assertEqual(self.counts(), (2, 0, 2))
         self.assertEqual(len(list(self.config.staging_dir.glob("*.webp"))), 1)
         self.assertTrue(self.verify()["ok"])
+
+    def test_audit_reader_waits_for_committed_writer_to_sync_anchor(self):
+        committed, reader_started = Event(), Event()
+        sync = self.service._sync_anchor_under_lock
+
+        def pause_at_anchor(*args):
+            committed.set()
+            self.assertTrue(reader_started.wait(10))
+            return sync(*args)
+
+        def start_read(path):
+            self.assertEqual(path, self.config.anchor_lock_path)
+            reader_started.set()
+            return audit.acquire_file_lock(path)
+
+        with ThreadPoolExecutor(max_workers=1) as pool, \
+                patch.object(self.service, "_sync_anchor_under_lock", side_effect=pause_at_anchor):
+            writer = pool.submit(self.create)
+            try:
+                self.assertTrue(committed.wait(10))
+                self.assertEqual(self.counts(), (1, 1, 0))
+                with patch("workbench_server.service.acquire_file_lock", side_effect=start_read):
+                    history = self.service.get_audit_history(self.reviewer)
+            finally:
+                reader_started.set()
+            writer.result(timeout=10)
+        self.assertEqual(len(history["events"]), 1)
+        self.assertTrue(history["chainVerification"]["ok"], history["chainVerification"]["errors"])
+        self.assertEqual(history["chainVerification"]["eventCount"], 1)
+        self.assertEqual(self.counts(), (1, 0, 1))
+
+    def test_audit_read_does_not_repair_a_persistently_pending_anchor(self):
+        self.interrupt_before_receipt(self.create)
+        before = self.config.anchor_path.read_bytes()
+        history = self.service.get_audit_history(self.reviewer)
+        self.assertFalse(history["chainVerification"]["ok"])
+        self.assertEqual(len(history["events"]), 1)
+        self.assertEqual(self.config.anchor_path.read_bytes(), before)
+        self.assertEqual(self.counts(), (1, 1, 0))
 
     def test_recovery_rechecks_history_before_advancing_the_anchor(self):
         self.create("first")
@@ -771,6 +895,23 @@ class AnchorRecovery(unittest.TestCase):
         current = self.service.get_submission(self.author, sent["id"])
         self.assertEqual(current["status"], "stale_conflict")
         self.assertIsNone(current["humanApprovedBy"])
+        asset = self.service.upload_evidence(
+            self.author, submission_id=sent["id"], expected_version=current["version"], raw_bytes=make_webp_bytes(),
+            caption="合成图", category="spec-sheet", idempotency_key="stale-upload",
+        )
+        changed = self.service.get_submission(self.author, sent["id"])
+        self.assertEqual(changed["status"], "stale_conflict")
+        self.assertEqual(changed["lastReviewReason"], current["lastReviewReason"])
+        self.assertIsNone(changed["frozenCandidateJsonSha256"])
+        with self.assertRaises(WorkbenchError) as blocked:
+            self.service.submit_submission(self.author, submission_id=sent["id"],
+                expected_version=asset["submissionVersion"], idempotency_key="stale-submit")
+        self.assertEqual(blocked.exception.code, "INVALID_STATE")
+        edited = self.service.update_draft(self.author, submission_id=sent["id"],
+            expected_version=asset["submissionVersion"], title="复核后保存", idempotency_key="stale-edit")
+        self.assertEqual(edited["status"], "draft")
+        self.assertIsNone(edited["lastReviewReason"])
+        self.assertTrue(self.verify()["ok"])
 
     def test_same_process_retry_finishes_previous_write_and_keeps_payload_binding(self):
         with patch.object(self.service, "_sync_anchor_under_lock", side_effect=OSError("interrupted")):

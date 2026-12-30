@@ -11,6 +11,7 @@ import secrets
 import shutil
 import sqlite3
 import stat
+from threading import Lock
 from types import SimpleNamespace
 import unicodedata
 from typing import Any, Callable
@@ -45,6 +46,7 @@ from .config import (
 )
 from .db import (
     BLOCKED_APPROVED_STATUSES,
+    CLEAR_EVALUATION_SQL,
     EDITABLE_STATUSES,
     assert_transition_allowed,
     init_database,
@@ -146,6 +148,17 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _approved_mappings_digest(conn: sqlite3.Connection, base: str) -> str:
+    """Fingerprint the local overlay read by versions.registry in this transaction."""
+    digest = hashlib.sha256()
+    for row in conn.execute(
+        """SELECT car_id, mapping_revision, mapping FROM approved_versions
+           WHERE base_commit=? ORDER BY car_id, mapping_revision""", (base,),
+    ):
+        digest.update(canonical_json_bytes(tuple(row)))
+    return digest.hexdigest()
+
+
 def _lead_state_digest(conn: sqlite3.Connection, lead_id: str) -> str:
     # A receipt contains just the ID and state. Check its private source and version
     # as well, without including the submitted text or author in review history.
@@ -159,6 +172,41 @@ def _lead_state_digest(conn: sqlite3.Connection, lead_id: str) -> str:
     if not row:
         raise WorkbenchError(409, "AUDIT_ANCHOR_FROZEN", "Missing pending report lead")
     return _sha256_bytes(canonical_json_bytes(dict(row)))
+
+
+def _after_evidence_change(status: str) -> str:
+    # Only a full draft save revalidates a stale baseline. Keep returned drafts
+    # in their review queue and preserve the reviewer's instructions.
+    if status == "validation_failed":
+        assert_transition_allowed(status, "draft")
+        return "draft"
+    return status
+
+
+def _attached_image(url: str, caption: str, category: str, source: str) -> dict[str, str]:
+    image = {"url": url, "caption": caption, "category": category}
+    if source:
+        image["source"] = source
+    return image
+
+
+def _detach_image(payload: dict, asset: sqlite3.Row, base_car: dict | None) -> None:
+    images = payload.get("evidenceImages")
+    if not images:
+        return
+    url = asset["canonical_url"]
+    originals = [img for img in (base_car or {}).get("evidenceImages", []) if img["url"] == url]
+    if originals:
+        # Older clients could append a second copy of an existing picture.
+        # Remove only a matching extra entry. Leave edits or ambiguous references for review.
+        staged = _attached_image(url, asset["caption"], asset["category"], asset["source_note"])
+        if (sum(img["url"] == url for img in images) > len(originals)
+                and images.count(staged) > originals.count(staged)):
+            images.pop(max(i for i, img in enumerate(images) if img == staged))
+        return
+    payload["evidenceImages"] = [img for img in images if img["url"] != url]
+    if not payload["evidenceImages"] and base_car is not None and "evidenceImages" not in base_car:
+        del payload["evidenceImages"]
 
 
 def _upload_receipt(asset: sqlite3.Row, version: int) -> dict[str, Any]:
@@ -255,6 +303,8 @@ class WorkbenchService:
                 SYNTHETIC_CATALOG_SHA256=str(marker["catalogCanonicalSha256"]),
             )
         self.rules = TrustedRulesEngine(config.repo_root, config.base_commit, config.trusted_rules_cache_dir)
+        self._health_lock = Lock()
+        self._health_catalog: dict[str, str | int] | None = None
         if marker:
             snap, _, _ = self.rules.read_base_snapshot(config.base_commit)
             if marker["catalogCanonicalSha256"] != snap["jsonSha256"]:
@@ -732,15 +782,24 @@ class WorkbenchService:
         return result
 
     def get_health(self) -> dict[str, Any]:
-        snap, _, _ = self.rules.read_base_snapshot(self.get_active_base_commit())
+        # Only the five public properties of the pinned Git commit are stable.
+        # Never reuse the snapshot or these counts for catalog reads or writes.
+        base = self.get_active_base_commit()
+        with self._health_lock:
+            if self._health_catalog is None or self._health_catalog["baseCommit"] != base:
+                snap, _, _ = self.rules.read_base_snapshot(base)
+                self._health_catalog = {
+                    "baseCommit": snap["commit"],
+                    "catalogVersion": snap["metadata"]["version"],
+                    "catalogUpdatedAt": snap["metadata"]["updatedAt"],
+                    "carCount": len(snap["cars"]),
+                    "verifiedCount": len(snap["verified"]),
+                }
+            summary = self._health_catalog
         local_token_enabled = self.config.local_token_auth_allowed
         return {
+            **summary,
             "enabled": self.is_enabled(),
-            "baseCommit": snap["commit"],
-            "catalogVersion": snap["metadata"]["version"],
-            "catalogUpdatedAt": snap["metadata"]["updatedAt"],
-            "carCount": len(snap["cars"]),
-            "verifiedCount": len(snap["verified"]),
             "v1Policy": "strict-unverified-non-safety-only",
             "syntheticDemoMode": self.config.synthetic_demo_mode,
             "localTokenAuthEnabled": local_token_enabled,
@@ -787,12 +846,14 @@ class WorkbenchService:
             snap, files, _ = self.rules.read_base_snapshot(base_commit)
             index = versions.registry(conn, base_commit, snap)
             revisions = {cid: versions.revision(conn, base_commit, cid) for cid in index}
+            mappings_digest = _approved_mappings_digest(conn, base_commit)
         cat = self.rules._guard.loads_strict(files[self.rules._guard.CATALOG])
         public = versions.public_rows(snap)
         policy = versions.source_policy(self)
         return {
             "baseCommit": base_commit,
             "baseCatalogJsonSha256": snap["jsonSha256"],
+            "approvedMappingsSha256": mappings_digest,
             "version": cat["version"],
             "updatedAt": cat["updatedAt"],
             "cars": cat["cars"],
@@ -1315,12 +1376,13 @@ class WorkbenchService:
                 new_version = expected_version + 1
                 now = _utc_now()
                 updated = conn.execute(
-                    """
+                    f"""
                     UPDATE submissions
                     SET title = ?, summary_note = ?, payload_json = ?,
                         participant_user_ids_json = ?, status = ?, version = ?,
                         base_commit = ?, base_catalog_raw_sha256 = ?, base_catalog_json_sha256 = ?, base_car_sha256 = ?,
-                        human_approved_by = NULL, human_approved_at = NULL,
+                        {CLEAR_EVALUATION_SQL},
+                        last_review_reason = CASE WHEN status='changes_requested' THEN last_review_reason END,
                         updated_at = ?
                     WHERE id = ? AND version = ?
                     """,
@@ -1374,6 +1436,20 @@ class WorkbenchService:
         return detail
 
     # ── P2-2: Transactional Evidence Upload / Delete (CAS + Idempotency + Audit) ──
+
+    def _evidence_base(self, conn: sqlite3.Connection, row: sqlite3.Row, *, check_version: bool) -> dict | None:
+        base = self.get_active_base_commit(conn)
+        if row["base_commit"] != base:
+            versions.conflict("BASE_RECHECK_FAILED")
+        if row["kind"] != "edit_car":
+            return None
+        snapshot, _, _ = self.rules.read_base_snapshot(base)
+        entry = snapshot["cars"].get(row["target_car_id"])
+        if not entry or row["base_car_sha256"] != entry["sha256"]:
+            versions.conflict("BASE_RECHECK_FAILED")
+        if check_version:
+            versions.check_draft(conn, row, base, snapshot)
+        return entry["record"]
 
     def upload_evidence(
         self,
@@ -1508,6 +1584,10 @@ class WorkbenchService:
                             "VERSION_CONFLICT",
                             f"Version conflict: expected {expected_version}, current is {row['version']}",
                         )
+                    versions.claim_draft(conn, submission_id, session)
+                    base_car = self._evidence_base(conn, row, check_version=True)
+                    if any(img["url"] == sanitized.canonical_url for img in (base_car or {}).get("evidenceImages", [])):
+                        raise WorkbenchError(409, "IMAGE_COLLISION", "Evidence already exists in the base catalog")
                     cnt = int(
                         conn.execute(
                             "SELECT COUNT(*) FROM evidence_assets WHERE submission_id = ? AND deleted = 0",
@@ -1561,26 +1641,22 @@ class WorkbenchService:
                     payload = json.loads(str(row["payload_json"]))
                     if auto_attach:
                         ev_list = list(payload.get("evidenceImages") or [])
-                        entry: dict[str, Any] = {
-                            "url": sanitized.canonical_url,
-                            "caption": caption_clean,
-                            "category": category,
-                        }
-                        if source_clean:
-                            entry["source"] = source_clean
-                        ev_list.append(entry)
+                        ev_list.append(_attached_image(sanitized.canonical_url, caption_clean, category, source_clean))
                         payload["evidenceImages"] = ev_list
 
                     new_version = expected_version + 1
+                    next_status = _after_evidence_change(str(row["status"]))
                     updated = conn.execute(
-                        """
+                        f"""
                         UPDATE submissions
-                        SET payload_json = ?, participant_user_ids_json = ?, version = ?, updated_at = ?
+                        SET payload_json = ?, participant_user_ids_json = ?, status = ?, version = ?, updated_at = ?,
+                            {CLEAR_EVALUATION_SQL}
                         WHERE id = ? AND version = ?
                         """,
                         (
                             json.dumps(payload, ensure_ascii=False),
                             json.dumps(sorted(participants)),
+                            next_status,
                             new_version,
                             now,
                             submission_id,
@@ -1600,7 +1676,7 @@ class WorkbenchService:
                         action="evidence_uploaded",
                         replay_request=(idem_key, req_hash),
                         from_status=str(row["status"]),
-                        to_status=str(row["status"]),
+                        to_status=next_status,
                         reason=f"Uploaded evidence ({bound_path}): {caption_clean}",
                         base_commit=str(row["base_commit"]),
                         submission_version=new_version,
@@ -1696,20 +1772,24 @@ class WorkbenchService:
                 if asset is None:
                     raise WorkbenchError(404, "NOT_FOUND", "Evidence asset not found")
 
+                # Removing an old attachment must remain possible before rebinding
+                # a legacy draft. No evidence can move to a new version implicitly.
+                versions.claim_draft(conn, submission_id, session)
+                base_car = self._evidence_base(conn, sub, check_version=False)
                 conn.execute("UPDATE evidence_assets SET deleted = 1 WHERE asset_id = ?", (asset_id,))
                 conn.execute(
                     "INSERT INTO pending_file_deletions (asset_id, submission_id, file_path, created_at) VALUES (?, ?, ?, ?)",
                     (asset_id, submission_id, str(self.config.staging_dir.resolve() / asset["staging_key"]), _utc_now()),
                 )
                 payload = json.loads(str(sub["payload_json"]))
-                if isinstance(payload.get("evidenceImages"), list):
-                    payload["evidenceImages"] = [
-                        e for e in payload["evidenceImages"] if e.get("url") != str(asset["canonical_url"])
-                    ]
+                _detach_image(payload, asset, base_car)
                 new_version = expected_version + 1
+                next_status = _after_evidence_change(str(sub["status"]))
                 updated = conn.execute(
-                    "UPDATE submissions SET payload_json = ?, version = ?, updated_at = ? WHERE id = ? AND version = ?",
-                    (json.dumps(payload, ensure_ascii=False), new_version, _utc_now(), submission_id, expected_version),
+                    f"""UPDATE submissions SET payload_json = ?, status = ?, version = ?, updated_at = ?,
+                        {CLEAR_EVALUATION_SQL} WHERE id = ? AND version = ?""",
+                    (json.dumps(payload, ensure_ascii=False), next_status, new_version, _utc_now(),
+                     submission_id, expected_version),
                 )
                 if updated.rowcount != 1:
                     raise WorkbenchError(409, "VERSION_CONFLICT", "Concurrent evidence deletion conflict")
@@ -1724,7 +1804,7 @@ class WorkbenchService:
                     action="evidence_deleted",
                     replay_request=(idem_key, req_hash),
                     from_status=str(sub["status"]),
-                    to_status=str(sub["status"]),
+                    to_status=next_status,
                     reason=f"Deleted staged evidence {asset['canonical_url']}",
                     base_commit=str(sub["base_commit"]),
                     submission_version=new_version,
@@ -2262,15 +2342,8 @@ class WorkbenchService:
                     conn.execute("INSERT INTO submission_reviewers VALUES (?,?)", (submission_id, session.user_id))
                 else:
                     assert_transition_allowed("submitted", "draft")
-                    conn.execute("""UPDATE submissions SET status='draft',
-                        frozen_rules_digests_json=NULL, frozen_base_raw_sha256=NULL, frozen_target_car_sha256=NULL,
-                        frozen_updated_at=NULL, frozen_candidate_raw_json=NULL, frozen_candidate_raw_sha256=NULL,
-                        frozen_candidate_json_sha256=NULL, frozen_images_manifest_json=NULL,
-                        frozen_images_manifest_sha256=NULL, frozen_evidence_bindings_json=NULL,
-                        frozen_evidence_bindings_sha256=NULL, frozen_diff_json=NULL, frozen_diff_sha256=NULL,
-                        frozen_structural_diffs_sha256=NULL, risk_class=NULL, risk_reasons_json=NULL,
-                        eligible_03c_scopes_json=NULL, validation_errors_json=NULL, validation_warnings_json=NULL
-                        WHERE id=?""", (submission_id,))
+                    conn.execute(f"UPDATE submissions SET status='draft', {CLEAR_EVALUATION_SQL} WHERE id=?",
+                                 (submission_id,))
                 conn.execute("UPDATE submissions SET version=version+1, updated_at=? WHERE id=?",
                              (_utc_now(), submission_id))
                 evt, count = append_review_event_in_tx(
@@ -3160,6 +3233,8 @@ class WorkbenchService:
         with read_conn(self.config.db_path) as conn:
             # A concurrent receipt must not change the page between count and fetch.
             conn.execute("BEGIN")
+            base_commit = self.get_active_base_commit(conn)
+            mappings_digest = _approved_mappings_digest(conn, base_commit)
             total = int(conn.execute(f"SELECT COUNT(*) FROM {_SUBMISSION_READS} {where}", params).fetchone()[0])
             rows = conn.execute(
                 f"SELECT * FROM {_SUBMISSION_READS} {where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
@@ -3178,6 +3253,7 @@ class WorkbenchService:
                     new_cars.setdefault(cid, {**{k: draft[k] for k in keys}, "id": cid,
                                                "verificationStatus": "unverified", "keywords": []})
         return {"items": items, "total": total, "page": page, "pageSize": page_size,
+                "baseCommit": base_commit, "approvedMappingsSha256": mappings_digest,
                 "newCars": list(new_cars.values())}
 
     def get_submission(self, session: AuthenticatedSession, submission_id: str) -> dict[str, Any]:
@@ -3204,28 +3280,30 @@ class WorkbenchService:
     ) -> dict[str, Any]:
         limit = min(500, max(1, int(limit)))
         offset = max(0, int(offset))
-        with read_conn(self.config.db_path) as conn:
-            if submission_id is not None:
-                sub = conn.execute("SELECT author_id, participant_user_ids_json FROM submissions WHERE id = ?", (submission_id,)).fetchone()
-                if sub is None:
-                    raise WorkbenchError(404, "NOT_FOUND", "Submission not found")
-                participants = set(json.loads(str(sub["participant_user_ids_json"])))
-                if session.role != "admin" and session.user_id != str(sub["author_id"]) and session.user_id not in participants:
-                    raise WorkbenchError(403, "IDOR_FORBIDDEN", "Not authorized to view this audit history")
-                rows = conn.execute(
-                    "SELECT * FROM review_events WHERE submission_id = ? ORDER BY seq ASC LIMIT ? OFFSET ?",
-                    (submission_id, limit, offset),
-                ).fetchall()
-            else:
-                require_admin(session)
-                rows = conn.execute(
-                    "SELECT * FROM review_events ORDER BY seq DESC LIMIT ? OFFSET ?",
-                    (limit, offset),
-                ).fetchall()
+        # Writers keep the lock through the DB commit and anchor sync. Observe both together.
+        with acquire_file_lock(self.config.anchor_lock_path):
+            with read_conn(self.config.db_path) as conn:
+                if submission_id is not None:
+                    sub = conn.execute("SELECT author_id, participant_user_ids_json FROM submissions WHERE id = ?", (submission_id,)).fetchone()
+                    if sub is None:
+                        raise WorkbenchError(404, "NOT_FOUND", "Submission not found")
+                    participants = set(json.loads(str(sub["participant_user_ids_json"])))
+                    if session.role != "admin" and session.user_id != str(sub["author_id"]) and session.user_id not in participants:
+                        raise WorkbenchError(403, "IDOR_FORBIDDEN", "Not authorized to view this audit history")
+                    rows = conn.execute(
+                        "SELECT * FROM review_events WHERE submission_id = ? ORDER BY seq ASC LIMIT ? OFFSET ?",
+                        (submission_id, limit, offset),
+                    ).fetchall()
+                else:
+                    require_admin(session)
+                    rows = conn.execute(
+                        "SELECT * FROM review_events ORDER BY seq DESC LIMIT ? OFFSET ?",
+                        (limit, offset),
+                    ).fetchall()
+            verification = verify_audit_chain(
+                self.config.db_path, self.config.anchor_path, hmac_secret=self._hmac_secret
+            )
         events = [self._event_dict(r) for r in rows]
-        verification = verify_audit_chain(
-            self.config.db_path, self.config.anchor_path, hmac_secret=self._hmac_secret
-        )
         return {"events": events, "chainVerification": verification}
 
     def _safe_parse_frozen_diff(self, raw_diff: Any) -> dict[str, Any] | None:

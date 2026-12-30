@@ -28,6 +28,8 @@ if str(REPO_ROOT_DEFAULT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT_DEFAULT))
 
 from workbench_server.config import (  # noqa: E402
+    LAUNCH_ID_ENV_VAR,
+    LAUNCH_ID_HEADER,
     LOCAL_TOKEN_ENV_VAR,
     LOOPBACK_HOSTS,
     WorkbenchConfig,
@@ -162,6 +164,8 @@ def build_backend_command(cfg: LaunchConfig, *, python_executable: str | None = 
     cmd = [
         py_exe,
         "-B",
+        "-X",
+        "utf8",
         "-m",
         "workbench_server.http_server",
         "--repo-root",
@@ -187,6 +191,7 @@ def build_backend_env(token: str, base_env: Mapping[str, str] | None = None) -> 
     valid_token = validate_local_auth_token(token)
     env = dict(os.environ if base_env is None else base_env)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env[LAUNCH_ID_ENV_VAR] = secrets.token_hex(16)
     env[LOCAL_TOKEN_ENV_VAR] = valid_token
     return env
 
@@ -221,6 +226,7 @@ def build_vite_env(cfg: LaunchConfig, base_env: Mapping[str, str] | None = None)
     """Build environment dict for Vite frontend subprocess. NEVER exposes SAFECAR_LOCAL_WORKBENCH_TOKEN."""
     env = dict(os.environ if base_env is None else base_env)
     env.pop(LOCAL_TOKEN_ENV_VAR, None)
+    env.pop(LAUNCH_ID_ENV_VAR, None)
     env["VITE_WORKBENCH_ENABLED"] = "true"
     env["VITE_WORKBENCH_API_BASE"] = cfg.backend_base_url
     return env
@@ -393,15 +399,21 @@ def check_browser_ports(cfg: LaunchConfig) -> None:
                 ) from exc
 
 
+class _LocalHealthOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise RuntimeError("后端自检地址发生跳转，已停止启动。")
+
+
 def wait_for_backend_health(
     health_url: str,
     backend_proc: subprocess.Popen[Any],
     *,
+    launch_id: str,
     timeout_seconds: float = 20.0,
     poll_interval: float = 0.2,
 ) -> dict[str, Any]:
     """Poll backend /api/workbench/health bypassing system proxies until ready."""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _LocalHealthOnly())
     deadline = time.monotonic() + timeout_seconds
     last_error: str | None = None
     while time.monotonic() < deadline:
@@ -411,8 +423,15 @@ def wait_for_backend_health(
         try:
             with opener.open(health_url, timeout=2.0) as resp:
                 if resp.status == 200:
-                    payload = json.loads(resp.read().decode("utf-8"))
+                    if resp.headers.get(LAUNCH_ID_HEADER) != launch_id:
+                        raise RuntimeError("端口响应与本次启动的后端不符，请检查是否已有工作台在运行。")
+                    body = resp.read(65537)
+                    if len(body) > 65536:
+                        raise RuntimeError("后端自检响应超限，已停止启动。")
+                    payload = json.loads(body.decode("utf-8"))
                     if isinstance(payload, dict) and payload.get("localTokenAuthEnabled") is True:
+                        if backend_proc.poll() is not None:
+                            raise RuntimeError("后端在自检期间退出，已停止启动。")
                         return payload
                     last_error = "Backend health response did not confirm localTokenAuthEnabled=true"
         except (urllib.error.URLError, OSError, ValueError) as exc:
@@ -634,7 +653,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         print(f"[start_local_workbench] 正在启动本地工作台后端 ({cfg.backend_base_url})...", flush=True)
         backend_proc = subprocess.Popen(backend_cmd, env=backend_env, **popen_kwargs)
-        health = wait_for_backend_health(cfg.health_url, backend_proc)
+        health = wait_for_backend_health(cfg.health_url, backend_proc, launch_id=backend_env[LAUNCH_ID_ENV_VAR])
         if cfg.runtime_base is not None and health.get("baseCommit") != checked_head(cfg):
             raise RuntimeError("后端返回的运行库基线与当前提交不一致，已停止启动")
 

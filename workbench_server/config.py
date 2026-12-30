@@ -13,6 +13,9 @@ from .errors import WorkbenchError
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 SYNTHETIC_WORKSPACE_MARKER = ".safecar-synthetic-workspace.json"
 LOCAL_TOKEN_ENV_VAR = "SAFECAR_LOCAL_WORKBENCH_TOKEN"
+# Independent startup marker. This public value is never a login credential.
+LAUNCH_ID_ENV_VAR = "SAFECAR_WORKBENCH_LAUNCH_ID"
+LAUNCH_ID_HEADER = "X-Workbench-Launch"
 LOCAL_TOKEN_MIN_LEN = 32
 LOCAL_TOKEN_MAX_LEN = 256
 LOCAL_TOKEN_RE = re.compile(rf"^[A-Za-z0-9_-]{{{LOCAL_TOKEN_MIN_LEN},{LOCAL_TOKEN_MAX_LEN}}}$")

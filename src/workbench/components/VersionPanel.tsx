@@ -16,7 +16,7 @@ import { versionPreview, type VersionGroup } from '../versionPreview';
 import { VersionGroups, VersionPreview } from './VersionPreview';
 
 type Catalog = Awaited<ReturnType<typeof fetchBaseCatalog>>;
-type Props = { catalog: Catalog; csrf: string; admin: boolean; update: (catalog: Catalog) => void };
+type Props = { catalog: Catalog; csrf: string; admin: boolean; update: (next: Catalog, previous: Catalog) => void };
 const labels = {
   recheck: '跨基线复核', initial: '补充首个版本', year: '新增年款', generation: '换代', power: '新增动力', trim: '新增配置', correction: '纠错',
 };
@@ -60,7 +60,7 @@ export function VersionPanel({ busy, onLoad, ...props }: Props & { busy: boolean
         setError('目录基线已更新，请先保留输入并重新载入工作台。');
         return;
       }
-      if (latest) update(latest);
+      if (latest) update(latest, catalog);
       setItems(list.items);
       setError('');
     }).catch(err => { if (!signal.aborted) setError(formatApiErrorZh(err).message); })

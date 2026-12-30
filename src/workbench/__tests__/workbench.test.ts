@@ -1823,6 +1823,183 @@ describe('本机工作台写入回执与重新读取', () => {
 
   const listed = (...items: SubmissionSummary[]) => makeJsonResponse(200, { items, total: items.length });
 
+  it('重新绑定后沿用回执中的附件字段，下一次保存不会写回旧稿的空数组', async () => {
+    const original = { ...draft, carPayload: makeSampleCar({ evidenceImages: [] }) };
+    const car = makeSampleCar();
+    const version = { versionId: 'v1', market: 'CN', origin: 'local', modelYear: 2026,
+      generation: 'unknown', power: 'BEV', trim: null };
+    const mapping = { ...version, carId: car.id, seriesId: car.id, seriesName: car.model,
+      sourceIds: ['https://example.test/detail'] };
+    const rebound = { ...draft, version: 2, versionId: version.versionId, mappingRevision: 1, carPayload: car };
+    const saves: CarModel[] = [];
+    const page = await openPage(original, (path, init) => {
+      if (path === 'health') return health();
+      if (path === 'versions/rebind') return makeJsonResponse(200, rebound);
+      if (init.method === 'PUT') {
+        saves.push(JSON.parse(String(init.body)).carPayload);
+        return makeJsonResponse(200, { ...rebound, version: 3, carPayload: saves[0] });
+      }
+      return makeJsonResponse(200, original);
+    }, path => path === 'catalog' ? makeJsonResponse(200, {
+      baseCommit: draft.baseCommit, cars: [car], versionSourceHosts: ['example.test'], publishedMappings: {},
+      versionsByCar: { [car.id]: [version] }, versionMappings: { [car.id]: [mapping] }, mappingRevisions: { [car.id]: 1 },
+    }) : undefined);
+    try {
+      vi.mocked(window.confirm).mockReturnValueOnce(true);
+      vi.stubGlobal('FormData', class { get(name: string) { return name === 'target' ? version.versionId : null; } });
+      const form = page.container.querySelectorAll('form').find(f => f.textContent.includes('确认重新绑定'))!;
+      await act(async () => { form.dispatchEvent(new FakeEvent('submit', { bubbles: true, cancelable: true })); });
+      expect(page.container.textContent).toContain('已重新绑定版本');
+      await act(async () => setInputValue(page.field('keywords-input'), '新关键词'));
+      await page.click('save-draft-btn');
+      expect(saves).toHaveLength(1);
+      expect(saves[0].keywords).toEqual(['新关键词']);
+      expect(saves[0]).not.toHaveProperty('evidenceImages');
+    } finally { await page.close(); }
+  });
+
+  const firstStamp = { baseCommit: draft.baseCommit, approvedMappingsSha256: 'a'.repeat(64) };
+  const stampedCatalog = (stamp = firstStamp) => makeJsonResponse(200, { ...stamp, cars: [draft.carPayload] });
+  const stampedQueue = (stamp = firstStamp, items = [draft]) => makeJsonResponse(200, {
+    ...stamp, items, total: items.length ? 21 : 0,
+  });
+  const openQueue = (override: Parameters<typeof openPage>[2]) =>
+    openPage(draft, path => path === 'health' ? health() : makeJsonResponse(200, draft), override);
+  const filterStatus = (page: Page, value: string) =>
+    act(async () => { setSelectValue(page.field('queue-status-filter'), value); });
+
+  it.each([true, false])('版本列表的旧响应不能覆盖队列已更新的目录，保留输入并可重新读取（有映射摘要 %s）', async stamped => {
+    const car = draft.carPayload;
+    const changed = { ...firstStamp, approvedMappingsSha256: 'b'.repeat(64) };
+    const stamp = (mapped: boolean) => stamped ? (mapped ? changed : firstStamp) : { baseCommit: draft.baseCommit };
+    const old = { versionId: car.id, generation: 'unknown', modelYear: 'unknown', market: 'unknown', trim: null, power: 'BEV' };
+    const target = { ...old, versionId: 'v1', market: 'CN', origin: 'local', modelYear: 2027 };
+    const mapping = { ...target, carId: car.id, seriesId: car.id, seriesName: car.model, sourceIds: ['https://example.test/detail'] };
+    const response = (mapped: boolean) => makeJsonResponse(200, {
+      ...stamp(mapped), cars: [car], versionSourceHosts: ['example.test'], publishedMappings: {},
+      versionsByCar: { [car.id]: [mapped ? target : old] }, versionMappings: mapped ? { [car.id]: [mapping] } : {},
+      mappingRevisions: mapped ? { [car.id]: 1 } : {},
+    });
+    const delayed = makeDeferred<Response>();
+    let reads = 0;
+    let mapped = false;
+    const page = await openQueue(path => {
+      if (path === 'catalog') return ++reads === 2 ? delayed.promise : response(mapped);
+      if (path.startsWith('submissions?')) return makeJsonResponse(200, { ...stamp(mapped), items: [draft], total: 1 });
+      if (path === 'versions') return makeJsonResponse(200, { baseCommit: draft.baseCommit, items: [] });
+    });
+    const refresh = () => act(async () => {
+      clickElement(page.container.querySelectorAll('button').find(b => b.textContent === '刷新版本列表')!);
+    });
+    try {
+      await act(async () => setInputValue(page.field('keywords-input'), '保留草稿'));
+      await refresh();
+      expect(reads).toBe(2);
+      mapped = true;
+      await filterStatus(page, 'draft');
+      expect(reads).toBe(3);
+      expect(page.container.textContent).toContain('确认重新绑定');
+      await act(async () => delayed.resolve(response(false)));
+      expect(page.container.textContent).toContain('确认重新绑定');
+      expect(page.container.textContent).toContain('已读取的修订');
+      await refresh();
+      expect(reads).toBe(4);
+      expect(page.container.textContent).not.toContain('已读取的修订');
+      expect(page.field('keywords-input').value).toBe('保留草稿');
+    } finally { await page.close(); }
+  });
+
+  it('翻页筛选逐次复核登录和开关，目录只在刷新、基线或映射变化、旧版缺少标识时重读', async () => {
+    const reads: string[] = [];
+    let stamp = firstStamp;
+    let legacy = false;
+    const page = await openQueue(path => {
+      reads.push(path);
+      if (path === 'catalog') return stampedCatalog(stamp);
+      if (path.startsWith('submissions?')) return legacy ? listed(draft) : stampedQueue(stamp);
+    });
+    const count = (url: string) => reads.filter(path => path === url).length;
+    try {
+      await page.click('queue-next');
+      await filterStatus(page, 'draft');
+      await act(async () => { setSelectValue(page.field('queue-risk-filter'), 'low_risk_ready'); });
+      expect(reads.filter(path => path.startsWith('submissions?'))).toEqual([
+        'submissions?page=1&pageSize=20', 'submissions?page=2&pageSize=20',
+        'submissions?status=draft&page=1&pageSize=20', 'submissions?status=draft&risk=low_risk_ready&page=1&pageSize=20',
+      ]);
+      expect(count('session')).toBe(4);
+      expect(count('health')).toBe(4);
+      expect(count('catalog')).toBe(1);
+      await page.refresh();
+      expect(count('catalog')).toBe(2);
+      stamp = { ...stamp, approvedMappingsSha256: 'b'.repeat(64) };
+      await filterStatus(page, '');
+      expect(count('catalog')).toBe(3);
+      stamp = { ...stamp, baseCommit: 'c'.repeat(40) };
+      await filterStatus(page, 'draft');
+      expect(count('catalog')).toBe(4);
+      legacy = true;
+      await filterStatus(page, '');
+      expect(count('catalog')).toBe(5);
+    } finally { await page.close(); }
+  });
+
+  it('筛选时同账号重新登录也清除旧编辑区并读取新目录，退出后不再读队列', async () => {
+    let token = 'test';
+    let catalogs = 0;
+    let queues = 0;
+    const page = await openQueue(path => {
+      if (path === 'session') return makeJsonResponse(200, {
+        authenticated: !!token, user: token ? reviewer : null, accounts: [reviewer], csrfToken: token,
+      });
+      if (path === 'catalog') { catalogs++; return stampedCatalog(); }
+      if (path.startsWith('submissions?')) { queues++; return stampedQueue(); }
+    });
+    try {
+      token = 'rotated';
+      await filterStatus(page, 'draft');
+      expect(page.container.textContent).toContain('登录状态已变化');
+      expect(page.field('car-draft-editor')).toBeNull();
+      expect(catalogs).toBe(2);
+      token = '';
+      await filterStatus(page, 'draft');
+      expect(page.field('review-queue')).toBeNull();
+      expect(queues).toBe(2);
+      expect(catalogs).toBe(2);
+    } finally { await page.close(); }
+  });
+
+  it('筛选过程中迟到的目录不能覆盖新队列，目录与队列不一致时保留输入并允许重读恢复', async () => {
+    const delayed = makeDeferred<Response>();
+    const changed = { ...firstStamp, approvedMappingsSha256: 'b'.repeat(64) };
+    let catalogs = 0;
+    let queues = 0;
+    const page = await openQueue(path => {
+      if (path === 'catalog') return ++catalogs === 2 ? delayed.promise : stampedCatalog();
+      if (path.startsWith('submissions?')) {
+        queues++;
+        if (queues === 2 || queues === 4) return stampedQueue(changed);
+        return stampedQueue(firstStamp, queues === 1 ? [draft] : []);
+      }
+    });
+    try {
+      await act(async () => { setInputValue(page.field('keywords-input'), '保留修改'); });
+      await filterStatus(page, 'draft');
+      expect(catalogs).toBe(2);
+      await filterStatus(page, '');
+      await act(async () => delayed.resolve(stampedCatalog(changed)));
+      expect(page.field('queue-item-' + draft.id)).toBeNull();
+      await filterStatus(page, 'draft');
+      expect(catalogs).toBe(3);
+      expect(page.container.textContent).toContain('已读取的修订');
+      expect(page.field('queue-item-' + draft.id)).toBeNull();
+      await filterStatus(page, '');
+      expect(catalogs).toBe(4);
+      expect(page.container.textContent).not.toContain('已读取的修订');
+      expect(page.field('keywords-input').value).toBe('保留修改');
+    } finally { await page.close(); }
+  });
+
   it.each(['keywords-input', 'evidence-caption-input', 'review-reason-input'])(
     '返回主站前确认未保存的 %s，取消后输入仍在，确认不会写入', async name => {
       const item = name === 'review-reason-input' ? makeSampleSubmission() : draft;

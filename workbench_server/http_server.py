@@ -6,6 +6,7 @@ import base64
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -19,6 +20,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from .auth import session_public_dict
 from .config import (
+    LAUNCH_ID_ENV_VAR,
+    LAUNCH_ID_HEADER,
     LOCAL_TOKEN_ENV_VAR,
     LOOPBACK_HOSTS,
     WorkbenchConfig,
@@ -76,8 +79,12 @@ def create_workbench_server(
     service: WorkbenchService,
     host: str = "127.0.0.1",
     port: int = 0,
+    *,
+    launch_id: str | None = None,
 ) -> ThreadingHTTPServer:
     """Create a ThreadingHTTPServer bound to host:port serving WorkbenchService."""
+    if launch_id is not None and not re.fullmatch(r"[0-9a-f]{32}", launch_id):
+        raise ValueError("Invalid launcher instance ID")
 
     class WorkbenchHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -266,14 +273,21 @@ def create_workbench_server(
             self._dispatch("DELETE")
 
         def _dispatch(self, method: str) -> None:
-            parsed = urlsplit(self.path)
-            path = parsed.path
-            query = parse_qs(parsed.query, keep_blank_values=True)
+            stage = "request"
             try:
+                parsed = urlsplit(self.path)
+                path = parsed.path
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                # Log only fixed categories. Paths, payloads and exception text can contain private data.
+                endpoint = path.removeprefix("/api/workbench/").split("/", 1)[0]
+                if endpoint in {"health", "session", "catalog", "drafts", "submissions", "audit", "versions", "exports"}:
+                    stage = endpoint
                 self._route(method, path, query)
             except WorkbenchError as exc:
                 self._send_json(exc.status_code, exc.to_dict())
-            except Exception:
+            except Exception as exc:
+                category = "io" if isinstance(exc, OSError) else "internal"
+                logging.getLogger(__name__).error("workbench failed stage=%s category=%s", stage, category)
                 self._send_json(
                     500,
                     WorkbenchError(500, "INTERNAL_ERROR", "Unexpected internal server error").to_dict(),
@@ -281,7 +295,8 @@ def create_workbench_server(
 
         def _route(self, method: str, path: str, query: dict[str, list[str]]) -> None:
             if method == "GET" and path == "/api/workbench/health":
-                self._send_json(200, service.get_health())
+                marker = {LAUNCH_ID_HEADER: launch_id} if launch_id is not None else None
+                self._send_json(200, service.get_health(), extra_headers=marker)
                 return
 
             if method == "GET" and path == "/api/workbench/session":
@@ -647,9 +662,10 @@ def build_config_from_cli_args(argv: list[str] | None = None) -> tuple[Workbench
 
 
 def main(argv: list[str] | None = None) -> int:
+    launch_id = os.environ.pop(LAUNCH_ID_ENV_VAR, None)
     cfg, args = build_config_from_cli_args(argv)
     service = WorkbenchService(cfg)
-    server = create_workbench_server(service, host=args.host, port=args.port)
+    server = create_workbench_server(service, host=args.host, port=args.port, launch_id=launch_id)
     base_url = format_http_origin(args.host, args.port)
     print(
         f"[workbench] listening on {base_url} "

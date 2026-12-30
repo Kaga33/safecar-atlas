@@ -41,6 +41,19 @@ BLOCKED_APPROVED_STATUSES = frozenset({
 
 EDITABLE_STATUSES = frozenset({"draft", "changes_requested", "validation_failed", "stale_conflict"})
 
+# Used only in the same UPDATE that invalidates a reviewed revision. The review
+# history and original receipts are separate records and remain unchanged.
+CLEAR_EVALUATION_SQL = """
+    frozen_rules_digests_json=NULL, frozen_base_raw_sha256=NULL, frozen_target_car_sha256=NULL,
+    frozen_updated_at=NULL, frozen_candidate_raw_json=NULL, frozen_candidate_raw_sha256=NULL,
+    frozen_candidate_json_sha256=NULL, frozen_images_manifest_json=NULL,
+    frozen_images_manifest_sha256=NULL, frozen_evidence_bindings_json=NULL,
+    frozen_evidence_bindings_sha256=NULL, frozen_diff_json=NULL, frozen_diff_sha256=NULL,
+    frozen_structural_diffs_sha256=NULL, risk_class=NULL, risk_reasons_json=NULL,
+    eligible_03c_scopes_json=NULL, validation_errors_json=NULL, validation_warnings_json=NULL,
+    human_approved_by=NULL, human_approved_at=NULL
+"""
+
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "draft": frozenset({"submitted", "validation_failed"}),
     "validation_failed": frozenset({"draft", "submitted", "validation_failed"}),

@@ -28,6 +28,14 @@ def conflict(code="VERSION_CONFLICT"):
     raise WorkbenchError(409, code, "Refresh the workbench before continuing")
 
 
+def _device_busy(expires, epoch):
+    # Expose only the wait for this draft at the time of the failed write.
+    details = None
+    if type(expires) is int and epoch <= expires <= epoch + LEASE_SECONDS:
+        details = {"retryAfterSeconds": expires - epoch}
+    raise WorkbenchError(409, "DEVICE_BUSY", "This draft is still protected after a recent save", details)
+
+
 def public_rows(snapshot):
     """The pinned commit fixes the public revision independently of local approval counts."""
     if "versions" not in snapshot:
@@ -133,7 +141,9 @@ def claim_draft(conn, submission_id, session):
         WHERE draft_devices.digest=excluded.digest OR draft_devices.expires<=?
     """, (submission_id, session.user_id, digest, epoch + LEASE_SECONDS, epoch))
     if result.rowcount != 1:
-        conflict("DEVICE_BUSY")
+        lease = conn.execute("SELECT expires FROM draft_devices WHERE submission_id=? AND user_id=?",
+                             (submission_id, session.user_id)).fetchone()
+        _device_busy(lease["expires"] if lease else None, epoch)
 
 
 def check_create_available(conn, base, car_id):
@@ -339,7 +349,7 @@ def apply(conn, session, body, snapshot, domains, now, verify_origin, policy):
         elif session.user_id != row["author_id"]:
             raise WorkbenchError(403, "FORBIDDEN", "Only the author may edit")
         elif row["lease_until"] > epoch and row["device_digest"] != device:
-            conflict("DEVICE_BUSY")
+            _device_busy(row["lease_until"], epoch)
         if old not in allowed or row["revision"] != body["expectedRevision"]:
             conflict()
     if action in ("submit", "approve"):

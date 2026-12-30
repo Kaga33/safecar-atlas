@@ -1,3 +1,4 @@
+import base64
 import json
 from pathlib import Path
 import secrets
@@ -9,13 +10,33 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from workbench_server.tests import test_versions as tests
-from workbench_server.tests.fixtures import advance_synthetic_repo_commit
-from workbench_server.service import WorkbenchService
+from workbench_server.tests.fixtures import advance_synthetic_repo_commit, build_synthetic_catalog, make_webp_bytes
+from workbench_server.evidence import sanitize_and_reencode_image
+from workbench_server.service import WorkbenchService, _detach_image
 from workbench_server.version_exchange import digest, project_changes
 from workbench_server.errors import WorkbenchError
 
 
 class Projection(unittest.TestCase):
+    def test_legacy_duplicate_detaches_only_the_extra_staged_reference(self):
+        url = "/images/evidence/synth-car/ev-0123456789abcdef.webp"
+        original = dict(url=url, caption="原图", category="other")
+        revised = dict(original, caption="图注修订")
+        staged = dict(original, caption="旧暂存", source="测试")
+        for images, attachment, remaining in (
+            ([original, staged], staged, [original]),
+            ([original, original], original, [original]),
+            ([original], original, [original]),  # autoAttach was off
+            ([revised, staged], staged, [revised]),
+            ([original, revised], staged, [original, revised]),  # not a known staged entry
+        ):
+            with self.subTest(images=images):
+                payload = {"evidenceImages": list(images)}
+                asset = dict(canonical_url=url, caption=attachment["caption"], category="other",
+                             source_note=attachment.get("source", ""))
+                _detach_image(payload, asset, {"evidenceImages": [original]})
+                self.assertEqual(payload["evidenceImages"], remaining)
+
     def test_validate_only_exported_terms(self):
         car = {"keywords": ["旧#词", "A 版"]}
         self.assertEqual(project_changes(car, {"keywords": ["旧#词", "ａ 版", "新词"]}), {"keywords": ["新词"]})
@@ -102,7 +123,7 @@ class Exchange(unittest.TestCase):
         car = next(c for c in self.initial["cars"] if c["id"] == self.car)
         hardware = json.loads(json.dumps(car["hardware"]))
         hardware["airbags"]["note"] = "不应跨版本转移"
-        draft = self.draft(hardware=hardware)
+        draft = self.draft(hardware=hardware, evidenceImages=[])
         vid = self.approve()[0]["versionId"]
         result = self.post("rebind", dict(submissionId=draft["id"], versionId=vid, mappingRevision=1,
             oldVersionId=self.car, oldRevision=0, expectedVersion=1, confirmed=True), 409, self.author)
@@ -164,6 +185,117 @@ class Exchange(unittest.TestCase):
             self.assertEqual(new.list_base_catalog(user)["versionMappings"][self.car], [mapping])
         finally:
             new.close()
+
+
+class EvidenceRebind(unittest.TestCase):
+    """A removed staging image must not prevent an otherwise valid version rebind."""
+
+    tearDown = Exchange.tearDown
+    _client = Exchange._client
+    catalog = Exchange.catalog
+    change = Exchange.change
+    approve = Exchange.approve
+    post = Exchange.post
+    draft = Exchange.draft
+    car = Exchange.car
+    path = Exchange.path
+    empty = "synth-unverified-mpv-2026"
+    pictured = "synth-unverified-suv-2026"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.original = make_webp_bytes((100, 10, 30))
+        cls.photo = sanitize_and_reencode_image(cls.original, car_id=cls.pictured)
+
+    def setUp(self):
+        def with_evidence():
+            catalog = build_synthetic_catalog()
+            cars = {car["id"]: car for car in catalog["cars"]}
+            cars[self.empty]["evidenceImages"] = []
+            url = self.photo.canonical_url
+            path = self.root / "synthetic_repo" / self.photo.repo_rel_path
+            path.parent.mkdir(parents=True)
+            path.write_bytes(self.photo.webp_bytes)
+            cars[self.pictured]["evidenceImages"] = [dict(url=url, caption="原图", category="other")]
+            return catalog
+
+        with patch("workbench_server.tests.fixtures.build_synthetic_catalog", with_evidence):
+            Exchange.setUp(self)
+
+    def check_removal(self, cid, *, remove_original=False):
+        self.car = self.proposal["seriesId"] = cid
+        draft = self.draft(**({"evidenceImages": []} if remove_original else {}))
+        path = "/api/workbench/submissions/" + draft["id"]
+        status, image, _ = self.author.json("POST", path + "/evidence", idempotency_key="upload", json_body={
+            "imageBase64": base64.b64encode(make_webp_bytes()).decode("ascii"),
+            "expectedVersion": 1, "caption": "暂存图", "category": "other",
+        })
+        self.assertEqual(status, 201, image)
+        vid = self.approve()[0]["versionId"]
+        binding = dict(submissionId=draft["id"], versionId=vid, mappingRevision=1, oldVersionId=cid,
+                       oldRevision=0, expectedVersion=2, confirmed=True)
+        blocked = self.post("rebind", binding, 409, self.author)
+        self.assertEqual(blocked["error"]["code"], "REBIND_PROTECTED")
+        status, removed, _ = self.author.json("DELETE", path + "/evidence/" + image["assetId"],
+            idempotency_key="delete", json_body={"expectedVersion": 2})
+        self.assertEqual(status, 200, removed)
+        current = self.author.json("GET", path)[1]
+        self.assertEqual(current["evidenceAssets"], [])
+        self.assertEqual(current["carPayload"], draft["carPayload"])
+        binding["expectedVersion"] = removed["submissionVersion"]
+        if remove_original:
+            blocked = self.post("rebind", binding, 409, self.author)
+            self.assertEqual(blocked["error"]["code"], "REBIND_PROTECTED")
+            return
+        saved = self.post("rebind", binding, client=self.author)
+        self.assertEqual((saved["versionId"], saved["carPayload"]), (vid, draft["carPayload"]))
+
+    def test_restore_omitted_field_after_removal(self):
+        self.check_removal(self.car)
+
+    def test_keep_original_empty_array(self):
+        self.check_removal(self.empty)
+
+    def test_keep_original_image(self):
+        self.check_removal(self.pictured)
+
+    def test_existing_image_cannot_be_staged_again(self):
+        self.car = self.pictured
+        draft = self.draft()
+        path = "/api/workbench/submissions/" + draft["id"]
+        for attach in (True, False):
+            status, error, _ = self.author.json("POST", path + "/evidence", idempotency_key=f"same-{attach}",
+                json_body=dict(imageBase64=base64.b64encode(self.original).decode("ascii"), autoAttach=attach,
+                               expectedVersion=1, caption="不替换原图", category="other"))
+            self.assertEqual(status, 409)
+            self.assertEqual(error["error"]["code"], "IMAGE_COLLISION")
+        self.assertEqual(self.author.json("GET", path)[1], draft)
+        self.assertFalse(list(self.config.staging_dir.glob("*.webp")))
+
+    def test_removed_original_remains_protected(self):
+        self.check_removal(self.pictured, remove_original=True)
+
+    def test_legacy_empty_array_is_repaired_only_on_confirmed_rebind(self):
+        draft = self.draft(evidenceImages=[])
+        path = "/api/workbench/submissions/" + draft["id"]
+        status, image, _ = self.author.json("POST", path + "/evidence", idempotency_key="unbound",
+            json_body=dict(imageBase64=base64.b64encode(make_webp_bytes()).decode("ascii"), autoAttach=False,
+                           expectedVersion=1, caption="尚未关联", category="other"))
+        self.assertEqual(status, 201, image)
+        vid = self.approve()[0]["versionId"]
+        binding = dict(submissionId=draft["id"], versionId=vid, mappingRevision=1, oldVersionId=self.car,
+                       oldRevision=0, expectedVersion=2, confirmed=True)
+        blocked = self.post("rebind", binding, 409, self.author)
+        self.assertEqual(blocked["error"]["code"], "REBIND_PROTECTED")
+        status, removed, _ = self.author.json("DELETE", path + "/evidence/" + image["assetId"],
+            idempotency_key="remove-unbound", json_body={"expectedVersion": 2})
+        self.assertEqual(status, 200, removed)
+        self.assertEqual(self.author.json("GET", path)[1]["carPayload"], draft["carPayload"])
+        binding["expectedVersion"] = removed["submissionVersion"]
+        saved = self.post("rebind", binding, client=self.author, key="repair")
+        self.assertNotIn("evidenceImages", saved["carPayload"])
+        self.assertEqual(saved, self.post("rebind", binding, client=self.author, key="repair"))
+        self.assertEqual(saved, self.author.json("GET", path)[1])
 
 
 class PublicReadback(unittest.TestCase):

@@ -1198,7 +1198,7 @@ const API_ERROR_MESSAGES: Record<string, string> = {
   VERSION_UNCHANGED: '版本资料和来源均未变化，请核对后再保存。',
   VERSION_NO_NEW_KEYWORDS: '没有独立新增的版本关键词。请填写该版本专用词，或保留原车关键词不变。',
   VERSION_ALREADY_MAPPED: '这个版本已经登记，请使用纠错入口。',
-  DEVICE_BUSY: '另一设备正在编辑此草稿。请停止在该设备上保存，两分钟后再试。',
+  DEVICE_BUSY: '上次保存后，这份草稿会暂时锁定。请暂停另一设备或窗口的保存操作。',
   APPLICATION_BUSY: '该车已有进行中的申请，请等待处理完成或先撤回原申请。',
   CAR_ALREADY_LISTED: '已有同名车型或申请。请先查找车型或查看草稿，补充年款、动力或配置请使用「新增版本或纠错」。',
   CAR_IDENTIFIER_CONFLICT: '系统分配的编号发生冲突，请保留填写内容并联系管理员。',
@@ -1239,6 +1239,14 @@ export interface FormattedApiError {
 
 export function formatApiErrorZh(err: unknown, fallback = '操作失败，请稍后重试'): FormattedApiError {
   if (err instanceof WorkbenchApiError) {
+    if (err.code === 'DEVICE_BUSY') {
+      const seconds = err.details?.retryAfterSeconds;
+      let retry = '两分钟后可手动重试。';
+      if (typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 120) {
+        retry = seconds === 0 ? '现在可手动重试。' : `约 ${seconds} 秒后可手动重试。`;
+      }
+      return { message: API_ERROR_MESSAGES.DEVICE_BUSY + retry, technicalCode: err.code };
+    }
     const reasonCode =
       err.details && typeof err.details.reasonCode === 'string' ? err.details.reasonCode : undefined;
     const technicalCode = reasonCode ? `${err.code}:${reasonCode}` : err.code;
