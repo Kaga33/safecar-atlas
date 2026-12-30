@@ -58,7 +58,9 @@
 
 主站通过根路径的 `?car=` 和 `?compare=` 保留直达链接。不得将任意路径重写到首页。正式域名验收要分别请求 `/`、`/index.html`、两类直达链接、实际引用的脚本和样式，以及一个不存在的脚本地址。首页应重新验证缓存，带摘要资源须按内容类型和文件摘要核对，版本查询应能按需加载。不存在的资源须返回 HTTP 404，另查错误响应的缓存头，不能把 HTML 当作脚本长期缓存。单独访问 `/404.html` 或通过本机构建，均不足以证明节点已正确处理未命中请求。
 
-`npm.cmd run preview` 根据已构建的入口识别工作台，换终端或切换预览进程的环境变量不能改变路由。只有本机包保留 `/workbench` 和工作台子路由。两种构建缺失的静态资源均返回 404 和 `no-store`。官网使用根路径查询参数，无需为客户端路径回退到首页。EdgeOne 使用[独立错误页](https://pages.edgeone.ai/zh/document/custom-404-page)和[带摘要文件的默认缓存](https://pages.edgeone.ai/zh/document/configuring-cache)。发布后要实查生成文件名是否被平台识别，同时用全新地址和原地址核对错误响应，避免把客户端已有缓存当成当前节点的结果。
+`npm.cmd run preview` 根据已构建的入口识别工作台，换终端或切换预览进程的环境变量不能改变路由。只有本机包保留 `/workbench` 和工作台子路由。两种构建缺失的静态资源均返回 404 和 `no-store`。
+
+EdgeOne 会[自动识别单页应用](https://pages.edgeone.ai/zh/document/edgeone-json)。调整入口或构建方式时，即使静态文件摘要不变，也要复核未命中请求是否仍返回[独立错误页](https://pages.edgeone.ai/zh/document/custom-404-page)。发布后核对[带摘要文件的默认缓存](https://pages.edgeone.ai/zh/document/configuring-cache)，分别用全新地址和原地址检查缺失脚本与样式的状态、正文及缓存头。区分节点当前响应和客户端已有缓存。
 
 ### 5.1 公开目录和在售范围
 

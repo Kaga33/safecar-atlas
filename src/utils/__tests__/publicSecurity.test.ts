@@ -58,6 +58,13 @@ describe('静态主站响应头和首屏', () => {
     }
   });
 
+  it('入口由 Vite 打包，避免 EdgeOne 按带 src 的独立模块入口回退到首页', () => {
+    const modules = [...source.matchAll(/<script\b([^>]*\btype=["']module["'][^>]*)>([\s\S]*?)<\/script>/gi)];
+    expect(modules).toHaveLength(1);
+    expect(modules[0][1]).not.toMatch(/\bsrc\s*=/i);
+    expect(modules[0][2].trim()).toMatch(/^import\s+["']\/src\/main\.tsx["'];?$/);
+  });
+
   it('缺失文件使用独立错误页，无外部资源依赖，保留回首页入口', () => {
     const page = read('public/404.html');
     expect(page).toContain('404');
