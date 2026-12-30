@@ -27,7 +27,7 @@ py -3 -B -X utf8 scripts/backup_catalog.py --help
 | `src/data/cars.json` | 唯一车型数据源（当前 `version: "2.0.0"`，默认推荐序见[第 5 节第 1 条](site.md#5-核心前端逻辑与避坑约定)） |
 | `src/config/links.ts` | 外部协作链接集中配置（`SUBMISSION_FORM_URL`：顶栏「提交车型 / 纠错」表单链接） |
 | `src/index.css` | CSS 设计变量（语义色、评级色块、共识色条、来源印记、警示色）与 `.engineering-grid-bg` 网格底纹 |
-| `src/utils/carFilters.ts` | 机构优先级排序、同义词检索（`WeakMap` 缓存）、价格格式化（`formatMsrp`）、多维过滤、列表排序与 PK 优胜项计算 |
+| `src/utils/carFilters.ts`、`src/utils/vehicleEnergy.ts` | 跨入口动力冲突判断、机构优先级排序、同义词检索（`WeakMap` 缓存）、价格格式化（`formatMsrp`）、多维过滤、列表排序与 PK 优胜项计算 |
 | `src/utils/urlState.ts` | URL 直达解析（`?car=` / `?compare=`）、历史栈返回键关闭与 `localStorage` 持久化 |
 | `src/utils/hardwareDisplay.ts` | 阶段 04/PR #20 硬件五态语义解析与侧气帘标配/覆盖形态解耦展示辅助（`getCurtainAirbagStatus` 等） |
 | `src/utils/crashReportDisplay.ts` | 阶段 04 多机构碰撞成绩与 Euro NCAP 2023–2025 / 2026 新四维分规程展示辅助 |
@@ -67,4 +67,4 @@ py -3 -B -X utf8 scripts/backup_catalog.py --help
 | `src/utils/__tests__/` | 前端核心工具与视图单元测试（`carFilters`、`crashReportDisplay`、`fieldEvidence`、`hardwareDisplay`、`safetyViews`、`urlState`） |
 | `scripts/requirements-test.txt` | 离线解析与 WebP 回归测试所需的最小第三方依赖锁文件（精确版本 + wheel SHA-256 哈希，供 CI 隔离虚拟环境使用） |
 | `.github/workflows/ci.yml` | GitHub Actions 自动校验（可信基础版本比较、`validate_cars.py`、隔离虚拟环境单次运行 `scripts/tests` 与 `workbench_server/tests`、`typecheck`、`test` 与 `build`） |
-| `edgeone.json` | EdgeOne Pages 构建命令、输出目录 `dist`、SPA 回退重写与缓存/安全响应头配置 |
+| `edgeone.json`、`vercel.json`、`public/_headers`、`public/404.html` | 主站静态发布、首页与带摘要资源的缓存、缺失资源处理及安全响应头 |

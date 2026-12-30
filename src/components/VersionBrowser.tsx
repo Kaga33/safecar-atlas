@@ -286,6 +286,7 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
       }
       const target = previous.current;
       if (target?.isConnected && !target.matches(':disabled')) target.focus({ preventScroll: true });
+      else if (target) returnButton.current?.focus({ preventScroll: true });
       if (list.current) list.current.scrollTop = position.current;
     });
     return () => cancelAnimationFrame(frame);
@@ -322,6 +323,7 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
           {showCompare ? '返回' : <CloseIcon className="h-5 w-5" />}</button>
       </header>
       {showCompare && <Comparison compare={compare} candidate={candidate} remove={row => {
+        returnButton.current?.focus({ preventScroll: true });
         toggle(row);
         if (compare.length === 2) back();
       }} />}
@@ -362,7 +364,7 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
                 {powerNames[power]}
               </button>)}
             </div>
-            <p className="py-2 text-xs text-[var(--text-secondary)]">混动细类不明时选「待核实」。</p>
+            <p className="py-2 text-xs text-[var(--text-secondary)]">混动细类不明或动力资料有出入时，选「待核实」。</p>
             <button className={primary + ' w-full md:hidden'} onClick={() => setExpanded(false)}>查看结果（{results.length}）</button>
           </div>
           <div className="flex items-center justify-between gap-x-2 py-1">
@@ -403,7 +405,10 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
             </li>;
           })}
         </ol>
-        <button className={action} onClick={() => setCompare([])}>清空对比</button>
+        <button className={action} onClick={() => {
+          returnButton.current?.focus({ preventScroll: true });
+          setCompare([]);
+        }}>清空对比</button>
         <button className={primary + ' inline-flex items-center gap-1'}
           disabled={compare.length < 2} onClick={() => { rememberList(); enter('compare'); }}>
           <CompareIcon />版本对比（{compare.length}/3）

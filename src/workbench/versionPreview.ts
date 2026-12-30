@@ -1,4 +1,6 @@
 import { powerNames } from '../utils/versionRelease';
+import { versionSourceIssue } from './versionContract';
+export { versionSourceIssue } from './versionContract';
 import type { Proposal, ReportTarget, TeamVersion } from './api';
 
 export const versionGroups = { series: '车系与申请', identity: '年款与动力', evidence: '来源与依据' };
@@ -14,21 +16,6 @@ function display(v: Pick<Proposal, Field>, field: Field) {
     case 'generation': return v.generation === 'unknown' ? '待核实' : '第' + v.generation + '代';
     case 'trim': return v.trim?.trim() || '待核实';
   }
-}
-
-// Check the original spelling, before a URL parser can discard a port or normalize the host.
-export function versionSourceIssue(raw: string, hosts?: readonly string[]) {
-  const value = raw.trim();
-  if (!value) return '';
-  const parts = /^https:\/\/([a-z0-9.-]+)\/([^\s\\?#]+)$/.exec(value);
-  if (!parts) return '请使用 HTTPS 详情页，域名用小写，不带端口、问号或井号。';
-  if (hosts && !hosts.includes(parts[1])) return '该来源域名暂未收录，请换用支持的公开来源或联系站长。';
-  try {
-    const path = decodeURIComponent(parts[2]);
-    if (path.replaceAll('/', '').trim() && !/[\\?#%\p{C}]/u.test(path) &&
-        !path.split('/').some(s => s === '.' || s === '..')) return '';
-  } catch { /* Invalid percent encoding. */ }
-  return '请填写有效的公开详情页链接。';
 }
 
 // A review file is an exact projection, never a partial version or a car patch.

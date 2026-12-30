@@ -27,7 +27,7 @@ CHUNK = 65536
 PUBLIC_FILES = {
     ".gitignore", ".github/workflows/ci.yml", "DESIGN.md", "DEVELOPMENT.md", "LICENSE",
     "README.md", "AGENTS.md", "docs/HANDOFF.md", "edgeone.json", "index.html", "package.json",
-    "package-lock.json", "public/_headers", "tsconfig.json", "tsconfig.node.json",
+    "package-lock.json", "public/_headers", "public/404.html", "tsconfig.json", "tsconfig.node.json",
     "src/brand/book-car.svg", "public/favicon.svg", "public/favicon.ico",
     "public/apple-touch-icon.png", "public/site.webmanifest",
     "public/brand/ajian.png", "public/brand/ajian-120.png",

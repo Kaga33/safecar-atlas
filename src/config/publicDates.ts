@@ -10,7 +10,8 @@ export interface PublicDates {
 }
 
 const sitePaths = [
-  'index.html', 'vite.config.ts', 'edgeone.json', 'public/_headers', 'scripts/build_versions.py',
+  'index.html', 'vite.config.ts', 'edgeone.json', 'vercel.json', 'public/_headers', 'public/404.html',
+  'scripts/build_versions.py',
   ...siteBrandFiles.map(file => 'public/' + file),
   'src/', ':(exclude)src/data/', ':(exclude)src/workbench/', ':(exclude)src/**/__tests__/**',
 ];

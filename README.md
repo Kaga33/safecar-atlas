@@ -151,7 +151,7 @@ py -3 -I -B -X utf8 scripts/start_local_workbench.py --per-commit --open-browser
 
 ## 静态部署
 
-- **EdgeOne Pages（当前生产环境）**：已关联 GitHub `main` 分支自动构建发布（国际站 Global 免备案区），绑定域名 https://www.safecar.dpdns.org ；已内置 [edgeone.json](./edgeone.json) 构建、SPA 回退与缓存配置，每次推送 `main` 自动更新上线。
+- **EdgeOne Pages（当前生产环境）** 已关联 GitHub `main` 分支自动构建，正式域名为 [车安图鉴](https://www.safecar.dpdns.org/)。[构建与缓存配置](./edgeone.json)保留根路径和查询参数，缺失资源使用[独立 404 页](./public/404.html)。
 - **Cloudflare Pages**：构建命令 `npm run build`，输出目录 `dist`（已内置 `public/_headers` 缓存策略）。
 - **Vercel**：直接导入仓库即可自动识别 Vite，已内置 `vercel.json` 路由与缓存配置。
 

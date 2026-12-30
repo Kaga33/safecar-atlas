@@ -5,6 +5,8 @@ import VersionBrowser from '../../components/VersionBrowser';
 import { TestedConfigurations } from '../../components/TestedConfigurations';
 import raw from '../../data/cars.json';
 import type { CarCatalogData, CrashTestRecord } from '../../types/car';
+import { isActiveCar } from '../catalogVisibility';
+import { DEFAULT_FILTERS, filterAndSortCars } from '../carFilters';
 import { matchConfigurations, testedConfigurations } from '../testedConfigurations';
 import type { VersionMapping } from '../../workbench/versionContract';
 import { matchVersions, readCandidate, versionDirectory } from '../versionRelease';
@@ -16,7 +18,7 @@ const car = { ...base, id: 'legacy-2022', brand: '合成', model: '甲', energyT
 const mapping: VersionMapping = { carId: car.id, seriesId: car.id, seriesName: '甲', versionId: 'v_a',
   market: 'CN', modelYear: 2025, generation: 1, trim: '基础', power: 'PHEV', sourceIds: ['https://example.com/a'] };
 const next = { ...mapping, versionId: 'v_b', power: 'EREV' as const, modelYear: 2026 };
-const catalog = { cars: [car], baseCommit: 'a'.repeat(40), baseCatalogJsonSha256: 'b'.repeat(64),
+const catalog = { cars: [car], versionSourceHosts: ['example.com'], baseCommit: 'a'.repeat(40), baseCatalogJsonSha256: 'b'.repeat(64),
   mappingRevisions: { [car.id]: 2 }, versionMappings: { [car.id]: [mapping, next] } };
 const data = { schema: 'SafeCarVersionV1', baseCommit: catalog.baseCommit, catalogSha256: catalog.baseCatalogJsonSha256,
   carSha256: 'c'.repeat(64), mappingRevision: 2, mapping, changes: { keywords: ['合成关键词'], price: { msrpMin: 19 } } };
@@ -27,6 +29,48 @@ async function pack(values: unknown) {
   const sha256 = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
   return { contents: raw.slice(0, -1) + ',"sha256":"' + sha256 + '"}', sha256 };
 }
+
+describe('旧档案的动力在两种查询中保持一致', () => {
+  const cars = (raw as CarCatalogData).cars.filter(isActiveCar);
+  const directory = versionDirectory(cars, []);
+  it.each([['ev', 'BEV'], ['ice', 'ICE']] as const)('逐辆核对首页 %s 与版本 %s', (type, power) => {
+    const main = filterAndSortCars(cars, { ...DEFAULT_FILTERS, energyTypes: [type] });
+    expect(matchVersions(directory, [power], '').map(s => s.series.id).sort())
+      .toEqual(main.map(c => c.id).sort());
+  });
+  it('国内送测信息与纯电标注冲突时，保留车档、报告和单独有据的版本，不猜动力', () => {
+    const original = cars.find(c => c.id === 'maxus-g90-2024')!;
+    const conflict = { ...original, id: car.id, brand: car.brand, model: car.model };
+    const legacy = versionDirectory([conflict], []);
+    expect(matchVersions(legacy, ['unknown'], '甲')[0].series.reports.map(r => r.report)).toEqual(original.crashTests);
+    expect(matchVersions(legacy, ['BEV', 'ICE', 'PHEV', 'HEV', 'REEV'], '')).toHaveLength(0);
+    expect(matchVersions(directory, [], 'G90').some(s => s.series.id === original.id)).toBe(true);
+    expect(matchVersions(directory, [], 'G90 动力待核实').some(s => s.series.id === original.id)).toBe(true);
+    for (const query of ['G90 纯电', 'G90 BEV'])
+      expect(matchVersions(directory, [], query).some(s => s.series.id === original.id)).toBe(false);
+    expect(matchVersions(versionDirectory([conflict], [mapping]), ['PHEV'], '甲')).toHaveLength(1);
+  });
+  it('动力存疑时不能由旧关键词或备注命中独立动力条件，仍可查阅完整原注', () => {
+    const original = cars.find(c => c.id === 'maxus-g90-2024')!;
+    const terms = ['纯电', 'ＢＥＶ', '燃油', '混动', '电车', '电动车', '油车', '汽油车', '混动车', '插混', '增程'];
+    const noted = { ...original, keywords: terms.map(t => t + '标注待核实') };
+    const directory = versionDirectory([noted], []);
+    for (const term of terms) {
+      const query = 'G90 ' + term;
+      expect(filterAndSortCars([noted], { ...DEFAULT_FILTERS, query }), query).toHaveLength(0);
+      expect(matchVersions(directory, [], query), query).toHaveLength(0);
+      const quote = term + '标注待核实';
+      expect(filterAndSortCars([noted], { ...DEFAULT_FILTERS, query: quote })).toEqual([noted]);
+      expect(matchVersions(directory, [], quote)).toHaveLength(1);
+    }
+  });
+  it('混动细类未知的旧档仍能按原关键词找到，不推断为具体混动类型', () => {
+    const hybrid = { ...car, keywords: ['混动车'] };
+    const directory = versionDirectory([hybrid], []);
+    expect(matchVersions(directory, ['unknown'], '甲 混动')).toHaveLength(1);
+    expect(matchVersions(directory, ['PHEV', 'HEV', 'REEV'], '甲 混动')).toHaveLength(0);
+  });
+});
 
 describe('原车送测配置独立查询', () => {
   const local: CrashTestRecord = { agency: 'C-IASI', testYear: 2026, protocolVersion: '2023版规程',
@@ -173,6 +217,16 @@ describe('主站版本查询和工作台候选隔离', () => {
     expect(matchVersions(directory, [], '合成关键词')).toHaveLength(0);
     expect(candidate.price?.msrpMin).toBe(19);
     expect(catalog).toEqual(before);
+  });
+  it('预览前核对目录允许的来源，非目标版本的异常链接也不能进入预览', async () => {
+    const result = await pack(data);
+    for (const versionSourceHosts of [[], ['other.test']]) {
+      await expect(readCandidate({ ...catalog, versionSourceHosts }, mapping, result)).rejects.toThrow();
+    }
+    for (const sourceIds of [['http://example.com/a'], ['https://example.com:443/a'], ['https://other.test/a']]) {
+      const versionMappings = { [car.id]: [mapping, { ...next, sourceIds }] };
+      await expect(readCandidate({ ...catalog, versionMappings }, mapping, result)).rejects.toThrow();
+    }
   });
   it('拒绝篡改、过时、错车及额外字段，即便重新计算摘要也不会注入安全内容', async () => {
     const original = await pack(data);

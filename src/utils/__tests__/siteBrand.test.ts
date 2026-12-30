@@ -17,13 +17,15 @@ it('主站只发布登记的品牌文件，首屏与交互顶栏共用内联站�
     return Buffer.from(file.source);
   };
   const staticFiles = files.map(file => file.fileName)
-    .filter(name => !/^(?:images\/|assets\/|index\.html$|_headers$)/.test(name));
+    .filter(name => !/^(?:images\/|assets\/|index\.html$|404\.html$|_headers$)/.test(name));
+  expect(asset('404.html').equals(readFileSync('public/404.html'))).toBe(true);
   expect(staticFiles.sort()).toEqual([...siteBrandFiles].sort());
   for (const name of siteBrandFiles) {
     expect(asset(name).equals(readFileSync('public/' + name)), name).toBe(true);
   }
 
   const html = asset('index.html').toString();
+  expect(html).not.toContain('atlas-local-workbench');
   for (const name of ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'site.webmanifest']) {
     expect(html).toContain('href="/' + name + '"');
   }
