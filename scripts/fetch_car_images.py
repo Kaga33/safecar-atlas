@@ -17,12 +17,13 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from PIL import Image
 
 from candidate_output import Candidates, add_options
+from shared_rules import SHARED_RULES
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS_JSON = ROOT / "src" / "data" / "cars.json"
@@ -44,6 +45,11 @@ BASE_HEADERS = {
 }
 
 RETRYABLE_STATUS_CODES = {403, 429, 500, 502, 503, 504}
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+MAX_IMAGE_PIXELS = 12_000_000
+MAX_REDIRECTS = 3
+SEARCH_HOSTS = {"www.yoojia.com", "www.autohome.com.cn", "cn.bing.com", "www.bing.com"}
+BING_IMAGE_HOSTS = frozenset(SHARED_RULES["officialEvidenceHosts"] + SHARED_RULES["mediaSourceHosts"])
 BING_JUNK_SUBSTRINGS = (
     "hanyu",
     "font.",
@@ -80,6 +86,59 @@ MODEL_IMG_RE = re.compile(
 INITIAL_STATE_MARKER_RE = re.compile(r"window\.__INITIAL_STATE__\s*=\s*\{")
 
 
+class FetchLimit(ValueError):
+    """A fixed, non-sensitive reason for refusing a URL or response."""
+
+
+def _allowed_url(url: str, image_source: str | None) -> bool:
+    if not isinstance(url, str) or len(url) > 4096 or re.search(r"[\s\\#\x00-\x1f\x7f]", url):
+        return False
+    match = re.fullmatch(r"https://([a-z0-9.-]+)(?:/.*)?", url)
+    if not match:
+        return False
+    host = match[1]
+    if image_source is None:
+        return host in SEARCH_HOSTS
+    if image_source in {"yoojia", "bing"} and host == "youjia-image.cdn.bcebos.com":
+        return True
+    if image_source in {"autohome", "bing"} and re.fullmatch(r"car[0-9]+\.autoimg\.cn", host):
+        return True
+    return image_source == "bing" and host in BING_IMAGE_HOSTS
+
+
+def _bounded_get(client, url, params, headers, timeout, image_source):
+    request_headers = {**(headers or {}), "Accept-Encoding": "identity"}
+    for hop in range(MAX_REDIRECTS + 1):
+        if not _allowed_url(url, image_source):
+            raise FetchLimit("来源地址未通过核对")
+        with client.stream("GET", url, params=params if not hop else None, headers=request_headers,
+                           timeout=timeout, follow_redirects=False) as response:
+            if response.is_redirect:
+                location = response.headers.get("location", "")
+                if not location or re.search(r"[\s\\#\x00-\x1f\x7f]", location):
+                    raise FetchLimit("重定向地址无效")
+                url = urljoin(str(response.url), location)
+                continue
+            if response.status_code != 200:
+                return httpx.Response(response.status_code, request=response.request)
+            length = response.headers.get("content-length")
+            if length is not None and (not re.fullmatch(r"[0-9]{1,10}", length) or int(length) > MAX_RESPONSE_BYTES):
+                raise FetchLimit("响应长度异常或超限")
+            # Bound bytes before any content decompression or pixel conversion.
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                raise FetchLimit("不支持的响应压缩方式")
+            data = bytearray()
+            for chunk in response.iter_bytes(chunk_size=64 * 1024):
+                if len(data) + len(chunk) > MAX_RESPONSE_BYTES:
+                    raise FetchLimit("响应内容超限")
+                data.extend(chunk)
+            if length is not None and len(data) != int(length):
+                raise FetchLimit("响应长度不符")
+            return httpx.Response(200, content=bytes(data), request=response.request,
+                                  headers={"Content-Type": response.headers.get("content-type", "")})
+    raise FetchLimit("重定向次数超限")
+
+
 def request_with_retry(
     client: httpx.Client,
     url: str,
@@ -88,6 +147,7 @@ def request_with_retry(
     headers: dict[str, str] | None = None,
     timeout: float = 15.0,
     max_retries: int = 2,
+    image_source: str | None = None,
 ) -> httpx.Response:
     """Send a GET request with exponential backoff retry on rate limits, 403, 5xx, or timeouts."""
     base_delay = 2.0
@@ -95,12 +155,12 @@ def request_with_retry(
 
     for attempt in range(max_retries + 1):
         try:
-            resp = client.get(url, params=params, headers=headers, timeout=timeout)
+            resp = _bounded_get(client, url, params, headers, timeout, image_source)
             if resp.status_code in RETRYABLE_STATUS_CODES:
                 if attempt < max_retries:
                     wait_sec = base_delay * (2**attempt) + random.uniform(0.5, 1.5)
                     print(
-                        f"  [重试] HTTP {resp.status_code} ({url})，"
+                        f"  [重试] HTTP {resp.status_code}，"
                         f"{wait_sec:.1f}s 后重试 ({attempt + 1}/{max_retries})"
                     )
                     time.sleep(wait_sec)
@@ -116,7 +176,7 @@ def request_with_retry(
             if attempt < max_retries:
                 wait_sec = base_delay * (2**attempt) + random.uniform(0.5, 1.5)
                 print(
-                    f"  [重试] {type(exc).__name__} ({url})，"
+                    f"  [重试] {type(exc).__name__}，"
                     f"{wait_sec:.1f}s 后重试 ({attempt + 1}/{max_retries})"
                 )
                 time.sleep(wait_sec)
@@ -274,8 +334,8 @@ def _expand_yoojia_image_urls(urls: list[str]) -> list[str]:
     expanded: list[str] = []
     seen: set[str] = set()
     for raw_url in urls:
-        u = raw_url.strip()
-        if not u.startswith("http"):
+        u = re.sub(r"^http://", "https://", raw_url.strip())
+        if not _allowed_url(u, "yoojia"):
             continue
         variants = [u.split("@!", 1)[0], u] if "@!" in u else [u]
         for variant in variants:
@@ -557,7 +617,7 @@ def search_autohome_images(
         for hit in raw_hits:
             if "96x96_" in hit:
                 continue
-            full = ("https:" + hit) if hit.startswith("//") else hit
+            full = re.sub(r"^(?:https?:)?//", "https://", hit)
             raw_hi = re.sub(r"/\d+x\d+_autohomecar__", "/autohomecar__", full)
             for variant in (raw_hi, full):
                 if variant not in seen_urls:
@@ -599,7 +659,7 @@ def search_bing_images(
     if brand and len(brand) >= 2:
         tokens.append(brand.lower())
 
-    m_blocks = re.findall(r'm="([^"]+)"', resp.text)
+    m_blocks = re.findall(r'\bm="([^"]+)"', resp.text)
     filtered: list[str] = []
     seen: set[str] = set()
 
@@ -609,9 +669,11 @@ def search_bing_images(
                 meta = json.loads(html.unescape(block))
             except Exception:
                 continue
+            if not isinstance(meta, dict):
+                continue
             murl = str(meta.get("murl") or "").strip()
             title = str(meta.get("t") or "").lower()
-            if not murl or murl in seen:
+            if not _allowed_url(murl, "bing") or murl in seen:
                 continue
             if tokens and title and not any(tok in title for tok in tokens):
                 continue
@@ -623,13 +685,13 @@ def search_bing_images(
                 continue
             seen.add(murl)
             filtered.append(murl)
-        if filtered:
-            return filtered
+        # Do not reintroduce a rejected result through the titleless fallback.
+        return filtered
 
     raw_urls = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;', resp.text)
     for raw in raw_urls:
         unescaped = html.unescape(raw).strip()
-        if not unescaped or unescaped in seen:
+        if not _allowed_url(unescaped, "bing") or unescaped in seen:
             continue
         path_lower = urlparse(unescaped).path.lower()
         if path_lower.endswith((".gif", ".svg")):
@@ -670,7 +732,7 @@ def download_and_convert(
     for img_url in urls:
         try:
             resp = request_with_retry(
-                client, img_url, headers=dl_headers, timeout=12.0, max_retries=2
+                client, img_url, headers=dl_headers, timeout=12.0, max_retries=2, image_source=source
             )
             if resp.status_code != 200:
                 last_reason = f"HTTP {resp.status_code}"
@@ -679,20 +741,26 @@ def download_and_convert(
                 last_reason = f"文件过小 ({len(resp.content)}B)"
                 continue
 
-            img = Image.open(io.BytesIO(resp.content))
-            if getattr(img, "is_animated", False):
-                last_reason = "跳过动图"
-                continue
-            if img.width < 400 or img.height < 220 or img.width < img.height:
-                last_reason = f"尺寸或方向不符 ({img.width}x{img.height})"
-                continue
-
-            ratio = img.width / img.height
-            if not (1.1 <= ratio <= 2.6):
-                last_reason = f"宽高比异常 ({ratio:.2f})"
-                continue
-
-            rgba = img.convert("RGBA")
+            available = Image.registered_extensions().values()
+            formats = [fmt for fmt in ("JPEG", "PNG", "WEBP", "AVIF") if fmt in available]
+            with Image.open(io.BytesIO(resp.content), formats=formats) as img:
+                if img.format not in formats:
+                    last_reason = "图片格式不支持"
+                    continue
+                if img.width * img.height > MAX_IMAGE_PIXELS:
+                    last_reason = "图片像素超限"
+                    continue
+                if getattr(img, "is_animated", False):
+                    last_reason = "跳过动图"
+                    continue
+                if img.width < 400 or img.height < 220 or img.width < img.height:
+                    last_reason = f"尺寸或方向不符 ({img.width}x{img.height})"
+                    continue
+                ratio = img.width / img.height
+                if not (1.1 <= ratio <= 2.6):
+                    last_reason = f"宽高比异常 ({ratio:.2f})"
+                    continue
+                rgba = img.convert("RGBA")
             bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
             rgb_img = Image.alpha_composite(bg, rgba).convert("RGB")
 
@@ -732,7 +800,7 @@ def download_and_convert(
                 non_white_warn = "（注意：四角非纯白，建议抠图铺纯白底 #FFFFFF 后再提交）"
             return True, f"{rgb_img.width}x{rgb_img.height}, {size_bytes}B{non_white_warn}"
         except Exception as exc:
-            last_reason = f"{type(exc).__name__}: {exc}"
+            last_reason = str(exc) if isinstance(exc, FetchLimit) else f"读取或解码失败 ({type(exc).__name__})"
             continue
 
     return False, last_reason
@@ -857,7 +925,7 @@ def main() -> None:
         else [args.source]
     )
 
-    with httpx.Client(headers=BASE_HEADERS, follow_redirects=True) as client:
+    with httpx.Client(headers=BASE_HEADERS, follow_redirects=False) as client:
         if "yoojia" in source_order:
             warmup_yoojia_session(client)
 

@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
+import backup_catalog as backup
 import catalog_guard as guard
 import validate_cars as validator
 
@@ -180,6 +181,17 @@ class ProfileContract(unittest.TestCase):
             self.invalid_values(self.car, "evidenceImages", [[]])
             file.write_bytes(b"replacement")
             self.reject()
+
+    def test_photo_reference_needs_a_valid_car_id_and_unversioned_path(self):
+        for cid, name in (("tests", "a.webp"), ("test_car", "a.webp"), ("a", "a.webp"),
+                          ("a" * 82, "a.webp"), ("test-car", "a.webp?v=1"), ("test-car", "a.v2.webp")):
+            car = profile_car()
+            car["id"] = cid
+            add_photo(car, b"photo")
+            url = f"/images/evidence/{cid}/{name}"
+            car["evidenceImages"][0]["url"] = car["safetyProfile"]["sources"]["s-img"]["ref"]["url"] = url
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "invalid same-car photo"):
+                guard._profile_structure(car, None)
 
     def test_strength_and_legacy(self):
         self.invalid_values(self.claim["result"], "value", ["na", "standard", "absent", True])
@@ -636,6 +648,68 @@ class CatalogValidationTests(SyntheticCarFixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "imageUrl"):
             guard.snapshot({guard.CATALOG: guard.encoded({"cars": [self.car]})}, None)
 
+    def test_car_id_format_matches_public_id_and_guard(self):
+        def snapshot():
+            return guard.snapshot({guard.CATALOG: guard.encoded({"cars": [self.car]})}, None)
+
+        for cid in ("0a", "synth-car-2027", "a" * 81):
+            with self.subTest(cid=cid), patch.dict(self.car, id=cid):
+                self.assertEqual(self._run_validate(self.car), [])
+                self.assertIn(cid, snapshot()["cars"])
+        for cid in (None, [], 1, "", "a", "a" * 82, "Upper", "-start", "car_id", "车型", "a/b", "valid\n"):
+            with self.subTest(cid=cid), patch.dict(self.car, id=cid):
+                self.rejects("invalid car id")
+                with self.assertRaisesRegex(ValueError, "invalid car id"):
+                    snapshot()
+        duplicated = guard.encoded({"cars": [self.car, self.car]})
+        self.assertTrue(any("Duplicate id" in error for error in self._validate_raw(duplicated.decode("utf-8"))))
+        with self.assertRaisesRegex(ValueError, "duplicate car id"):
+            guard.snapshot({guard.CATALOG: duplicated}, None)
+        del self.car["id"]
+        self.rejects("invalid car id")
+        with self.assertRaisesRegex(ValueError, "invalid car id"):
+            snapshot()
+
+    def test_energy_type_correction_stays_a_hard_redline_even_with_manual_review(self):
+        def snapshot(car):
+            return guard.snapshot({guard.CATALOG: guard.encoded({"version": "2.0.0", "cars": [car]})}, None)
+
+        for verified in (False, True):
+            with self.subTest(verified=verified):
+                car = self._base_car(curtain_std=True, verified=verified)
+                correction = dict(car, energyType="hybrid")
+                self.assertEqual(self._run_validate(correction), [])
+                old, new = snapshot(car), snapshot(correction)
+                changes = guard.compare(old, new)
+                hard, manual = guard.classify_blocking_changes(changes)
+                self.assertEqual([(row["code"], row["path"]) for row in hard], [("IDENTITY", "energyType")])
+                self.assertEqual(manual, [])
+                with patch("builtins.print"):
+                    self.assertEqual(guard.display(old, new, changes, False, allow_manual_review=True), 1)
+
+    def test_battery_nullable_object_and_field_types_match_guard(self):
+        def snapshot():
+            guard.snapshot({guard.CATALOG: guard.encoded({"cars": [self.car]})}, None)
+
+        hardware = self.car["hardware"]
+        required = {"chemistry": "合成材料", "packProtection": "合成说明"}
+        for value in (None, required, dict(required, cellSupplier="待核实", note="")):
+            with self.subTest(battery=value), patch.dict(hardware, batterySafety=value):
+                self.assertEqual(self._run_validate(self.car), [])
+                snapshot()
+        for value in (False, [], {}, {"chemistry": "合成"}, {"packProtection": "合成"},
+                      dict(required, chemistry=False), dict(required, chemistry=" "),
+                      dict(required, packProtection=[]), dict(required, packProtection=""),
+                      dict(required, cellSupplier=0), dict(required, note=None)):
+            with self.subTest(battery=value), patch.dict(hardware, batterySafety=value):
+                self.rejects("batterySafety")
+                with self.assertRaisesRegex(ValueError, "batterySafety"):
+                    snapshot()
+        del hardware["batterySafety"]
+        self.rejects("batterySafety")
+        with self.assertRaisesRegex(ValueError, "batterySafety"):
+            snapshot()
+
     def test_public_text_in_links_images_and_credits_is_not_coerced(self):
         link = {"type": "other", "url": "https://example.org/details", "label": "资料"}
         photo = "images/evidence/shared/example.webp"
@@ -743,6 +817,28 @@ class CatalogValidationTests(SyntheticCarFixture, unittest.TestCase):
         self.assertTrue(self._run_validate(car, [cover]))
         car["evidenceImages"] = []
         self.assertIn("Orphaned", self._run_validate(car, files)[0])
+
+    def test_image_file_names_match_backup_and_guard_even_without_references(self):
+        catalog = {guard.CATALOG: guard.encoded({"cars": [self.car]})}
+        for path in ("images/cars/vw-id.4.webp", "images/cars/Upper.webp", "images/cars/合成.webp",
+                     "images/evidence/tests/file.webp", "images/evidence/__tests__/file.webp",
+                     "images/evidence/Upper/file.webp", "images/evidence/目录/file.webp",
+                     "images/evidence/car/detail.v2.webp"):
+            with self.subTest(path=path):
+                self.assertFalse(backup.allowed("public/" + path))
+                with self.assertRaisesRegex(ValueError, "invalid catalog image file"):
+                    guard.snapshot({**catalog, "public/" + path: b"mock"}, None)
+                evidence = path.startswith("images/evidence/")
+                url = "/" + path + "?v=1"
+                with self.assertRaisesRegex(ValueError, "invalid catalog image URL"):
+                    guard.catalog_image_path(url, evidence=evidence)
+                with self.assertRaisesRegex(ValueError, "invalid catalog image URL"):
+                    validator._image_file(url, evidence=evidence)
+        for path in ("public/images/cars/id-4.webp", "public/images/cars/mock-illustration.webp",
+                     "public/images/evidence/tests-1/detail_v2.webp"):
+            with self.subTest(path=path):
+                self.assertTrue(backup.allowed(path))
+                self.assertIn(path, guard.snapshot({**catalog, path: b"mock"}, None)["images"])
 
     def test_evidence_paths_reserve_only_the_test_directories(self):
         for folder in ("test", "tests-1", "tests", "__tests__"):

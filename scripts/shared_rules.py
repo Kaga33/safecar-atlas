@@ -1,4 +1,4 @@
-"""Single Python source of truth for shared report URLs, official hosts, and frozen safetyProfile rules.
+"""Shared catalog, report URL, official host and frozen safetyProfile rules.
 
 Stdlib only. Designed to be loaded via runpy.run_path() even under `python -I` isolated mode
 inside materialized temp directories (CI gate, local workbench, and backup restore checks).
@@ -29,9 +29,45 @@ ALLOWED_REFERENCE_DOMAINS: tuple[str, ...] = tuple(
 )
 SOURCE_HOSTS: frozenset[str] = frozenset(ALLOWED_REFERENCE_DOMAINS)
 
+CAR_ID_RE = re.compile(SHARED_RULES["carIdPattern"])
+CATALOG_IMAGE_PATH_RE = re.compile(SHARED_RULES["catalogImagePathPattern"])
 PUBLIC_TEXT_FORBIDDEN_RE = re.compile(SHARED_RULES["publicTextForbiddenPattern"])
 PUBLIC_TEXT_VAGUE_RE = re.compile(SHARED_RULES["publicTextVaguePattern"])
 EVIDENCE_URL_FORBIDDEN_PATH_RE = re.compile(SHARED_RULES["evidenceUrlForbiddenPathPattern"], re.I)
+
+
+def is_car_id(value: object) -> bool:
+    return isinstance(value, str) and CAR_ID_RE.fullmatch(value) is not None
+
+
+def validate_battery_safety(hardware: dict):
+    if "batterySafety" not in hardware:
+        raise ValueError("hardware.batterySafety is required (use null if unknown)")
+    battery = hardware["batterySafety"]
+    if battery is None:
+        return
+    if type(battery) is not dict:
+        raise ValueError("hardware.batterySafety must be an object or null")
+    for key in ("chemistry", "packProtection"):
+        if type(battery.get(key)) is not str or not battery[key].strip():
+            raise ValueError(f"hardware.batterySafety.{key} must be a non-empty string")
+    for key in ("cellSupplier", "note"):
+        if key in battery and type(battery[key]) is not str:
+            raise ValueError(f"hardware.batterySafety.{key} must be a string")
+
+
+def catalog_image_url_path(url: str, *, evidence: bool) -> str:
+    """Check the raw spelling and image kind before dropping a numeric cache version."""
+    if not isinstance(url, str):
+        raise ValueError("invalid catalog image URL")
+    path, sep, query = url.partition("?")
+    match = CATALOG_IMAGE_PATH_RE.fullmatch(path)
+    if (not match or match[1].partition("/")[0] != ("evidence" if evidence else "cars")
+            or (sep and not re.fullmatch(r"v=[0-9]+", query))):
+        raise ValueError("invalid catalog image URL")
+    if not evidence and match[2].endswith("-illustration.webp"):
+        raise ValueError("illustrations require separate approval")
+    return path
 
 
 def official_spec_url(url: str) -> bool | None:
@@ -193,8 +229,8 @@ def _source(car, source, versions, tests, image_digest):
     elif ref["type"] == "image":
         _closed(ref, "type url sha256")
         url = ref["url"]
-        _need(kind == "photo" and "region" in loc and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", car["id"])
-              and re.fullmatch(r"/images/evidence/" + re.escape(car["id"]) + r"/[a-z0-9_-]+\.webp", url)
+        _need(kind == "photo" and "region" in loc and is_car_id(car["id"])
+              and CATALOG_IMAGE_PATH_RE.fullmatch(url) and url.startswith(f"/images/evidence/{car['id']}/")
               and sum(img["url"] == url for img in car.get("evidenceImages", [])) == 1
               and re.fullmatch("[0-9a-f]{64}", ref["sha256"]), "invalid same-car photo")
         if image_digest is not None:

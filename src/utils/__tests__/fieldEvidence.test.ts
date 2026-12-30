@@ -5,11 +5,24 @@ import sharedRules from '../../../scripts/shared_rules.json';
 import { cars, originalCars } from './catalogCohort';
 import type { CarModel, SafetyProfileV1 } from '../../types/car';
 import { DEFAULT_FILTERS, filterAndSortCars, getFilterGaps } from '../carFilters';
-import { effectiveSafetyTags, officialReport, resolveFieldEvidence, resolveReportEvidence } from '../fieldEvidence';
+import { effectiveSafetyTags, evidencePhoto, officialReport, resolveFieldEvidence, resolveReportEvidence } from '../fieldEvidence';
 import { hardwareEvidence, visibleCounts } from '../hardwareDisplay';
 
 const center = 'hardware.airbags.center';
 const checked = { status: 'checked', checkedAt: '2024-02-29' } as const;
+
+it('字段证据只绑定同车无版本参数的合规原图', () => {
+  const car = { ...cars[0], id: 'test-car' };
+  const valid = '/images/evidence/test-car/detail_v2.webp';
+  expect(evidencePhoto(car, valid)).toBe(true);
+  for (const url of [valid + '?v=1', valid.replace('_v2', '.v2'), valid.replace('test-car', 'other'),
+    '/images/evidence/test-car/con.webp', '/images/cars/detail_v2.webp']) {
+    expect(evidencePhoto(car, url)).toBe(false);
+  }
+  for (const id of ['tests', 'test_car', 'a', 'a'.repeat(82)]) {
+    expect(evidencePhoto({ ...car, id }, '/images/evidence/' + id + '/detail.webp')).toBe(false);
+  }
+});
 
 it('中保研报告号须为正整数且不能带前导零，合法编码保留原链接', () => {
   const url = (id: string) => 'https://www.ciasi.org.cn/products/show-' + id + '.html';

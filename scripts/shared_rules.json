@@ -1,4 +1,6 @@
 {
+  "carIdPattern": "[a-z0-9][a-z0-9-]{1,80}",
+  "catalogImagePathPattern": "/images/(cars|evidence/(?!(?:tests|__tests__)/)[a-z0-9_-]+)/([a-z0-9_-]+\\.webp)",
   "offSaleInChina": [
     "byd-song-plus-dmi-2024",
     "hongqi-hs7-2023",

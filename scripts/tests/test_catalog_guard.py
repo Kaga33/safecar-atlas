@@ -2,6 +2,7 @@ from collections import Counter
 import contextlib
 import copy
 import hashlib
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -61,8 +62,11 @@ class WorkflowGate(unittest.TestCase):
         return env
 
     def _mock_api(self, *, pr_head=None, pr_labels=None, timeline_pages=None,
-                  review_pages=None, review_status=200, perm_status=200, perm_data=None):
+                  review_pages=None, review_status=200, perm_status=200, perm_data=None,
+                  activity=None, activity_status=200, source="Kaga33/safecar-atlas", on_recheck=None,
+                  updated_at="2026-12-25T10:05:00Z"):
         head_sha = self.pr_head if pr_head is None else pr_head
+        reads = 0
         labels = [guard.HIGH_RISK_REVIEW_LABEL] if pr_labels is None else pr_labels
         pages = timeline_pages if timeline_pages is not None else [[
             {"event": "committed", "sha": head_sha, "committer": {"date": "2026-12-25T10:00:00Z"}},
@@ -76,9 +80,20 @@ class WorkflowGate(unittest.TestCase):
         permission_payload = {"permission": "admin", "role_name": "admin"} if perm_data is None else perm_data
 
         def fake_api_get(url, token, api_root):
+            nonlocal reads
             self.assertEqual(api_root, "https://api.github.com")
             if url == "https://api.github.com/repos/Kaga33/safecar-atlas/pulls/42":
-                return 200, {"head": {"sha": head_sha}, "labels": [{"name": n} for n in labels]}, {}
+                head = {"sha": head_sha, "ref": "test/catalog&one", "repo": {"full_name": source}}
+                pr = {"head": head, "labels": [{"name": n} for n in labels], "updated_at": updated_at}
+                reads += 1
+                if reads > 1 and on_recheck:
+                    pr.update(on_recheck)
+                return 200, pr, {}
+            if url == (f"https://api.github.com/repos/{source}/activity?"
+                       "ref=refs%2Fheads%2Ftest%2Fcatalog%26one&direction=desc&per_page=1"):
+                default = [{"ref": "refs/heads/test/catalog&one", "after": head_sha,
+                            "activity_type": "push", "timestamp": "2026-12-25T09:10:00Z"}]
+                return activity_status, default if activity is None else activity, {}
             if "/pulls/42/reviews?" in url:
                 reviews = [[]] if review_pages is None else review_pages
                 index = int(url.rsplit("&page=", 1)[1]) - 1 if "&page=" in url else 0
@@ -155,6 +170,8 @@ class WorkflowGate(unittest.TestCase):
             [guard.CATALOG, "docs/development/approvals.md"],
             ["public/images/evidence/tests/a.webp"],
             ["public/images/cars/Upper.webp"],
+            ["public/images/cars/vw-id.4.webp"],
+            ["public/images/evidence/car/detail.v2.webp"],
             ["src/data/extra.json"],
         ):
             self.paths = bad
@@ -273,7 +290,7 @@ class WorkflowGate(unittest.TestCase):
         ok, _ = self.evaluate_label(self._pr_env())
         self.assertTrue(ok)
 
-        # 6. Live PR head mismatch, missing head.sha before label, or commit timestamp after label MUST block.
+        # 6. Live PR head mismatch or missing head.sha before label MUST block.
         self._mock_api(pr_head="4" * 40)
         self.assertFalse(self.evaluate_label(self._pr_env())[0])
 
@@ -288,6 +305,7 @@ class WorkflowGate(unittest.TestCase):
         ]])
         self.assertFalse(self.evaluate_label(self._pr_env())[0])
 
+        # A fast local clock has no bearing on a push that GitHub recorded before the label.
         self._mock_api(timeline_pages=[[
             {"event": "committed", "sha": self.pr_head, "committer": {"date": "2026-12-25T10:09:00Z"}},
             {
@@ -297,7 +315,47 @@ class WorkflowGate(unittest.TestCase):
                 "created_at": "2026-12-25T10:05:00Z",
             },
         ]])
-        self.assertFalse(self.evaluate_label(self._pr_env())[0])
+        self.assertTrue(self.evaluate_label(self._pr_env())[0])
+
+    def test_label_needs_server_activity_for_exact_source_and_head_even_on_review(self):
+        env = self._pr_env(EVENT_NAME="pull_request_review", EVENT_ACTION="submitted")
+        event = {"ref": "refs/heads/test/catalog&one", "after": self.pr_head,
+                 "timestamp": "2026-12-25T10:04:59Z", "activity_type": "branch_creation"}
+        for kind in ("push", "force_push", "branch_creation", "pr_merge", "merge_queue_merge"):
+            with self.subTest(kind=kind):
+                self._mock_api(activity=[dict(event, activity_type=kind)], source="OtherOwner/fork")
+                self.assertTrue(self.evaluate_label(env)[0])
+        for activity in ([], {}, [None], [event, event], [dict(event, ref="refs/heads/main")],
+                         [dict(event, after="8" * 40)], [dict(event, activity_type="branch_deletion")],
+                         [dict(event, timestamp=None)], [dict(event, timestamp="2026-12-25T10:05:00Z")],
+                         [dict(event, timestamp="2026-12-25T10:05:01Z")]):
+            with self.subTest(activity=activity):
+                self._mock_api(activity=activity)
+                self.assertFalse(self.evaluate_label(env)[0])
+        for changes in ({"labels": []}, {"updated_at": "2026-12-25T10:05:03Z"}, {"head": None}):
+            with self.subTest(changes=changes):
+                self._mock_api(on_recheck=changes)
+                self.assertFalse(self.evaluate_label(env)[0])
+        for source in (None, "Owner/..", "missing", "not/a/repo"):
+            self._mock_api(source=source)
+            self.assertFalse(self.evaluate_label(env)[0])
+        for time in (None, "invalid", "2026-12-25T10:05:00"):
+            self._mock_api(updated_at=time)
+            self.assertFalse(self.evaluate_label(env)[0])
+        self._mock_api(activity_status=403)
+        self.assertFalse(self.evaluate_label(env)[0])
+        self.ns["api_get"] = Mock(side_effect=IncompleteRead(b"private"))
+        allowed, notice = self.evaluate_label(env)
+        self.assertFalse(allowed)
+        self.assertNotIn("private", notice)
+
+    def test_missing_activity_cannot_skip_the_guard_or_block_unrelated_changes(self):
+        self._mock_api(activity_status=403)
+        self.paths = ["docs/development/project.md"]
+        with patch.dict(os.environ, self._pr_env()), patch("builtins.print"):
+            self.gate(self.base, self.head)
+        self.run.assert_called_once()
+        self.assertNotIn("--allow-manual-review", self.run.call_args.args[0])
 
     def test_pr_label_actor_permissions_and_fail_closed_boundaries(self):
         # admin and maintain pass; write/triage/read/none fail.
@@ -327,7 +385,9 @@ class WorkflowGate(unittest.TestCase):
 
         def evil_link_api(url, token, api_root):
             if "/pulls/42" in url:
-                return 200, {"head": {"sha": self.pr_head}, "labels": [{"name": guard.HIGH_RISK_REVIEW_LABEL}]}, {}
+                head = {"sha": self.pr_head, "ref": "main", "repo": {"full_name": "Kaga33/safecar-atlas"}}
+                return 200, {"head": head, "labels": [{"name": guard.HIGH_RISK_REVIEW_LABEL}],
+                             "updated_at": "2026-12-25T10:05:00Z"}, {}
             return 200, [], {"Link": '<https://evil.example/timeline?page=2>; rel="next"'}
 
         self.ns["api_get"] = evil_link_api
@@ -663,6 +723,12 @@ class Differences(unittest.TestCase):
         found = [x for x in self.changes() if x["block"] and x["code"] == code]
         self.assertTrue(found, code)
         return found
+
+    def test_snapshot_summary_requires_a_catalog_version(self):
+        for metadata in ({}, {"version": True}, {"version": " "}):
+            with self.subTest(metadata=metadata), self.assertRaisesRegex(ValueError, "catalog version"):
+                guard.summary({**self.old, "metadata": metadata})
+        self.assertEqual(guard.summary(self.old)["version"], self.data["version"])
 
     def test_85_reports_from_audit(self):
         mapped = {"li-auto-l6-2024", "xiaomi-su7-2024", "aito-m9-2024", "vw-passat-2024",

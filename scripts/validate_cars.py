@@ -272,15 +272,7 @@ def _check_public_directory(path: Path):
 
 
 def _image_file(url: str, *, evidence: bool) -> Path:
-    # Keep the URL contract aligned with catalog_guard.catalog_image_path.
-    # This file must also run on its own in the isolated workbench validator.
-    folder = r"evidence/(?!(?:tests|__tests__)/)[a-z0-9_-]+" if evidence else "cars"
-    if not isinstance(url, str) or not re.fullmatch(
-            r"/images/" + folder + r"/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.webp(?:\?v=[0-9]+)?", url):
-        raise ValueError("invalid catalog image URL")
-    relative = Path(url[1:].partition("?")[0])
-    if not evidence and relative.name.endswith("-illustration.webp"):
-        raise ValueError("illustrations require separate approval")
+    relative = Path(_SHARED["catalog_image_url_path"](url, evidence=evidence)[1:])
     for part in relative.parts:
         if (ntpath.isreserved(part) if hasattr(ntpath, "isreserved")
                 else re.fullmatch(r"con|aux|nul|prn|(?:com|lpt)[1-9]", part.partition(".")[0])):
@@ -351,7 +343,9 @@ def _valid_date(value) -> bool:
 
 
 def _structure(car: dict):
-    for key in ("id", "brand", "model", "code"):
+    if not _SHARED["is_car_id"](car.get("id")):
+        raise ValueError("invalid car id")
+    for key in ("brand", "model", "code"):
         if not isinstance(car.get(key), str) or not car[key].strip():
             raise ValueError(f"{key} must be a non-empty string")
     if "imageUrl" not in car:
@@ -364,6 +358,7 @@ def _structure(car: dict):
             node = node.get(part)
             if not isinstance(node, dict):
                 raise ValueError(f"{path} must be an object")
+    _SHARED["validate_battery_safety"](car["hardware"])
     for key in ("crashTests", "referenceLinks", "evidenceImages", "contributors"):
         items = car.get(key, [] if key in ("evidenceImages", "contributors") else None)
         if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):

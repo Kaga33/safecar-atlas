@@ -9,7 +9,7 @@
 ### 2.1 `CarModel` 顶层字段
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `string` | 是 | 全局唯一 ID，用于 URL 直达与对比缓存（推荐 `品牌-车型-年份`，如 `li-auto-l6-2024`） |
+| `id` | `string` | 是 | 全局唯一，须符合 `[a-z0-9][a-z0-9-]{1,80}`。用于直达与对比，保留已有编号。新编号推荐 `品牌-车型-年份`，如 `li-auto-l6-2024` |
 | `brand` | `string` | 是 | 品牌中文名（如 `理想`） |
 | `model` | `string` | 是 | 展示车名（如 `理想 L6`；需区分年款或代际时统一使用全角括号后缀，如 `朗逸Pro（2026款）`、`轩逸（第 14 代）`） |
 | `code` | `string` | 是 | 工程卡片左上角短代号（如 `LI-L6-24`） |
@@ -28,7 +28,7 @@
 | `safetyTags` | `SafetyTagId[]` | 是 | 客观硬核筛选标签数组（见下表） |
 | `keywords` | `string[]` | 是 | 搜索别名、英文代号与俗称 |
 | `crashTests` | `CrashTestRecord[]` | 是 | 多机构碰撞测试报告数组；**空数组 `[]` 触发未测车型专属卡片与详情态** |
-| `hardware` | `SafetyHardware` | 是 | 含 `airbags`、`seatbelts`（`front`/`rear`）、`bodyStructure`、`activeSafety`、`batterySafety`（纯燃油填 `null`） |
+| `hardware` | `SafetyHardware` | 是 | 含 `airbags`、`seatbelts`（`front`/`rear`）、`bodyStructure`、`activeSafety`、`batterySafety`。电池项不可省略，燃油或未知时填 `null`。对象的 `chemistry` 和 `packProtection` 须为非空文本，`cellSupplier`、`note` 如提供须为文本 |
 | `groupAdvice` | `GroupAdvice` | 是 | 含 `oneLiner`、`consensusLevel`、`recommendedTrim`、`highlights[]`、`pitfalls[]` |
 | `referenceLinks` | `ReferenceLink[]` | 是 | 精准溯源链接数组（详情页底部渲染为外链按钮组） |
 | `evidenceImages` | `EvidenceImage[]` | 否 | 群友实拍/白车身证据图（`url`、一句话 `caption`、可选 `category` 与 `source`），仅详情抽屉展示并支持 Lightbox 放大 |
@@ -193,6 +193,7 @@
   - `C-IASI`：优先收录 `2023版规程` 及 `2020版规程` 已公示成绩的乘用车（跳过皮卡/货车）。
   - `C-NCAP`：优先收录 `2024版规程` 及 `2021版规程` 已公示成绩的乘用车。
   - `IIHS` / `Euro-NCAP`：仅收录 `2023–2026 年` 且国内在售（含国产/进口）的同系车型，**强制填写 `domesticDiffNote`** 提示轴距、气囊与主动安全差异。
+  - [海外只读核对](../../scripts/sync_overseas.py)的观察范围可到 2027 年，正式收录边界不随之延长。Euro NCAP 分别记录评级年、发布年和规程年，未确认发布年时不拿评级年补填。只解析已识别的 2023–2025 旧规及 2026 四维规程。IIHS 链接年份按车型年留存，只有报告自身可明确归属的奖项才能提取。缺证据时不填奖项，不能推定未获奖。新规程另取真实样本核实后再适配。
 - **零幻觉铁律与精修保护**：
   - 严禁填机构首页 URL，所有 `reportUrl` 与 `referenceLinks` 必须为具体车型直达报告页（如 C-IASI `/products/show-<id>.html`、C-NCAP `/evaluation/<id>`、IIHS `/ratings/vehicle/...`、Euro-NCAP `/assessments/...`）。
   - C-IASI 报告号须为不带前导零的正整数。检查网址时按解码后的路径核对，保留有效的官方原链接。编号异常时回查来源，不自行改号。
@@ -221,12 +222,12 @@
 
 ## 4. 车型参考图与证据图
 
-1. **存放与命名**。普通参考图使用 `public/images/cars/<car-id>.webp`，单独核准的 AI 插画使用 `public/images/cars/<car-id>-illustration.webp`，证据图按车型保存在 `public/images/evidence/<car-id>/`。主站构建只接受规定路径的 WebP。资料中的路径以 `/images/` 开头，保留既有缓存版本参数。本机工作台只允许原样沿用同一车型基线封面的 `?v=数字`，不得新增、改写、删除该参数或跨车套用。原始附件和许可材料留在仓外。
+1. **存放与命名**。普通参考图使用 `public/images/cars/<car-id>.webp`，单独核准的 AI 插画使用 `public/images/cars/<car-id>-illustration.webp`，证据图按车型保存在 `public/images/evidence/<car-id>/`。[共享规则](../../scripts/shared_rules.json)仅允许小写 ASCII 字母、数字、连字符和下划线组成的图片名与证据子目录。扩展名固定 `.webp`，排除额外点号和测试目录。插画不得直接写入普通 `imageUrl`。资料中的路径以 `/images/` 开头，保留既有缓存版本参数。本机工作台只允许原样沿用同一车型基线封面的 `?v=数字`，不得新增、改写、删除该参数或跨车套用。原始附件和许可材料留在仓外。
 2. **来源与适用范围**。在仓外按文件记录原始页面或原件出处、访问日期、图片摘要、对应年款和配置、可用范围及其依据。分别核对展示、处理、署名和车标使用条件。视频编号、提交记录、资料来源徽章和白底外观均不足以单独确认图片许可。保留历史图片和原始出处。需要授权的素材先核对使用条件，勿以去水印代替授权。版本、车系或车型不同须分别确认，历史款不能用搜索默认返回的最新款代替。
 3. **展示与降级**。白底左前 45° 参考图保留纯白四角和车身留白，建议画幅 `600×400`。已有参考图通过 `mix-blend-multiply` 与方格底色融合。无图或加载失败显示「通用轮廓示意」。原创银灰工程插画须另行核准并标明“AI 生成示意图”（完整视觉画风、审校流程与五套提示词模板见[银灰车型插画规范](illustrations.md)）。插画仅辅助辨认车型，不用于证明配置、跨车型共用或替代资料图。不要求成员找图或实拍。
 
    **独立插画封面**。先以图片 PR 新增 WebP，另以展示代码 PR 在 [插画清单](../../src/config/illustrations.ts) 中按精确公开 ID 和文件 SHA-256 登记。仅启用负责人逐款核准并列入清单的插画。新增档案或同车系的其他版本不自动沿用。构建只输出公开车型选中的封面，核准文件缺失或内容不符时停止。旧图和原 `imageUrl` 保留在档案中，插画加载失败回到通用轮廓。既有 `IMAGE_REPLACED`、`IMAGE_REMOVED` 和核验保护继续生效。
-4. **图片候选脚本**（`scripts/fetch_car_images.py`）。只整理仓外候选，按[第 7.2 节](protection.md#72-隔离候选)核对。涉及正式图片的变更须与代码和文档隔离，遵守目录保护规则。
+4. [图片候选脚本](../../scripts/fetch_car_images.py)只整理仓外候选，按[第 7.2 节](protection.md#72-隔离候选)核对。请求限登记的 HTTPS 站点，每次跳转重查，最多 3 次。单响应最多 8 MiB，按声明长度和实收字节分别检查，不接收压缩响应。解码限静态 JPEG、PNG、WebP 及本机支持的 AVIF，转换前检查不超过 1200 万像素。来源通过技术检查仍须人工核对车型和使用授权。正式图片变更须与代码和文档隔离。
    - **运行环境**：Python 3.10+，依赖 `httpx` 与 `pillow`（脚本头部已声明 PEP 723 依赖）。
    - **抓取策略（三源分级 + 子车系校验）**：
      - **有驾主源**：预热会话 Cookie 后搜索 SSR 页面 `window.__INITIAL_STATE__.search.aladdin`，自动展开 `BRAND_SEARCH_ALIASES` 品牌全称别名（如 `昊铂` → `广汽昊铂`、`大通` → `上汽大通MAXUS`）；并通过 `_aladdin_title_matches` 校验命中卡标题是否真正包含目标子车系，若父车系覆盖子车系（如 `朗逸新锐` 命中 `大众朗逸`）则拒绝误用父系官图，自动下钻 `/pic/s-<series_id>` 与 `/m-<mid>` 检索在售最新车款无水印原图。

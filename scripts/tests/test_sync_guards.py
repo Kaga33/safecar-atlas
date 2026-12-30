@@ -226,7 +226,7 @@ class Isolated(unittest.TestCase):
         self.assertNotIn("cars", candidate)
         self.assertTrue(candidate["incomplete"])
         self.assertEqual(candidate["scope"]["agencies"], ["IIHS"])
-        self.assertEqual(candidate["scope"]["yearRange"], [2023, 2026])
+        self.assertEqual(candidate["scope"]["yearRange"], [2023, 2027])
         self.assertEqual(candidate["scope"]["limit"], 1)
         self.assertEqual(candidate["counts"]["succeeded"], 1)
         self.assertEqual(candidate["counts"]["failed"], 0)
@@ -505,6 +505,65 @@ class Isolated(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("bs4") and find_spec("httpx"), "requires BeautifulSoup and HTTPX")
 class OfflineOverseas(unittest.TestCase):
+    def test_observation_window_does_not_infer_a_protocol(self):
+        import sync_overseas as real
+        rows = [{"id": str(i), "ratingYear": year}
+                for i, year in enumerate((2022, 2023, "2027", 2028, "02027"))]
+        rows.append({"id": "7", "publicationYear": 2027})
+        with patch.object(real, "request_with_retry") as request:
+            request.return_value.status_code = 200
+            request.return_value.json.return_value = {"items": rows, "meta": {"totalCount": len(rows)}}
+            self.assertEqual(set(real.fetch_euroncap_index(None)), {"1", "2", "7"})
+            for value in (2027.1, True, False, "2027年"):
+                with self.subTest(year=value), self.assertRaisesRegex(ValueError, "人工核对"):
+                    rows[2]["ratingYear"] = value
+                    real.fetch_euroncap_index(None)
+
+    def test_euro_year_evidence_and_unknown_protocol_stop_output(self):
+        import sync_overseas as real
+        item = {"id": "42", "ratingYear": 2026, "publicationYear": 2027, "protocol": {"protocolYear": 2025},
+                "make": {"name": "test"}, "model": {"name": "car"}, "carSafety": {"safetyRatingStars": 4},
+                "pillars": {k: {"normalisedScore": v} for k, v in
+                            zip(("adultOccupant", "childOccupant", "vulnerableRoadUsers", "safetyAssist"),
+                                (80, 70, 60, 50))}}
+        url = real.build_euroncap_url(item)
+        page = (f'<link rel="canonical" href="{url}">'
+                '<div data-component="vehicle-year-stars" data-rating-type="safety">2026</div>'
+                '<script>{"safetyRatingStars":4}</script>'
+                '<b>Adult Occupant</b><i>80%</i><b>Child Occupant</b><i>70%</i>'
+                '<b>Vulnerable Road Users</b><i>60%</i><b>Safety Assist</b><i>50%</i>')
+        catalog = MagicMock()
+        catalog.read_text.return_value = '{"cars":[{"id":"sample","crashTests":[]}]}'
+        with patch.object(real, "CARS_JSON", catalog), patch.object(real, "load_blacklist_ids", return_value=set()), \
+             patch.object(real, "EURONCAP_CAR_MAP", {"sample": "42"}), patch.object(real.httpx, "Client"), \
+             patch.object(real, "parse_args", return_value=MagicMock(agencies={"euroncap"}, limit=None)), \
+             patch.object(real, "Candidates") as out, patch.object(real, "request_with_retry") as request, \
+             contextlib.redirect_stdout(io.StringIO()) as log:
+            request.return_value = MagicMock(status_code=200, url=url, text=page)
+            request.return_value.json.return_value = {"items": [item], "meta": {"totalCount": 1}}
+            real.main()
+            finish = out.return_value.finish_reports
+            entry, = finish.call_args.args[1]
+            self.assertEqual(entry["report"]["testYear"], 2027)
+            self.assertEqual(entry["report"]["protocolVersion"], "2025版欧规五星规程")
+            self.assertEqual(entry["report"]["ncapScores"]["childOccupantRate"], 70)
+            self.assertEqual([entry["sourceEvidence"][k] for k in ("ratingYear", "publicationYear", "protocolYear")],
+                             [2026, 2027, 2025])
+            with patch.dict(item):
+                del item["publicationYear"]
+                finish.reset_mock()
+                real.main()
+                observed, = finish.call_args.args[1]
+                self.assertNotIn("testYear", observed["report"])
+                self.assertEqual(observed["sourceEvidence"]["ratingYear"], 2026)
+                self.assertIsNone(observed["sourceEvidence"]["publicationYear"])
+            finish.reset_mock()
+            item["protocol"]["protocolYear"] = 2027
+            with self.assertRaisesRegex(SystemExit, "未生成候选"):
+                real.main()
+            self.assertIn("人工核对", log.getvalue())
+            finish.assert_not_called()
+
     def test_euro_protocol_page_and_numeric_checks(self):
         import sync_overseas as real
         item = {"id": "42", "ratingYear": 2026, "protocol": {"protocolYear": 2026},
@@ -520,9 +579,26 @@ class OfflineOverseas(unittest.TestCase):
                 '<b>Crash Avoidance</b><i>73%</i><b>Safe Driving</b><i>64%</i>')
         result = real.parse_euroncap_record(item, url, page)
         self.assertNotIn("domesticDiffNote", result)
+        self.assertNotIn("testYear", result)
         self.assertEqual(result["ncapScores"], {"stars": 5, "crashProtection": 91, "postCrashSafety": 82,
                                                 "crashAvoidance": 73, "safeDriving": 64})
-        for before, after in [("91%", "89%"), ("2026", "2025"), ("42/", "43/"), ('":5', '":2')]:
+        published = real.parse_euroncap_record(dict(item, publicationYear="2027"), url, page)
+        self.assertEqual(published, dict(result, testYear=2027))
+        next_page = page.replace("2026", "2027")
+        next_item = dict(item, ratingYear=2027)
+        self.assertEqual(real.parse_euroncap_record(next_item, url, next_page), result)
+        for missing in (None, ""):
+            self.assertEqual(real.parse_euroncap_record(dict(next_item, publicationYear=missing), url, next_page), result)
+            only_pub = dict(item, ratingYear=missing, publicationYear=2027)
+            self.assertEqual(real.parse_euroncap_record(only_pub, url, next_page), published)
+        for protocol in (2027, "2027", None, 2025, 2026.0, True):
+            with self.subTest(protocol=protocol), self.assertRaisesRegex(ValueError, "人工核对"):
+                real.parse_euroncap_record(dict(next_item, protocol={"protocolYear": protocol}), url, next_page)
+        for value in (2028, False, 2027.5, "02027"):
+            with self.subTest(year=value), self.assertRaisesRegex(ValueError, "人工核对"):
+                real.parse_euroncap_record(dict(next_item, publicationYear=value), url, next_page)
+        for before, after in [("91%", "89%"), ("2026", "2025"), ("2026", "20260"), ("2026", "2026/2027"),
+                              ("42/", "43/"), ('":5', '":2')]:
             with self.subTest(before=before), self.assertRaises(ValueError):
                 real.parse_euroncap_record(item, url, page.replace(before, after))
         for value in (True, float("nan"), float("inf"), -1, 101):
@@ -537,13 +613,113 @@ class OfflineOverseas(unittest.TestCase):
                 '<table><tr><td>Small overlap front</td><td>G</td></tr></table>')
         report, evidence = real.parse_iihs_page(url, url, page)
         self.assertNotIn("domesticDiffNote", report)
-        self.assertEqual(report["testYear"], 2025)
+        self.assertNotIn("testYear", report)
+        self.assertEqual(evidence["modelYear"], 2025)
         self.assertEqual(evidence["ratingRows"], [["", "Small overlap front", "G"]])
         other = url.replace("2025", "2024")
         for final, html in ((other, page), (url, page.replace(url, other)), (url, page.replace("2025 Test", "2024 Test")),
                             (url, page.replace(">G<", ">N/A<"))):
             with self.assertRaises(ValueError):
                 real.parse_iihs_page(url, final, html)
+
+    def test_iihs_model_year_and_only_report_awards(self):
+        import sync_overseas as real
+        url = "https://www.iihs.org/ratings/vehicle/test/car/2027"
+        page = (f'<link rel="canonical" href="{url}"><title>2027 Test Car</title>'
+                '<main><aside><div class="tsp-award">Top Safety Pick +</div></aside>'
+                '<div class="sidebar"><img class="tsp-award" src="/tspPlus2027.svg"></div>'
+                '<script>let icon = "tspPlus2027.svg"</script>'
+                '<img src="tspPlus2027.svg"><div class="notsp">Top Safety Pick +</div>'
+                '{}<table><tr><td>Small overlap front</td><td>G</td></tr></table></main>'
+                '<footer><img class="tsp-award" src="/badges/tspPlus2027.svg"></footer>')
+        for badge, expected in (
+                ("", None), ('<div class="tsp-award">Top Safety Pick</div>', "TSP"),
+                ('<div class="tsp-award">Top Safety Pick +</div>', "TSP+"),
+                ('<div class="tsp-award"><img alt="Top Safety Pick+"></div>', "TSP+"),
+                ('<div class="tsp-award"><img src="/badges/tsp2027.svg"></div>', "TSP"),
+                ('<h1>Test Car<span style="background:url(/badges/tspPlus2027.svg)"></span></h1>', "TSP+")):
+            with self.subTest(badge=badge):
+                report, evidence = real.parse_iihs_page(url, url, page.format(badge))
+                self.assertEqual(evidence["modelYear"], 2027)
+                self.assertNotIn("testYear", report)
+                self.assertEqual(report["iihsSummary"].get("award"), expected)
+        conflict = '<div class="tsp-award">Top Safety Pick<img src="tspPlus2027.svg"></div>'
+        with self.assertRaisesRegex(ValueError, "人工核对"):
+            real.parse_iihs_page(url, url, page.format(conflict))
+        for year in ("2022", "2028"):
+            other = url.replace("2027", year)
+            with self.assertRaisesRegex(ValueError, "超出范围"):
+                real.parse_iihs_page(other, other, page.format("").replace("2027", year))
+
+    def test_iihs_badges_belong_to_this_report_including_their_wrappers_and_icons(self):
+        import sync_overseas as real
+        url = "https://www.iihs.org/ratings/vehicle/test/car/2027"
+        page = (f'<link rel="canonical" href="{url}"><title>2027 Test Car</title>'
+                '{}<table><tr><td>Small overlap front</td><td>G</td></tr></table>')
+        for fragment in (
+                '<main><aside class="tsp-award">Top Safety Pick+</aside></main>',
+                '<main><div class="tsp-award sidebar">Top Safety Pick+</div></main>',
+                '<main><div class="tsp-award"><aside><img src="/tspPlus2027.svg"></aside></div></main>',
+                '<main><div class="tsp-award"><a href="/ratings/vehicle/other/car/2027">Top Safety Pick+</a></div></main>',
+                '<main><a class="tsp-award" href="/ratings/vehicle/other/car/2027">Top Safety Pick+</a></main>',
+                '<main><section><h2>Another car</h2><div class="tsp-award">Top Safety Pick+</div></section></main>',
+                '<main><h1>Other Car<span class="tsp">Top Safety Pick+</span></h1></main>',
+                '<main><h1>Test Car<img hidden src="/tspPlus2027.svg"></h1></main>',
+                '<main><h1>Test Car<span style="display: none; background:url(/tspPlus2027.svg)"></span></h1></main>',
+                '<header><div class="tsp-award">Top Safety Pick+</div></header>',
+                '<footer class="tsp-award">Top Safety Pick+</footer>'):
+            with self.subTest(fragment=fragment):
+                report, _ = real.parse_iihs_page(url, url, page.format(fragment))
+                self.assertNotIn("award", report["iihsSummary"])
+        for fragment in (
+                '<main><a class="tsp-award" href="#rating">Top Safety Pick+</a></main>',
+                f'<main><a href="{url}"><img class="tsp-award" src="/tspPlus2027.svg"></a></main>',
+                '<h1>2027 Test Car <span class="tsp">Top\n Safety Pick+</span></h1>',
+                '<main><header><h1>Test Car</h1><div class="tsp-award"><img src="/tspPlus2027.svg"></div></header></main>'):
+            with self.subTest(fragment=fragment):
+                report, _ = real.parse_iihs_page(url, url, page.format(fragment))
+                self.assertEqual(report["iihsSummary"]["award"], "TSP+")
+
+    def test_iihs_badge_requires_the_report_heading_and_complete_model_name(self):
+        import sync_overseas as real
+        url = "https://www.iihs.org/ratings/vehicle/test/car-sport-4-door-suv/2026"
+        page = (f'<link rel="canonical" href="{url}"><title>2026 Test Car Sport 4-door SUV</title>'
+                '<main>{}<table><tr><td>Small overlap front</td><td>G</td></tr></table></main>')
+        badge = '<span class="tsp">Top Safety Pick+</span>'
+        for heading, expected in (("Test Car", None), ("Car Sport", None), ("2025 Test Car Sport", None),
+                                  ("Test Car Sport 4-door sedan", None), ("Test Car Sport", "TSP+"),
+                                  ("2026 Test Car Sport", "TSP+"), ("Test Car Sport 4-door SUV", "TSP+")):
+            with self.subTest(heading=heading):
+                fragment = f'<h1>{heading}{badge}</h1>'
+                report, _ = real.parse_iihs_page(url, url, page.format(fragment))
+                self.assertEqual(report["iihsSummary"].get("award"), expected)
+        for other in ("Test Car", "Test Car Sport"):
+            with self.subTest(second_heading=other):
+                fragment = f'<h1>Test Car Sport</h1><section><h1>{other}{badge}</h1></section>'
+                report, _ = real.parse_iihs_page(url, url, page.format(fragment))
+                self.assertNotIn("award", report["iihsSummary"])
+        fragment = '<header><h1>Test Car</h1></header><div class="tsp-award">Top Safety Pick+</div>'
+        report, _ = real.parse_iihs_page(url, url, page.format(fragment))
+        self.assertNotIn("award", report["iihsSummary"])
+
+    def test_iihs_award_respects_section_headings_and_actual_icon_paths(self):
+        import sync_overseas as real
+        url = "https://www.iihs.org/ratings/vehicle/test/car/2027"
+        page = (f'<link rel="canonical" href="{url}"><title>2027 Test Car</title>'
+                '<main><h1>Test Car</h1>{}'
+                '<table><tr><td>Small overlap front</td><td>G</td></tr></table></main>')
+        badge = '<div class="tsp-award">Top Safety Pick+</div>'
+        for fragment, expected in (
+                ('<h2>Another car</h2>' + badge, None),
+                ('<h3>Related vehicles</h3><p>Other model</p><a href="#other">' + badge + '</a>', None),
+                ('<img class="tsp-award" src="/blank.svg?name=/tsp2027.svg">', None),
+                ('<span class="tsp-award" style="background:url(/other.svg#/tspPlus2027.svg)"></span>', None),
+                ('<img class="tsp-award" src="/badges/tsp2027.svg?size=2">', "TSP"),
+                ("""<span class="tsp-award" style="background: url('/badges/tspPlus2027.svg#mark')"></span>""", "TSP+"),
+                (badge + '<h2>Another car</h2>', "TSP+")):
+            with self.subTest(fragment=fragment):
+                report, _ = real.parse_iihs_page(url, url, page.format(fragment))
+                self.assertEqual(report["iihsSummary"].get("award"), expected)
 
 
 @unittest.skipUnless(find_spec("bs4") and find_spec("httpx"), "requires BeautifulSoup and HTTPX")
@@ -607,6 +783,110 @@ class OfflineCiasi(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("PIL") and find_spec("httpx"), "requires Pillow and HTTPX")
 class OfflineWebP(unittest.TestCase):
+    def test_bing_does_not_retry_rejected_results_without_their_titles(self):
+        import httpx
+        import fetch_car_images as real
+
+        base = "https://www.bydauto.com.cn/car.jpg"
+        def search(html):
+            transport = httpx.MockTransport(lambda _: httpx.Response(200, text=html))
+            with httpx.Client(transport=transport) as client:
+                return real.search_bing_images(client, "G90")
+
+        result = '<a m="{&quot;murl&quot;:&quot;' + base + '&quot;,&quot;t&quot;:&quot;other&quot;}"></a>'
+        self.assertEqual(search('<a m="[]"></a>' + result), [])
+        self.assertEqual(search(result.replace("other", "G90")), [base])
+        self.assertEqual(search('murl&quot;:&quot;' + base + '&quot;'), [base])
+
+    def test_registered_hosts_only_even_after_redirects(self):
+        import httpx
+        import fetch_car_images as real
+
+        base = "https://youjia-image.cdn.bcebos.com/seriesImage/car.png"
+        self.assertEqual(real._expand_yoojia_image_urls([base.replace("https:", "http:")]), [base])
+        self.assertTrue(real._allowed_url("https://car12.autoimg.cn/cardfs/series/a.png", "autohome"))
+        self.assertTrue(real._allowed_url("https://www.bydauto.com.cn/a.png", "bing"))
+        calls = []
+
+        def redirect(request):
+            calls.append(str(request.url))
+            return httpx.Response(302, headers={"Location": "https://other.invalid/image.jpg"})
+
+        with httpx.Client(transport=httpx.MockTransport(redirect), follow_redirects=True) as client:
+            for address in ("http://www.bydauto.com.cn/img", "https://www.bydauto.com.cn.other.invalid/img",
+                            "https://www.bydauto.com.cn:443/img", "https://private@www.bydauto.com.cn/img",
+                            "https://www.bydauto.com.cn\\other/img", "https://127.0.0.1/img",
+                            "//www.bydauto.com.cn/img", "https://www.bydauto.com.cn/img#fragment"):
+                with self.subTest(address=address), self.assertRaises(real.FetchLimit):
+                    real.request_with_retry(client, address, image_source="bing")
+            self.assertEqual(calls, [])
+            for source, url in (("yoojia", base), (None, "https://www.yoojia.com/search")):
+                with self.assertRaises(real.FetchLimit):
+                    real.request_with_retry(client, url, image_source=source)
+            self.assertEqual(calls, [base, "https://www.yoojia.com/search"])
+
+    def test_relative_redirect_retry_and_hop_limit(self):
+        import httpx
+        import fetch_car_images as real
+
+        calls = []
+        url = "https://car12.autoimg.cn/cardfs/series/a.png"
+
+        def serve(request):
+            self.assertEqual(request.headers["accept-encoding"], "identity")
+            calls.append(request.url.path)
+            if len(calls) == 1:
+                return httpx.Response(503)
+            if request.url.path.endswith("b.png"):
+                return httpx.Response(200, content=b"test")
+            return httpx.Response(302, headers={"Location": "b.png"})
+
+        with httpx.Client(transport=httpx.MockTransport(serve)) as client, patch("time.sleep"):
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = real.request_with_retry(client, url, image_source="autohome")
+            self.assertEqual(result.content, b"test")
+            self.assertEqual(calls, ["/cardfs/series/a.png"] * 2 + ["/cardfs/series/b.png"])
+
+        loop = MagicMock(side_effect=lambda _: httpx.Response(302, headers={"Location": url}))
+        with httpx.Client(transport=httpx.MockTransport(loop)) as client, self.assertRaises(real.FetchLimit):
+            real.request_with_retry(client, url, image_source="autohome")
+        self.assertEqual(loop.call_count, real.MAX_REDIRECTS + 1)
+
+    def test_response_limit_checks_headers_and_stream_before_decoding(self):
+        import httpx
+        import fetch_car_images as real
+
+        class Blocks(httpx.SyncByteStream):
+            def __iter__(self):
+                yield b"a" * 65536
+                yield b"b" * 65536
+                raise AssertionError("stream must close at the limit")
+
+        for headers in ({}, {"Content-Length": "65537"}, {"Content-Length": "bad"}, {"Content-Encoding": "gzip"}):
+            stream = Blocks()
+            serve = lambda _: httpx.Response(200, stream=stream, headers=headers)
+            with self.subTest(headers=headers), httpx.Client(transport=httpx.MockTransport(serve)) as client, \
+                    patch.object(real, "MAX_RESPONSE_BYTES", 65536), patch.object(real.Image, "open") as decoder:
+                ok, _ = real.download_and_convert(client, ["https://www.bydauto.com.cn/img"], io.BytesIO(), source="bing")
+                self.assertFalse(ok)
+                decoder.assert_not_called()
+
+    def test_pixel_limit_precedes_conversion(self):
+        import httpx
+        import fetch_car_images as real
+
+        name = "public/images/cars/aito-m7-2022.webp"
+        body = guard.git_files(guard.INITIAL, name)[name]
+        stream = httpx.MockTransport(lambda _: httpx.Response(200, content=body))
+        out = io.BytesIO()
+        with httpx.Client(transport=stream) as client, patch.object(real, "MAX_IMAGE_PIXELS", 10), \
+                patch.object(real.Image.Image, "convert") as convert:
+            ok, reason = real.download_and_convert(client, ["https://www.bydauto.com.cn/img"], out, source="bing")
+            self.assertFalse(ok)
+            self.assertIn("像素超限", reason)
+            self.assertFalse(out.getvalue())
+            convert.assert_not_called()
+
     def test_real_conversion_and_decode(self):
         import httpx
         import fetch_car_images as real
@@ -626,7 +906,7 @@ class OfflineWebP(unittest.TestCase):
             catalog.write_bytes(original)
             client = httpx.Client(transport=transport, trust_env=False)
             with patch.object(real, "CARS_JSON", catalog), patch.object(real, "OUT_DIR", root), \
-                    patch.object(real, "search_bing_images", return_value=["https://fixture.invalid/test.webp"]), \
+                    patch.object(real, "search_bing_images", return_value=["https://www.bydauto.com.cn/test.webp"]), \
                     patch.object(real.httpx, "Client", return_value=client), contextlib.redirect_stdout(io.StringIO()), \
                     patch.object(sys, "argv", ["images", "--source", "bing", "--id", "aito-m7-2022",
                                                "--candidate-dir", str(dest)]):

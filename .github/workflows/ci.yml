@@ -48,6 +48,7 @@ jobs:
         run: |
           python -I -B -X utf8 - <<'PY'
           from datetime import datetime, timezone
+          from http.client import HTTPException
           import json, os, re, subprocess, sys, tempfile
           from pathlib import Path
           import urllib.error
@@ -223,6 +224,39 @@ jobs:
                       raise ValueError("Unknown review state")
               return blocking
 
+          def live_review_head(pr_url, token, api_root):
+              status, pr, _ = api_get(pr_url, token, api_root)
+              if status != 200 or not isinstance(pr, dict):
+                  raise ValueError("Incomplete PR response")
+              head = pr.get("head")
+              source = head.get("repo") if isinstance(head, dict) else None
+              name = source.get("full_name") if isinstance(source, dict) else None
+              if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+", name)
+                      or name.split("/")[1] in {".", ".."} or not isinstance(head.get("ref"), str) or not head["ref"]):
+                  raise ValueError("Missing source repository or branch")
+              labels = pr.get("labels")
+              labeled = isinstance(labels, list) and any(
+                  isinstance(label, dict) and label.get("name") == REVIEW_LABEL for label in labels
+              )
+              updated = parse_utc(pr.get("updated_at"))
+              if updated is None:
+                  raise ValueError("Missing PR update time")
+              return name, head["ref"], str(head.get("sha") or "").lower(), labeled, updated
+
+          def latest_head_time(source, branch, sha, token, api_root):
+              # Use GitHub's last update of the exact source ref. A client-supplied
+              # commit date says nothing about when that commit entered this PR.
+              ref = "refs/heads/" + branch
+              url = f"{api_root}/repos/{source}/activity?ref={quote(ref, safe='')}&direction=desc&per_page=1"
+              status, rows, _ = api_get(url, token, api_root)
+              if status != 200 or not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+                  return None
+              last = rows[0]
+              if (last.get("ref") != ref or last.get("after") != sha
+                      or last.get("activity_type") not in {"push", "force_push", "branch_creation", "pr_merge", "merge_queue_merge"}):
+                  return None
+              return parse_utc(last.get("timestamp"))
+
           def evaluate_pr_manual_review_label(env):
               labels = parse_labels(env.get("PR_LABELS", ""))
               if REVIEW_LABEL not in labels:
@@ -248,21 +282,15 @@ jobs:
                   return False, "GitHub API 地址无效（必须为 HTTPS），拒绝放行。"
 
               try:
-                  pr_status, pr_data, _ = api_get(f"{api_root}/repos/{repo}/pulls/{pr_number}", token, api_root)
-                  if pr_status != 200 or not isinstance(pr_data, dict):
-                      return False, f"读取 PR 最新状态失败（HTTP {pr_status}），拒绝放行。"
-                  live_head = str(((pr_data.get("head") or {}).get("sha")) or "").lower()
+                  pr_url = f"{api_root}/repos/{repo}/pulls/{pr_number}"
+                  initial = live_review_head(pr_url, token, api_root)
+                  source, branch, live_head, labeled, _ = initial
                   if live_head != head_sha:
                       return False, (
                           f"PR 最新提交已变更（运行期 head={head_sha[:12]}，远端最新={live_head[:12] or 'unknown'}），"
                           f"原有 `{REVIEW_LABEL}` 标签已失效；请复核最新提交后重新打标。"
                       )
-                  live_labels = [
-                      lbl.get("name")
-                      for lbl in (pr_data.get("labels") or [])
-                      if isinstance(lbl, dict) and isinstance(lbl.get("name"), str)
-                  ]
-                  if REVIEW_LABEL not in live_labels:
+                  if not labeled:
                       return False, f"PR 当前已不再包含 `{REVIEW_LABEL}` 标签，拒绝放行。"
 
                   events = list(api_rows(
@@ -305,19 +333,12 @@ jobs:
                       kind = ev.get("event")
                       if kind in SERVER_TIMED_MUTATION_EVENTS:
                           ev_time = parse_utc(ev.get("created_at"))
-                          if ev_time is None or ev_time > label_time:
+                          if ev_time is None or ev_time >= label_time:
                               return False, (
-                                  f"PR 分支变更事件（{kind}）时间晚于最近一次打标时间，原标签无效；"
+                                  f"无法确认 PR 分支变更事件（{kind}）早于最近一次打标，原标签无效；"
                                   "请复核最新提交后重新打标。"
                               )
                       if kind == "committed" and str(ev.get("sha") or "").lower() == head_sha:
-                          committer = ev.get("committer")
-                          commit_dt = parse_utc(committer.get("date")) if isinstance(committer, dict) else None
-                          if commit_dt is not None and commit_dt > label_time:
-                              return False, (
-                                  f"当前提交 `{head_sha[:12]}` 的提交时间晚于最近一次打标时间，原标签无效；"
-                                  "请复核最新提交后重新打标。"
-                              )
                           head_seen_before_label = True
                       elif kind == "head_ref_force_pushed":
                           fp_sha = str(ev.get("after") or ev.get("commit_id") or "").lower()
@@ -337,11 +358,18 @@ jobs:
                   )
                   if outstanding_requests(reviews):
                       return False, "仍有未解决的 changes_requested 审查意见，请先处理再放行。"
+                  moved = latest_head_time(source, branch, head_sha, token, api_root)
+                  if moved is None:
+                      return False, "无法从 GitHub 核实来源分支最近一次变更与当前提交一致，请稍后重试。"
+                  if moved >= label_time:
+                      return False, "打标未晚于来源分支最近一次变更，请复核最新提交后移除并重新添加标签。"
+                  if live_review_head(pr_url, token, api_root) != initial:
+                      return False, "核验期间 PR 状态已变更，请重新核对最新提交和标签。"
                   return True, (
                       f"已核验 `{REVIEW_LABEL}` 标签：由管理员/维护者账号于 "
                       f"{label_time.strftime('%Y-%m-%dT%H:%M:%SZ')} 在当前提交 `{head_sha[:12]}` 之后施加。"
                   )
-              except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError):
+              except (HTTPException, urllib.error.URLError, OSError, ValueError, KeyError, TypeError, OverflowError):
                   return False, f"调用 GitHub API 核验 `{REVIEW_LABEL}` 标签绑定失败，已按 fail-closed 阻断放行。"
 
           def append_summary_note(summary_path, text):
