@@ -43,7 +43,10 @@ export function Counts({ data, busy, filter, select }: {
         {data.returned > 0 && <span>待修改 {data.returned}</span>}
       </p>}
       {risk > 0 && <p>换目录会锁住这 {risk} 份稿件，请先处理。</p>}
-      {!!data.uploads && <p className="font-semibold text-amber-900">还有 {data.uploads} 张图片上传未完，请先让作者核对。</p>}
+      {!!data.uploads && <div className="font-semibold text-amber-900">
+        <p>还有 {data.uploads} 项图片暂存。请先与作者核对，换目录前确认暂存已清空。</p>
+        {!!data.expiredParts && <p>其中 {data.expiredParts} 个分段已过期，无法续传，不占额度。下次上传时会回收过期分段。</p>}
+      </div>}
       {!!data.historicalOpen && <button className="min-h-11 text-left font-semibold text-blue-800 underline" disabled={busy}
         onClick={() => select('frozen')}>查看旧目录中未处理的 {data.historicalOpen} 份稿件</button>}
     </div>

@@ -93,6 +93,16 @@ describe('工作台首屏', () => {
     expect(loadEditor).not.toHaveBeenCalled();
     expect(mountTeam).not.toHaveBeenCalled();
   });
+  it('手机入口无法区分登录信息时给出固定恢复提示，不显示错误正文', async () => {
+    request.mockResolvedValueOnce(new Response('私有详情', {
+      status: 419, headers: { 'X-Atlas-Session': 'invalid-cookie' },
+    }));
+    await import('../teamEntry');
+    await vi.waitFor(() => expect(message.textContent).toContain('清除此站点的 Cookie'));
+    expect(message.textContent).not.toContain('私有详情');
+    expect(loadEditor).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
   it('身份通过后才挂载，退出时恢复登录表单', async () => {
     const me = valid();
     request.mockResolvedValueOnce(Response.json(me));

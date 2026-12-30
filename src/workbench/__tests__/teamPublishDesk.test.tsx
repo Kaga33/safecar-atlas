@@ -117,6 +117,31 @@ async function openDesk(replies: unknown[], configure?: (item: Entry, me: Identi
 }
 
 describe('站长在独立采纳的原稿内发布', () => {
+  it.each([['timeout', '响应超时'], ['entry', '首页脚本'], ['different', '后续变更']])(
+    '主线已收录但无法核对 %s 时只允许手动重读，成功后才展示官网链接', async (issue, note) => {
+      const { wait, tick, click, requests, button, container } = await openDesk([
+        { ...deploying, state: 'unconfirmed', issue }, live,
+      ]);
+      await wait(1);
+      expect(container.textContent).toContain('暂时无法核对官网');
+      expect(container.textContent).toContain(note);
+      expect(container.textContent).not.toMatch(/等待官网更新|已在官网核对|查看官网车型资料/);
+      expect(button('发布到官网')).toBeUndefined();
+      await tick(60000);
+      expect(requests).toHaveLength(1);
+      await click('刷新发布进度');
+      await wait(2);
+      expect(requests.map(r => r.publication.action)).toEqual(['status', 'status']);
+      expect(container.textContent).toContain('已在官网核对');
+    });
+
+  it('不向界面回显非预期的核对原因', async () => {
+    const { wait, container } = await openDesk([{ ...deploying, state: 'unconfirmed', issue: '内部请求详情' }]);
+    await wait(1);
+    expect(container.textContent).not.toMatch(/内部请求详情|已在官网核对/);
+    expect(container.textContent).toContain('核对发布进度');
+  });
+
   it('英仕派检索词从只读核对到官网回读，每次外部写入均须本人操作且防连点', async () => {
     const prepare = delayed<unknown>(), publish = delayed<unknown>();
     const desk = await openDesk([review, prepare.promise, ready, publish.promise, live]);

@@ -4,14 +4,14 @@ import { catalog, teamBase, type Entry } from '../teamContract';
 import { publicationRequest, type PublishAction } from '../teamPublish';
 import { publishGitHub, repository, repositoryId } from '../teamPublishGitHub';
 import { publishRecord, type Instruction } from '../teamPublishRepo';
-import { publishedOnSite } from '../teamPublishLive';
+import { checkPublishedSite } from '../teamPublishLive';
 
 vi.hoisted(() => {
   vi.stubGlobal('__TEAM_BASE__', '1'.repeat(64));
   vi.stubGlobal('__TEAM_HOSTS__', ['www.miit.gov.cn']);
   vi.stubGlobal('__TEAM_SOURCE_REF__', 'a'.repeat(40));
 });
-vi.mock('../teamPublishLive', () => ({ publishedOnSite: vi.fn() }));
+vi.mock('../teamPublishLive', () => ({ checkPublishedSite: vi.fn() }));
 const car = structuredClone(catalog.find(c => c.id === 'honda-inspire-2023')!);
 car.id = 'test-repository-car';
 car.keywords = ['本田', 'INSPIRE'];
@@ -40,7 +40,7 @@ beforeAll(async () => {
   fingerprint = (await publicationRequest(entry, 'status')).publication.fingerprint;
   return () => { catalog.splice(catalog.indexOf(car), 1); };
 });
-afterEach(() => { vi.restoreAllMocks(); vi.mocked(publishedOnSite).mockReset(); });
+afterEach(() => { vi.restoreAllMocks(); vi.mocked(checkPublishedSite).mockReset(); });
 
 function fixture() {
   const branch = 'publish/vehicle-' + fingerprint;
@@ -173,8 +173,10 @@ describe('站长通过受保护的数据 PR 发布', () => {
     expect(scopes[1]).toEqual({ contents: 'write', pull_requests: 'write', checks: 'read' });
     expect(scopes.at(-1)).toEqual({ contents: 'write', pull_requests: 'read', checks: 'read' });
     expect(JSON.stringify(requests)).not.toMatch(/内部|私有|10000000-0000-|test-token|auto_merge/);
-    expect(publishedOnSite).not.toHaveBeenCalled();
-    vi.mocked(publishedOnSite).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect(checkPublishedSite).not.toHaveBeenCalled();
+    vi.mocked(checkPublishedSite).mockResolvedValueOnce({ state: 'unconfirmed', issue: 'response' })
+      .mockResolvedValueOnce({ state: 'deploying' }).mockResolvedValueOnce({ state: 'live' });
+    await expect(send()).resolves.toMatchObject({ state: 'unconfirmed', issue: 'response' });
     await expect(send()).resolves.toMatchObject({ state: 'deploying' });
     await expect(send()).resolves.toMatchObject({ state: 'live' });
     await expect(send(confirmed)).rejects.toThrow(/已有/);
@@ -186,6 +188,7 @@ describe('站长通过受保护的数据 PR 发布', () => {
     await send({ action: 'prepare', main });
     state.loseResponse = true;
     await expect(send(confirmed)).rejects.toThrow(/刷新/);
+    vi.mocked(checkPublishedSite).mockResolvedValueOnce({ state: 'deploying' });
     await expect(send()).resolves.toMatchObject({ state: 'deploying' });
     expect(writes).toEqual(['POST /pulls', 'PUT /pulls/8/merge']);
   });

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { isActiveCar } from '../../utils/catalogVisibility';
 import { catalog, teamBase, type Entry } from '../teamContract';
-import { buildCandidate, publishIssue, resolveCandidate, validatedTarget } from '../teamPublishCandidate';
+import { buildCandidate, publishIssue, resolveCandidate, checkPublishedTarget } from '../teamPublishCandidate';
 
 vi.hoisted(() => {
   vi.stubGlobal('__TEAM_BASE__', 'a'.repeat(64));
@@ -57,8 +57,8 @@ describe('团队一键发布的目录差异', () => {
     const result = buildCandidate(accepted, source);
     expect(result).toBe(a.replace('合成提醒甲', '合成提醒修订'));
     expect(resolveCandidate(accepted, result)).toBeNull();
-    expect(validatedTarget(first, result)).toBe(false);
-    expect(validatedTarget(second, result)).toBe(false);
+    expect(checkPublishedTarget(first, result)).toMatchObject({ state: 'unconfirmed' });
+    expect(checkPublishedTarget(second, result)).toMatchObject({ state: 'unconfirmed' });
   });
 
   it('逐条定位买前留意，保留其他原文、转义和字节，同车变化仍阻断', () => {
@@ -67,7 +67,7 @@ describe('团队一键发布的目录差异', () => {
     const raw = source.replace('合成提醒乙', '合成提醒\\u4e59');
     const updated = buildCandidate(item, raw);
     expect(updated).toBe(raw.replace('合成提醒甲', '核对「版本」\\n再看订单'));
-    expect(validatedTarget(item, updated)).toBe(true);
+    expect(checkPublishedTarget(item, updated)).toEqual({ state: 'live' });
     expect(resolveCandidate(item, updated)).toBeNull();
     expect(() => buildCandidate(item, source.replace('合成提醒乙','其他更新'))).toThrow(/原车型资料已变化/);
     const both = entry({ [key]: '建议甲', 'groupAdvice.pitfalls.1': '建议乙' });
@@ -85,8 +85,8 @@ describe('团队一键发布的目录差异', () => {
     expect(candidate).toContain('75.0');
     expect(candidate).not.toMatch(/内部|站长|f3c2ce1c/);
     expect({ item, car }).toEqual(snapshot);
-    expect(validatedTarget(item, source)).toBe(false);
-    expect(validatedTarget(item, candidate)).toBe(true);
+    expect(checkPublishedTarget(item, source)).toEqual({ state: 'deploying' });
+    expect(checkPublishedTarget(item, candidate)).toEqual({ state: 'live' });
     expect(() => buildCandidate(item, candidate)).toThrow(/重复发布/);
     const escaped = source.replace('"INSPIRE"', '"\\u0049NSPIRE"').replace('"本田INSPIRE"', '"本田\\u0049NSPIRE"');
     expect(buildCandidate(item, escaped)).toContain('"本田\\u0049NSPIRE"');
@@ -103,7 +103,7 @@ describe('团队一键发布的目录差异', () => {
     const candidate = buildCandidate(item, main);
     expect(candidate === main.replace(rendered(target.keywords), rendered(fields.keywords))).toBe(true);
     const publicRows = JSON.parse(candidate).cars.filter(isActiveCar);
-    expect(validatedTarget(item, JSON.stringify({ cars: publicRows }))).toBe(true);
+    expect(checkPublishedTarget(item, JSON.stringify({ cars: publicRows }))).toEqual({ state: 'live' });
   });
 
   it('重试只在整车已经按稿收录时返回空值，未收录时生成候选、另有变化时停止', () => {
@@ -123,13 +123,13 @@ describe('团队一键发布的目录差异', () => {
     const candidate = buildCandidate(entry(), full);
     const expected = { ...reordered, keywords };
     expect(JSON.parse(candidate).cars[1]).toEqual(expected);
-    expect(validatedTarget(entry(), JSON.stringify([{ ...car, keywords }]))).toBe(true);
+    expect(checkPublishedTarget(entry(), JSON.stringify([{ ...car, keywords }]))).toEqual({ state: 'live' });
     for (const diff of [
       { keywords: [...keywords].reverse() }, { crashTests: [] }, { imageUrl: 'changed.webp' }, { code: undefined },
       { hardware: { ...car.hardware, airbags: { ...car.hardware.airbags, curtainStandard: 0 } } },
       { extra: null },
     ]) {
-      expect(validatedTarget(entry(), JSON.stringify({ cars: [{ ...expected, ...diff }] }))).toBe(false);
+      expect(checkPublishedTarget(entry(), JSON.stringify({ cars: [{ ...expected, ...diff }] }))).toMatchObject({ state: 'unconfirmed' });
       expect(() => buildCandidate(entry(), JSON.stringify({ cars: [{ ...car, ...diff }] }))).toThrow();
     }
   });
@@ -141,11 +141,11 @@ describe('团队一键发布的目录差异', () => {
       raw.replace('75.0', '1e999'), JSON.stringify({ cars: Array(2).fill(JSON.parse(raw).cars[0]) }),
     ];
     for (const raw of bad(source)) expect(() => buildCandidate(entry(), raw)).toThrow();
-    for (const raw of bad(buildCandidate(entry(), source))) expect(validatedTarget(entry(), raw)).toBe(false);
+    for (const raw of bad(buildCandidate(entry(), source))) expect(checkPublishedTarget(entry(), raw)).toMatchObject({ state: 'unconfirmed' });
     const { model, ...rest } = car;
     const duplicate = JSON.stringify({ cars: [{ ...rest, keywords, model }] })
       .replace(',"model":', ',"model":{},"model":');
-    expect(validatedTarget(entry(), duplicate)).toBe(false);
+    expect(checkPublishedTarget(entry(), duplicate)).toMatchObject({ state: 'unconfirmed' });
   });
 
   it('只写入白名单字段，支持新增可选项、嵌套值、追加公开来源和保留仅供核对的私图', () => {
@@ -166,7 +166,7 @@ describe('团队一键发布的目录差异', () => {
       price: { msrpMin: 12.5, note: fields['price.note'] }, dataSourceNote: fields.dataSourceNote,
       hardware: { airbags: { curtainType: 'short', baseCount: 0 } }, referenceLinks: fields.referenceLinks,
     });
-    expect(validatedTarget(item, result)).toBe(true);
+    expect(checkPublishedTarget(item, result)).toEqual({ state: 'live' });
     item.payload.images[0].usage = 'gallery';
     expect(publishIssue(item)).toContain('资料图');
     expect(() => buildCandidate(item, source)).toThrow();
@@ -182,7 +182,7 @@ describe('团队一键发布的目录差异', () => {
         const text = JSON.stringify({ cars: [row] }, null, 2);
         const result = buildCandidate(item, text);
         expect(JSON.parse(result).cars[0]).not.toHaveProperty('dataSourceNote');
-        expect(validatedTarget(item, result)).toBe(true);
+        expect(checkPublishedTarget(item, result)).toEqual({ state: 'live' });
       }
     } finally { delete car.dataSourceNote; }
   });
@@ -214,7 +214,7 @@ describe('团队一键发布的目录差异', () => {
       const item = entry({ keywords }, extra);
       expect(publishIssue(item)).not.toBe('');
       expect(() => buildCandidate(item, source)).toThrow();
-      expect(validatedTarget(item, source)).toBe(false);
+      expect(checkPublishedTarget(item, source)).toMatchObject({ state: 'unconfirmed' });
     }
   });
 

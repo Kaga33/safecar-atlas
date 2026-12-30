@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { catalog, validatePayload } from '../teamContract';
-import { reportFields } from '../teamReportCorrection';
+import { reportFields, validateCorrection } from '../teamReportCorrection';
 import { correctionDraft, readInputs } from '../teamReportEditor';
 import { euroProtocol } from '../../utils/crashReportDisplay';
 import type { CrashTestRecord, TestAgency } from '../../types/car';
@@ -120,5 +120,54 @@ describe('报告修正与正式资料隔离', () => {
     expect(() => recent.validate({ 'fix.ncapScores.stars': 5.5 })).toThrow();
     expect(() => recent.validate({ 'fix.ncapScores.overallRate': 50 })).toThrow();
     expect(recent.validate({ 'fix.domesticDiffNote': 'full' }).fields['fix.domesticDiffNote']).toBe('full');
+  });
+
+  it('欧规允许跨年发布，修正规程或说明时不能把旧成绩带入未知口径', () => {
+    const { report, reportIndex, validate } = find(t => euroProtocol(t) === 'new' && t.testYear !== 2027);
+    expect(validate({ 'fix.testYear': 2027 }).fields['fix.testYear']).toBe(2027);
+    const futureVersion = '2027版欧规五星规程';
+    for (const [key, value] of [
+      ['fix.protocolVersion', futureVersion],
+      ['fix.details.additionalNotes', '不含原报告分项说明'],
+    ]) {
+      expect(() => validate({ [key]: value })).toThrow('人工核对');
+      expect(correctionDraft(report, reportIndex, { [key]: value }).issues[key]).toContain('人工核对');
+    }
+    const future = { ...report, testYear: 2027, protocolVersion: futureVersion };
+    expect(reportFields(future).some(f => f.key.startsWith('fix.ncapScores.'))).toBe(false);
+    expect(correctionDraft(future, reportIndex, { 'fix.protocolVersion': report.protocolVersion })
+      .issues['fix.protocolVersion']).toContain('人工核对');
+  });
+
+  it('旧稿只读保留欧规原建议，仍核对报告归属、字段和类型，写入按当前规程检查', () => {
+    const { car, report, fields, reportIndex } = find(t => euroProtocol(t) === 'new');
+    const read = (patch: Record<string, unknown>) => validatePayload('report', car.id, {
+      title: '历史修正', note: '合成依据', fields: { ...fields, ...patch },
+    }, true, [], 'stored');
+    for (const patch of [
+      { 'fix.protocolVersion': '规程待核实' },
+      { 'fix.details.additionalNotes': '旧稿未列出所有分项' },
+    ]) {
+      const stored = read(patch);
+      expect(stored.fields).toEqual({ ...fields, ...patch });
+      for (const submit of [false, true])
+        expect(() => validatePayload('report', car.id, stored, submit, [])).toThrow('人工核对');
+    }
+    for (const invalid of [
+      { 'fix.protocolVersion': '规程待核实', reportIndex: reportIndex + 1 },
+      { 'fix.details.additionalNotes': false }, { 'fix.protocolVersion': '旧\n规程' },
+      { 'fix.ncapScores.overallRate': 42 }, { 'fix.ncapScores.stars': true },
+    ]) expect(() => read(invalid)).toThrow();
+
+    const unknown = { ...report, protocolVersion: '未知规程' };
+    const old = { ...fields, reportIndex: 0, 'fix.ncapScores.stars': report.ncapScores?.stars === 4 ? 3 : 4 };
+    expect(validateCorrection([unknown], old, 'stored')).toEqual(old);
+    expect(() => validateCorrection([unknown], { ...old, 'fix.ncapScores.stars': true }, 'stored')).toThrow();
+    expect(() => validateCorrection([unknown], old)).toThrow();
+    const draft = correctionDraft(unknown, 0, readInputs(old));
+    expect(draft.issues['fix.ncapScores.stars']).toContain('规程');
+    expect(Object.hasOwn(draft.fields, 'fix.ncapScores.stars')).toBe(false);
+    expect(draft.rows.some(row => row.key === 'fix.ncapScores.stars')).toBe(true);
+    expect(correctionDraft(unknown, 0, {}).rows.some(row => row.key === 'fix.ncapScores.stars')).toBe(false);
   });
 });

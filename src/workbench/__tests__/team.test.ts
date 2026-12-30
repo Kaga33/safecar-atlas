@@ -7,10 +7,12 @@ import { entryPath, mobileCookie } from '../teamTransport';
 import { digest, identity, configuration, type Env } from '../teamAuth';
 import { migration } from '../teamSchema';
 import { galleryMigration, reviewMigration } from '../teamGallerySchema';
-import { galleryPackage, validateImages } from '../teamGallery';
-import { confirmedJpeg, fromBase64, imageHash, jpeg, toBase64 } from '../teamImage';
+import { galleryPackage, maxBytes, pieceLength, validateImages, type PendingUpload } from '../teamGallery';
+import { confirmedJpeg, fromBase64, imageHash, jpeg, prefixDigest, toBase64 } from '../teamImage';
 import { surveyMigration } from '../teamSurveySchema';
 import { iihsYearWarning } from '../teamReportCorrection';
+import { euroProtocol } from '../../utils/crashReportDisplay';
+import { isActiveCar } from '../../utils/catalogVisibility';
 import {
   checkBoard, comparePoints, creditedPoints, creditManifest, relationTo, stage, validateBrief,
   type Brief, type SurveyCase,
@@ -241,7 +243,7 @@ describe('团队建议保留原始资料边界', () => {
 });
 
 // Exercise the Worker's actual SQL in memory. HTTP/OIDC and D1 runtime tests run separately.
-function dbAdapter(db: DatabaseSync, beforeAppend?: () => void) {
+function dbAdapter(db: DatabaseSync, beforeAppend?: () => void, beforeCleanup?: () => void) {
   return {
     prepare(sql: string) {
       const statement = db.prepare(sql);
@@ -252,8 +254,10 @@ function dbAdapter(db: DatabaseSync, beforeAppend?: () => void) {
           return this;
         },
         async run() {
-          if (sql.startsWith('INSERT INTO revisions') || sql.startsWith('INSERT INTO team_publications'))
+          if (sql.startsWith('INSERT INTO revisions') || sql.startsWith('INSERT INTO team_publications') ||
+              sql.startsWith('INSERT INTO gallery_files'))
             beforeAppend?.();
+          if (sql.startsWith('DELETE FROM gallery_staging WHERE actor=')) beforeCleanup?.();
           return { meta: statement.run(...params) };
         },
         async all() {
@@ -419,7 +423,15 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect((await post({ Host: 'other.example.org' })).status).toBe(403);
       expect((await post({ 'Content-Type': 'text/plain' })).status).toBe(415);
       expect((await post({ 'Content-Length': '2' }, '字'.repeat(12000))).status).toBe(413);
-      expect((await post({ Cookie: mobileCookie + 'session=a; ' + mobileCookie + 'session=b' })).status).toBe(503);
+      for (const value of ['session=private1; ' + mobileCookie + 'session=private2', 'session=private!']) {
+        const invalid = await post({ Cookie: mobileCookie + value });
+        expect(invalid.status).toBe(419);
+        expect(invalid.headers.get('X-Atlas-Session')).toBe('invalid-cookie');
+        expect(invalid.headers.get('Set-Cookie')).toBeNull();
+        const message = await invalid.text();
+        expect(message).toContain('清除此站点的 Cookie');
+        expect(message).not.toContain('private');
+      }
       expect(send).not.toHaveBeenCalled();
     });
     it('兼容平台 ArrayBuffer 分块及跨块中文，按实际字节拒绝过大输入', async () => {
@@ -1032,6 +1044,11 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       draft, rev: 1, base, photo: uid(), part: 0, count: 1, checked: true, chunk,
       sha: await imageHash(fromBase64(chunk)),
     });
+    const pending = (actor: string, id: string, rev=1) =>
+      send(actor,'/api/drafts?gallery=pending&draft='+id+'&rev='+rev+'&base='+base);
+    const release = (draft: string, {photo,parts,updated,stamp}: PendingUpload) => ({
+      draft, rev:1, base, photo, checked:true, discard:{parts,updated,stamp},
+    });
     beforeEach(() => {
       db.exec(surveyMigration);
       db.exec(galleryMigration);
@@ -1130,6 +1147,229 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect((await file(editor,row.id,upload.photo)).status).toBe(200);
       expect((await file('owner',row.id,upload.photo)).status).toBe(404);
       expect((await file(editor,uid(),upload.photo)).status).toBe(404);
+    });
+    it('首段按整张图预检配额，重试不重复占用，释放指定传输后即可重新上传', async () => {
+      const {id}=await savedDraft();
+      const stage=db.prepare('INSERT INTO gallery_staging VALUES (?,1,?,?,?,\'AAAA\',unixepoch())');
+      for(let i=0;i<6;i++){
+        const photo=uid();
+        for(let part=0;part<15;part++)stage.run(editor,id,photo,part);
+      }
+      const upload={...await prepare(id),count:16,bytes:maxBytes,chunk:'A'.repeat(pieceLength)};
+      const blocked=await create({upload});
+      expect(blocked.status).toBe(409);
+      expect((await blocked.json()).error).toMatch(/需 16 段，当前可用 6 段/);
+      const {uploads}=await (await pending(editor,id)).json();
+      expect(uploads).toHaveLength(6);
+      expect(Object.keys(uploads[0]).sort()).toEqual(['parts','photo','stamp','updated']);
+      const discard=release(id,uploads[0]);
+      expect(await (await create({upload:discard})).json()).toEqual({draft:id,rev:1,photo:discard.photo,removed:15});
+      for(const part of [0,1,0,1]){
+        expect(await (await create({upload:{...upload,part}})).json()).toEqual({photo:upload.photo,part});
+      }
+      const current=await (await pending(editor,id)).json();
+      expect(current.uploads).toHaveLength(6);
+      expect(current.uploads).toContainEqual(expect.objectContaining({photo:upload.photo,parts:2}));
+    });
+
+    async function savedDraft(){
+      const row=draft();
+      expect((await create(row)).ok).toBe(true);
+      return row;
+    }
+    it('拒绝跨人、跨稿、过期授权或进度已变化的清理，保留已完成图片和旧代次分段', async () => {
+      const {id}=await savedDraft();
+      const complete=await prepare(id);
+      expect((await create({upload:complete})).ok).toBe(true);
+      const upload={...await prepare(id),sha:'0'.repeat(64),count:3,chunk:'A'.repeat(pieceLength)};
+      expect((await create({upload})).ok).toBe(true);
+      const {uploads}=await (await pending(editor,id)).json();
+      const chosen=release(id,uploads[0]);
+      db.prepare('INSERT INTO gallery_readers VALUES (?,1)').run(peer);
+      for(const other of [peer,'owner']){
+        expect((await pending(other,id)).status).toBe(403);
+        expect((await post(other,{upload:chosen,...(other==='owner'?{ownerEdit:true}:{})})).status).toBe(403);
+      }
+      for(const diff of [{rev:2},{base:'b'.repeat(64)},{draft:uid()},{photo:complete.photo},{checked:false},
+        {part:0},{discard:{parts:true,updated:1}},{discard:{...chosen.discard,updated:1}}]){
+        expect((await create({upload:{...chosen,...diff}})).ok).toBe(false);
+      }
+      expect((await create({upload:{...upload,part:1}})).ok).toBe(true);
+      expect((await create({upload:chosen})).status).toBe(409);
+      const latest=release(id,(await (await pending(editor,id)).json()).uploads[0]);
+      db.prepare('UPDATE gallery_readers SET generation=2 WHERE member=?').run(editor);
+      expect((await pending(editor,id)).status).toBe(403);
+      expect((await create({upload:latest})).ok).toBe(false);
+      db.prepare('UPDATE gallery_readers SET generation=1 WHERE member=?').run(editor);
+      const stage=db.prepare('INSERT INTO gallery_staging VALUES (?,?,?,?,0,\'AAAA\',unixepoch())');
+      stage.run(peer,1,id,upload.photo);
+      stage.run(editor,2,id,upload.photo);
+      stage.run(editor,1,uid(),upload.photo);
+      expect((await create({upload:latest})).ok).toBe(true);
+      expect((await create({upload:{...upload,part:1}})).status).toBe(409);
+      expect((await (await pending(editor,id)).json()).uploads).toEqual([]);
+      expect(db.prepare('SELECT count(*) AS n FROM gallery_staging').get()).toEqual({n:3});
+      expect((await file(editor,id,complete.photo)).ok).toBe(true);
+      expect(db.prepare('SELECT count(*) AS n FROM revisions').get()).toEqual({n:1});
+    });
+    it('站长释放仅限正式编辑，清理随修订和可编辑状态核对', async () => {
+      const row=draft();
+      const edit=(upload:object)=>post('owner',{ownerEdit:true,upload});
+      expect((await post('owner',{...row,ownerEdit:true})).ok).toBe(true);
+      const upload={...await prepare(row.id),sha:'0'.repeat(64)};
+      expect((await edit(upload)).ok).toBe(false);
+      const request=release(row.id,(await (await pending('owner',row.id)).json()).uploads[0]);
+      expect((await post('owner',{upload:request})).status).toBe(403);
+      expect((await post('owner',action(row.id,1,'save',{ownerEdit:true,payload}))).ok).toBe(true);
+      expect((await edit(request)).status).toBe(409);
+      expect((await pending('owner',row.id,2)).ok).toBe(true);
+      expect((await post('owner',action(row.id,2,'submit',{ownerEdit:true}))).ok).toBe(true);
+      expect((await edit({...request,rev:3})).status).toBe(403);
+      expect((await pending('owner',row.id,3)).status).toBe(403);
+      expect(db.prepare('SELECT count(*) AS n FROM gallery_staging').get()).toEqual({n:1});
+    });
+    it('整图大小预检不放宽成图限制，可在暂存已满时重试最后一段', async () => {
+      const {id}=await savedDraft();
+      const upload=await prepare(id);
+      const bytes=fromBase64(chunk).length;
+      db.prepare("INSERT INTO gallery_files VALUES (?,?,?,'car','edit_car',?,?,?,32,16,'AAAA',unixepoch())")
+        .run(uid(),peer,uid(),base,'0'.repeat(64),150000000-bytes+1);
+      const large={...upload,bytes:maxBytes,count:16,chunk:'A'.repeat(pieceLength)};
+      expect((await (await create({upload:large})).json()).error).toContain('团队图片空间不足');
+      expect((await create({upload:{...upload,bytes}})).status).toBe(409);
+      expect((await (await pending(editor,id)).json()).uploads).toEqual([]);
+      expect((await create({upload:{...upload,bytes:bytes-1}})).ok).toBe(false);
+      expect(db.prepare('SELECT count(*) AS n FROM gallery_files').get()).toEqual({n:1});
+      db.exec('UPDATE gallery_files SET bytes=bytes-1');
+      const stage=db.prepare('INSERT INTO gallery_staging VALUES (?,1,?,?,0,\'AAAA\',unixepoch())');
+      for(let i=0;i<95;i++)stage.run(editor,id,uid());
+      expect(db.prepare('SELECT count(*) AS n FROM gallery_staging').get()).toEqual({n:96});
+      expect((await create({upload:{...upload,bytes}})).ok).toBe(true);
+      expect(db.prepare('SELECT count(*) AS n FROM gallery_staging').get()).toEqual({n:95});
+    });
+    it('图片校验期间若另一窗口已释放暂存，迟到的请求不能生成成图', async () => {
+      const {id}=await savedDraft();
+      const upload=await prepare(id);
+      env.DB=dbAdapter(db,()=>db.prepare('DELETE FROM gallery_staging WHERE photo=?').run(upload.photo));
+      expect((await create({upload})).status).toBe(409);
+      expect(db.prepare('SELECT count(*) AS n FROM gallery_files').get()).toEqual({n:0});
+      env.DB=dbAdapter(db);
+      expect((await create({upload})).ok).toBe(true);
+    });
+    it('刷新后按连续前缀续传 16 段，旧进度、越权和乱序请求不能覆盖', async () => {
+      const {id}=await savedDraft();
+      const upload=await prepare(id);
+      // Repeat the fixture's own quantization table to exercise the last
+      // full-size request without a large binary file or external decoder.
+      const sample=fromBase64(chunk);
+      const table=sample.slice(2,4+sample[4]*256+sample[5]);
+      const repeats=Math.floor((maxBytes-sample.length)/table.length);
+      const bytes=new Uint8Array(sample.length+table.length*repeats);
+      bytes.set(sample.subarray(0,2));
+      for(let i=0;i<repeats;i++)bytes.set(table,2+i*table.length);
+      bytes.set(sample.subarray(2),2+table.length*repeats);
+      const content=toBase64(bytes),sha=await imageHash(bytes);
+      const write=(part:number,stamp:string)=>create({upload:{...upload,part,count:16,sha,bytes:bytes.length,stamp,
+        chunk:content.slice(part*pieceLength,(part+1)*pieceLength)}});
+      const read=(actor=editor,rev=1)=>send(actor,'/api/drafts?gallery=pending&draft='+id+'&rev='+rev+'&base='+base+'&resume='+upload.photo);
+      db.prepare('INSERT INTO gallery_readers VALUES (?,1)').run(peer);
+      let stamp='';
+      for(let i=0;i<15;i++){
+        const result=await write(i,stamp);
+        expect(result.ok).toBe(true);
+        const {marker}=await result.json();
+        expect(marker).toMatch(/^[1-9][0-9]*$/);
+        stamp=stamp?stamp+','+marker:marker;
+        if(!i){
+          expect((await read(peer)).status).toBe(403);
+          expect((await read(editor,2)).status).toBe(403);
+          expect((await write(1,marker+'1')).status).toBe(409);
+          expect((await write(2,marker)).status).toBe(409);
+        }
+      }
+      const progress=await (await read()).json();
+      expect(progress).toEqual({draft:id,rev:1,base,photo:upload.photo,parts:15,stamp,
+        digest:await prefixDigest(content.slice(0,15*pieceLength))});
+      expect((await (await write(15,progress.stamp)).json()).ready).toEqual({photo:upload.photo,sha,width:32,height:16});
+      expect(db.prepare('SELECT sha,bytes FROM gallery_files').get()).toEqual({sha,bytes:bytes.length});
+      expect(await (await read()).json()).toMatchObject({parts:0,stamp:'',digest:await prefixDigest('')});
+      expect((await write(0,'')).ok).toBe(true);
+      expect(db.prepare('SELECT count(*) AS n FROM gallery_files').get()).toEqual({n:1});
+    });
+    it('续传不被过期分段占满配额，查询不写库，超时的首段不能继续使用', async () => {
+      const {id}=await savedDraft();
+      const a={...await prepare(id),count:3,chunk:'A'.repeat(pieceLength),stamp:''};
+      const b={...a,photo:uid(),count:2};
+      const stage=db.prepare("INSERT INTO gallery_staging VALUES (?,1,?,?,0,'AAAA',unixepoch())");
+      for(let i=0;i<93;i++)stage.run(editor,id,uid());
+      const first=await (await create({upload:a})).json();
+      const second=await (await create({upload:b})).json();
+      expect([first.part,second.part]).toEqual([0,0]);
+      db.prepare('UPDATE gallery_staging SET updated=unixepoch()-86401 WHERE photo NOT IN (?,?)').run(a.photo,b.photo);
+      const count=()=>db.prepare('SELECT count(*) AS n FROM gallery_staging').get()?.n;
+      expect((await (await pending(editor,id)).json()).uploads).toHaveLength(2);
+      expect(count()).toBe(95);
+      expect((await create({upload:{...a,part:1,stamp:first.marker}})).ok).toBe(true);
+      expect(count()).toBe(3);
+      db.prepare('UPDATE gallery_staging SET updated=unixepoch()-86400 WHERE photo=?').run(b.photo);
+      const progress=await send(editor,'/api/drafts?gallery=pending&draft='+id+'&rev=1&base='+base+'&resume='+b.photo);
+      expect(await progress.json()).toMatchObject({parts:0,stamp:''});
+      expect(count()).toBe(3);
+      expect((await create({upload:{...b,part:1,stamp:second.marker}})).status).toBe(409);
+      expect(count()).toBe(2);
+    });
+    it('前段已过期时只提示核对剩余暂存，释放末段后仍能清点未回收的物理行', async () => {
+      const {id}=await savedDraft();
+      const upload={...await prepare(id),count:3,chunk:'A'.repeat(pieceLength)};
+      for(const part of [0,1])expect((await create({upload:{...upload,part}})).ok).toBe(true);
+      db.exec('UPDATE gallery_staging SET updated=unixepoch()-86400 WHERE part=0');
+      const tally=async()=>(await (await send('owner','/api/drafts?roundup=1')).json()).roundup;
+      expect(await tally()).toMatchObject({uploads:1,expiredParts:1});
+      const {uploads}=await (await pending(editor,id)).json();
+      expect(uploads).toEqual([expect.objectContaining({photo:upload.photo,parts:1,hasGap:true})]);
+      const progress=await send(editor,'/api/drafts?gallery=pending&draft='+id+'&rev=1&base='+base+'&resume='+upload.photo);
+      expect(progress.status).toBe(409);
+      expect((await create({upload:release(id,uploads[0])})).ok).toBe(true);
+      expect((await (await pending(editor,id)).json()).uploads).toEqual([]);
+      expect(await tally()).toMatchObject({uploads:1,expiredParts:1});
+      expect(db.prepare('SELECT part FROM gallery_staging').all()).toEqual([{part:0}]);
+    });
+    it('同编号同秒重传相同段数时，旧窗口的释放确认失效', async () => {
+      const {id}=await savedDraft();
+      const upload={...await prepare(id),count:2,chunk:'A'.repeat(pieceLength)};
+      const read=async()=>release(id,(await (await pending(editor,id)).json()).uploads[0]);
+      expect((await create({upload})).ok).toBe(true);
+      const stale=await read();
+      expect((await create({upload:stale})).ok).toBe(true);
+      expect((await create({upload:{...upload,chunk:'B'.repeat(pieceLength)}})).ok).toBe(true);
+      db.prepare('UPDATE gallery_staging SET updated=?').run(stale.discard.updated);
+      const fresh=await read();
+      expect(fresh.discard.stamp).not.toBe(stale.discard.stamp);
+      expect((await create({upload:stale})).status).toBe(409);
+      expect(await read()).toEqual(fresh);
+      expect((await create({upload:fresh})).ok).toBe(true);
+    });
+    it.each(['重传','内容变化','已成图'] as const)('成图过程中同编号的分段已%s，保留新内容', async phase => {
+      const {id}=await savedDraft();
+      const upload=await prepare(id);
+      const replace=()=>{
+        if(phase==='内容变化'){
+          db.prepare("UPDATE gallery_staging SET chunk='AAAA' WHERE photo=?").run(upload.photo);
+          return;
+        }
+        db.prepare('DELETE FROM gallery_staging WHERE photo=?').run(upload.photo);
+        db.prepare("INSERT INTO gallery_staging VALUES (?,1,?,?,0,'AAAA',unixepoch())").run(editor,id,upload.photo);
+      };
+      env.DB=phase==='已成图'?dbAdapter(db,undefined,replace):dbAdapter(db,replace);
+      const result=await create({upload});
+      if(phase==='已成图'){
+        expect(result.ok).toBe(true);
+        expect(db.prepare('SELECT content FROM gallery_files').get()).toEqual({content:chunk});
+      }else{
+        expect(result.status).toBe(409);
+        expect(db.prepare('SELECT count(*) AS n FROM gallery_files').get()).toEqual({n:0});
+      }
+      expect(db.prepare('SELECT chunk FROM gallery_staging').get()).toEqual({chunk:'AAAA'});
     });
     it('图片绑定到本稿。只补图片也须逐张核对，匿名、跨稿及授权失效均不可取图', async () => {
       const row=draft();
@@ -1726,6 +1966,45 @@ describe('团队工作台 · 账号权限和修订记录', () => {
     });
   });
   describe('已有碰撞报告的修正申请', () => {
+    it('旧欧规建议只读留档，作者可撤销，站长可退回，不能原样重存、送审、接收或导出', async () => {
+      const car = catalog.find(c => isActiveCar(c) && c.crashTests.some(t => euroProtocol(t) === 'new'))!;
+      const reportIndex = car.crashTests.findIndex(t => euroProtocol(t) === 'new');
+      const { agency, reportUrl } = car.crashTests[reportIndex];
+      const valid = { agency, reportUrl, reportIndex, 'fix.testedTrim': '合成修正' };
+      const old = { ...payload, fields: { ...valid, 'fix.protocolVersion': '待人工核对的旧规程' } };
+      const seed = (rev: number) => {
+        const id = uid();
+        const insert = db.prepare('INSERT INTO revisions ' +
+          '(id,rev,base,target,kind,author,actor,action,status,payload,reason,operation,fingerprint,updated) ' +
+          'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,unixepoch())');
+        for (const [i, [op, status]] of [['save', 'draft'], ['submit', 'submitted'],
+          ['start', 'reviewing'], ['accept', 'accepted']].slice(0, rev).entries())
+          insert.run(id, i+1, base, car.id, 'report', editor, i<2 ? editor : 'owner',
+            op, status, JSON.stringify(old), op === 'accept' ? '旧意见' : '', uid(), 'legacy');
+        return id;
+      };
+      const draft = seed(1);
+      expect((await create(action(draft, 1, 'save', { payload: old }))).status).toBe(400);
+      expect((await create(action(draft, 1, 'submit'))).status).toBe(400);
+      expect((await (await create(action(draft, 1, 'cancel'))).json()).item)
+        .toMatchObject({ payload: old, status: 'cancelled' });
+      const submitted = seed(2);
+      const review = (op: string, extra = {}) => send('owner', '/api/drafts',
+        action(submitted, op === 'start' ? 2 : 3, op, extra));
+      expect((await review('start')).ok).toBe(true);
+      const decision = { reason: '请核实', checked: Object.keys(old.fields) };
+      expect((await review('accept', decision)).status).toBe(400);
+      const back = await review('return', { reason: decision.reason });
+      expect((await back.json()).item).toMatchObject({ payload: old, status: 'returned' });
+      expect((await create(action(submitted, 4, 'save', { payload: { ...payload, fields: valid } }))).ok).toBe(true);
+      expect((await create(action(submitted, 5, 'submit'))).ok).toBe(true);
+      const history = db.prepare('SELECT payload FROM revisions WHERE id=? AND rev<=4').all(submitted);
+      expect(history.map(r => JSON.parse(String(r.payload)))).toEqual([old, old, old, old]);
+      const exportReply = await send('owner', '/api/review-file', { id: seed(4), rev: 4, base });
+      expect(exportReply.status).toBe(400);
+      expect((await exportReply.json()).error).toContain('人工核对原规程');
+    });
+
     it('区分 IIHS 链接的车型年与发布年，提示跨年替换但不改原记录', () => {
       const url = 'https://www.iihs.org/ratings/vehicle/test/fixture/2023/';
       const fields = { agency: 'IIHS', reportIndex: 0, reportUrl: url, 'fix.testYear': 2022 };

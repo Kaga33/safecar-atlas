@@ -42,7 +42,7 @@ function ScoreDetails({ test }: { test: CrashTestRecord }) {
       <summary className="min-h-11 cursor-pointer py-3 font-semibold text-[var(--accent)]">查看成绩与原报告资料</summary>
       {visible && (
         <dl>
-          {reportFields(test).filter(row => row.original !== undefined).map(row => (
+          {reportFields(test, 'stored').filter(row => row.original !== undefined).map(row => (
             <div key={row.key} className="grid min-w-0 gap-1 border-t border-slate-200 py-2 sm:grid-cols-[11rem_minmax(0,1fr)]">
               <dt className="text-slate-600">{row.input === 'url' ? '原报告链接' : row.label}</dt>
               <dd className="whitespace-pre-wrap break-all">{reportValue(row, row.original)}</dd>
@@ -97,7 +97,8 @@ function proposed(row: ReportField, raw: string) {
 }
 
 export function correctionDraft(test: CrashTestRecord, index: number, inputs: ReportInputs) {
-  const rows = reportFields(test);
+  // Show a retired field only while the old proposal is present, so the author can remove it.
+  const rows = reportFields(test, 'stored').filter(row => !row.storedOnly || Object.hasOwn(inputs, row.key));
   const fields: Record<string, unknown> = { agency: test.agency, reportUrl: test.reportUrl, reportIndex: index };
   const issues: Record<string, string> = {};
   for (const row of rows) {
@@ -167,7 +168,7 @@ export function ReportCorrection({ test, index, inputs, draft, onChange }: Props
             {editing && <label className="block bg-blue-50 p-2 text-blue-950">
               建议值 · {row.label}{row.input === 'rate' ? '（%）' : ''}
               {row.choices ? (
-                <select {...props}>
+                <select {...props} disabled={row.storedOnly}>
                   {row.original === undefined && <option value="">请选择</option>}
                   {row.choices.map(v => <option key={v} value={v}>{formatted(row, v)}</option>)}
                 </select>

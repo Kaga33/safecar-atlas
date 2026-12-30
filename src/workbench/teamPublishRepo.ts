@@ -3,7 +3,7 @@ import { catalog, check, teamBase, type Entry } from './teamContract';
 import { catalogConflicts, type PublishStatus } from './teamPublish';
 import { resolveCandidate } from './teamPublishCandidate';
 import { repository, repositoryId, type PublishGitHub } from './teamPublishGitHub';
-import { publishedOnSite } from './teamPublishLive';
+import { checkPublishedSite } from './teamPublishLive';
 
 declare const __TEAM_SOURCE_REF__: string;
 const dataFile = 'src/data/cars.json';
@@ -169,7 +169,7 @@ export async function publishRecord(git: PublishGitHub, item: Entry, fingerprint
   const candidate = resolveCandidate(item, source);
   if (candidate === null) {
     check(command.action === 'status', '主线已有这份变更，请刷新进度核对官网。', 409);
-    return { main, pr, state: await publishedOnSite(item) ? 'live' : 'deploying' };
+    return { main, pr, ...await checkPublishedSite(item) };
   }
   if (!pr) {
     check(command.action !== 'publish', changed, 409);

@@ -54,6 +54,38 @@ def _make_temp_repo(base_dir: Path) -> tuple[Path, str]:
     return repo, norm_sha
 
 
+class EuroProtocolTests(unittest.TestCase):
+    def test_release_year_is_independent_and_corrections_cannot_relabel_scores(self):
+        url = "https://www.euroncap.com/assessments/test/car/42/"
+        report = {"agency": "Euro-NCAP", "reportUrl": url, "testYear": 2026,
+                  "protocolVersion": "2026版欧规五星规程", "ncapScores": {"stars": 4, "occupantRate": 72},
+                  "details": {"additionalNotes": "2026 新四维规程 碰撞防护 撞后救援 碰撞预防 安全驾驶"}}
+
+        def corrected(changes):
+            catalog = {"cars": [{"id": "example", "crashTests": [report]}]}
+            fields = {"agency": "Euro-NCAP", "reportIndex": 0, "reportUrl": url, **changes}
+            result, _, _ = patcher.apply_patch_to_catalog(
+                catalog, {"kind": "report", "target": "example", "fields": fields})
+            return result["cars"][0]["crashTests"][0]
+
+        revised = corrected({"fix.testYear": 2027, "fix.ncapScores.occupantRate": 82})
+        self.assertEqual(revised["testYear"], 2027)
+        self.assertEqual(patcher._euro_protocol(revised), "new")
+        self.assertEqual(report["testYear"], 2026)
+        for changes in ({"fix.protocolVersion": "2027版欧规五星规程"},
+                        {"fix.details.additionalNotes": "删除四维说明"},
+                        {"fix.ncapScores.occupantRate": 82, "fix.protocolVersion": "2027版欧规五星规程"}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "人工核对"):
+                corrected(changes)
+        report["protocolVersion"] = "2027版欧规五星规程"
+        self.assertEqual(patcher._euro_protocol(report), "unknown")
+        self.assertFalse(any(key.startswith("fix.ncapScores.") for key in patcher._allowed_report_fields(report)))
+        with self.assertRaisesRegex(ValueError, "人工核对"):
+            corrected({"fix.protocolVersion": "2026版欧规五星规程"})
+        with self.assertRaisesRegex(ValueError, "不允许修正"):
+            corrected({"fix.ncapScores.stars": 5})
+
+
 class ApplyTeamPatchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

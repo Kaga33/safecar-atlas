@@ -36,7 +36,7 @@ import { annotateReceipt, independentAcceptance, recordReceipt } from './teamRec
 import { annotateDrafts } from './teamPublication';
 import { getRoundup, summarize } from './teamRoundup';
 import { surveyBoard, surveyDecision } from './teamSurveyStore';
-import { allowedGallery, getGalleryFile, surveyViews, uploadPart, verifyAttachments } from './teamGalleryStore';
+import { allowedGallery, getGalleryFile, pendingUploads, surveyViews, uploadPart, verifyAttachments } from './teamGalleryStore';
 import { galleryKey } from './teamGallery';
 import { bodyLimit, entryOrigin, entryPath, mobileCookie, readBytes, routeAllowed, tokenPattern } from './teamTransport';
 
@@ -484,6 +484,7 @@ async function route(req: Request, env: Env) {
     }
     if (url.search === '?survey=board') return Response.json(await surveyBoard(env, session));
     if (url.search === '?gallery=access') return Response.json({ allowed: await allowedGallery(env,session) });
+    if (url.searchParams.get('gallery') === 'pending') return pendingUploads(env, session, url.searchParams);
     if (url.searchParams.has('views'))
       return surveyViews(env, session, url.searchParams.get('views')!, url.searchParams.get('position'), url.searchParams.get('from'));
     if (url.searchParams.has('photo'))

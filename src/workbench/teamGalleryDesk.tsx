@@ -3,11 +3,12 @@ import { EVIDENCE_CATEGORY_LABELS, type EvidenceImage, type EvidenceImageCategor
 import { check, type RequestTeam } from './teamSession';
 import { teamBase, type Entry } from './teamContract';
 import { reviewCommand } from './teamTransfer';
-import { galleryPackage, galleryTitle, isPhotoId, maxPhotos, pieceLength, validateImages,
-  categoryOptions, type FileRow, type GalleryProposal } from './teamGallery';
-import { fetchPhoto } from './teamImage';
+import { galleryPackage, galleryTitle, isPhotoId, maxParts, maxPhotos, maxStagedParts, pieceLength, validateImages,
+  categoryOptions, validUploadStamp, type FileRow, type GalleryProposal, type PendingUpload, type UploadProgress } from './teamGallery';
+import { fetchPhoto, prefixDigest } from './teamImage';
 import { Markup, type ReadyImage } from './teamMarkup';
 import { Lightbox, Picture, photoButton as btn, type Frame } from './teamViewer';
+import { formatBeijingTime } from './zhLabels';
 
 const field='mt-1 block min-h-11 w-full min-w-0 rounded-sm border border-slate-400 bg-white p-2 text-base';
 const primary='min-h-11 rounded-sm bg-[var(--accent)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';
@@ -51,9 +52,19 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
   const [index,setIndex]=useState<number>();
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
+  const [uploads,setUploads]=useState<PendingUpload[]>();
   const alive=useRef(false);
   const uploadId=useRef('');
-  const pane=useRef<HTMLDivElement>(null);
+  const listButton=useRef<HTMLButtonElement>(null);
+  const focusAfterRelease=useRef(false);
+  const pane=useRef<HTMLFieldSetElement>(null);
+  useEffect(()=>{
+    if(!busy && focusAfterRelease.current){
+      focusAfterRelease.current=false;
+      if(!document.activeElement || document.activeElement===document.body || !document.activeElement.isConnected)
+        listButton.current?.focus();
+    }
+  },[busy,uploads]);
   useEffect(()=>{
     alive.current=true;
     let current=true;
@@ -69,30 +80,88 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
     setError('');setMessage('');setPending(next);setRevising(position);
     setFile(undefined);setReady(undefined);setConfirmed(false);setProgress('');
     markDirty(!!next);uploadId.current='';
+    if(!next || next.photo || next.index!==undefined)setUploads(undefined);
   }
-  async function add(){
+  async function manageUploads(row?:PendingUpload){
+    if(busy || (row && !confirm('仅释放本次上传的 '+row.parts+' 个暂存分段？请先确认其他窗口没有继续上传。已完成的图片和稿件会保留。')))return;
+    const { id:draft, rev }=item;
+    setBusy(true);markBusy(true);setError('');setMessage('');
+    try {
+      if(!row){
+        const query=new URLSearchParams({gallery:'pending',draft,rev:String(rev),base:teamBase});
+        const result=await api<{draft:string;rev:number;base:string;uploads:PendingUpload[]}>('drafts?'+query);
+        check(result.draft===draft && result.rev===rev && result.base===teamBase &&
+          Array.isArray(result.uploads) && result.uploads.length<=maxStagedParts &&
+          result.uploads.every(u=>isPhotoId(u?.photo) && Number.isSafeInteger(u.parts) && u.parts>0 &&
+            u.parts<=maxParts && validUploadStamp(u.stamp,u.parts) && (u.hasGap===undefined || u.hasGap===true) &&
+            Number.isSafeInteger(u.updated) && u.updated>0 &&
+            Number.isFinite(new Date(u.updated*1000).getTime())),
+          '未能核对上传进度，请重试');
+        if(alive.current)setUploads(result.uploads);
+        return;
+      }
+      const {photo,parts,updated,stamp}=row;
+      const result=await api<{draft:string;rev:number;photo:string;removed:number}>('drafts',{upload:{
+        draft, rev, base:teamBase, photo, checked:true, discard:{parts,updated,stamp},
+      }});
+      if(!alive.current)return;
+      check(result.draft===draft && result.rev===rev && result.photo===photo && result.removed===parts,
+        '未能核对释放结果');
+      if(uploadId.current===photo)uploadId.current='';
+      setUploads(current=>current?.filter(u=>u.photo!==photo));
+      setMessage('已释放 '+parts+' 个暂存分段，已完成的图片和稿件未改动。');
+    }catch(e){
+      if(alive.current){
+        setUploads(undefined);
+        setError(row?'未能确认释放结果，请重新查看未完成上传。':(e as Error).message);
+      }
+    }finally{if(alive.current){focusAfterRelease.current=!!row;setBusy(false);markBusy(false);}}
+  }
+  async function add(resume?:PendingUpload){
     if(!pending||busy)return;
-    setBusy(true);markBusy(true);setError('');
+    setBusy(true);markBusy(true);setError('');setMessage('');setUploads(undefined);
     try {
       const row={...pending,caption:pending.caption.trim(),source:pending.index===undefined?pending.source.trim():pending.source};
       const upload=!row.photo && row.index===undefined;
+      const prior=resume?.photo || uploadId.current;
       if(row.photo && row.usage==='gallery') check(confirmed,'请确认有权按当前说明申请公开展示');
       const proposed=changes.slice();
       if(upload) {
         check(item.rev>0 && ready && confirmed,'请先选择图片，处理隐私，预览后勾选确认');
-        if(!uploadId.current)uploadId.current=crypto.randomUUID();
-        row.photo=uploadId.current;
+        row.photo=prior || crypto.randomUUID();
       }
       if(revising===undefined)proposed.push(row);
       else proposed[revising]=row;
       validateImages(proposed,originals,carEdit);
       if(upload && ready) {
         const count=Math.ceil(ready.content.length/pieceLength);
-        for(let part=0;part<count;part++){
+        const bytes=ready.content.length*3/4-(ready.content.endsWith('==')?2:ready.content.endsWith('=')?1:0);
+        let start=0;
+        let stamp=item.author==='preview'?undefined:'';
+        if(prior && stamp!==undefined){
+          setProgress('核对未完成上传…');
+          const query=new URLSearchParams({gallery:'pending',draft:item.id,rev:String(item.rev),base:teamBase,resume:prior});
+          const saved=await api<UploadProgress>('drafts?'+query);
+          if(!alive.current)return;
+          check(saved.draft===item.id && saved.rev===item.rev && saved.base===teamBase && saved.photo===prior &&
+            Number.isSafeInteger(saved.parts) && saved.parts>=0 && saved.parts<=count &&
+            validUploadStamp(saved.stamp,saved.parts) && (!resume || resume.stamp===saved.stamp),
+            '上传进度已变化，请重新查看未完成上传。');
+          check(saved.digest===await prefixDigest(ready.content.slice(0,saved.parts*pieceLength)),
+            '当前预览与已传分段不一致，未续传。请检查选图、裁剪和遮挡。');
+          // If the final response was lost, recheck the last part to finalize
+          // the image. An already completed file is recovered by exact hash.
+          start=Math.min(saved.parts,count-1);
+          stamp=saved.stamp;
+        }
+        if(!alive.current)return;
+        uploadId.current=row.photo!;
+        for(let part=start;part<count;part++){
           if(!alive.current)return;
           setProgress('上传第 '+(part+1)+' / '+count+' 段');
-          const res=await api<{ready?:Omit<FileRow,'content'>;part?:number;photo?:string}>('drafts',{upload:{
-            draft:item.id,rev:item.rev,base:teamBase,photo:row.photo,sha:ready.sha,part,count,checked:true,
+          const res=await api<{ready?:Omit<FileRow,'content'>;part?:number;photo?:string;marker?:string}>('drafts',{upload:{
+            draft:item.id,rev:item.rev,base:teamBase,photo:row.photo,sha:ready.sha,part,count,bytes,checked:true,
+            ...(stamp===undefined?{}:{stamp}),
             chunk:ready.content.slice(part*pieceLength,(part+1)*pieceLength),
           }});
           if (res.ready) {
@@ -102,6 +171,10 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
             break;
           }
           check(res.part===part && res.photo===row.photo && part<count-1,'图片未上传完整，请重试');
+          if(stamp!==undefined){
+            check(validUploadStamp(res.marker,1),'未能核对分段进度，请重试');
+            stamp=stamp?stamp+','+res.marker:res.marker;
+          }
         }
       }
       if(!alive.current)return;
@@ -189,7 +262,7 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
         onClick={()=>dialog({usage:'proof',category:'other',caption:'',source:''})}>添加图片</button>
       <p className="text-xs text-slate-600">每单最多 {maxPhotos} 张。当前团队可以核对保存的图片。{carEdit?'只有选「建议主站展示」的图片才可进入资料图复核包。':'此类资料只可附核对图。'}</p>
     </>}
-    {pending && <div ref={pane} className="space-y-3 border-t border-slate-300 pt-3">
+    {pending && <fieldset ref={pane} disabled={busy} className="min-w-0 space-y-3 border-t border-slate-300 pt-3">
       <strong>{meta?'修改已有图片的说明':fresh?'上传前处理图片':'编辑本次图片'}</strong>
       {fresh && <>
         <label className={btn+' inline-flex w-full cursor-pointer items-center justify-center focus-within:ring-2 focus-within:ring-blue-700'}>
@@ -233,17 +306,40 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
         已核对预览，隐私已遮挡且有权交给团队查看{pending.usage==='gallery'?'，允许按本次说明申请公开展示':''}
       </label>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} className={primary} onClick={add}>
+        <button type="button" disabled={busy} className={primary} onClick={()=>add()}>
           {progress || (fresh?'上传并加入本页':'应用图文修改')}</button>
         <button type="button" className={btn} disabled={busy} onClick={()=>dialog()}>取消图片编辑</button>
       </div>
-    </div>}
+    </fieldset>}
     {exporting && <div className="space-y-2 border-t border-slate-300 pt-2">
       <p>仅包含建议展示的图片和图文修改。请核对原授权、版本和署名，需单独审查后发布。核对图不会随包下载。</p>
       <button className={btn} disabled={busy} onClick={handoff}>下载资料图复核包</button>
     </div>}
     {error && <p role="alert" className="bg-red-50 p-2 text-red-800">{error}</p>}
     {message && <p role="status" className="break-all bg-green-50 p-2 text-green-900">{message}</p>}
+    {permit && item.rev>0 && item.author!=='preview' && (!pending || fresh) && <div className="space-y-2">
+      {fresh && error && uploadId.current && <p>网络中断后，可保留当前预览，再点「上传并加入本页」重试。</p>}
+      <button type="button" ref={listButton} className={btn} disabled={busy} onClick={()=>manageUploads()}>
+        {uploads?'刷新未完成上传':'查看未完成上传'}
+      </button>
+      {uploads && <div className="space-y-2 rounded-sm bg-slate-50 p-3">
+        <p role="status">{uploads.length?'仅列出你在本稿暂存的上传。其他稿件请分别打开查看。':'本稿没有你的未完成上传。'}</p>
+        {uploads.some(row=>!row.hasGap) && !(fresh && ready && confirmed) && <p className="text-sm text-slate-600">
+          要续传，请在「添加图片」中重新生成并确认预览。只会复用与预览一致的分段。
+        </p>}
+        {uploads.map((row,i)=><div key={row.photo} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2">
+          <div>第 {i+1} 项{row.photo===uploadId.current?' · 当前预览':''} · {row.parts} 段
+            <p className="text-xs text-slate-600">{formatBeijingTime(new Date(row.updated*1000).toISOString())}</p>
+            {row.hasGap && <p className="text-amber-900">分段不连续，无法续传。请核对后释放剩余暂存并重新上传。</p>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {!row.hasGap && fresh && ready && confirmed && <button type="button" className={btn} disabled={busy}
+              onClick={()=>add(row)}>从第 {i+1} 项续传并加入本页</button>}
+            <button type="button" className={btn} disabled={busy} onClick={()=>manageUploads(row)}>释放第 {i+1} 项暂存</button>
+          </div>
+        </div>)}
+      </div>}
+    </div>}
     {index!==undefined && <Lightbox frames={frames} api={api} index={index} show={setIndex} close={()=>setIndex(undefined)}/>}
   </section>;
 }

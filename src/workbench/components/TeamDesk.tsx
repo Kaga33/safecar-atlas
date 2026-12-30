@@ -455,8 +455,9 @@ function Editor({
   function touch() {
     setChanged(true);
   }
+  // Never hide old suggestions from reviewers just because a new rule blocks saving them.
   const fields: Payload['fields'] = report
-    ? correction?.fields ?? { agency, reportUrl }
+    ? (correction && !edit ? payload.fields : correction?.fields ?? { agency, reportUrl })
     : version
       ? {
           modelYear: yearIssue ? null : year ? Number(year) : 'unknown',
@@ -467,6 +468,7 @@ function Editor({
         }
       : fieldsFor(kind, car);
   const paths = Object.keys(fields);
+  const correctionCount = correction && !edit ? paths.filter(key => key.startsWith('fix.')).length : correction?.count;
   const yearWarning = report && iihsYearWarning(fields);
   const reportRow = (key: string) => correction?.rows.find(row => row.key === key);
   const before = (key: string) => {
@@ -524,7 +526,7 @@ function Editor({
   const related = !pending && item.relatedChange === true;
   const heading = car.brand && car.model ? carTitle(car) : '新增车型';
   const topic = activeTopic(item);
-  const ownerReview = admin && me.user.id === 'owner' && me.user.active === 1 && status === 'accepted' && !pending && !invalidField &&
+  const ownerReview = admin && me.user.id === 'owner' && me.user.active === 1 && status === 'accepted' && !pending && !invalidField && !correction?.issue &&
     item.base === teamBase && !item.release && !item.receipt;
   const independent = ownerReview && item.independentlyAccepted === true;
   const issue = independent ? publishIssue(item) : '';
@@ -877,7 +879,7 @@ function Editor({
         </section>}
         <section className={box}>
           <h3 className="font-bold">
-            {correction ? '修正对照 · ' + correction.count + ' 项修改' :
+            {correction ? '修正对照 · ' + correctionCount + ' 项修改' :
               (report ? '报告线索' : version ? '版本与来源核对' : '变更对照') + ' · ' + paths.length + ' 项'}
             {changed ? '（尚未保存）' : ''}
           </h3>
@@ -918,6 +920,7 @@ function Editor({
                   <div className="bg-blue-50 p-2 text-blue-900">建议值　{suggestion(key)}</div>
                 </div>
               )}
+              {!edit && correction?.issues[key] && <p className="text-red-700">{correction.issues[key]}</p>}
             </div>
           ))}
         </section>
@@ -944,7 +947,7 @@ function Editor({
             <fieldset disabled={!!pending} className="flex flex-wrap gap-2">
               <button
                 className={primary}
-                disabled={!!invalidField || !reason.trim() || checked.length !== paths.length + images.length}
+                disabled={!!inputIssue || !reason.trim() || checked.length !== paths.length + images.length}
                 onClick={() => change('accept', { reason, checked })}
               >
                 {correction ? '接收修正建议' : report ? '接收线索' : '确认采纳'}
@@ -959,7 +962,11 @@ function Editor({
           </section>
         )}
         {inputIssue && <p className={correction && !Object.keys(correction.issues).length
-          ? 'text-sm text-slate-600' : 'text-sm text-red-700'}>{inputIssue}</p>}
+          ? 'text-sm text-slate-600' : 'text-sm text-red-700'}>
+          {correction && !edit
+            ? reviewing ? '这份旧建议不符合现行规程要求，请退回修改。' : '旧建议已保留，需重新核对后再采纳或导出。'
+            : inputIssue}
+        </p>}
         {edit && !note.trim() && <p className="text-sm text-amber-900">提交前请填写依据摘要，可先保存草稿。</p>}
         <fieldset disabled={!!pending} className={'flex min-w-0 flex-wrap gap-2 ' +
           (edit ? 'sticky bottom-0 z-10 border-t border-slate-300 bg-white py-2 pb-[max(.5rem,env(safe-area-inset-bottom))]' : '')}>

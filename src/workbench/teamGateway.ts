@@ -1,4 +1,4 @@
-import { bodyLimit, entryOrigin, entryPath, mobileCookie, readBytes, routeAllowed, tokenPattern } from './teamTransport';
+import { bodyLimit, cookieHelp, entryOrigin, entryPath, mobileCookie, readBytes, routeAllowed, tokenPattern } from './teamTransport';
 
 type Settings = { origin: string; upstream: string; issuer: string; token: string };
 type Transport = (url: string, init: RequestInit) => Promise<Response>;
@@ -21,12 +21,14 @@ function failure(status = 503) {
   return new Response(JSON.stringify({ error }), { status, headers: h });
 }
 
+class InvalidCookie extends Error {}
+
 function cookie(req: Request, name: string) {
   const key = mobileCookie + name + '=';
   const matches = (req.headers.get('Cookie') || '').split(';').map(s => s.trim()).filter(s => s.startsWith(key));
   if (matches.length === 0) return undefined;
   const value = matches[0].slice(key.length);
-  if (matches.length !== 1 || !tokenPattern.test(value)) throw Error();
+  if (matches.length !== 1 || !tokenPattern.test(value)) throw new InvalidCookie();
   return value;
 }
 
@@ -139,7 +141,13 @@ async function handle(req: Request, config: string, send: Transport) {
 export async function gateway(req: Request, config: string | undefined, send: Transport) {
   try {
     return config ? await handle(req, config, send) : failure();
-  } catch {
+  } catch (error) {
+    if (error instanceof InvalidCookie) {
+      const h = headers();
+      h.set('X-Atlas-Session', 'invalid-cookie');
+      h.set('Content-Type', 'text/plain; charset=utf-8');
+      return new Response(cookieHelp, { status: 419, headers: h });
+    }
     return failure();
   }
 }

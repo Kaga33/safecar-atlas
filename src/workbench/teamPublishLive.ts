@@ -1,5 +1,6 @@
 import type { Entry } from './teamContract';
-import { validatedTarget } from './teamPublishCandidate';
+import { checkPublishedTarget } from './teamPublishCandidate';
+import type { SiteCheck } from './teamPublish';
 
 const site = 'https://www.safecar.dpdns.org';
 
@@ -93,25 +94,29 @@ function catalogSource(js: string): string | undefined {
   return JSON.parse('"' + literal.replace(/\\.|"/g, s => s === '"' ? '\\"' : s === "\\'" ? "'" : s) + '"');
 }
 
-async function verify(item: Entry, signal: AbortSignal) {
+async function verify(item: Entry, signal: AbortSignal): Promise<SiteCheck> {
   const refs = assets(await read('/', 64 * 1024, signal));
-  if (!refs) return false;
+  if (!refs) return { state: 'unconfirmed', issue: 'homepage' };
   const name = importedCatalog(await read(refs.entry, 1024 * 1024, signal));
-  if (!name || (refs.hint && name !== refs.hint)) return false;
-  const source = catalogSource(await read('/assets/' + name, 2 * 1024 * 1024, signal));
-  return !signal.aborted && !!source && validatedTarget(item, source);
+  if (!name || (refs.hint && name !== refs.hint)) return { state: 'unconfirmed', issue: 'entry' };
+  const js = await read('/assets/' + name, 2 * 1024 * 1024, signal);
+  if (signal.aborted) return { state: 'unconfirmed', issue: 'timeout' };
+  let source;
+  try { source = catalogSource(js); } catch { /* Invalid literal in the expected build format. */ }
+  if (!source) return { state: 'unconfirmed', issue: 'catalog' };
+  return checkPublishedTarget(item, source);
 }
 
-export async function publishedOnSite(item: Entry): Promise<boolean> {
+export async function checkPublishedSite(item: Entry): Promise<SiteCheck> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<false>(resolve => {
-    timer = setTimeout(() => resolve(false), 8000);
+  const deadline = new Promise<SiteCheck>(resolve => {
+    timer = setTimeout(() => resolve({ state: 'unconfirmed', issue: 'timeout' }), 8000);
   });
   try {
     return await Promise.race([verify(item, controller.signal), deadline]);
   } catch {
-    return false;
+    return { state: 'unconfirmed', issue: 'response' };
   } finally {
     clearTimeout(timer);
     controller.abort();
