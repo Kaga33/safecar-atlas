@@ -11,13 +11,15 @@ import type { CarModel } from '../../types/car';
 const find = (id: string) => active.cars.find(car => car.id === id)!;
 const toyota = find('toyota-corolla-l-18-hev');
 const haval = find('haval-big-dog-2026');
+const gt7Id = 'aistaland-gt7-2026';
 const reviewed = active.cars.filter(car => carCover(car).kind === 'illustration');
 const unlisted = (car: CarModel) => ({ ...car, id: car.id + '-other' });
 const render = (car: CarModel) => renderToStaticMarkup(<CarSilhouette compact car={car} />);
 
 describe('已核准的主站插画封面', () => {
   it('按核准的档案编号使用独立插画，保留原档案与资料图', () => {
-    expect(reviewed).toHaveLength(157);
+    expect(reviewed.filter(car => car.id !== gt7Id)).toHaveLength(157);
+    expect(reviewed).toHaveLength(158);
     expect(new Set(reviewed.map(car => carCover(car).sha256)).size).toBe(reviewed.length);
     expect(toyota.imageUrl).toBeNull();
     expect(haval.imageUrl).toBe('/images/cars/haval-big-dog-2026.webp');
@@ -90,6 +92,21 @@ describe('已核准的主站插画封面', () => {
       expect(render(car)).toContain('AI 生成示意图');
       expect(render(unlisted(car))).toContain('通用轮廓示意');
     }
+  });
+
+  it('启境 GT7 纯电只用核准插画，其他版本不继承，近似车型不得串图', () => {
+    const gt7 = find(gt7Id);
+    expect(gt7.imageUrl).toBeNull();
+    expect(carCover(gt7)).toEqual({
+      kind: 'illustration',
+      url: '/images/cars/aistaland-gt7-2026-illustration.webp',
+      sha256: 'af7180801603b38dfcd19be727e616f406ca886eb22b3b30e038c8d6bf3fb591',
+    });
+    expect(render(gt7)).toContain('AI 生成示意图');
+    expect(render(unlisted(gt7))).toContain('通用轮廓示意');
+    const other = carCover(find('shangjie-z7-2026'));
+    expect(other.kind).toBe('illustration');
+    expect(() => checkIllustrations([gt7], () => other.sha256!)).toThrow(gt7Id);
   });
 
   it('首图预取与实际卡片一致，未核验投稿不会触发预取', () => {

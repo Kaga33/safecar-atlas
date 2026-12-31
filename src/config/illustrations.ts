@@ -2,6 +2,7 @@ import type { CarModel } from '../types/car';
 
 // Reviewed by exact public ID and file digest. Never infer approval from filenames or model names.
 const approved = new Map([
+  ['aistaland-gt7-2026', 'af7180801603b38dfcd19be727e616f406ca886eb22b3b30e038c8d6bf3fb591'],
   ['aito-m7-2022', 'b09b3ab592ddb3b018f8f3c442c3e352e6d146b88deea2162820c453d3920307'],
   ['aito-m8-2025', 'b0f866a6e370a4b7abfa84d3243b0b13a6a8c2877d43dc1d7685c75dfb043d14'],
   ['aito-m9-2024', 'e43bb953827d998e8bebe1f4c0f1a458494af405d47b899a83d681a73ea9bf2d'],
