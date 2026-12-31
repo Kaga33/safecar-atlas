@@ -4,7 +4,8 @@ import { check, type RequestTeam } from './teamSession';
 import { teamBase, type Entry } from './teamContract';
 import { reviewCommand } from './teamTransfer';
 import { galleryPackage, galleryTitle, isPhotoId, maxParts, maxPhotos, maxStagedParts, pieceLength, validateImages,
-  categoryOptions, validUploadStamp, type FileRow, type GalleryProposal, type PendingUpload, type UploadProgress } from './teamGallery';
+  categoryOptions, imageSource, legacyGallerySource, readImageSource, sourceChoices, validUploadStamp,
+  type FileRow, type GalleryProposal, type PendingUpload, type SourceChoice, type UploadProgress } from './teamGallery';
 import { fetchPhoto, prefixDigest } from './teamImage';
 import { Markup, type ReadyImage } from './teamMarkup';
 import { Lightbox, Picture, photoButton as btn, type Frame } from './teamViewer';
@@ -44,9 +45,11 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
   const [expanded,setExpanded]=useState(changes.length>0);
   const [pending,setPending]=useState<GalleryProposal>();
   const [revising,setRevising]=useState<number>();
-  const [file,setFile]=useState<File>();
+  const [file,setFile]=useState<{image:File; key:string}>();
   const [ready,setReady]=useState<ReadyImage>();
+  const [choice,setChoice]=useState<SourceChoice>();
   const [confirmed,setConfirmed]=useState(false);
+  const [displayConfirmed,setDisplayConfirmed]=useState(false);
   const [error,setError]=useState('');
   const [progress,setProgress]=useState('');
   const [index,setIndex]=useState<number>();
@@ -76,9 +79,14 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
   useEffect(()=>{
     if (pending) pane.current?.scrollIntoView?.({block:'start'});
   },[!!pending]);
+  function resetConfirmation(){
+    setConfirmed(false);setDisplayConfirmed(false);
+  }
   function dialog(next?:GalleryProposal,position?:number){
-    setError('');setMessage('');setPending(next);setRevising(position);
-    setFile(undefined);setReady(undefined);setConfirmed(false);setProgress('');
+    const saved=next?.photo ? readImageSource(next.source) : undefined;
+    setChoice(saved?.choice);
+    setError('');setMessage('');setPending(next && saved ? {...next,source:saved.detail} : next);setRevising(position);
+    setFile(undefined);setReady(undefined);resetConfirmation();setProgress('');
     markDirty(!!next);uploadId.current='';
     if(!next || next.photo || next.index!==undefined)setUploads(undefined);
   }
@@ -124,7 +132,13 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
       const row={...pending,caption:pending.caption.trim(),source:pending.index===undefined?pending.source.trim():pending.source};
       const upload=!row.photo && row.index===undefined;
       const prior=resume?.photo || uploadId.current;
-      if(row.photo && row.usage==='gallery') check(confirmed,'请确认有权按当前说明申请公开展示');
+      if (row.index===undefined) {
+        const previous=revising===undefined?undefined:changes[revising];
+        if(choice) row.source=imageSource(choice,row.source,row.usage);
+        else check(previous?.photo && previous.source===row.source && (previous.usage===row.usage || row.usage==='proof'),
+          '请先选择这张图片的来源和授权情况');
+        if (row.usage==='gallery') check(confirmed && displayConfirmed,'请逐张核对隐私、适用范围和展示许可');
+      }
       const proposed=changes.slice();
       if(upload) {
         check(item.rev>0 && ready && confirmed,'请先选择图片，处理隐私，预览后勾选确认');
@@ -186,7 +200,9 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
   }
 
   async function handoff(){
-    if(busy || !admin || !confirm('请确认已逐张核对隐私、公开展示授权与原署名。下载只供本机复核，不会发布。'))return;
+    const legacy=changes.some(i=>i.photo && i.usage==='gallery' && legacyGallerySource(i.source));
+    const reminder=legacy?'有旧稿未分类的来源，请对照原授权单独核实。':'';
+    if(busy || !admin || !confirm(reminder+'请确认已逐张核对隐私、公开展示授权与原署名。下载只供本机复核，不会发布。'))return;
     setBusy(true);setError('');setMessage('');markBusy(true);
     try{
       const fresh=await api<{item:Entry}>('drafts?id='+item.id);
@@ -200,7 +216,7 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
         files.push((await fetchPhoto(api,item.id,img.photo)).file);
       }
       if(!alive.current)return;
-      const output=galleryPackage(item.kind,item.target,changes,originals,files);
+      const output=galleryPackage(item.kind,item.target,changes,originals,files,legacy);
       const url=URL.createObjectURL(new Blob([JSON.stringify(output)],{type:'application/json'}));
       const link=document.createElement('a');
       link.download='gallery-review-'+teamBase.slice(0,8)+'.json';
@@ -217,7 +233,22 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
   const permit=edit && allowed;
   const exporting=admin && item.status==='accepted' && item.independentlyAccepted===true &&
     changes.some(c=>c.usage==='gallery');
-  const changeField=(v:Partial<GalleryProposal>)=>{if(pending)setPending({...pending,...v});setConfirmed(false);setError('');};
+  const previousUpload=changes.slice().reverse().find(c=>c.photo);
+  const reuse=previousUpload && readImageSource(previousUpload.source);
+  const originalUpload=revising===undefined?undefined:changes[revising];
+  const legacyCredit=originalUpload?.photo && !readImageSource(originalUpload.source);
+  const changeField=(v:Partial<GalleryProposal>)=>{
+    setPending(current=>current && {...current,...v});resetConfirmation();setError('');
+  };
+  function selectSource(next?:SourceChoice, detail?:string){
+    setChoice(next);
+    if(!next && legacyCredit && originalUpload){
+      changeField({source:originalUpload.source,usage:'proof'});
+      return;
+    }
+    changeField({...(detail===undefined?{}:{source:detail}),...(!next?.display?{usage:'proof'}:{})});
+  }
+  const previewConfirmed=confirmed && (pending?.usage!=='gallery'||displayConfirmed);
   return <section className={box}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-base font-bold">车型资料图（{originals.length} 张）</h3>
@@ -263,20 +294,36 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
       <p className="text-xs text-slate-600">每单最多 {maxPhotos} 张。当前团队可以核对保存的图片。{carEdit?'只有选「建议主站展示」的图片才可进入资料图复核包。':'此类资料只可附核对图。'}</p>
     </>}
     {pending && <fieldset ref={pane} disabled={busy} className="min-w-0 space-y-3 border-t border-slate-300 pt-3">
-      <strong>{meta?'修改已有图片的说明':fresh?'上传前处理图片':'编辑本次图片'}</strong>
+      <strong className="block">{meta?'修改已有图片的说明':fresh?'上传前处理图片':'编辑本次图片'}</strong>
       {fresh && <>
         <label className={btn+' inline-flex w-full cursor-pointer items-center justify-center focus-within:ring-2 focus-within:ring-blue-700'}>
           {file ? '重新选择图片' : '选择手机或电脑上的图片'}
           <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp"
             onChange={e=>{
-              setFile(e.target.files?.[0]);setReady(undefined);setConfirmed(false);setError('');uploadId.current='';
+              const chosen=e.target.files?.[0];
+              setFile(chosen?{image:chosen,key:crypto.randomUUID()}:undefined);
+              setReady(undefined);resetConfirmation();setError('');uploadId.current='';
               e.target.value='';
             }}/>
         </label>
         {file && <p role="status" className="text-slate-700">已选图片。请在下方检查和遮挡隐私，原文件留在本机。</p>}
-        {file && <Markup key={file.name+file.lastModified+file.size} file={file}
-          change={v=>{setReady(v);setConfirmed(false);uploadId.current='';}}/>}
+        {file && <Markup key={file.key} file={file.image}
+          change={v=>{setReady(v);resetConfirmation();setError('');uploadId.current='';}}/>}
       </>}
+      {!meta && <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <strong>来源和授权</strong>
+          {fresh && reuse && <button type="button" className={btn}
+            onClick={()=>selectSource(reuse.choice,reuse.detail)}>沿用上一张来源</button>}
+        </div>
+        <select aria-label="图片来源和授权" className={field} value={choice?.id??''}
+          onChange={e=>selectSource(sourceChoices.find(c=>c.id===e.target.value))}>
+          <option value="" disabled={!legacyCredit}>{legacyCredit?'保留原来源':'请选择这张图片的来源'}</option>
+          {sourceChoices.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>
+        {choice && !choice.display && <p className="text-slate-700">这张图只能用于核对。取得展示许可后，可单独修改来源并重新确认。</p>}
+        {fresh && reuse && <p className="text-xs text-slate-600">仅沿用本稿上一张的来源和说明。每张图的用途和许可分别确认。</p>}
+      </div>}
       <div className="grid min-w-0 gap-2 sm:grid-cols-2">
         <label>图片分类
           <select className={field} value={pending.category}
@@ -285,9 +332,9 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
           </select>
         </label>
         <label>图片用途
-          <select className={field} disabled={!!meta || !carEdit} value={pending.usage}
+          <select aria-label="图片用途" className={field} disabled={!!meta || !carEdit || (!choice?.display && pending.usage==='proof')} value={pending.usage}
             onChange={e=>changeField({usage:e.target.value as 'gallery'|'proof'})}>
-            <option value="proof">仅供核对</option>{carEdit && <option value="gallery">建议主站展示</option>}
+            <option value="proof">仅供核对</option>{carEdit && <option value="gallery" disabled={!choice?.display}>建议主站展示</option>}
           </select>
         </label>
       </div>
@@ -296,14 +343,23 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
           placeholder="写明年款、版本、部位及图片能说明的内容" onChange={e=>changeField({caption:e.target.value})}/>
       </label>
       {meta ? <p>保留原来源和署名 · {pending.source || '原图未标注'}</p> :
-        <label className="block">公开来源说明
-          <input className={field} maxLength={90} value={pending.source} placeholder="如本人实拍或机构报告名称，不填联系方式"
+        legacyCredit && !choice ? <p className="break-all">原来源 · {pending.source}。如需变更，请先选择来源和授权。</p> :
+        <label className="block">来源说明{pending.usage==='gallery' && choice && choice.id!=='own'?'（请注明公开出处）':'（选填）'}
+          <input className={field} maxLength={90} value={pending.source} placeholder="如机构、报告或作品名，不填网址和联系方式"
             onChange={e=>changeField({source:e.target.value})}/>
         </label>}
+      {!meta && pending.usage==='gallery' && choice && <p className="break-all text-slate-700">
+        拟展示来源 · {choice.label}{pending.source.trim() && ' · '+pending.source.trim()}
+      </p>}
       {(fresh || (pending.photo && pending.usage==='gallery')) && <label className="flex min-h-11 items-center gap-2">
         <input type="checkbox" className="size-5 shrink-0" checked={confirmed} disabled={!!fresh && !ready}
-          onChange={e=>setConfirmed(e.target.checked)}/>
-        已核对预览，隐私已遮挡且有权交给团队查看{pending.usage==='gallery'?'，允许按本次说明申请公开展示':''}
+          onChange={e=>{setConfirmed(e.target.checked);setError('');}}/>
+        已核对这张图，隐私已遮挡且有权交给团队查看
+      </label>}
+      {!meta && pending.usage==='gallery' && <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" className="size-5 shrink-0" checked={displayConfirmed} disabled={!!fresh && !ready}
+          onChange={e=>{setDisplayConfirmed(e.target.checked);setError('');}}/>
+        已核对本图的展示许可、署名和适用车型，允许按本次说明申请公开展示
       </label>}
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} className={primary} onClick={()=>add()}>
@@ -324,7 +380,7 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
       </button>
       {uploads && <div className="space-y-2 rounded-sm bg-slate-50 p-3">
         <p role="status">{uploads.length?'仅列出你在本稿暂存的上传。其他稿件请分别打开查看。':'本稿没有你的未完成上传。'}</p>
-        {uploads.some(row=>!row.hasGap) && !(fresh && ready && confirmed) && <p className="text-sm text-slate-600">
+        {uploads.some(row=>!row.hasGap) && !(fresh && ready && previewConfirmed) && <p className="text-sm text-slate-600">
           要续传，请在「添加图片」中重新生成并确认预览。只会复用与预览一致的分段。
         </p>}
         {uploads.map((row,i)=><div key={row.photo} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2">
@@ -333,7 +389,7 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
             {row.hasGap && <p className="text-amber-900">分段不连续，无法续传。请核对后释放剩余暂存并重新上传。</p>}
           </div>
           <div className="flex flex-wrap gap-2">
-            {!row.hasGap && fresh && ready && confirmed && <button type="button" className={btn} disabled={busy}
+            {!row.hasGap && fresh && ready && previewConfirmed && <button type="button" className={btn} disabled={busy}
               onClick={()=>add(row)}>从第 {i+1} 项续传并加入本页</button>}
             <button type="button" className={btn} disabled={busy} onClick={()=>manageUploads(row)}>释放第 {i+1} 项暂存</button>
           </div>

@@ -2,8 +2,6 @@ import { DownloadVersion } from './components/VersionExchange';
 import { VersionPanel } from './components/VersionPanel';
 import { ReportPanel, versionLabel } from './components/ReportPanel';
 import { CarPicker } from './components/CarPicker';
-import { PriorityNote } from './components/ReviewPriority';
-import { reviewPriorities } from './reviewPriority';
 import { carTitle, type DirectoryCar } from './carDirectory';
 import { isWorkbenchRoute } from './workbenchSwitch';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -119,9 +117,6 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
     renderCatalog(next);
   }, []);
   const catalogCars = catalog?.cars ?? [];
-  const priorities = useMemo(() => reviewPriorities(
-    catalog?.cars.filter(car => !catalog.versionsByCar?.[car.id]?.some(v => v.market === 'CN')) ?? [],
-  ), [catalog]);
   const [scope, setScope] = useState({ versionId: '', mappingRevision: 0 });
 
   // P2-5: Queue filters & pagination state
@@ -1344,7 +1339,7 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
               </div>
 
               <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 items-start gap-2 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-4 [&>details]:col-span-full [&>details]:border-t [&>details]:border-[var(--border-subtle)] lg:[&>details]:col-span-1 lg:[&>details[open]]:col-span-full">
-                <CarPicker cars={catalogCars} priorities={priorities} onPick={(id) => handleStartEditCar(id)} />
+                <CarPicker cars={catalogCars} onPick={(id) => handleStartEditCar(id)} />
                 {catalog?.versionMappings && session?.csrfToken && (
                   <VersionPanel key={'version-' + sessionEpoch + '-' + currentUser.userId + '-' + catalog.baseCommit}
                     busy={busy} onLoad={(car) => handleStartEditCar(car.id, car)}
@@ -1467,9 +1462,6 @@ export function WorkbenchApp({ onBackToCatalog, beforeTraverse }: WorkbenchAppPr
                               submissionId: selectedSubmission.id, versionId: selectedSubmission.versionId,
                               mappingRevision: selectedSubmission.mappingRevision, baseCommit: selectedSubmission.baseCommit }} />
                           ) : null}
-                          {isDraftEditable && editorMode !== 'new_car' && !boundVersion &&
-                            (!selectedSubmission || selectedSubmission.baseCommit === catalog?.baseCommit) &&
-                            <PriorityNote topic={priorities.get(draftCar.id)} />}
                           <CarDraftEditor
                             admin={currentUser.role === 'admin'}
                             key={editorInstanceKey}

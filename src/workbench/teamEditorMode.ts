@@ -39,6 +39,7 @@ export function editorMode(me: Identity, api: RequestTeam, preview: boolean) {
     check(path === 'drafts' || path.startsWith('drafts?'),'此操作不可用',403);
     if (body === undefined) {
       const qs = new URLSearchParams(path.split('?')[1]);
+      check(!qs.has('confirm'), '请返回站长视角查看确认记录。',403);
       const photo = qs.get('photo');
       const id = qs.get('id');
       if (preview && photo && files.has(photo)) return structuredClone(files.get(photo)) as T;
@@ -48,6 +49,7 @@ export function editorMode(me: Identity, api: RequestTeam, preview: boolean) {
       // A simulated queue must never be mistaken for a live inventory.
       if (preview) delete v.roundup;
       if (record(v.item)) {
+        delete v.item.authorGeneration;
         delete v.item.independentlyAccepted;
         delete v.item.canRecord;
         delete v.item.peerReview;
@@ -65,6 +67,7 @@ export function editorMode(me: Identity, api: RequestTeam, preview: boolean) {
       return v;
     }
     check(path==='drafts' && record(body),'编辑请求无效');
+    check(!Object.hasOwn(body, 'confirmation'), '请返回站长视角查看确认记录。',403);
     if (!preview) {
       check(!body.survey, '站长请返回审核视角处理问卷。体验模式可演练初审。');
       return api<T>(path,{...body,ownerEdit:true});

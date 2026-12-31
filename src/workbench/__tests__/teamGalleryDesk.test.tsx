@@ -1,12 +1,13 @@
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GalleryDesk } from '../teamGalleryDesk';
-import { pieceLength, type PendingUpload } from '../teamGallery';
+import { galleryPackage, imageSource, pieceLength, readImageSource, sourceChoices,
+  type GalleryProposal, type PendingUpload } from '../teamGallery';
 import { prefixDigest } from '../teamImage';
 import { teamBase, type Entry } from '../teamContract';
 import type { ReadyImage } from '../teamMarkup';
 import type { RequestTeam } from '../teamSession';
-import { clickElement, installFakeDom, setFileInput, setInputValue } from './domTestHarness';
+import { clickElement, installFakeDom, setFileInput, setInputValue, setSelectValue } from './domTestHarness';
 
 vi.hoisted(() => { vi.stubGlobal('__TEAM_BASE__', 'b'.repeat(64)); });
 const preview = { width:32, height:16, content:'A'.repeat(pieceLength)+'YQ==', sha:'c'.repeat(64) };
@@ -28,7 +29,7 @@ const context={draft,rev:3,base:teamBase};
 type Upload = { photo:string; part?:number; stamp?:string; discard?:{parts:number;updated:number;stamp:string} };
 const savedPrefix=async(photo:string,stamp='42')=>({...context,photo,parts:1,stamp,
   digest:await prefixDigest(preview.content.slice(0,pieceLength))});
-async function open(replies:unknown[], author='editor') {
+async function open(replies:unknown[], author='editor', changes:GalleryProposal[]=[]) {
   const {container,cleanup}=installFakeDom();
   const {createRoot}=await import('react-dom/client');
   const root=createRoot(container as unknown as HTMLElement);
@@ -43,13 +44,14 @@ async function open(replies:unknown[], author='editor') {
   const change=vi.fn(),markBusy=vi.fn(),markDirty=vi.fn();
   const api:RequestTeam=async <T,>(path:string,body?:unknown)=>{
     if(path==='drafts?gallery=access')return {allowed:true} as T;
+    if(path.startsWith('drafts?photo='))throw new Error('未载入模拟缩略图');
     if(path==='drafts')writes.push((body as {upload:Upload}).upload);
     else reads.push(path);
     const reply=replies.shift();
     if(reply instanceof Error) throw reply;
     return (typeof reply==='function'?reply(writes.at(-1)):reply) as T;
   };
-  await act(async()=>root.render(<GalleryDesk item={item} originals={[]} changes={[]} edit
+  await act(async()=>root.render(<GalleryDesk item={item} originals={[]} changes={changes} edit
     admin={false} api={api} change={change} markBusy={markBusy} markDirty={markDirty}/>));
   const click=(label:string)=>act(async()=>{
     clickElement(container.querySelectorAll('button').find(b=>b.textContent===label)!);
@@ -57,21 +59,143 @@ async function open(replies:unknown[], author='editor') {
     if(markBusy.mock.lastCall?.[0])
       await vi.waitFor(()=>expect(markBusy).toHaveBeenLastCalledWith(false),{interval:5});
   });
+  const select=(label:string,id:string)=>act(async()=>setSelectValue(
+    container.querySelectorAll('select').find(s=>s.getAttribute('aria-label')===label)!,id));
+  const confirmBox=(index=0)=>act(async()=>{
+    const box=container.querySelectorAll('input[type="checkbox"]')[index];
+    box.checked=true;
+    clickElement(box);
+  });
   async function fill(){
     await click('添加图片');
     await act(async()=>setFileInput(container.querySelector('input[type="file"]')!,
       [new File(['test'],'local.jpg',{type:'image/jpeg'})]));
     await click('模拟预览');
+    await select('图片来源和授权','own');
     await act(async()=>{
       setInputValue(container.querySelector('textarea')!,'门框');
       setInputValue(container.querySelectorAll('input').find(el=>el.type==='text')!,'本人实拍');
-      const checked=container.querySelector('input[type="checkbox"]')!;
-      checked.checked=true;
-      clickElement(checked);
     });
+    await confirmBox();
   }
-  return {container,document:container.ownerDocument,click,fill,reads,writes,change,markBusy,markDirty};
+  return {container,document:container.ownerDocument,click,select,confirmBox,fill,reads,writes,change,markBusy,markDirty};
 }
+
+it('五种来源可回读，核对用途与展示许可分开。复核包不能靠更改用途升级',()=>{
+  const img={...preview,photo:crypto.randomUUID()};
+  for(const choice of sourceChoices){
+    const source=imageSource(choice,'说明','proof');
+    expect(readImageSource(source)).toEqual({choice,detail:'说明'});
+    const proposal={usage:'gallery' as const,photo:img.photo,source,caption:'车身结构',category:'other' as const};
+    expect(()=>galleryPackage('edit_car','fixture',[proposal],[],[img],true)).toThrow();
+    if(choice.display){
+      expect(readImageSource(imageSource(choice,'说明','gallery'))).toEqual({choice,detail:'说明'});
+    }else{
+      expect(()=>imageSource(choice,'说明','gallery')).toThrow();
+    }
+  }
+  expect(()=>imageSource(sourceChoices[0],'','gallery')).not.toThrow();
+  for(const choice of sourceChoices.slice(1,3))
+    expect(()=>imageSource(choice,'','gallery')).toThrow();
+  for(const detail of ['https://example.com','12345678901','@说明','图'.repeat(90)])
+    expect(()=>imageSource(sourceChoices[0],detail,'proof')).toThrow();
+});
+
+it('同稿复用来源不会带入展示用途、确认框或上一张图注，单张可改为核对',async()=>{
+  const first={photo:crypto.randomUUID(),source:imageSource(sourceChoices[2],'合成手册','gallery'),
+    caption:'旧图注',usage:'gallery' as const,category:'other' as const};
+  const {click,container,select,confirmBox,change,writes}=await open([
+    ({photo}:Upload)=>({ready:{...preview,photo}}),
+  ],'editor',[first]);
+  await click('添加图片');
+  expect(container.querySelector('textarea')?.value).toBe('');
+  expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+  await click('沿用上一张来源');
+  expect(container.querySelectorAll('input').find(el=>el.type==='text')?.value).toBe('合成手册');
+  expect(container.querySelector('input[type="checkbox"]')?.checked).toBe(false);
+  await act(async()=>setFileInput(container.querySelector('input[type="file"]')!,
+    [new File(['test'],'local.jpg',{type:'image/jpeg'})]));
+  await click('模拟预览');
+  await act(async()=>setInputValue(container.querySelector('textarea')!,'新图注'));
+  await select('图片用途','gallery');
+  await confirmBox();
+  await click('上传并加入本页');
+  expect(writes).toHaveLength(0);
+  expect(container.textContent).toContain('展示许可');
+  await confirmBox(1);
+  await select('图片来源和授权','uncertain');
+  expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+  expect(container.querySelector('input[type="checkbox"]')?.checked).toBe(false);
+  await click('上传并加入本页');
+  expect(writes).toHaveLength(0);
+  await confirmBox();
+  await click('上传并加入本页');
+  expect(change).toHaveBeenCalledWith([first,expect.objectContaining({usage:'proof',caption:'新图注',
+    source:'网络资料，授权情况不确定 · 合成手册'})]);
+});
+
+it('已保存核对图申请展示须重新核对来源、隐私和许可',async()=>{
+  const previous={photo:crypto.randomUUID(),source:'仅供内部核对 · 合成报告',caption:'门框',
+    usage:'proof' as const,category:'other' as const};
+  const {click,container,select,confirmBox,change,writes}=await open([],'editor',[previous]);
+  await click('编辑第 1 项');
+  expect(container.textContent).toContain('只能用于核对');
+  await select('图片来源和授权','licensed');
+  await select('图片用途','gallery');
+  await confirmBox();
+  await click('应用图文修改');
+  expect(change).not.toHaveBeenCalled();
+  await confirmBox(1);
+  await click('应用图文修改');
+  expect(change).toHaveBeenCalledWith([{...previous,source:'已获得权利人授权 · 合成报告',usage:'gallery'}]);
+  expect(writes).toHaveLength(0);
+});
+
+it('更换图片或图注后须逐张重新确认，未选来源和未确认时不发送分段',async()=>{
+  const {click,container,select,confirmBox,change,writes}=await open([
+    ({photo}:Upload)=>({ready:{...preview,photo}}),
+  ]);
+  const choose=()=>act(async()=>setFileInput(container.querySelector('input[type="file"]')!,
+    [new File(['test'],'same.jpg',{type:'image/jpeg',lastModified:1})]));
+  await click('添加图片');
+  await choose();
+  await click('模拟预览');
+  await act(async()=>setInputValue(container.querySelector('textarea')!,'前排'));
+  await confirmBox();
+  await click('上传并加入本页');
+  expect(container.textContent).toContain('请先选择这张图片的来源');
+  await select('图片来源和授权','own');
+  await select('图片用途','gallery');
+  await confirmBox();
+  await confirmBox(1);
+  await choose();
+  expect(container.querySelectorAll('input[type="checkbox"]').every(c=>c.disabled&&!c.checked)).toBe(true);
+  await click('模拟预览');
+  await click('上传并加入本页');
+  expect(writes).toHaveLength(0);
+  await confirmBox();
+  await confirmBox(1);
+  await act(async()=>setInputValue(container.querySelector('textarea')!,'后排'));
+  await click('上传并加入本页');
+  expect(writes).toHaveLength(0);
+  await confirmBox();
+  await confirmBox(1);
+  await click('上传并加入本页');
+  expect(change).toHaveBeenCalledWith([expect.objectContaining({
+    usage:'gallery',caption:'后排',source:'本人拍摄或制作，同意本站免费展示',
+  })]);
+});
+
+it('旧稿自由来源不猜测许可，原图仍可保留来源转为仅供核对',async()=>{
+  const old={photo:crypto.randomUUID(),source:'合成原署名',caption:'门框',
+    usage:'gallery' as const,category:'other' as const};
+  const {click,container,select,change}=await open([],'editor',[old]);
+  await click('编辑第 1 项');
+  expect(container.textContent).toContain('原来源 · 合成原署名');
+  await select('图片用途','proof');
+  await click('应用图文修改');
+  expect(change).toHaveBeenCalledWith([{...old,usage:'proof'}]);
+});
 
 it('断网保留本机预览与说明，原样重试复用传输编号，首段携带准确字节数',async()=>{
   const first=({photo}:Upload)=>({photo,part:0,marker:'42'});
@@ -88,7 +212,8 @@ it('断网保留本机预览与说明，原样重试复用传输编号，首段�
   expect(writes).toEqual([writes[0],writes[1],writes[1]]);
   expect(writes[1]).toMatchObject({photo:writes[0].photo,part:1,stamp:'42'});
   expect(reads).toEqual(['drafts?gallery=pending&draft='+draft+'&rev=3&base='+teamBase+'&resume='+writes[0].photo]);
-  expect(change).toHaveBeenCalledWith([expect.objectContaining({photo:writes[0].photo,caption:'门框',source:'本人实拍'})]);
+  expect(change).toHaveBeenCalledWith([expect.objectContaining({photo:writes[0].photo,caption:'门框',
+    source:'仅供核对 · 本人拍摄或制作，同意本站免费展示 · 本人实拍'})]);
   expect(markBusy).toHaveBeenLastCalledWith(false);
   expect(markDirty).toHaveBeenLastCalledWith(false);
 });

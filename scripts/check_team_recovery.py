@@ -20,6 +20,7 @@ from external_paths import external_path
 PERSISTENT = (
     "members", "revisions", "survey_briefs", "survey_readers", "survey_reviews",
     "team_publications", "gallery_readers", "gallery_files", "survey_views", "survey_view_parts",
+    "team_confirmations",
 )
 TRANSIENT = ("sessions", "gallery_staging")
 INDEXES = {"one_owner", "session_expiry", "latest_changes", "gallery_pending", "gallery_by_draft", "gallery_sizes"}
@@ -45,6 +46,17 @@ REVIEW_COLUMNS = {**COLUMNS, "revisions": COLUMNS["revisions"] + " review_genera
                   "team_publications": COLUMNS["team_publications"] + " details"}
 
 
+CONFIRM_COLUMNS = {**REVIEW_COLUMNS, "team_confirmations":
+                   "id draft rev recipient generation origin topic question evidence asked deferred "
+                   "answer note answered sha photo decision closed"}
+
+
+def persistent_tables(db):
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_confirmations'").fetchone():
+        return PERSISTENT
+    return PERSISTENT[:-1]  # Migrations 1–3 or 1–4, never mix source and destination schemas.
+
+
 class Mismatch(ValueError):
     """Only fixed messages and known table names may be displayed."""
 
@@ -53,14 +65,17 @@ def schema(db):
     definitions = [(kind, name, sql) for kind, name, table, sql in db.execute(
         "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name")
         if table not in METADATA and not table.startswith("sqlite_")]
-    if {name for kind, name, _ in definitions if kind == "table"} != set(PERSISTENT + TRANSIENT):
+    persistent = persistent_tables(db)
+    if {name for kind, name, _ in definitions if kind == "table"} != set(persistent + TRANSIENT):
         raise Mismatch("应用表清单不符，请检查迁移和保留范围")
     columns = {table: " ".join(row[1] for row in db.execute(f"PRAGMA table_xinfo({table})"))
-               for table in PERSISTENT + TRANSIENT}
-    if columns not in (COLUMNS, REVIEW_COLUMNS):
+               for table in persistent + TRANSIENT}
+    has_inbox = persistent == PERSISTENT
+    if columns not in ((CONFIRM_COLUMNS,) if has_inbox else (COLUMNS, REVIEW_COLUMNS)):
         raise Mismatch("应用字段超出当前迁移范围或迁移不完整")
     # SQLite also creates implicit indexes for primary keys and UNIQUE constraints.
-    if {name for kind, name, sql in definitions if kind == "index" and sql} != INDEXES or any(
+    indexes = INDEXES | ({"confirmation_inbox"} if has_inbox else set())
+    if {name for kind, name, sql in definitions if kind == "index" and sql} != indexes or any(
             kind not in {"table", "index"} for kind, _, _ in definitions):
         raise Mismatch("索引或其他结构超出当前迁移范围")
     if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
@@ -334,18 +349,49 @@ def check_history(db):
     check_survey_steps(db, generations)
 
 
+def check_confirmations(db):
+    if persistent_tables(db) != PERSISTENT:
+        return
+    for row in db.execute("""SELECT c.recipient,c.generation,m.generation,c.topic,c.question,c.evidence,
+            c.asked,c.deferred,c.answer,c.note,c.answered,c.sha,c.photo,c.decision,c.closed,
+            r.author,r.actor,r.status,r.action,r.kind,r.payload,r.updated
+        FROM team_confirmations c JOIN revisions r ON r.id=c.draft AND r.rev=c.rev
+        JOIN members m ON c.recipient=m.id"""):
+        (recipient, generation, active, topic, question, evidence, asked, deferred, answer, note,
+         answered, sha, photo, decision, closed, author, actor, status, action, kind, payload, updated) = row
+        record = stored_json(payload)
+        times = [t for t in (updated, asked, deferred, answered, closed) if t is not None]
+        if (recipient != author or actor != 'owner' or actor == author or status != 'accepted' or
+                action != 'accept' or kind not in ('edit_car', 'new_car') or
+                not valid_generation(generation, active) or
+                any(type(t) is not int or t <= 0 for t in times) or times != sorted(times) or
+                not isinstance(question, str) or not question.strip() or
+                not isinstance(evidence, str) or not isinstance(note, str) or
+                (topic != '@draft' and not (topic == '@images' and record.get('images'))
+                 and topic not in record.get('fields', {})) or
+                (answer in ('comment', 'revise', 'add') and not note.strip() and photo is None) or
+                (answer == 'keep' and (decision != 'retain' or closed != answered))):
+            raise Mismatch("定向确认的原稿、收件人或处理进度不一致")
+        if photo is not None:
+            data = decoded(photo)
+            if (answer != 'add' or len(data) > 368640 or not data.startswith(b'\xff\xd8')
+                    or not data.endswith(b'\xff\xd9') or hashlib.sha256(data).hexdigest() != sha):
+                raise Mismatch("定向确认的核对图片不完整")
+
+
 def verify(source, restored):
     if schema(source) != schema(restored):
         raise Mismatch("应用表或索引定义不一致")
     check_owner(source)
     check_history(source)
+    check_confirmations(source)
     if source.execute("SELECT 1 FROM gallery_staging LIMIT 1").fetchone():
         raise Mismatch("源库仍有上传分段，请与作者核对后重新取快照")
     for table in TRANSIENT:
         if restored.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
             raise Mismatch(f"恢复库临时表非空 {table}")
     counts = {}
-    for table in PERSISTENT:
+    for table in persistent_tables(source):
         # Only use allowlisted table names and numeric column positions in SQL.
         keys = sorted((row[5], row[0] + 1) for row in source.execute(f"PRAGMA table_info({table})") if row[5])
         if not keys:

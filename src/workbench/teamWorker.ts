@@ -38,6 +38,7 @@ import { getRoundup, summarize } from './teamRoundup';
 import { surveyBoard, surveyDecision } from './teamSurveyStore';
 import { allowedGallery, getGalleryFile, pendingUploads, surveyViews, uploadPart, verifyAttachments } from './teamGalleryStore';
 import { galleryKey } from './teamGallery';
+import { readConfirmations, suggestAfterAcceptance, writeConfirmation } from './teamConfirmationStore';
 import { bodyLimit, entryOrigin, entryPath, mobileCookie, readBytes, routeAllowed, tokenPattern } from './teamTransport';
 
 declare const __TEAM_STYLE_HASH__: string;
@@ -151,7 +152,7 @@ const relatedChange = `CASE WHEN r.status NOT IN ('cancelled','rejected') AND r.
 
 async function lookup(env: Env, id: string, viewer?: Session) {
   const row = await env.DB.prepare(
-    `SELECT ${summary}, r.payload,r.reason,m.active AS authorActive,(${independentAcceptance}) AS independent
+    `SELECT ${summary}, r.payload,r.reason,m.active AS authorActive,m.generation AS authorGeneration,(${independentAcceptance}) AS independent
     ${viewer ? ', ' + relatedChange + ' AS related' : ''} FROM revisions r
     JOIN members m ON m.id=r.author WHERE r.id=? ORDER BY r.rev DESC LIMIT 1`,
   )
@@ -162,6 +163,7 @@ async function lookup(env: Env, id: string, viewer?: Session) {
   const item: Entry = { ...fields, payload: JSON.parse(fields.payload) as Payload };
   if (independent === 1) item.independentlyAccepted = true;
   if (viewer) {
+    if (viewer.role!=='admin' || viewer.id!=='owner') delete item.authorGeneration;
     const seeImages = (!!item.payload.images || related === 1) && await allowedGallery(env, viewer);
     if (item.payload.images && !seeImages) {
       delete item.payload.images;
@@ -176,7 +178,8 @@ async function lookup(env: Env, id: string, viewer?: Session) {
   }
   return item;
 }
-async function detail(env: Env, id: string, user: Session, withSurveys = false) {
+async function detail(env: Env, id: string, user: Session, withSurveys = false,
+  confirmation?: 'sent' | 'unchanged' | 'unavailable') {
   const item = await lookup(env, id, user);
   check(item, '未找到该条记录', 404);
   await annotateDrafts(env,[item]);
@@ -191,7 +194,7 @@ async function detail(env: Env, id: string, user: Session, withSurveys = false) 
     .bind(id, item.rev)
     .all();
   const surveys = withSurveys ? await surveyBoard(env, user).catch(() => null) : undefined;
-  return Response.json({ item, history: history.results, surveys });
+  return Response.json({ item, history: history.results, surveys, confirmation });
 }
 
 async function reviewFile(env: Env, user: Session, req: Request) {
@@ -372,7 +375,13 @@ async function revise(env: Env, user: Session, body: Record<string, unknown>, ow
   if (insert.meta.changes !== 1 && !(await replay())) {
     throw new Problem(reserve ? '此车型已有进行中的申请，请在协作列表中查看' : conflict, 409);
   }
-  return detail(env, id, user);
+  // Acceptance stays final even if delivery is unavailable. Never retry or send a
+  // follow-up on an ordinary detail read, an operation replay, or an old draft.
+  const confirmation = insert.meta.changes === 1 && action === 'accept' &&
+    (kind === 'edit_car' || kind === 'new_car')
+      ? await suggestAfterAcceptance(env,user,id,Number(rev)+1,base,payload,prior?.authorGeneration).catch(() => 'unavailable' as const)
+      : undefined;
+  return detail(env, id, user, false, confirmation);
 }
 
 // Fixed, authenticated server-to-server POST. No client-controlled targets, redirect following,
@@ -454,6 +463,10 @@ async function route(req: Request, env: Env) {
   if (path === '/api/drafts') {
     if (!get) {
       const body = await readBody(req);
+      if (Object.hasOwn(body, 'confirmation')) {
+        only(body, ['confirmation']);
+        return writeConfirmation(env,session,body.confirmation);
+      }
       if (Object.hasOwn(body, 'publication')) {
         only(body, ['publication']);
         return publication(env, req, session, body.publication);
@@ -482,6 +495,7 @@ async function route(req: Request, env: Env) {
       }
       return revise(env, session, body, ownerEdit);
     }
+    if (url.searchParams.has('confirm')) return readConfirmations(env,session,url.searchParams);
     if (url.search === '?survey=board') return Response.json(await surveyBoard(env, session));
     if (url.search === '?gallery=access') return Response.json({ allowed: await allowedGallery(env,session) });
     if (url.searchParams.get('gallery') === 'pending') return pendingUploads(env, session, url.searchParams);

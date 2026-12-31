@@ -1,6 +1,6 @@
 import { type Env, type Session } from './teamAuth';
 import { check, editable, isId, only, Problem, teamBase, type Entry, type Payload } from './teamContract';
-import { maxBytes, maxParts, maxStagedParts, pieceLength, stagingLifetimeSeconds, validHash, validUploadStamp,
+import { displaySource, legacyGallerySource, maxBytes, maxParts, maxStagedParts, pieceLength, stagingLifetimeSeconds, validHash, validUploadStamp,
   type FileRow, type PendingUpload } from './teamGallery';
 import { fromBase64, imageHash, jpeg, prefixDigest } from './teamImage';
 
@@ -241,4 +241,18 @@ export async function verifyAttachments(env:Env, author:string, id:string, kind:
     `SELECT photo FROM gallery_files WHERE actor=? AND draft=? AND kind=? AND target=? AND base=?`,
   ).bind(author,id,kind,target,teamBase).all<{photo:string}>();
   check(ids.every(photo=>found.results.some(r=>r.photo===photo)), '图片不属于当前申请，请重新选择',409);
+  // Let an existing proposal with an old free-text credit pass through intact.
+  // The latest revision must already propose this specific photo for display.
+  // A new upload, a proof or a withdrawn proposal cannot use that exception.
+  const legacy = payload.images?.filter(i => i.photo && i.usage==='gallery' && !displaySource(i.source));
+  if (!legacy?.length) return;
+  const prior = await env.DB.prepare(
+    `SELECT json_extract(img.value,'$.photo') AS photo, json_extract(img.value,'$.source') AS source
+     FROM (SELECT payload FROM revisions WHERE author=? AND id=? AND kind=? AND target=? AND base=?
+           ORDER BY rev DESC LIMIT 1) r, json_each(r.payload,'$.images') img
+     WHERE json_extract(img.value,'$.usage')='gallery'`,
+  ).bind(author,id,kind,target,teamBase).all<{photo:string;source:string}>();
+  check(legacy.every(i => legacyGallerySource(i.source) &&
+    prior.results.some(p => p.photo===i.photo && p.source===i.source)),
+    '请逐张选择图片来源并确认展示许可，未获授权的图片只能用于核对');
 }

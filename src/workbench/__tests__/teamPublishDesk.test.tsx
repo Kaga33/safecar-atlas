@@ -71,6 +71,7 @@ async function openDesk(replies: unknown[], configure?: (item: Entry, me: Identi
   configure?.(item, me);
   const requests: { publication: { action: string } }[] = [];
   const api: RequestTeam = async <T,>(path: string, body?: unknown) => {
+    if (path.startsWith('drafts?confirm=inbox') && !body) return {items:[],more:false,waiting:0,returned:0,deferred:0} as T;
     if (path === 'drafts?gallery=access') return { allowed: false } as T;
     if (path.startsWith('drafts?offset=')) {
       const { payload, reason, authorActive, independentlyAccepted, ...card } = item;

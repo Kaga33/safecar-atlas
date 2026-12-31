@@ -100,6 +100,7 @@ async function openDesk(
   const writes: { action: string; rev: number; payload?: Payload; operation: string }[] = [];
   let listReads = 0;
   const api: RequestTeam = async <T>(path: string, body?: unknown) => {
+    if (path.startsWith('drafts?confirm=inbox') && !body) return {items:[],more:false,waiting:0,returned:0,deferred:0} as T;
     if (path === 'drafts?gallery=access' && !body) return {allowed:true} as T;
     if (path.startsWith('drafts?offset=')) {
       if (listReads++ && fault === 'bad-list') return {} as T;

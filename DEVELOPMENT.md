@@ -95,6 +95,7 @@
 ### 团队工作台
 
 - <a name="720-团队工作台的构建与运维"></a>[7.20 团队工作台的构建与运维](docs/development/team.md#720-团队工作台的构建与运维)
+- <a name="原编辑定向确认"></a>[原编辑定向确认](docs/development/team.md#原编辑定向确认)
 - <a name="团队图片与发布回执"></a>[团队图片与发布回执](docs/development/team.md#团队图片与发布回执)
 - <a name="团队工作台的-windows-直连包"></a>[团队工作台的 Windows 直连包](docs/development/team.md#团队工作台的-windows-直连包)
 - <a name="团队工作台的手机连接测试"></a>[团队工作台的手机连接测试](docs/development/team.md#团队工作台的手机连接测试)

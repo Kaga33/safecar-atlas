@@ -60,6 +60,25 @@ class GalleryReview(unittest.TestCase):
             with self.assertRaises(ValueError):
                 images.parse(data)
 
+    def test_review_package_respects_restricted_sources_and_legacy_credits(self):
+        def read(source):
+            row = dict(self.upload(b"jpeg"), source=source)
+            return images.checklist(dict(self.doc, proposals=[row]), self.catalog)
+        with patch.object(images, "encoded_photo", return_value=b"jpeg") as decode, \
+                patch.object(images, "webp", return_value=b"decoded"):
+            for source in ("网络资料，授权情况不确定 · 作品", "仅供内部核对",
+                           "仅供核对 · 本人拍摄或制作，同意本站免费展示",
+                           "已获得权利人授权", "来自允许转载的公开资料 · ？",
+                           "已获得权利人授权 · 仅供内部核对"):
+                with self.subTest(source=source), self.assertRaises(ValueError):
+                    read(source)
+            decode.assert_not_called()
+            for source in ("旧版署名", "本人拍摄或制作，同意本站免费展示",
+                           "已获得权利人授权 · 合成作品", "来自允许转载的公开资料 · 合成报告"):
+                with self.subTest(source=source):
+                    result, _ = read(source)
+                    self.assertEqual(result["evidenceImages"][-1]["source"], source)
+
     def test_offline_output_must_be_new_and_outside_checkout(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"

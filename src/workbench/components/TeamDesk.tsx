@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { CarPicker } from './CarPicker';
 import { correctionDraft, readInputs, ReportCorrection, ReportHistory, reportTitle, reportValue } from '../teamReportEditor';
-import { PriorityBadge, PriorityNote, PriorityOverview } from './ReviewPriority';
-import { reviewPriorities } from '../reviewPriority';
 import { CarDraftEditor } from './CarDraftEditor';
 import { carTitle } from '../carDirectory';
 import { REFERENCE_LINK_TYPE_LABELS, type ReferenceLink } from '../../types/car';
@@ -36,6 +34,8 @@ import {
   type Revision,
 } from '../teamContract';
 import type { RequestTeam } from '../team';
+import { canAsk } from '../teamConfirmation';
+import { ConfirmationDesk, ConfirmationList, type ConfirmationPage } from '../teamConfirmationDesk';
 import { isPeerField, publicationGuide, publicationStep, reviewCommand, transferContents, transferIssue } from '../teamTransfer';
 import { checkBoard, type SurveyBoard } from '../teamSurvey';
 import { SurveyBadges, SurveyDesk, SurveyLinks, SurveySummary } from '../teamSurveyDesk';
@@ -66,14 +66,6 @@ const field =
   'mt-1 min-w-0 w-full rounded-sm border border-slate-400 px-3 py-2 text-base disabled:bg-slate-50';
 const kinds = { edit_car: '车型修订', new_car: '新增车型', report: '碰撞线索', version: '国内版本申请' };
 const filters = { all: '全部', mine: '我的', review: '待审核', accepted: '已采纳' };
-const priorities = reviewPriorities(catalog);
-
-function activeTopic(item: Card) {
-  if (item.base !== teamBase || item.kind !== 'edit_car' ||
-      !['draft', 'submitted', 'reviewing', 'returned'].includes(item.status)) return;
-  return priorities.get(item.target);
-}
-
 const specialLabels: Record<string, string> = {
   agency: '测评机构',
   reportUrl: '官方报告链接',
@@ -97,7 +89,7 @@ const actions: Record<Action, { label: string; status: Entry['status'] }> = {
   archive: { label: '关闭已停用成员的草稿', status: 'cancelled' },
 };
 const time = (t: number) => formatBeijingTime(new Date(t * 1000).toISOString(), { includeLabel: false });
-type Detail = { item: Entry; history: Revision[]; surveys?: SurveyBoard | null };
+type Detail = { item: Entry; history: Revision[]; confirmation?: string; surveys?: SurveyBoard | null };
 type Page = { items: Card[]; more: boolean; roundup?: Roundup | null; surveys?: SurveyBoard | null };
 type Desk = { me: Identity; api: RequestTeam; dirty: MutableRefObject<boolean> };
 type Options = { payload?: Payload; reason?: string; checked?: string[] };
@@ -525,7 +517,6 @@ function Editor({
     ? ownerReviewNote(item, paths, images.length > 0, label) : undefined;
   const related = !pending && item.relatedChange === true;
   const heading = car.brand && car.model ? carTitle(car) : '新增车型';
-  const topic = activeTopic(item);
   const ownerReview = admin && me.user.id === 'owner' && me.user.active === 1 && status === 'accepted' && !pending && !invalidField && !correction?.issue &&
     item.base === teamBase && !item.release && !item.receipt;
   const independent = ownerReview && item.independentlyAccepted === true;
@@ -606,7 +597,6 @@ function Editor({
             : me.user.name + (pending ? ' · 首次保存待核对' : ' · 尚未保存')}
           {peer || takeover ? <span className="inline-block">　交叉审核</span> : !mine && !admin ? ' · 同事的申请，仅可查看' : ''}
         </p>
-        <PriorityNote topic={topic} readOnly={!edit} />
         {related && <p id="related-change" className="border-l-4 border-amber-500 bg-amber-50 p-3 text-sm text-amber-900">
           <strong>同车另有稿件。</strong> 请先核对协作列表中的车型修订和报告修正。一份先上线后，另一份可能无法直接发布。
         </p>}
@@ -1044,6 +1034,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
   const survey = page.surveys?.cases.find(c => c.number === surveyNumber);
   const [offset, setOffset] = useState(0);
   const [detail, setDetail] = useState<Detail>();
+  const [confirmation,setConfirmation] = useState<ConfirmationPage>();
   const [instance, setInstance] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1058,8 +1049,14 @@ export function TeamDesk({ api, me, dirty }: Desk) {
   const allowLeave = () => !dirty.current || confirm('放弃未保存的输入？');
   useLayoutEffect(() => {
     // The editor takes over the same leave guard when a request is open.
-    if (!detail && !survey) dirty.current = !!(newCar?.energyType || newCar?.bodyType);
-  }, [detail, dirty, newCar, survey]);
+    if (!detail && !survey && !confirmation) dirty.current = !!(newCar?.energyType || newCar?.bodyType);
+  }, [confirmation, detail, dirty, newCar, survey]);
+  function enterConfirmation(page:ConfirmationPage) {
+    if (busy || !allowLeave()) return;
+    dirty.current=false;
+    setNewCar(undefined);setError('');setNotice('');setReadback('');setConfirmation(page);
+    window.scrollTo(0,0);
+  }
   const loading = useRef(false);
   async function run(fn: () => Promise<void>) {
     if (loading.current) return;
@@ -1080,7 +1077,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
   }
   function list(start = 0, selected = filter) {
     // Filtering or refreshing the list keeps the new-car selection on screen.
-    if ((detail || survey) && !allowLeave()) return;
+    if ((detail || survey || confirmation) && !allowLeave()) return;
     void run(async () => {
       const rows = await api<Page>('drafts?offset=' + start + '&filter=' + selected + '&surveys=1&roundup=1');
       if (!Array.isArray(rows?.items) || !rows.items.every(validCard) || typeof rows.more !== 'boolean') {
@@ -1099,6 +1096,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
       setFilter(selected);
       setPage(rows);
       setOffset(start);
+      setConfirmation(undefined);
       setDetail(undefined);
       setPending(undefined);
       delayed.current = undefined;
@@ -1114,6 +1112,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
     setSurveyNumber(undefined);
     dirty.current = false;
     setDetail(next);
+    setConfirmation(undefined);
     setPending(undefined);
     delayed.current = undefined;
     last.current = { data: '', operation: '' };
@@ -1258,10 +1257,20 @@ export function TeamDesk({ api, me, dirty }: Desk) {
           {error}
         </p>
       )}
+      {!confirmation && admin && detail && !pending && canAsk(detail.item) && (
+        <div className={box+' flex flex-wrap items-center justify-between gap-2'}>
+          <p className="text-sm text-slate-700">{detail.confirmation==='sent'?'已将稿内配置差异发给原编辑。':
+            detail.confirmation==='unavailable'?'稿件已采纳，提醒结果未确认。请先核对编辑确认记录。':
+            detail.confirmation==='unchanged'?'没有新增提醒，请先查看已有记录和原作者状态。':
+              '仅有具体疑点时联系原编辑，原采纳记录不变。'}</p>
+          <button className={btn} disabled={busy} onClick={()=>enterConfirmation({source:detail.item})}>请原编辑确认</button>
+        </div>
+      )}
       {page.surveys === null && <p role="alert" className="bg-amber-50 p-3 text-sm">
         问卷比对暂不可用，不能据此排除冲突。请返回协作列表刷新后再核对。
       </p>}
-      {survey && page.surveys ? <>
+      {confirmation ? <ConfirmationDesk {...{api,admin,busy,dirty}} page={confirmation}
+        back={()=>list(offset)} original={open}/> : survey && page.surveys ? <>
         {notice && <p className="bg-green-50 p-3 text-green-900" role="status">{notice}</p>}
         <SurveyDesk key={instance} board={page.surveys} item={survey} select={selectSurvey}
           {...{ admin, busy, api, dirty, open }} back={() => list(offset)}
@@ -1282,6 +1291,8 @@ export function TeamDesk({ api, me, dirty }: Desk) {
         />
       ) : (
         <>
+          {(admin || (me.user.id!=='owner' && me.user.id!=='preview')) &&
+            <ConfirmationList key={instance} {...{api,admin,busy}} open={prompt=>enterConfirmation({prompt})}/>}
           <section className={box + ' space-y-3'}>
             <h2 className="text-xl font-bold">{admin ? '稿件进度' : '提交资料'}</h2>
             {admin && page.roundup !== undefined ?
@@ -1290,9 +1301,9 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 ? '开审后作者不能撤回。采纳前请逐项核对，采纳后由站长决定是否发布。'
                 : '只需填写有依据的变更。仅作者可编辑，开审前可撤回。'}</p>}
 
-            {admin ? <PriorityOverview cars={catalog} priorities={priorities} /> : (
+            {!admin && (
               <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-4">
-                <CarPicker cars={catalog} priorities={priorities} label="选择车型修订" onPick={(id) => pick('edit_car', id)} />
+                <CarPicker cars={catalog} label="选择车型修订" onPick={(id) => pick('edit_car', id)} />
                 <CarPicker cars={catalog} label="申请国内版本" onPick={(id) => pick('version', id)} />
                 <CarPicker cars={catalog} label="提交碰撞线索" onPick={(id) => pick('report', id)} />
                 <button
@@ -1388,7 +1399,7 @@ export function TeamDesk({ api, me, dirty }: Desk) {
                 onClick={() => open(v.id)}
               >
                 <div className="min-w-0 basis-full break-words sm:flex-1 sm:basis-52">
-                  {activeTopic(v) && <><PriorityBadge />{' '}</>}<strong>{v.title}</strong>
+                  <strong>{v.title}</strong>
                   <p className="mt-1 text-xs text-slate-600">
                     {v.name} · {kinds[v.kind]} · <span className="whitespace-nowrap">{time(v.updated)}</span>{' '}
                     {v.author !== me.user.id && !admin && !['submitted','reviewing'].includes(v.status) ? ' · 只读' : ''}

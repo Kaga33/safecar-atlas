@@ -32,6 +32,48 @@ export type UploadProgress = {
   draft:string; rev:number; base:string; photo:string; parts:number; stamp:string; digest:string;
 };
 export const categoryOptions = Object.entries(EVIDENCE_CATEGORY_LABELS);
+// These labels are stored as readable source text. Existing public credits and
+// old submissions stay verbatim, including when the team catalog is refreshed.
+export const sourceChoices = [
+  { id: 'own', label: '本人拍摄或制作，同意本站免费展示', display: true },
+  { id: 'licensed', label: '已获得权利人授权', display: true },
+  { id: 'reprint', label: '来自允许转载的公开资料', display: true },
+  { id: 'uncertain', label: '网络资料，授权情况不确定', display: false },
+  { id: 'internal', label: '仅供内部核对', display: false },
+] as const;
+export type SourceChoice = typeof sourceChoices[number];
+const separator = ' · ';
+const proofPrefix = '仅供核对' + separator;
+const restrictedSource = /仅供(?:内部)?核对|授权情况不确定/;
+
+export function readImageSource(source: string) {
+  const text = source.startsWith(proofPrefix) ? source.slice(proofPrefix.length) : source;
+  const choice = sourceChoices.find(c => text === c.label || text.startsWith(c.label + separator));
+  return choice && { choice, detail: text.slice(choice.label.length + separator.length) };
+}
+
+export function imageSource(choice: SourceChoice, detail: string, usage: GalleryProposal['usage']) {
+  // A later change of usage alone must never promote a review attachment.
+  const prefix = usage === 'proof' && choice.display ? proofPrefix : '';
+  const text = detail.trim();
+  const source = prefix + choice.label + (text ? separator + text : '');
+  check(captionValid(source, 90), '来源及说明共限 90 字，勿包含联系方式、网址或路径');
+  if (usage === 'gallery') check(displaySource(source), '请确认展示许可，并为第三方图片注明公开出处');
+  return source;
+}
+
+// Unknown free text is reserved for previously saved gallery proposals.
+// Never infer a grant from a caption, the presence of an upload or a URL.
+export function displaySource(source: string) {
+  const parsed = readImageSource(source);
+  return !!parsed?.choice.display && !restrictedSource.test(source) &&
+    (parsed.choice.id === 'own' || /[\p{L}\p{N}]/u.test(parsed.detail));
+}
+
+export function legacyGallerySource(source: string) {
+  return !restrictedSource.test(source) && !readImageSource(source);
+}
+
 export const isPhotoId = (x: unknown): x is string =>
   typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);
 export const validHash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
@@ -85,7 +127,8 @@ export function validateFile(value: unknown): asserts value is FileRow {
     '图片回复不完整，请重新获取');
 }
 
-export function galleryPackage(kind: string, target: string, images: GalleryProposal[], originals: EvidenceImage[], files: FileRow[]) {
+export function galleryPackage(kind: string, target: string, images: GalleryProposal[], originals: EvidenceImage[], files: FileRow[],
+  checkedLegacy = false) {
   const selected = images.filter(i => i.usage === 'gallery');
   check((kind === 'edit_car' || kind === 'new_car') && selected.length && !!teamBase,'没有可供复核的资料图');
   const clean = validateImages(selected, originals, true)!;
@@ -94,6 +137,7 @@ export function galleryPackage(kind: string, target: string, images: GalleryProp
     proposals: clean.map(row => {
       const {category,caption,source} = row;
       if (row.index !== undefined) return {category,caption,source, original: originals[row.index].url};
+      check(displaySource(source) || (checkedLegacy && legacyGallerySource(source)), '该图片未确认展示许可');
       const file = files.find(f => f.photo === row.photo);
       validateFile(file);
       return {category,caption,source, jpeg: file.content, sha256: file.sha};
