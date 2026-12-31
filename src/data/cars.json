@@ -20666,6 +20666,166 @@
       ],
       "verificationStatus": "unverified",
       "verificationSource": "community-submission"
+    },
+    {
+      "id": "aistaland-gt7-2026",
+      "brand": "启境",
+      "model": "启境 GT7（纯电）",
+      "code": "QJ-GT7-26",
+      "imageUrl": null,
+      "energyType": "ev",
+      "bodyType": "sedan",
+      "silhouette": "shooting-brake",
+      "dataSourceType": "official-tested",
+      "price": {
+        "msrpMin": 20.99,
+        "msrpMax": 32.99,
+        "note": "按启境配置表，纯电标准版 20.99 万元，Ultra 和 Ultra 舒享版纯电均为 23.99 万元，Ultra 超长续航 26.99 万元，三电机四驱 Ultra、Ultra+ 分别为 29.99、32.99 万元。官网问答将 Ultra+ 列为 32.19 万元，签约前请分开核对指导价和限时权益。"
+      },
+      "safetyTags": [
+        "rear-pretensioner",
+        "standard-center-airbag",
+        "standard-aeb"
+      ],
+      "keywords": [
+        "启境",
+        "GT7",
+        "启境GT7",
+        "AISTALAND",
+        "AISTALAND GT7",
+        "AISTALANDGT7",
+        "AHC7000BEVW0A",
+        "广汽埃安新能源汽车股份有限公司",
+        "猎装",
+        "C-NCAP"
+      ],
+      "crashTests": [
+        {
+          "agency": "C-NCAP",
+          "testYear": 2026,
+          "protocolVersion": "2024版规程",
+          "testedTrim": "AHC7000BEVW0A（2026款 Ultra）",
+          "trimWarning": "成绩只适用于 23.99 万元的纯电 Ultra。同价的舒享版纯电也需另核，标准版、增程版等不能直接套用。",
+          "ncapScores": {
+            "stars": 5.5,
+            "occupantRate": 98.91,
+            "pedestrianRate": 88.26,
+            "activeSafetyRate": 97.68,
+            "overallRate": 96.0
+          },
+          "details": {
+            "additionalNotes": "中汽测评于 2026-12-31 发布，五星+，综合 96.0%，电安全通过。试验车 5050 × 1980 × 1470 mm，整备质量 2295 kg。乘员保护十项 110.765 分，主动式安全带加 1.000 分，安全带提醒罚 0 分，合计 111.765/113。正面全宽 23.480/24，50% MPDB 22.497/24（已扣碰撞相容性 1.112 分）。两次正碰第二排女性假人胸部分别为 1.723/2、1.772/2。侧碰和柱碰各 20.000/20，远端 8.000/8，鞭打 6.788/7。儿童保护静态评价 3.000/3，儿童遗忘提醒和紧急呼叫各 2.000/2，保压气帘 3.000/3。行人头型 7.066/10、腿型 5.000/5，行人和二轮车自动制动各 12.000/12。驾驶辅助 24.000/24，灯光 9.190/10。"
+          },
+          "reportUrl": "https://www.c-ncap.org.cn/evaluation/2138463991100354562"
+        }
+      ],
+      "hardware": {
+        "airbags": {
+          "baseCount": 8,
+          "testedCount": 8,
+          "curtainStandard": true,
+          "curtainType": "unknown",
+          "knee": true,
+          "center": true,
+          "rearSide": false,
+          "note": "厂家各版均列 8 个气囊，含前排正面 2 个、前排侧面 2 个、前排中央 1 个、主驾膝部 1 个和前后排贯穿式侧气帘 2 个。Ultra 保压气帘得 3.000/3，车窗边缘覆盖待核实。中汽测评在侧面安全气囊的胸部保护一行勾选了二排左右两座，厂家清单未单列后排侧气囊，是否另有独立气囊待核实。"
+        },
+        "seatbelts": {
+          "front": {
+            "type": "预紧限力式（机构未细分）",
+            "dlt": "unknown",
+            "trimWarning": "标准版主驾为单预紧限力式，其余各版主驾带主动预紧和震动提醒。",
+            "note": "中汽测评确认实测 Ultra 主副驾均有预张紧器和限力器。主动式安全带加分只考查主驾，预紧器驱动方式和数量待核实。"
+          },
+          "rear": {
+            "type": "预紧限力式（机构未细分）",
+            "dlt": "unknown",
+            "trimWarning": "后排预紧限力仅核到实测 Ultra 左右两座。",
+            "note": "中汽测评配置图未列后排中座。厂家各版均列全车未系提醒，中座及其他版本后排的预紧、限力和机构仍待核实。"
+          }
+        },
+        "bodyStructure": {
+          "highStrengthSteelRatio": null,
+          "hotFormedSteelRatio": null,
+          "frontBumperMaterial": "待核实",
+          "rearBumperMaterial": "待核实"
+        },
+        "activeSafety": {
+          "aebStandard": true,
+          "l2Standard": false,
+          "blindSpotWarning": true
+        },
+        "batterySafety": {
+          "chemistry": "实测 Ultra、标准版及舒享版纯电为磷酸铁锂 86 kWh，超长续航和两款三电机四驱为三元锂 102.8 kWh。",
+          "packProtection": "厂家列出 1 mm 厚、1300 MPa 热成型车底护板和前、侧、后碰断高压电功能。实测 Ultra 未选做刮底试验。",
+          "note": "实测 Ultra 为 250 kW 单电机后驱，厂家标注宁德时代神行电池。工信部目录列该公告型号的电池组总能量为 86.111 kWh。"
+        }
+      },
+      "groupAdvice": {
+        "oneLiner": "纯电 Ultra 获 C-NCAP 五星+。标准版同样列有 8 个气囊和 AEB，主驾安全带和制动辅助功能有差异。",
+        "consensusLevel": "pending-review",
+        "recommendedTrim": "想对照碰撞报告选车，先核对订单是否写明 2026 款 Ultra 和公告型号 AHC7000BEVW0A。仅凭 23.99 万元或 2295 kg 无法认准配置。",
+        "highlights": [
+          "实测 Ultra 的侧碰、柱碰和儿童保护静态评价均为满分。第二排外侧两座有 ISOFIX 接口。",
+          "各版均列自动紧急制动、盲区监测、车道保持和紧急车道保持。标准版不带路面自适应 AEB 和后向异形障碍物紧急制动，其他版本列为标配，交付时需核对软件版本。",
+          "玄盾笼式车身的热成型钢、高强钢与铝合金合计占比，厂家结构图标注 90%，上市稿称超过 90%。两类钢材各自占比待核实。"
+        ],
+        "pitfalls": [
+          "常坐后排时，建议逐座核对安全带和侧气囊。两次正碰的第二排女性假人胸部、鞭打试验的第二排颈部均有失分。",
+          "行人自动制动得满分，模拟撞击的行人头型试验失 2.934 分。前向异形障碍物自动制动和紧急转向辅助均列为选装。",
+          "Ultra 可选装双百万像素投影大灯，标准版不提供。报告未注明试验车是否选装，不能按灯光得分认定实车灯具。"
+        ]
+      },
+      "referenceLinks": [
+        {
+          "label": "C-NCAP 2026 款 Ultra · 完整分项与加罚分",
+          "url": "https://www.c-ncap.org.cn/evaluation/2138463991100354562",
+          "type": "cncap"
+        },
+        {
+          "label": "中汽测评成绩报告 · PDF 第 1 页",
+          "url": "https://www.c-ncap.org.cn/obs-proxy/cms/files/1157449752959266816.pdf",
+          "type": "cncap"
+        },
+        {
+          "label": "中汽测评 · Ultra 分座位安全配置图",
+          "url": "https://www.c-ncap.org.cn/obs-proxy/cms/picture/1156745318776188928.jpg",
+          "type": "other"
+        },
+        {
+          "label": "中汽测评第 26 号车型抽取通告",
+          "url": "https://www.c-ncap.org.cn/news/2113464573095870465?columnId=74ba82d1e644a5a67f62683d297cb63a&type=notice",
+          "type": "other"
+        },
+        {
+          "label": "启境 GT7 · 七款指导价和安全配置表",
+          "url": "https://www.aistalandauto.com/configure/gt7/",
+          "type": "official-spec"
+        },
+        {
+          "label": "启境 GT7 · 上市价格与车身用料",
+          "url": "https://www.aistalandauto.com/news/12/",
+          "type": "other"
+        },
+        {
+          "label": "启境 GT7 · 安全栏目车身结构图",
+          "url": "https://www.aistalandauto.com/gt7/",
+          "type": "other"
+        },
+        {
+          "label": "启境官网问答 · GT7 顶配报价差异",
+          "url": "https://www.aistalandauto.com/support/",
+          "type": "other"
+        },
+        {
+          "label": "工信部 2026 年第 10 号公告 · 附件 3 第 2 页",
+          "url": "https://www.miit.gov.cn/zwgk/zcwj/wjfb/gg/art/2026/art_1b3cc214aff949839f8e7f63c8fc7549.html",
+          "type": "other"
+        }
+      ],
+      "verificationStatus": "unverified",
+      "verificationSource": "script-sync",
+      "syncedAt": "2026-12-31"
     }
   ]
 }
