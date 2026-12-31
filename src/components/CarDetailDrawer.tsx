@@ -9,7 +9,8 @@ import { beamText, drivingFeatures, hasMaterial, qualifyBeltClaim, rearSeatScope
 import { HardwareFields, BatteryDetails } from './HardwareDetails';
 import { OverseasNotice, OfficialLink, NcapBreakdown, Stars } from './OverseasNotice';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { SUBMISSION_FORM_URL } from '../config/links';
+import { ContributorCredits } from './ContributorCredits';
+import { FeedbackContact } from './FeedbackContact';
 import {
   BODY_LABELS,
   EVIDENCE_CATEGORY_LABELS,
@@ -35,7 +36,6 @@ import {
   CloseIcon,
   CompareIcon,
   ExternalLinkIcon,
-  PlusSquareIcon,
   SeatbeltIcon,
   ShareIcon,
   ShieldIcon,
@@ -150,7 +150,6 @@ export function CarDetailDrawer({
   onToggleCompare,
 }: CarDetailDrawerProps) {
   const [copied, setCopied] = useState(false);
-  const [correctionCopied, setCorrectionCopied] = useState(false);
   const [selection, selectReport] = useState(initialReport);
   const reportSection = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -179,7 +178,6 @@ export function CarDetailDrawer({
 
   useEffect(() => {
     setCopied(false);
-    setCorrectionCopied(false);
     selectReport(initialReport);
     setQuotesExpanded(false);
     setLightboxIndex(null);
@@ -224,6 +222,7 @@ export function CarDetailDrawer({
   if (!car) return null;
 
   const sortedTests = getSortedCrashTests(car);
+  const agencies = [...new Set(sortedTests.filter(test => officialReport(test)).map(test => agencyName(test.agency)))];
   const activeTest = sortedTests.find(test => test === selection) ?? sortedTests[0];
   const reportKey = activeTest && officialReport(activeTest)?.key;
   const tags = publicSafetyTags(car);
@@ -702,7 +701,7 @@ export function CarDetailDrawer({
                         className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-150"
                       />
                     </div>
-                    <div className="p-2 space-y-1 flex-1 flex flex-col justify-between">
+                    <div className="p-2 space-y-1 flex-1 flex flex-col justify-between w-full [overflow-wrap:anywhere]">
                       <div className="flex flex-wrap gap-1 text-xs font-medium">
                         {img.category && <span className="rounded-[2px] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--text-secondary)]">
                           {EVIDENCE_CATEGORY_LABELS[img.category]}
@@ -714,6 +713,9 @@ export function CarDetailDrawer({
                       <p className="text-xs text-[var(--text-primary)] leading-snug line-clamp-2">
                         {img.caption}
                       </p>
+                      {img.source?.trim() && (
+                        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">图片来源 · {img.source}</p>
+                      )}
                     </div>
                   </button>
                 ))}
@@ -721,41 +723,13 @@ export function CarDetailDrawer({
             </section>
           )}
 
-          {/* 5. 精准多溯源报告与群友纠错 */}
           <section className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[var(--border-subtle)]">
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                数据溯源与群友纠错
-              </h3>
-              <button
-                type="button"
-                data-testid="correct-car-button"
-                onClick={() => {
-                  const tag = `[车安图鉴纠错] ID: ${car.id} | ${car.brand} ${car.model}`;
-                  const copyPromise = copyToClipboard(tag);
-                  window.open(SUBMISSION_FORM_URL, '_blank', 'noopener,noreferrer');
-                  void copyPromise.then((ok) => {
-                    if (ok) {
-                      setCorrectionCopied(true);
-                      window.setTimeout(() => setCorrectionCopied(false), 3000);
-                    }
-                  });
-                }}
-                className="min-h-[44px] px-2.5 rounded-[2px] border border-[var(--accent)] bg-[var(--accent-soft)] hover:bg-[#BFDBFE] text-[var(--accent)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                {correctionCopied ? (
-                  <>
-                    <CheckIcon className="w-3.5 h-3.5" />
-                    <span>已复制车型ID并打开问卷</span>
-                  </>
-                ) : (
-                  <>
-                    <PlusSquareIcon className="w-3.5 h-3.5" />
-                    <span>本车纠错 / 补录（自动带ID）</span>
-                  </>
-                )}
-              </button>
-            </div>
+            <h3 className="text-sm font-bold text-[var(--text-primary)] pb-1 border-b border-[var(--border-subtle)]">
+              资料来源
+            </h3>
+            {agencies.length > 0 && (
+              <p className="text-xs text-[var(--text-secondary)]">碰撞测试机构 · {agencies.join('、')}</p>
+            )}
             {links.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {links.map((link) => (
@@ -778,49 +752,15 @@ export function CarDetailDrawer({
               </div>
             ) : (
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                暂无公开机构溯源外链，点击「本车纠错 / 补录」按钮可自动复制本车 ID 并跳转纠错/补录问卷。
+                暂未收录其他公开参考链接。
               </p>
             )}
           </section>
 
-          {/* 6. 群友贡献者署名（按人列出具体贡献数据项） */}
-          {car.contributors && car.contributors.length > 0 && (
-            <section
-              data-testid="contributor-credits"
-              className="pt-3 border-t border-[var(--border-subtle)] space-y-2 text-xs"
-            >
-              <div className="font-semibold text-[var(--text-secondary)]">
-                群友数据共创致谢
-              </div>
-              <ul className="space-y-1.5">
-                {car.contributors.map((contrib) => (
-                  <li
-                    key={`${contrib.name}-${contrib.date ?? ''}`}
-                    className="bg-[var(--bg-canvas)] px-2.5 py-2 rounded-[2px] flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                      <span className="font-bold text-[var(--text-primary)] shrink-0">
-                        {contrib.name}
-                      </span>
-                      {contrib.items.map((item) => (
-                        <span
-                          key={item}
-                          className="px-1.5 py-0.5 rounded-[2px] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
-                        >
-                          {item}
-                        </span>
-                      ))}
-                    </div>
-                    {contrib.date && (
-                      <span className="font-mono-num text-[var(--text-muted)] shrink-0">
-                        {contrib.date}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          <ContributorCredits contributors={car.contributors} />
+          <div className="border-t border-[var(--border-subtle)] pt-3">
+            <FeedbackContact car={car} />
+          </div>
         </div>
 
         {/* 固定底部操作栏 */}

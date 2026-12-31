@@ -28,7 +28,7 @@ def migrations():
     modules = {member.strip(): module for names, module in imports for member in names.split(",")}
     files = re.findall(r"""['"]migrations/([^'"]+\.sql)['"]\s*\)\s*,\s*(\w+)\s*,""", builder)
     current = ["0001_team.sql", "0002_survey.sql", "0003_gallery.sql"]
-    if [name for name, _ in files] not in (current, current + ["0004_review.sql"]):
+    if [name for name, _ in files] != current + ["0004_review.sql", "0005_confirmations.sql"]:
         raise AssertionError("Check the team restore plan against the current migrations")
     for _, export in files:
         script = (workbench / (modules[export] + ".ts")).read_text(encoding="utf-8")
@@ -122,7 +122,7 @@ class TestTeamRecovery(unittest.TestCase):
 
     def test_catalog_check_uses_only_latest_open_revisions_before_and_after_migration_four(self):
         target = "b" * 64
-        for limit in (3, 4):
+        for limit in (3, 4, 5):
             with self.subTest(limit=limit), closing(sqlite3.connect(":memory:")) as db:
                 migrated(db, limit)
                 seed(db)
@@ -251,15 +251,15 @@ class TestTeamRecovery(unittest.TestCase):
         self.assertEqual(recovery.catalog_impact(self.source, "b" * 64)[0]["submitted"], 1)
 
     def test_editor_cannot_archive_or_take_an_owner_review_in_either_schema(self):
-        for limit in (3, 4):
+        for limit in (3, 4, 5):
             with closing(sqlite3.connect(":memory:")) as src, closing(sqlite3.connect(":memory:")) as dst:
                 for db in (src, dst):
                     migrated(db, limit)
                 seed(src)
                 add_reviewer(src)
                 src.commit()
-                transfer(src, dst, recovery.PERSISTENT)
-                generation = 1 if limit == 4 else None
+                transfer(src, dst, recovery.persistent_tables(src))
+                generation = 1 if limit >= 4 else None
                 for steps in (
                     [("withdraw", "draft"), ("archive", "cancelled", "peer")],
                     [("start", "reviewing", "peer")],
@@ -451,7 +451,7 @@ class TestTeamRecovery(unittest.TestCase):
 
     def test_catalog_history_counts_receipts_by_snapshot_not_source_or_outcome(self):
         target, other = "b" * 64, "c" * 64
-        for limit in (3, 4):
+        for limit in (3, 4, 5):
             with self.subTest(limit=limit), closing(sqlite3.connect(":memory:")) as db:
                 migrated(db, limit)
                 seed(db)
@@ -516,11 +516,36 @@ class TestTeamRecovery(unittest.TestCase):
                     self.assertEqual(before, path.read_bytes())
                     self.assertEqual(list(path.parent.iterdir()), [path])
 
+    def test_private_confirmation_keeps_original_author_reply_and_photo(self):
+        append_step(self.source, "start", "reviewing", "owner")
+        append_step(self.source, "accept", "accepted", "owner")
+        photo = b'\xff\xd8' + b'X' * 140 + b'\xff\xd9'
+        self.source.execute("""INSERT INTO team_confirmations
+            VALUES ('sample','draft',4,'two',3,'owner','price.note','合成问题','',10,11,
+              'add','合成依据',12,?,?,'retain',14)""",
+            (hashlib.sha256(photo).hexdigest(),base64.b64encode(photo).decode()))
+        self.source.commit()
+        self.restore()
+        self.assertEqual(recovery.verify(self.source, self.restored)["team_confirmations"], 1)
+        for change in ("recipient='owner'", "generation=4", "topic='unknown'", "photo='YQ=='",
+                       "rev=1", "asked=1"):
+            with self.subTest(change=change):
+                for db in (self.source,self.restored):
+                    db.execute("UPDATE team_confirmations SET " + change)
+                with self.assertRaises(recovery.Mismatch):
+                    recovery.verify(self.source, self.restored)
+                for db in (self.source,self.restored):
+                    db.rollback()
+        self.restored.execute("UPDATE team_confirmations SET note='missing'")
+        with self.assertRaises(recovery.Mismatch):
+            recovery.verify(self.source,self.restored)
+
     def test_full_restore_including_large_value_and_multi_part_image(self):
         self.restore()
         counts = recovery.verify(self.source, self.restored)
-        self.assertEqual(len(counts), 10)
+        self.assertEqual(len(counts), 11)
         self.assertEqual(sum(counts.values()), 14)
+        self.assertEqual(counts.pop("team_confirmations"), 0)
         self.assertGreater(min(counts.values()), 0)
         self.assertEqual(self.source.execute("SELECT count(*) FROM sessions").fetchone(), (1,))
         self.assertEqual(self.restored.execute("SELECT length(content) FROM gallery_files").fetchone(), (491520,))
@@ -543,6 +568,14 @@ class TestTeamRecovery(unittest.TestCase):
                              ("listed", None))
             self.assertEqual(old.execute("SELECT rev,review_generation FROM revisions ORDER BY rev").fetchall(),
                              [(1, None), (2, None)])
+            # A last-generation database can still be checked, but never mixed with the new one.
+            with closing(sqlite3.connect(":memory:")) as other:
+                migrated(other, 4)
+                transfer(old, other, recovery.PERSISTENT[:-1])
+                self.assertEqual(len(recovery.verify(old, other)), 10)
+                with self.assertRaises(recovery.Mismatch):
+                    recovery.verify(other, self.restored)
+            old.executescript(sql[4])
             add_reviewer(old)
             append_step(old, "start", "reviewing", "peer", 1)
             details = '{"marks":[{"key":"price.note","decision":"edited"}],"recordedAt":10}'
@@ -650,7 +683,7 @@ class TestTeamRecovery(unittest.TestCase):
         self.assertEqual(self.restored.execute("PRAGMA foreign_key_check").fetchall(), [])
         missing = [t for t in recovery.PERSISTENT if not self.restored.execute(f"SELECT 1 FROM {t}").fetchone()]
         self.assertCountEqual(missing, ["team_publications", "gallery_readers", "gallery_files",
-                                        "survey_views", "survey_view_parts"])
+                                        "survey_views", "survey_view_parts", "team_confirmations"])
         with self.assertRaisesRegex(recovery.Mismatch, "记录不一致"):
             recovery.verify(self.source, self.restored)
 

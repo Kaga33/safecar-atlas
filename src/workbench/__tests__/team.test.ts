@@ -6,8 +6,11 @@ import { gateway } from '../teamGateway';
 import { entryPath, mobileCookie } from '../teamTransport';
 import { digest, identity, configuration, type Env } from '../teamAuth';
 import { migration } from '../teamSchema';
+import { confirmationMigration } from '../teamConfirmationSchema';
+import type { Prompt, Inbox } from '../teamConfirmation';
+import type { Entry } from '../teamContract';
 import { galleryMigration, reviewMigration } from '../teamGallerySchema';
-import { galleryPackage, maxBytes, pieceLength, validateImages, type PendingUpload } from '../teamGallery';
+import { galleryPackage, imageSource, maxBytes, pieceLength, sourceChoices, validateImages, type PendingUpload } from '../teamGallery';
 import { confirmedJpeg, fromBase64, imageHash, jpeg, prefixDigest, toBase64 } from '../teamImage';
 import { surveyMigration } from '../teamSurveySchema';
 import { iihsYearWarning } from '../teamReportCorrection';
@@ -255,6 +258,7 @@ function dbAdapter(db: DatabaseSync, beforeAppend?: () => void, beforeCleanup?: 
         },
         async run() {
           if (sql.startsWith('INSERT INTO revisions') || sql.startsWith('INSERT INTO team_publications') ||
+              sql.startsWith('UPDATE team_confirmations AS c SET answer') ||
               sql.startsWith('INSERT INTO gallery_files'))
             beforeAppend?.();
           if (sql.startsWith('DELETE FROM gallery_staging WHERE actor=')) beforeCleanup?.();
@@ -1023,19 +1027,175 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect(contents).not.toMatch(/author|reason|title/);
     });
   });
+  // A 32 x 16 solid colour, baseline JPEG with APP0 removed.
+  const chunk = [
+    '/9j/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC',
+    '4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgy',
+    'IRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMj',
+    'IyMjIyMjIyMjL/wAARCAAQACADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAA',
+    'AAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAA',
+    'AAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEA',
+    'PwCoAuIIAD//2Q==',
+  ].join('');
+  describe('已采纳车稿的原编辑确认',()=>{
+    beforeEach(()=>{
+      db.exec(surveyMigration + galleryMigration + reviewMigration + confirmationMigration);
+      db.prepare("UPDATE members SET name='编辑甲' WHERE id=?").run(editor);
+    });
+    const post=(actor:string,confirmation:object)=>send(actor,'/api/drafts',{confirmation});
+    const list=(actor:string,offset=0)=>send(actor,'/api/drafts?confirm=inbox&offset='+offset);
+    const get=(actor:string,id:string,mode='one')=>send(actor,'/api/drafts?confirm='+mode+'&id='+id);
+    const ask=(draft:string)=>({action:'ask',id:uid(),draft,rev:4,base,generation:1,topic:'price.note',
+      question:'这两项对应的版本是否相同？',evidence:'',origin:'ai'});
+    async function approved(fields:Record<string,unknown>=payload.fields) {
+      const row={...draft(),target:'nissan-sylphy-2024',payload:{...payload,fields}};
+      expect((await create(row)).status).toBe(200);
+      expect((await create(action(row.id,1,'submit'))).status).toBe(200);
+      expect((await send('owner','/api/drafts',action(row.id,2,'start'))).status).toBe(200);
+      const accept=action(row.id,3,'accept',{reason:'已逐条核对',checked:Object.keys(fields)});
+      const result=await send('owner','/api/drafts',accept);
+      expect(result.status).toBe(200);
+      return {q:ask(row.id),row,accept,reply:await result.json() as {confirmation?:string;item:Entry}};
+    }
+    it('只询问已采纳的原编辑。问答不进入共享原稿、同事列表或原修订',async()=>{
+      const {q,reply}=await approved();
+      expect(reply.item.authorGeneration).toBe(1);
+      const saved=()=>db.prepare('SELECT * FROM revisions').all();
+      const before=saved();
+      expect((await post(editor,q)).status).toBe(403);
+      expect((await post('owner',{...q,recipient:peer})).status).toBe(400);
+      for (const patch of [{generation:3},{rev:2},{base:'b'.repeat(64)},{topic:'hardware.airbags.note'},{topic:'@images'}]) {
+        expect((await post('owner',{...q,...patch})).status).toBe(409);
+      }
+      expect((await post('owner',q)).status).toBe(200);
+      expect((await post('owner',q)).status).toBe(200);
+      expect((await post('owner',{...q,id:uid(),evidence:'另一张表'})).status).toBe(409);
+      expect((await list(editor)).status).toBe(200);
+      expect(await (await list(editor)).json()).toMatchObject({waiting:1,items:[{id:q.id,origin:'ai'}]});
+      expect(await (await list(peer)).json()).toMatchObject({items:[],waiting:0});
+      expect((await get(peer,q.id)).status).toBe(404);
+      const keep={id:q.id,action:'keep',note:''};
+      expect((await post(peer,keep)).status).toBe(404);
+      expect((await post('owner',keep)).status).toBe(403);
+      expect((await send(editor,'/api/drafts',{ownerEdit:true,confirmation:keep})).status).toBe(400);
+      for(const op of [keep,keep]) expect(await (await post(editor,op)).json()).toMatchObject({answer:'keep',decision:'retain'});
+      expect((await post(editor,{...keep,action:'revise',note:'后发的更改'})).status).toBe(409);
+      expect(await (await list('owner')).json()).toMatchObject({waiting:0,returned:0});
+      expect((await post('owner',{...q,id:uid()})).status).toBe(409);
+      expect(await (await send(peer,'/api/drafts?id='+q.draft)).text()).not.toContain(q.question);
+      expect(await (await send(peer,'/api/drafts?offset=0&filter=all&roundup=1')).text()).not.toContain(q.question);
+      expect(saved()).toEqual(before);
+    });
+    it('暂缓后仍可补充或提出修订，登记结果不改稿，结案后同一依据不再提醒',async()=>{
+      const {q}=await approved();
+      q.evidence='第一份 资料';
+      expect((await post('owner',q)).ok).toBe(true);
+      expect((await post(editor,{id:q.id,action:'later'})).ok).toBe(true);
+      expect(await (await list(editor)).json()).toMatchObject({waiting:0,deferred:1});
+      expect((await post(editor,{id:q.id,action:'revise',note:' '})).status).toBe(400);
+      const r=await (await post(editor,{id:q.id,action:'revise',note:'建议按年款拆开'})).json() as Prompt;
+      expect(r.answer).toBe('revise');
+      expect(await (await list('owner')).json()).toMatchObject({waiting:0,deferred:0,returned:1});
+      const close={action:'close',id:q.id,answered:r.answered,decision:'review'};
+      expect((await post(editor,close)).status).toBe(403);
+      expect((await post('owner',{...close,answered:9})).status).toBe(409);
+      expect((await post('owner',close)).status).toBe(200);
+      expect((await post('owner',{...close,decision:'corrected'})).status).toBe(409);
+      expect((await post('owner',{...q,id:uid(),evidence:'第一份 \n 资\u200b料'})).status).toBe(409);
+      expect((await post('owner',{...q,id:uid(),evidence:'新增同年款出厂清单'})).status).toBe(200);
+      expect((await post('owner',{...q,id:uid(),evidence:'又一份清单'})).status).toBe(409);
+      expect(db.prepare('SELECT count(*) n FROM revisions').get()?.n).toBe(4);
+    });
+    it('账号代次变化不能接收旧私信，站长须核对新代次和新依据',async()=>{
+      const {q}=await approved();
+      expect((await post('owner',q)).ok).toBe(true);
+      db.prepare('UPDATE members SET generation=3 WHERE id=?').run(editor);
+      db.prepare('UPDATE sessions SET generation=3 WHERE member=?').run(editor);
+      expect((await get(editor,q.id)).status).toBe(404);
+      expect(await (await list(editor)).json()).toMatchObject({items:[]});
+      expect(await (await list('owner')).json()).toMatchObject({waiting:0,items:[{available:0}]});
+      expect((await post('owner',{...q,id:uid(),evidence:'新出处'})).status).toBe(409);
+      expect((await post('owner',{...q,id:uid(),generation:3})).status).toBe(409);
+      expect((await post('owner',{...q,id:uid(),generation:3,evidence:'新出处'})).status).toBe(200);
+    });
+    it('同稿明确矛盾仅在站长采纳时自动送达一次，保留意见后同一车型同一项目不再追问',async()=>{
+      const fields={'hardware.activeSafety.aebStandard':true,'groupAdvice.oneLiner':'仅高配配备 AEB。'};
+      const {accept,reply}=await approved(fields);
+      expect(reply.confirmation).toBe('sent');
+      expect((await send('owner','/api/drafts',accept)).ok).toBe(true);
+      const data=await (await list(editor)).json() as Inbox;
+      expect(data.items).toHaveLength(1);
+      expect(data.items[0].origin).toBe('rule');
+      expect((await post(editor,{action:'keep',id:data.items[0].id,note:''})).ok).toBe(true);
+      expect((await approved(fields)).reply.confirmation).toBe('unchanged');
+      expect((await (await list(editor)).json() as Inbox).items).toHaveLength(1);
+    });
+    it('一份稿件里两种明确矛盾分开核对，互不代答',async()=>{
+      const fields={'hardware.activeSafety.aebStandard':true,'groupAdvice.oneLiner':'只有顶配有AEB。',
+        'hardware.airbags.rearSide':true,'hardware.airbags.note':'全系不配备后排侧气囊。'};
+      expect((await approved(fields)).reply.confirmation).toBe('sent');
+      const data=await (await list(editor)).json() as Inbox;
+      expect(data.items.map(r=>r.topic).sort()).toEqual(['hardware.activeSafety.aebStandard','hardware.airbags.rearSide']);
+      expect((await post(editor,{action:'keep',id:data.items[0].id,note:''})).ok).toBe(true);
+      expect(await (await list(editor)).json()).toMatchObject({waiting:1});
+    });
+    it('没有原厂信息或仅有外观记录不自动追问，提醒服务不可用也不重写采纳',async()=>{
+      expect((await approved({'groupAdvice.oneLiner':'现场检查，未找到官方资料。'})).reply.confirmation).toBeUndefined();
+      expect((await (await list(editor)).json() as Inbox).items).toHaveLength(0);
+      db.exec('DROP TABLE team_confirmations');
+      const {reply}=await approved({'hardware.activeSafety.aebStandard':true,'groupAdvice.oneLiner':'只有顶配有AEB。'});
+      expect(reply.item.status).toBe('accepted');
+      expect(reply.confirmation).toBe('unavailable');
+    });
+    it('补充图仅供本人和站长核对，校验分段、权限和内容，不进入原稿图库或公开文件',async()=>{
+      const {q}=await approved();
+      expect((await post('owner',q)).ok).toBe(true);
+      const sha=await imageHash(fromBase64(chunk));
+      const part={action:'part',id:q.id,sha,chunk,part:0,checked:true};
+      expect((await post(editor,part)).ok).toBe(false);
+      db.prepare('INSERT INTO gallery_readers VALUES (?,1),(?,1)').run(editor,peer);
+      expect((await post(peer,part)).ok).toBe(false);
+      expect((await post(editor,{...part,part:1})).ok).toBe(false);
+      expect((await post(editor,part)).status).toBe(200);
+      expect((await post(editor,part)).status).toBe(200);
+      const add={action:'add',id:q.id,note:'',sha,checked:true};
+      expect((await post(editor,{...add,checked:false})).status).toBe(400);
+      expect((await post(editor,{...add,sha:'b'.repeat(64)})).status).toBe(409);
+      expect((await post(editor,add)).status).toBe(200);
+      expect((await post(editor,add)).status).toBe(200);
+      expect((await get(peer,q.id,'image')).status).toBe(404);
+      for(const actor of [editor,'owner']) {
+        expect(await (await get(actor,q.id,'image')).json()).toEqual({id:q.id,sha,content:chunk});
+        expect(await (await list(actor)).text()).not.toContain(chunk);
+      }
+      db.prepare('DELETE FROM gallery_readers WHERE member=?').run(editor);
+      expect((await get(editor,q.id,'image')).status).toBe(404);
+      expect(await (await send(peer,'/api/drafts?id='+q.draft)).text()).not.toContain(sha);
+      expect(db.prepare('SELECT count(*) n FROM gallery_files').get()?.n).toBe(0);
+      expect(db.prepare('SELECT count(*) n FROM gallery_staging').get()?.n).toBe(0);
+    });
+    it('答复被暂存替换时拒绝写入，放弃上传改文字可释放暂存',async()=>{
+      const {q}=await approved();
+      await post('owner',q);
+      db.prepare('INSERT INTO gallery_readers VALUES (?,1)').run(editor);
+      const sha=await imageHash(fromBase64(chunk));
+      const part={id:q.id,sha,part:0,chunk,action:'part',checked:true};
+      expect((await post(editor,part)).ok).toBe(true);
+      const swap=()=>db.exec('UPDATE gallery_staging SET rowid=rowid+1');
+      env.DB=dbAdapter(db,swap);
+      expect((await post(editor,{id:q.id,sha,action:'add',note:'',checked:true})).status).toBe(409);
+      env.DB=dbAdapter(db);
+      expect((await post(editor,{...part,sha:'a'.repeat(64)})).ok).toBe(true);
+      expect(db.prepare('SELECT count(*) n FROM gallery_staging').get()?.n).toBe(1);
+      expect((await post(editor,{id:q.id,action:'comment',note:'仅提供说明'})).ok).toBe(true);
+      expect(db.prepare('SELECT count(*) n FROM gallery_staging').get()?.n).toBe(0);
+    });
+  });
+
   describe('团队图片、站长编辑与旧目录回执', () => {
-    // A 32 x 16 solid colour, baseline JPEG with APP0 removed.
-    const chunk = [
-      '/9j/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC',
-      '4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgy',
-      'IRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMj',
-      'IyMjIyMjIyMjL/wAARCAAQACADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAA',
-      'AAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAA',
-      'AAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEA',
-      'PwCoAuIIAD//2Q==',
-    ].join('');
     const proposal = (photo: string) => ({
-      usage: 'gallery' as const, photo, category: 'other' as const, source: '合成图', caption: '图注',
+      usage: 'gallery' as const, photo, category: 'other' as const,
+      source: imageSource(sourceChoices[0], '合成图', 'gallery'), caption: '图注',
     });
     const post = (actor: string, body: object) => send(actor, '/api/drafts', body);
     const file = (actor: string, draft: string, photo: string) =>
@@ -1069,7 +1229,7 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       const upload = await prepare(second.id);
       expect((await create({ upload })).ok).toBe(true);
       for (const [i, usage] of (['proof', 'gallery', 'proof'] as const).entries()) {
-        const picture = { ...proposal(upload.photo), usage };
+        const picture = { ...proposal(upload.photo), usage, source: imageSource(sourceChoices[0], '合成图', usage) };
         const data = { ...second.payload, images: [picture] };
         const saved = await create(action(second.id, i + 1, 'save', { payload: data }));
         expect(saved.ok).toBe(true);
@@ -1081,6 +1241,55 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       }
     });
 
+    it('同图按修订回读来源，改用途不能升级核对图，取得授权可单独申请展示', async () => {
+      const row=draft();
+      await create(row);
+      const upload=await prepare(row.id);
+      await create({upload});
+      const save=(rev:number,source:string,usage:'proof'|'gallery')=>create(action(row.id,rev,'save',{
+        payload:{...payload,images:[{...proposal(upload.photo),usage,source}]},
+      }));
+      let rev=1;
+      for (const choice of sourceChoices) {
+        const source=imageSource(choice,'合成作品','proof');
+        const result=await save(rev++,source,'proof');
+        expect(result.ok).toBe(true);
+        const detail=await (await send(editor,'/api/drafts?id='+row.id)).json();
+        expect(detail.item.payload.images).toEqual([{...proposal(upload.photo),usage:'proof',source}]);
+        expect((await save(rev,source,'gallery')).status).toBe(400);
+      }
+      for (const source of ['旧版任意署名','已获得权利人授权','来自允许转载的公开资料'])
+        expect((await save(rev,source,'gallery')).status).toBe(400);
+      for (const choice of sourceChoices.filter(c=>c.display)) {
+        const source=imageSource(choice,'合成作品','gallery');
+        expect((await save(rev++,source,'gallery')).ok).toBe(true);
+        const detail=await (await send('owner','/api/drafts?id='+row.id)).json();
+        expect(detail.item.payload.images).toEqual([{...proposal(upload.photo),source}]);
+        const image=await (await file('owner',row.id,upload.photo)).json();
+        const pack=galleryPackage('edit_car',car.id,detail.item.payload.images,[],[image]);
+        expect(pack.proposals).toEqual([{source,category:'other',caption:'图注',jpeg:chunk,sha256:upload.sha}]);
+      }
+      expect((await create(action(row.id,rev,'submit'))).ok).toBe(true);
+    });
+    it('旧稿仅保留上次已申请展示的原图和来源，撤回展示后不能沿用旧许可', async () => {
+      const row=draft();
+      await create(row);
+      const upload=await prepare(row.id);
+      await create({upload});
+      const old={...proposal(upload.photo),source:'旧稿署名'};
+      const prior={...payload,images:[old]};
+      db.prepare('UPDATE revisions SET payload=? WHERE id=? AND rev=1').run(JSON.stringify(prior),row.id);
+      const read=await (await send(editor,'/api/drafts?id='+row.id)).json();
+      expect(read.item.payload).toEqual(prior);
+      const save=(rev:number,images:unknown[])=>create(action(row.id,rev,'save',{payload:{...payload,images}}));
+      expect((await save(1,[{...old,source:'另一署名'}])).status).toBe(400);
+      expect((await save(1,[old])).ok).toBe(true);
+      const image=await (await file('owner',row.id,upload.photo)).json();
+      expect(()=>galleryPackage('edit_car',car.id,[old],[],[image])).toThrow();
+      expect(galleryPackage('edit_car',car.id,[old],[],[image],true).proposals[0].source).toBe('旧稿署名');
+      expect((await save(2,[{...old,usage:'proof'}])).ok).toBe(true);
+      expect((await save(3,[old])).status).toBe(400);
+    });
     it('站长须单独启用编辑身份，不能自审，同事也不能代开', async () => {
       const row = draft();
       expect((await post('owner',row)).status).toBe(403);
@@ -1624,7 +1833,7 @@ describe('团队工作台 · 账号权限和修订记录', () => {
         sample.id = 'gallery-receipt-fixture';
         sample.evidenceImages = ['a', 'b'].map(k => ({
           url: '/images/evidence/' + sample.id + '/' + k + '.webp',
-          category: 'other', caption: '合成图注 ' + k, source: '合成署名 ' + k,
+          category: 'other', caption: '合成图注 ' + k, source: imageSource(sourceChoices[1], '合成署名 ' + k, 'gallery'),
         }));
         expect(catalog.some(c => c.id === sample.id)).toBe(false);
         catalog.push(sample);

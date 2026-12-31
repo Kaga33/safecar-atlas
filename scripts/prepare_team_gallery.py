@@ -40,6 +40,16 @@ def safe_text(v, limit):
             not UNSAFE.search(v), "请核对图注与来源，勿包含个人信息、网址或路径")
 
 
+def display_source(source):
+    # V1 also carries historical free-text credits. Keep those available for
+    # manual review, but never accept an explicitly restricted attachment.
+    safe_text(source, 90)
+    require(not re.search(r"仅供(?:内部)?核对|授权情况不确定", source), "核对图不能用于公开展示")
+    label, _, detail = source.partition(" · ")
+    if label in {"已获得权利人授权", "来自允许转载的公开资料"}:
+        require(any(c.isalnum() for c in detail), "第三方资料图缺少公开出处")
+
+
 def encoded_photo(row):
     value = row["jpeg"]
     require(isinstance(value, str) and 0 < len(value) <= 4 * MAX_FILE // 3)
@@ -118,7 +128,7 @@ def checklist(doc, catalog_bytes, public_id=None):
             images[i].update(category=row["category"], caption=row["caption"])
             require(images[i] != same[0], "原图无修改")
         else:
-            safe_text(row["source"], 90)
+            display_source(row["source"])
             data = webp(encoded_photo(row))
             path = "review-" + digest(data)[:24] + ".webp"
             url = prefix + path

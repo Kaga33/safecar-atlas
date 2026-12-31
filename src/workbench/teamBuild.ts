@@ -6,6 +6,7 @@ import { defineConfig, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 import { migration } from './teamSchema';
+import { confirmationMigration } from './teamConfirmationSchema';
 import { surveyMigration } from './teamSurveySchema';
 import { galleryMigration, reviewMigration } from './teamGallerySchema';
 import { teamHtml } from './teamLogin';
@@ -106,6 +107,7 @@ export default defineConfig(({ mode, command }) => {
     writeFileSync(join(target, 'migrations/0002_survey.sql'), surveyMigration, { flag: 'wx' });
     writeFileSync(join(target, 'migrations/0003_gallery.sql'), galleryMigration, { flag: 'wx' });
     writeFileSync(join(target, 'migrations/0004_review.sql'), reviewMigration, { flag: 'wx' });
+    writeFileSync(join(target, 'migrations/0005_confirmations.sql'), confirmationMigration, { flag: 'wx' });
     writeFileSync(
       join(target, 'wrangler.jsonc'),
       JSON.stringify(

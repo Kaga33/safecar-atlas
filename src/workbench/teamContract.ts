@@ -57,6 +57,7 @@ export type Entry = Card & {
   payload: Payload;
   reason: string;
   authorActive: number;
+  authorGeneration?: number;
   imagesRestricted?: boolean;
   relatedChange?: true;
   peerReview?: true;

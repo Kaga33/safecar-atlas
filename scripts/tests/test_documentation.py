@@ -33,7 +33,8 @@ class Documentation(unittest.TestCase):
                     re.findall(r"^CREATE TABLE (\w+) ", file.read_text(encoding="utf-8"), re.MULTILINE)]
         rows = [line for line in chapter.splitlines() if line.startswith("|")]
         listed = re.findall(r"`([a-z_]+)`", "\n".join(rows))
-        self.assertEqual(len(listed), 10)
+        self.assertEqual(len(listed), 11)
+        self.assertIn("$teamTables.Count -ne 11", chapter)
         self.assertCountEqual(migrated, listed + ["sessions", "gallery_staging"])
         self.assertIn("`sessions` 和 `gallery_staging` 仅建结构", chapter)
         self.assertIn("scripts/check_team_recovery.py", chapter)

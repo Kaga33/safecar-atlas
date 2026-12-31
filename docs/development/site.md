@@ -32,7 +32,10 @@
 7. **PK 矩阵可比性与窄屏**
    - [碰撞评级](../../src/utils/crashReportDisplay.ts)先逐车检查报告来源、身份与适用范围，整行同机构、同年、同规程且资料完整才可判优。C-IASI 细分项只取该机构报告。价格行含送测车价、单价、缺价或待核验档案时不判优。
    - 手机三车对比保留固定维度列。横向切换后须看全两台车的车名和完整价格，保留纵向阅读位置。三台都能显示时隐藏切换提示。复测触摸、连续小幅滚轮、聚焦表格后按左右键和移除一台。横屏还要用长车名检查固定表头下能否读到正文。
-8. **纠错按钮同步弹窗约定**：`CarDetailDrawer.tsx` 纠错按钮在用户点击事件中须同步触发 `window.open`（不可先 `await copyToClipboard` 再弹窗），避免在 iOS Safari 与微信内置浏览器中丢失用户手势上下文而被拦截。
+8. **分项署名、纠错与版权联系**
+   - [资料共建](../../src/components/ContributorCredits.tsx)按公开档案 `contributors[].items` 的项目原文列出对应署名与可选日期。同项多人逐条保留，同名或匿名记录不合并。尊重投稿人的公开昵称或匿名选择，工作台昵称、审核身份不自动转为公开署名。
+   - [车型详情](../../src/components/CarDetailDrawer.tsx)仅在对应资料图下展示其 `source`，按可识别的官方报告列出碰撞测试机构。图片出处、测试机构和资料贡献分开呈现，三者不互相推断。
+   - 页脚与详情的[纠错和版权联系](../../src/components/FeedbackContact.tsx)共用[现有问卷](../../src/config/links.ts)。本车纠错只复制车型标识，用户自行粘贴，失败时展示可手动复制的内容。在点击事件中同步触发 `window.open`，避免等待剪贴板操作导致 iOS Safari 与微信内置浏览器拦截弹窗。
 9. **多机构主成绩选择优先级**：`getPrimaryCrashTest` 按 `C-IASI → C-NCAP → IIHS → Euro-NCAP` 优先展示，同机构按 `testYear` 降序。
 10. **URL 直达与对比持久化**：
    - 详情直达：`?car=<id>`

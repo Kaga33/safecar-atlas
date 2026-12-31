@@ -17,6 +17,7 @@ import { HeaderBar } from './components/HeaderBar';
 import { FilterBar } from './components/FilterBar';
 import { CarCard } from './components/CarCard';
 import { CarDetailDrawer } from './components/CarDetailDrawer';
+import { FeedbackContact } from './components/FeedbackContact';
 import { CompareDock } from './components/CompareDock';
 import { CompareModal } from './components/CompareModal';
 import { VersionBrowserEntry } from './components/VersionBrowserEntry';
@@ -499,11 +500,14 @@ export function App({ initialQuery = '' }: { initialQuery?: string }) {
 
       <footer
         className={`border-t border-[var(--border-default)] bg-[var(--bg-surface)] text-xs text-[var(--text-muted)] ${
-          selectedCars.length > 0 ? 'pb-24 sm:pb-20' : ''
+          selectedCars.length > 0 ? 'pb-32 sm:pb-20' : ''
         }`}
       >
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 leading-relaxed">
-          <p>{catalog.disclaimer}</p>
+          <div className="min-w-0">
+            <p>{catalog.disclaimer}</p>
+            <FeedbackContact />
+          </div>
           <span className="font-mono-num shrink-0">
             数据版本 v{catalog.version}
           </span>
