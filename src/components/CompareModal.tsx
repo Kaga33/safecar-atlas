@@ -5,7 +5,7 @@ import {
   BODY_LABELS, GENERAL_PRETENSIONER, type CarModel, type CrashTestRecord, type SafetyGrade,
 } from '../types/car';
 import {
-  energyDisplay, formatMsrp, getBestNumberIds, getBestSeatbeltIds,
+  energyDisplay, getPriceView, getBestNumberIds, getBestSeatbeltIds,
   getPrimaryCrashTest, getSortedCrashTests, isOverseasAgency,
 } from '../utils/carFilters';
 import {
@@ -13,7 +13,7 @@ import {
 } from '../utils/crashReportDisplay';
 import {
   activeFields, airbagCount, airbagFields, baseAirbagCount, formatOtd, isTestedPrice, percentage, positive,
-  priceLabel, reviewed, visibleCounts, type HardwareField,
+  reviewed, visibleCounts, type HardwareField,
 } from '../utils/hardwareDisplay';
 import { useDialogFocus } from '../utils/useDialogFocus';
 import { buildShareUrl, copyToClipboard } from '../utils/urlState';
@@ -97,7 +97,7 @@ function gradeRows(cars: CarModel[]): CompareRow[] {
         },
       });
     }
-    addGrade('C-IASI', '耐撞与维修', t => t.summary?.crashworthinessAndRepair, 'C-IASI 主项对标');
+    addGrade('C-IASI', '低速耐撞与维修', t => t.summary?.crashworthinessAndRepair, 'C-IASI 主项对标');
     addGrade('C-IASI', '车内乘员', t => t.summary?.occupantSafety);
     addGrade('C-IASI', '车外行人', t => t.summary?.pedestrianSafety);
     addGrade('C-IASI', '辅助安全', t => t.summary?.safetyAssist);
@@ -373,12 +373,18 @@ export function CompareModal({
         return reviewed(car) && !isTestedPrice(car.price) && positive(msrpMin) && positive(msrpMax) && msrpMin < msrpMax
           ? msrpMin : null;
       }, 'min'),
-      render: car => <p>{priceLabel(car.price)}</p>,
+      render: car => <p>{getPriceView(car.price).label}</p>,
       renderBelow: car => {
-        const price = formatMsrp(car.price);
+        const price = getPriceView(car.price);
         const otd = formatOtd(car.price);
         return <>
-          <strong className="font-mono-num">{price.rangeText}{price.hasUnit && ' 万'}</strong>
+          {price.tested ? <>
+            <p>{price.amount}</p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              {price.tested.source}送测车<span className="inline-block">指导价</span>{' '}
+              <span className="inline-block max-w-full font-mono-num">{price.tested.amount}</span>
+            </p>
+          </> : <strong className="font-mono-num">{price.amount}</strong>}
           {otd && <p>{otd.label} <span className="inline-block max-w-full font-mono-num">{otd.amount}</span></p>}
           <PriceNote car={car} />
         </>;

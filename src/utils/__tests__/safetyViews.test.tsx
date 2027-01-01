@@ -133,7 +133,11 @@ describe('核验与选购建议分开', () => {
       expect(text(home)).toContain('资料已核验');
       expect(text(home)).toContain('已核验车型共 1 台 · 另有 1 台待核验车型已折叠');
       expect(text(home)).not.toMatch(/群友核验|未评级/);
-      expect(text(render(<App initialQuery="资料待核验" />))).toContain('展开待核验车型（1 台）');
+      expect(text(home)).toContain('全库 2 台 · 0 台有碰撞报告');
+      const result = text(render(<App initialQuery="资料待核验" />));
+      expect(result).toContain('展开待核验车型（1 台）');
+      expect(result).toContain('暂未收录对应碰撞成绩');
+      expect(result).not.toContain('均有碰撞报告');
       expect(text(card(pending))).toContain('待复核原注 · ' + pending.hardware.seatbelts.rear.note);
     } finally {
       vi.doUnmock('virtual:active-catalog');
@@ -302,7 +306,7 @@ describe('车型核验、送测版本与筛选', () => {
   it('动力缺口保留筛选范围，其他明确不满足的条件仍排除', () => {
     const filters = { ...evFilters, query: 'G90' };
     const html = render(<FilterBar filters={filters} gaps={getFilterGaps([g90, et], filters)}
-      resultCount={0} verifiedResultCount={0} totalCount={2} onChange={noop} onReset={noop} onOpenDetail={noop} />);
+      resultCount={0} verifiedResultCount={0} reportResultCount={0} onChange={noop} onReset={noop} onOpenDetail={noop} />);
     expect(text(html)).toContain('当前符合 0 台｜另有 1 台');
     expect(text(html)).toContain('大通 G90动力待核实');
     expect(getFilterGaps([g90], { ...filters, query: '其他车型' })).toHaveLength(0);
@@ -376,8 +380,9 @@ describe('车型核验、送测版本与筛选', () => {
 
   it('核验与待核验各报各的数量，保留筛选命中总数', () => {
     const html = render(<FilterBar filters={DEFAULT_FILTERS} gaps={[]}
-      resultCount={7} verifiedResultCount={2} totalCount={7} onChange={noop} onReset={noop} onOpenDetail={noop} />);
-    expect(text(html)).toContain('已核验 2 台 · 待核验 5 台 · 共 7 台');
+      resultCount={7} verifiedResultCount={2} reportResultCount={4} onChange={noop} onReset={noop} onOpenDetail={noop} />);
+    expect(text(html)).toContain('共 7 台 · 4 台有碰撞报告');
+    expect(text(html)).toContain('资料已核验 2 台 · 待核验 5 台');
   });
 });
 
@@ -521,6 +526,44 @@ describe('筛选和 PK', () => {
     }
   });
 
+  it('车档的送测价格标出机构，切换主报告后仍按原注显示，不借用当前配置或价格', () => {
+    // 固定只有送测价时的历史场景，补录上市价格后仍验证两份报告切换。
+    const car = { ...find('onvo-l90-2026'), price: {
+      msrpMin: 27.98, msrpMax: 27.98, note: '中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）',
+    } };
+    const other = car.crashTests.find(report => report.agency === 'C-NCAP')!;
+    const shown = (html: string) => text(html.replace(/<(dialog|details)\b[^>]*>[\s\S]*?<\/\1>/g, ''));
+    for (const html of [card(car), drawer(car), drawer(car, other), compare(car, find('nissan-sylphy-2024'))]) {
+      const content = shown(html);
+      expect(content).toMatch(/全系指导价\s*待补充[\s\S]*中保研送测车指导价\s*27\.98 万/);
+      expect(content).not.toContain('C-NCAP送测车指导价');
+    }
+    const detail = shown(drawer(car, other));
+    expect(detail).toContain('Pro六座版');
+    expect(detail).toContain('切换报告时保持不变');
+    const summary = card(car).split('class="card-price"')[1].split('</button>')[0];
+    expect(summary).not.toContain('<strong>27.98');
+  });
+
+  it('仅收录送测价格时，完整区间也单列。普通指导价不声称覆盖全系', () => {
+    const sample = { ...find('vw-lavida-xr-2023'), price: {
+      msrpMin: 13.2108, msrpMax: 18.42, note: 'C-NCAP 送测车型官方指导价（全系区间及终端行情待群友补充）',
+    } };
+    const regular = { ...sample, price: { ...sample.price, note: '仅含燃油两款' } };
+    const visible = (html: string) => text(html.replace(/<dialog\b[^>]*>[\s\S]*?<\/dialog>/g, ''));
+    expect(visible(card(sample))).toMatch(/C-NCAP送测车指导价\s*13\.2108–18\.42 万/);
+    expect(visible(card(regular))).toContain('指导价13.2108–18.42 万');
+    expect(visible(card(regular))).not.toMatch(/全系指导价|送测车指导价/);
+  });
+
+  it('车友报价先显示线索日期，不把旧记录描述成当前报价', () => {
+    const car = structuredClone(find('nissan-sylphy-2024'));
+    car.price.quotes = [{ date: '2023-05-09', source: '车友', conditions: '当地报价', priceText: '10.9 万' }];
+    const detail = text(drawer(car));
+    expect(detail).toContain('车友报价线索（1 条）2023-05-09 · 10.9 万');
+    expect(detail).not.toMatch(/近期群内行情线索|最新 10.9 万/);
+  });
+
   it('卡片、详情与对比无需展开备注就能区分指导价和历史落地价', () => {
     const sample = { ...find('haval-h6-classic-2024'), price: {
       msrpMin: 12.19, msrpMax: 12.19, referenceOtdMin: 10, referenceOtdMax: 11,
@@ -559,7 +602,7 @@ describe('筛选和 PK', () => {
   it('仅在预算和价格排序时说明当前结果中送测车价格的范围', () => {
     const view = (changes: Partial<typeof DEFAULT_FILTERS>, count = 2) =>
       text(render(<FilterBar filters={{ ...DEFAULT_FILTERS, ...changes }} gaps={[]} resultCount={3}
-        verifiedResultCount={1} testedPriceCount={count} totalCount={5}
+        verifiedResultCount={1} testedPriceCount={count} reportResultCount={2}
         onChange={noop} onReset={noop} onOpenDetail={noop} />));
     expect(view({})).not.toContain('送测车指导价');
     expect(view({ priceRange: '10-15' })).toContain('预算 10-15万，按已收录指导价匹配');
@@ -575,7 +618,7 @@ describe('筛选和 PK', () => {
     const filters: typeof DEFAULT_FILTERS = { ...DEFAULT_FILTERS, safetyTags: ['standard-aeb', 'standard-curtain-airbag'] };
     const view = (pool: CarModel[]) => render(<FilterBar filters={filters} gaps={getFilterGaps(pool, filters)}
       resultCount={filterAndSortCars(pool, filters).length} verifiedResultCount={3}
-      totalCount={pool.length} onChange={noop} onReset={noop} onOpenDetail={noop} />);
+      reportResultCount={filterAndSortCars(pool, filters).filter(c => c.crashTests.length > 0).length} onChange={noop} onReset={noop} onOpenDetail={noop} />);
     const html = view(originalCars);
     expect(text(view(cars))).toContain('当前符合 ' + filterAndSortCars(cars, filters).length + ' 台｜另有 ' +
       getFilterGaps(cars, filters).length + ' 台');
@@ -655,7 +698,7 @@ describe('筛选和 PK', () => {
     const car = structuredClone(find('haval-big-dog-2026'));
     car.safetyTags = ['high-strength-steel-80', 'standard-aeb'];
     const filter = render(<FilterBar filters={DEFAULT_FILTERS} gaps={[]} resultCount={1}
-      verifiedResultCount={1} totalCount={1} onChange={noop} onReset={noop} onOpenDetail={noop} />);
+      verifiedResultCount={1} reportResultCount={1} onChange={noop} onReset={noop} onOpenDetail={noop} />);
     expect(filter).not.toContain('高强钢铝');
     expect(filter).toContain('标配 AEB（限本档）');
     expect(drawer(car)).not.toContain('高强钢铝');

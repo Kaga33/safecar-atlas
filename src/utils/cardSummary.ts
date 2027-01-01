@@ -2,6 +2,23 @@ import { GENERAL_PRETENSIONER, type CarModel, type CrashTestRecord } from '../ty
 import { hasMaterial, seatbeltLabel } from './configurationDisplay';
 import { reviewed } from './hardwareDisplay';
 
+// Use the same separator as the tested-configuration search. An embedded slash
+// can be part of a model code. Unrecognised wording stays intact.
+export function testedTrimLines(raw: string) {
+  const lines: { name: string; codes: string[] }[] = [];
+  for (const text of raw.split(/\s+\/\s+/)) {
+    // Match a model code and one outer pair enclosing the whole name.
+    const match = /^([A-Z]{2,}\d{3}[A-Z0-9./-]*)\s*[（(]([^()（）]+(?:[（(][^()（）]*[)）][^()（）]*)*)[)）]$/.exec(text);
+    const last = lines.at(-1);
+    if (!match) lines.push({ name: text, codes: [] });
+    else if (last?.name === match[2] && last.codes.length && !last.codes.includes(match[1])) {
+      // Only count distinct codes on consecutive, exactly identical names.
+      last.codes.push(match[1]);
+    } else lines.push({ name: match[2], codes: [match[1]] });
+  }
+  return lines;
+}
+
 // Shorten only known categories. Configuration exceptions and old-model caveats
 // from seatbeltLabel take priority over the recorded mechanism.
 export function beltSummary(car: CarModel, row: 'front' | 'rear') {

@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { build } from 'vite';
 import { createBrowserLoader, VersionBrowserEntry, versionRetryUrl } from '../../components/VersionBrowserEntry';
 import { publicCatalog } from '../../config/publicCatalog';
-import { clickElement, installFakeDom } from '../../workbench/__tests__/domTestHarness';
+import raw from '../../data/cars.json';
+import type { CarCatalogData, CarModel } from '../../types/car';
+import { isActiveCar } from '../catalogVisibility';
+import { clickElement, installFakeDom, setInputValue } from '../../workbench/__tests__/domTestHarness';
 
 const success = { PublicVersionBrowser: () => <p>已加载查询</p> };
 const deferred = () => {
@@ -12,7 +15,7 @@ const deferred = () => {
   return { promise, finish };
 };
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('按版本查找的独立脚本', () => {
   it.each(['false', 'true'])('工作台开关为 %s 时记录本次构建的版本脚本，首屏不提前请求', async flag => {
@@ -62,27 +65,43 @@ describe('按版本查找的独立脚本', () => {
   });
 });
 
-async function mount(request: Parameters<typeof createBrowserLoader>[0], modal = true) {
+async function mount(request: Parameters<typeof createBrowserLoader>[0], modal = true, cars: CarModel[] = []) {
   const dom = installFakeDom();
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => { run(0); return 1; });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
   const { createRoot } = await import('react-dom/client');
   const caught = vi.fn();
   const root = createRoot(dom.container as unknown as HTMLElement, { onCaughtError: caught });
   const create = dom.document.createElement.bind(dom.document);
   const locks = new Set<string>();
-  Object.assign(dom.document.body, { classList: {
-    contains: (v: string) => locks.has(v), add: (v: string) => locks.add(v), remove: (v: string) => locks.delete(v),
-  } });
-  if (modal) dom.document.createElement = tag => Object.assign(create(tag), { showModal() {}, close() {} });
+  const rootLocks = new Set<string>();
+  for (const [element, classes] of [[dom.document.documentElement, rootLocks], [dom.document.body, locks]] as const) {
+    Object.assign(element, { classList: {
+      contains: (v: string) => classes.has(v), add: (v: string) => classes.add(v), remove: (v: string) => classes.delete(v),
+    } });
+  }
+  if (modal) dom.document.createElement = tag => {
+    const node = create(tag);
+    if (tag === 'dialog') {
+      Object.defineProperty(node, 'open', { get: () => node.getAttribute('open') !== null });
+      Object.assign(node, {
+        showModal() { node.setAttribute('open', ''); },
+        close() { node.removeAttribute('open'); },
+      });
+    }
+    return node;
+  };
   const loader = createBrowserLoader(request);
   const back = vi.fn();
-  const render = (page: 'closed' | 'list', session = 1) => act(async () => {
+  const render = (page: 'closed' | 'list', session = 1, initialQuery = '') => act(async () => {
     root.render(<StrictMode>
       <input id="catalog-search" defaultValue="荣放" />
-      <VersionBrowserEntry key={session} cars={[]} loader={loader} navigation={{ page, back, enter: () => true }} />
+      <VersionBrowserEntry key={session} cars={cars} loader={loader} initialQuery={initialQuery}
+        onDetail={() => {}} navigation={{ page, back, enter: () => true }} />
     </StrictMode>);
   });
   const button = (label: string) => dom.container.querySelectorAll('button').find(el => el.textContent === label)!;
-  return { ...dom, caught, back, render, locks, button,
+  return { ...dom, caught, back, render, locks, rootLocks, button,
     click: (label: string) => act(async () => clickElement(button(label))),
     close: async () => { await act(async () => root.unmount()); dom.cleanup(); },
   };
@@ -98,12 +117,14 @@ describe('按版本查找的加载、关闭和恢复', () => {
       expect(app.container.textContent).toContain('加载失败');
       expect(app.container.textContent).not.toContain('尚未登记');
       expect(app.locks.has('overflow-hidden')).toBe(true);
+      expect(app.rootLocks.has('overflow-hidden')).toBe(true);
       await app.click('重新加载');
       expect(app.document.activeElement).toBe(app.button('返回车型列表'));
       expect(app.container.textContent).toContain('加载失败');
       await app.click('重新加载');
       expect(app.container.textContent).toBe('已加载查询');
       expect(app.locks.size).toBe(0);
+      expect(app.rootLocks.size).toBe(0);
       expect(app.container.querySelector('#catalog-search')).toBe(search);
       expect(app.back).not.toHaveBeenCalled();
       expect(app.caught).not.toHaveBeenCalled();
@@ -122,6 +143,7 @@ describe('按版本查找的加载、关闭和恢复', () => {
       await app.click('返回车型列表');
       expect(app.back).toHaveBeenCalledOnce();
       await app.render('closed');
+      expect(app.rootLocks.size).toBe(0);
       await act(async () => module.finish(success));
       expect(app.container.textContent).toBe('');
       expect(app.locks.has('overflow-hidden')).toBe(true);
@@ -131,15 +153,127 @@ describe('按版本查找的加载、关闭和恢复', () => {
     } finally { await app.close(); }
   });
 
+  it('已有根滚动锁时仅清理版本弹窗自己添加的滚动锁', async () => {
+    const app = await mount(async () => { throw Error('offline'); });
+    try {
+      app.rootLocks.add('overflow-hidden');
+      await app.render('list');
+      expect(app.locks.has('overflow-hidden')).toBe(true);
+      await app.render('closed');
+      expect(app.locks.size).toBe(0);
+      expect(app.rootLocks.has('overflow-hidden')).toBe(true);
+    } finally { await app.close(); }
+  });
+
+  it('打开时固定首页关键词，重试和前进保留两页各自输入，新会话重新获取', async () => {
+    const browser = await import('../../components/VersionBrowser');
+    const app = await mount(vi.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValue(browser));
+    try {
+      await app.render('list', 1, '轩逸 中保研');
+      expect(app.container.textContent).toContain('查送测记录');
+      await app.render('list', 1, '重试前的新词');
+      await app.click('重新加载');
+      const reports = () => app.container.querySelector('[aria-label="搜索车型或送测配置"]')!;
+      const series = () => app.container.querySelector('[aria-label="搜索车系或配置"]')!;
+      expect(reports().value).toBe('轩逸');
+      await act(async () => setInputValue(reports(), '2022款'));
+      await app.click('车系与版本');
+      expect(series().value).toBe('轩逸 中保研');
+      await act(async () => setInputValue(series(), '思域'));
+      await app.click('送测配置');
+      expect(reports().value).toBe('2022款');
+      await app.render('closed');
+      await app.render('list', 1, '首页新词');
+      expect(reports().value).toBe('2022款');
+      await app.click('车系与版本');
+      expect(series().value).toBe('思域');
+      await app.click('改查送测配置');
+      expect(reports().value).toBe('思域');
+      await act(async () => setInputValue(reports(), '荣放 中保研'));
+      await app.click('改查车系与版本');
+      expect(series().value).toBe('荣放 中保研');
+      expect(app.document.activeElement).toBe(app.button('车系与版本'));
+      await app.click('改查送测配置');
+      expect(reports().value).toBe('荣放 中保研');
+      await app.render('list', 2, '卡罗拉 L');
+      expect(reports().value).toBe('卡罗拉 L');
+      expect(app.button('送测配置').getAttribute('aria-pressed')).toBe('true');
+      expect(app.caught).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+
+  it('在卡片说明打开时后退，关闭内层弹窗，前进恢复列表时不再拦截操作', async () => {
+    const browser = await import('../../components/VersionBrowser');
+    const car = (raw as CarCatalogData).cars.find(c => c.id === 'nissan-sylphy-2024')!;
+    const app = await mount(async () => browser, true, [car]);
+    try {
+      await app.render('list', 1, '轩逸');
+      await app.click('车系与版本');
+      const title = car.model + ' · 配置与座位说明';
+      const note = app.container.querySelector('dialog[aria-label="' + title + '"]')!;
+      const trigger = app.container.querySelector('button[title="' + title + '"]')!;
+      await act(async () => clickElement(trigger));
+      expect(note.getAttribute('open')).toBe('');
+      await app.render('closed');
+      expect(note.getAttribute('open')).toBeNull();
+      expect(app.rootLocks.size).toBe(0);
+      expect(app.locks.size).toBe(0);
+      await app.render('list');
+      expect(note.getAttribute('open')).toBeNull();
+      await act(async () => clickElement(trigger));
+      expect(note.getAttribute('open')).toBe('');
+    } finally { await app.close(); }
+  });
+
+  it('进入车系页才加载原车卡，仅当前页第一张原车图主动加载', async () => {
+    const browser = await import('../../components/VersionBrowser');
+    const cars = (raw as CarCatalogData).cars.filter(isActiveCar).slice(0, 2);
+    const app = await mount(async () => browser, true, cars);
+    const loading = () => app.container.querySelectorAll('img').map(image => image.getAttribute('loading'));
+    try {
+      await app.render('list');
+      expect(loading()).toEqual([]);
+      await app.click('车系与版本');
+      expect(loading()).toEqual(['eager', 'lazy']);
+      await app.click('送测配置');
+      expect(loading()).toEqual(['lazy', 'lazy']);
+      await app.click('车系与版本');
+      await app.render('closed');
+      expect(loading()).toEqual(['lazy', 'lazy']);
+      expect(app.caught).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+
+  it('直接离开列表后前进恢复滚动位置，新查询从顶部开始', async () => {
+    const browser = await import('../../components/VersionBrowser');
+    const app = await mount(async () => browser);
+    try {
+      await app.render('list');
+      const list = () => app.container.querySelector('[aria-label="版本查询内容"]')!;
+      const first = Object.assign(list(), { scrollTop: 620, clientHeight: 480 });
+      await app.render('closed');
+      expect(app.rootLocks.size).toBe(0);
+      first.scrollTop = 0;
+      await app.render('list');
+      expect(list()).toBe(first);
+      expect(first.scrollTop).toBe(620);
+      expect(app.rootLocks.has('overflow-hidden')).toBe(true);
+      await app.render('list', 2);
+      expect(list()).not.toBe(first);
+      expect(list()).toHaveProperty('scrollTop', 0);
+    } finally { await app.close(); }
+  });
+
   it.each(['弹窗不可用', '查询渲染报错'])('%s 时提供返回入口，不清空目录或遗留滚动锁', async issue => {
     const broken = { PublicVersionBrowser: () => { throw Error('unsupported'); } };
     const app = await mount(async () => issue === '弹窗不可用' ? Promise.reject(Error('offline')) : broken,
       issue !== '弹窗不可用');
     try {
       await app.render('list');
-      expect(app.container.textContent).toContain('暂时无法打开版本查询');
+      expect(app.container.textContent).toContain('暂时无法打开查询');
       expect(app.container.querySelector('#catalog-search')).not.toBeNull();
       expect(app.locks.size).toBe(0);
+      expect(app.rootLocks.size).toBe(0);
       await app.click('返回');
       expect(app.back).toHaveBeenCalledOnce();
       await app.render('closed');

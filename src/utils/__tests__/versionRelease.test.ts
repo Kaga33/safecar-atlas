@@ -7,7 +7,7 @@ import raw from '../../data/cars.json';
 import type { CarCatalogData, CrashTestRecord } from '../../types/car';
 import { isActiveCar } from '../catalogVisibility';
 import { DEFAULT_FILTERS, filterAndSortCars } from '../carFilters';
-import { matchConfigurations, testedConfigurations } from '../testedConfigurations';
+import { initialReportFilters, matchConfigurations, testedConfigurations } from '../testedConfigurations';
 import type { VersionMapping } from '../../workbench/versionContract';
 import { matchVersions, readCandidate, versionDirectory } from '../versionRelease';
 
@@ -72,6 +72,25 @@ describe('旧档案的动力在两种查询中保持一致', () => {
   });
 });
 
+describe('仅在首页进入时转换报告条件', () => {
+  it.each([
+    ['碰撞测试', '', ''], ['中保研', '', 'C-IASI'], ['c-iasi', '', 'C-IASI'],
+    ['轩逸 中保研', '轩逸', 'C-IASI'], ['中保研 C-IASI 2024', '2024', 'C-IASI'],
+    ['速腾 S 碰撞测试', '速腾 S', ''], ['Ｃ－ＮＣＡＰ　Ｘ１２/１３', 'Ｘ１２/１３', 'C-NCAP'],
+    ['中汽测评', '', 'C-NCAP'], ['iihs 轩逸', '轩逸', 'IIHS'],
+    ['Euro NCAP', '', 'Euro-NCAP'], ['euro   ncap 甲 2026款', '甲 2026款', 'Euro-NCAP'],
+    ['甲 Euro-NCAP 碰撞测试', '甲', 'Euro-NCAP'],
+  ])('将 %s 转为原词和单一机构', (input, query, agency) => {
+    expect(initialReportFilters(input)).toEqual({ query, agency });
+  });
+  it('不拆长词、型号和原注，不推测多机构或裸年份', () => {
+    for (const query of ['2022', '2022款', 'AEB', '中保研全G', '暂无碰撞测试', '轩逸中保研', 'C-IASI/X',
+      'CX-5  甲', 'NCAP', 'Euro', '中保研 IIHS', '中保研 碰撞测试 轩逸 C-NCAP', 'Euro NCAP IIHS']) {
+      expect(initialReportFilters(query)).toEqual({ query, agency: '' });
+    }
+  });
+});
+
 describe('原车送测配置独立查询', () => {
   const local: CrashTestRecord = { agency: 'C-IASI', testYear: 2026, protocolVersion: '2023版规程',
     testedTrim: 'X12/13（2024款 纯电 旗舰） / X14（PHEV 标准版）',
@@ -122,10 +141,49 @@ describe('原车送测配置独立查询', () => {
     expect(html).toContain(local.reportUrl);
     expect(html).not.toMatch(/example.invalid|侧气帘|已核验|安全标杆|sample-2021/);
   });
-  it('主站可以切换范围，本机候选保持隔离', () => {
-    const props = { cars: [vehicle], navigation, onDetail() {} };
-    expect(renderToStaticMarkup(createElement(VersionBrowser, props))).toContain('aria-label="查找范围"');
-    expect(renderToStaticMarkup(createElement(VersionBrowser, { ...props, mappings: [] }))).not.toContain('aria-label="查找范围"');
+  it('主站先查送测原文，登记版本尚在核对或不可用时仍能查报告', () => {
+    const props = { cars: [vehicle], navigation, initialQuery: '甲 2024款', onDetail() {} };
+    for (const snapshot of [undefined, { status: 'loading' } as const, { status: 'unavailable' } as const]) {
+      const html = renderToStaticMarkup(createElement(VersionBrowser, { ...props, snapshot }));
+      expect(html).toContain('aria-label="查送测记录"');
+      expect(html).toMatch(/aria-pressed="true">送测配置.*aria-pressed="false">车系与版本/);
+      expect(html).toContain('1 台车 · 1 条送测记录');
+      expect(html).toContain('2026 年发布');
+      expect(html).toContain('2024款 纯电 旗舰');
+      expect(html).toContain('X14（PHEV 标准版）');
+      expect(html).not.toMatch(/尚未登记独立版本|正在核对版本资料|版本资料暂不可用|海外样车说明/);
+    }
+  });
+  it('无报告车型可转查车系或清空看全部，不借其他车的实测配置', () => {
+    const cars = [vehicle, { ...vehicle, id: 'empty', model: '乙', crashTests: [] }];
+    const html = renderToStaticMarkup(createElement(VersionBrowser, {
+      cars, navigation, initialQuery: '乙', onDetail() {},
+    }));
+    expect(html).toContain('未找到对应送测记录');
+    expect(html).toContain('送测配置原文未匹配，不代表该车型没有报告');
+    expect(html).toContain('改查车系与版本');
+    expect(html).toContain('查看全部送测记录');
+    expect(html).not.toContain(local.testedTrim);
+    expect(html).not.toContain('查看报告详情');
+  });
+  it('首页机构词只应用于送测页的初值，送测页原文匹配逻辑不变', () => {
+    const html = renderToStaticMarkup(createElement(VersionBrowser, {
+      cars: [vehicle], navigation, initialQuery: '甲 中保研', onDetail() {},
+    }));
+    expect(html).toContain('1 台车 · 1 条送测记录');
+    expect(html).toContain('value="C-IASI" selected');
+    expect(html).toContain('value="甲 中保研"');
+    expect(html).not.toContain('海外样车说明');
+    expect(find('甲 中保研')).toHaveLength(0);
+    expect(find('碰撞测试')).toHaveLength(0);
+  });
+  it('本机候选不显示送测页签，不带入公开检索词', () => {
+    const html = renderToStaticMarkup(createElement(VersionBrowser, {
+      cars: [vehicle], navigation, initialQuery: '首页检索词', mappings: [], onDetail() {},
+    }));
+    expect(html).toContain('aria-label="按版本查找"');
+    expect(html).toContain('原车档案');
+    expect(html).not.toMatch(/查找范围|查送测记录|首页检索词/);
   });
 });
 

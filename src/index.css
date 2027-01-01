@@ -90,6 +90,11 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* With overflow-x: clip on html the body lock cannot stop the viewport. */
+  html:has(#top > [aria-modal="true"]) {
+    overflow: hidden;
+  }
+
   input::placeholder {
     color: var(--text-muted);
     opacity: 1;

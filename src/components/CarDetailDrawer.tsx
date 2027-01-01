@@ -3,7 +3,7 @@ import {
   evidencePhoto, officialReport, publicEvidenceUrl, resolveFieldEvidence, resolveReportEvidence,
 } from '../utils/fieldEvidence';
 import { useDialogFocus } from '../utils/useDialogFocus';
-import { activeFields, airbagFields, airbagText, otdText, priceLabel, reviewed } from '../utils/hardwareDisplay';
+import { activeFields, airbagFields, airbagText, otdText, reviewed } from '../utils/hardwareDisplay';
 import { agencyName, euroProtocol } from '../utils/crashReportDisplay';
 import { beamText, drivingFeatures, hasMaterial, qualifyBeltClaim, rearSeatScope, seatbeltLabel, seatbeltNeedsDltLabel } from '../utils/configurationDisplay';
 import { HardwareFields, BatteryDetails } from './HardwareDetails';
@@ -15,16 +15,16 @@ import {
   BODY_LABELS,
   EVIDENCE_CATEGORY_LABELS,
   REFERENCE_LINK_TYPE_LABELS,
-  SAFETY_TAG_LABELS,
   type CarModel,
   type CrashTestRecord,
   type SafetyGrade,
 } from '../types/car';
 import {
   energyDisplay,
-  formatMsrp,
+  getPriceView,
   getSortedCrashTests,
   isOverseasAgency,
+  PUBLIC_TAG_LABELS,
   publicSafetyTags,
 } from '../utils/carFilters';
 import { buildShareUrl, copyToClipboard } from '../utils/urlState';
@@ -59,7 +59,7 @@ interface CarDetailDrawerProps {
 export function renderActiveTestOverview(test: CrashTestRecord) {
   if (test.agency === 'C-IASI' && test.summary) {
     const items = [
-      { label: '耐撞与维修', grade: test.summary.crashworthinessAndRepair },
+      { label: '低速耐撞与维修', grade: test.summary.crashworthinessAndRepair },
       { label: '车内乘员安全', grade: test.summary.occupantSafety },
       { label: '车外行人安全', grade: test.summary.pedestrianSafety },
       { label: '车辆辅助安全', grade: test.summary.safetyAssist },
@@ -235,7 +235,8 @@ export function CarDetailDrawer({
   const power = energyDisplay(car);
   const compareDisabled = !isCompared && compareFull;
   const quotes = car.price.quotes ?? [];
-  const msrp = formatMsrp(car.price);
+  const price = getPriceView(car.price);
+  const otd = otdText(car.price);
 
   const detailRows: { label: string; grade: SafetyGrade }[] = activeTest?.agency === 'C-IASI' && activeTest.details
     ? (
@@ -287,11 +288,9 @@ export function CarDetailDrawer({
               <VerificationBadge car={car} />
             </div>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono-num text-xs text-[var(--text-secondary)] mt-0.5">
-              <span>
-                {priceLabel(car.price)} {msrp.rangeText}
-                {msrp.hasUnit ? ' 万' : ''}
-              </span>
-              <span>{otdText(car.price)}</span>
+              <span>{price.label} {price.amount}</span>
+              {price.tested && <span>{price.tested.source}{price.tested.label} {price.tested.amount}</span>}
+              {otd && <span>{otd}</span>}
             </div>
           </div>
           <button
@@ -336,7 +335,7 @@ export function CarDetailDrawer({
                     key={tag}
                     className="px-2 py-0.5 rounded-[2px] bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium"
                   >
-                    {!reviewed(car) && '待复核 · '}{SAFETY_TAG_LABELS[tag]}
+                    {!reviewed(car) && '待复核 · '}{PUBLIC_TAG_LABELS[tag]}
                     {tag === 'rear-pretensioner' && rearSeatScope(hardware.seatbelts.rear)}
                   </span>
                 ))}
@@ -345,6 +344,9 @@ export function CarDetailDrawer({
 
             {(car.price.note || quotes.length > 0) && (
               <div className="bg-[var(--bg-canvas)] rounded-[2px] p-3 space-y-2 text-xs">
+                {price.tested && car.crashTests.length > 1 && (
+                  <p className="font-medium">价格取自车档，切换报告时保持不变。请单独核对各报告的送测配置。</p>
+                )}
                 {car.price.note && (
                   <p className="text-[var(--text-secondary)] leading-relaxed">{car.price.note}</p>
                 )}
@@ -359,7 +361,8 @@ export function CarDetailDrawer({
                       className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left cursor-pointer"
                     >
                       <span className="font-semibold text-[var(--text-primary)]">
-                        近期群内行情线索（{quotes.length} 条 · 最新 {quotes[0].priceText}）
+                        车友报价线索（{quotes.length} 条）
+                        <span className="block font-normal text-[var(--text-secondary)]">{quotes[0].date} · {quotes[0].priceText}</span>
                       </span>
                       <span className="inline-flex items-center gap-1 text-[var(--accent)] font-medium shrink-0">
                         <span>{quotesExpanded ? '收起' : '展开明细'}</span>

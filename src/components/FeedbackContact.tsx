@@ -3,6 +3,7 @@ import { SUBMISSION_FORM_URL } from '../config/links';
 import type { CarModel } from '../types/car';
 import { copyToClipboard } from '../utils/urlState';
 import { ExternalLinkIcon, PlusSquareIcon } from './Icons';
+import { VerificationGuide } from './ReadingGuide';
 
 type CarIdentity = Pick<CarModel, 'id' | 'brand' | 'model'>;
 
@@ -21,6 +22,7 @@ export function FeedbackContact({ car }: { car?: CarIdentity }) {
   return (
     <div className="text-xs leading-relaxed text-[var(--text-secondary)]">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {!car && <VerificationGuide footer />}
         {car && (
           <button
             type="button"

@@ -70,7 +70,9 @@ export class VersionBrowserEntry extends Component<EntryProps> {
   }
 }
 
-function VersionQuery({ loader = browserLoader, ...props }: EntryProps) {
+function VersionQuery({ loader = browserLoader, initialQuery, ...props }: EntryProps) {
+  // Freeze the launch term before the lazy import, including retries and Forward.
+  const [launchQuery] = useState(initialQuery);
   const [View, setView] = useState<Browser | 'loading' | 'failed'>(() => loader.ready ?? 'loading');
   const open = props.navigation.page !== 'closed';
   useEffect(() => {
@@ -84,18 +86,18 @@ function VersionQuery({ loader = browserLoader, ...props }: EntryProps) {
   }, [View, open, loader]);
 
   // Keep an already loaded list mounted for Forward, including its scroll position.
-  if (typeof View === 'function') return <View {...props} />;
+  if (typeof View === 'function') return <View {...props} initialQuery={launchQuery} />;
   if (!open) return null;
   return <LoadDialog failed={View === 'failed'} back={props.navigation.back} retry={() => setView('loading')} />;
 }
 
 function LoadDialog({ failed, back, retry }: { failed: boolean; back: () => void; retry: () => void }) {
   const returnButton = useRef<HTMLButtonElement>(null);
-  return <VersionDialog visible back={back}
+  return <VersionDialog label="查送测记录" visible back={back}
     className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-[4px] bg-[var(--bg-surface)] p-4 text-sm text-[var(--text-primary)] backdrop:bg-black/40">
-    <h2 className="text-base font-bold">按版本查找</h2>
+    <h2 className="text-base font-bold">查送测记录</h2>
     <p role="status" className="mt-2 text-[var(--text-secondary)]">
-      {failed ? '加载失败，请检查网络后重试。仍打不开时可刷新页面，刷新会清空筛选条件。' : '正在加载版本目录…'}
+      {failed ? '加载失败，请检查网络后重试。仍打不开时可刷新页面，刷新会清空筛选条件。' : '正在加载送测记录与车系资料…'}
     </p>
     <div className="mt-4 flex flex-wrap justify-end gap-2">
       <button type="button" ref={returnButton} onClick={() => back()}

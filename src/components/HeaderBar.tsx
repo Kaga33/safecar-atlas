@@ -2,25 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import bookCar from '../brand/book-car.svg?inline';
 import { SUBMISSION_FORM_URL } from '../config/links';
 import type { PublicDates } from '../config/publicDates';
-import { GRADE_LABELS, type SafetyGrade } from '../types/car';
-import { GradeBadge } from './GradeBadge';
+import { GradeKey, SafetyTerms } from './ReadingGuide';
 import { CloseIcon, InfoIcon, PlusSquareIcon } from './Icons';
 
 interface HeaderBarProps {
-  verifiedCount: number;
+  reportCount: number;
   totalCount: number;
   dates: PublicDates;
   onOpenWorkbench?: () => void;
 }
-
-const LEGEND_ITEMS: { grade: SafetyGrade; note: string }[] = [
-  { grade: 'G+', note: '2023版新增最高等级，代表极高安全冗余' },
-  { grade: 'G', note: '优秀，达到中保研最高核心安全标准' },
-  { grade: 'A', note: '良好，满足基础防护但存在局部失分' },
-  { grade: 'M', note: '一般，存在明显短板或维修成本偏高' },
-  { grade: 'P', note: '较差，防护或维修经济性存在硬伤' },
-  { grade: 'N/A', note: '该规程年份未测试此细分项目' },
-];
 
 function UpdateDate({ label, date, title }: { label: string; date: string | null; title: string }) {
   return (
@@ -32,29 +22,37 @@ function UpdateDate({ label, date, title }: { label: string; date: string | null
 }
 
 export function HeaderBar({
-  verifiedCount,
+  reportCount,
   totalCount,
   dates,
   onOpenWorkbench,
 }: HeaderBarProps) {
   const [legendOpen, setLegendOpen] = useState(false);
+  const legendTrigger = useRef<HTMLButtonElement>(null);
+  const legendPanel = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!legendOpen) return;
+    legendPanel.current?.focus({ preventScroll: true });
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLegendOpen(false);
+      if (e.key === 'Escape') {
+        setLegendOpen(false);
+        legendTrigger.current?.focus({ preventScroll: true });
+      }
     };
-    const onPointerDown = (e: MouseEvent) => {
+    const dismissOutside = (e: Event) => {
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
         setLegendOpen(false);
       }
     };
     document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('focusin', dismissOutside);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('focusin', dismissOutside);
     };
   }, [legendOpen]);
 
@@ -81,9 +79,8 @@ export function HeaderBar({
             <UpdateDate label="网站更新" date={dates.site} title="官网功能与界面最近更新日期（北京时间）" />
             <UpdateDate label="车型数据更新" date={dates.models} title="正式车型与版本资料最近更新日期（北京时间）" />
           </div>
-          <span className="hidden lg:inline font-mono-num">
-            已核验 <strong className="text-[var(--text-primary)]">{verifiedCount}</strong> 台 · 待核验{' '}
-            {totalCount - verifiedCount} 台 · 共 {totalCount} 台
+          <span className="hidden lg:inline tabular-nums">
+            全库 <strong className="text-[var(--text-primary)]">{totalCount}</strong> 台 · {reportCount} 台有碰撞报告
           </span>
         </div>
 
@@ -94,12 +91,14 @@ export function HeaderBar({
           <button
             type="button"
             onClick={() => setLegendOpen((v) => !v)}
+            ref={legendTrigger}
             aria-expanded={legendOpen}
+            aria-haspopup="dialog"
             className="min-h-[44px] px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-xs sm:text-sm font-medium text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap"
           >
             <InfoIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
-            <span className="sm:hidden">{onOpenWorkbench ? '评级' : '碰撞评级'}</span>
-            <span className="hidden sm:inline">碰撞评级说明</span>
+            <span className="sm:hidden">{onOpenWorkbench ? '评级' : '评级与术语'}</span>
+            <span className="hidden sm:inline">评级与术语</span>
           </button>
 
           {onOpenWorkbench && (
@@ -127,48 +126,42 @@ export function HeaderBar({
 
           {legendOpen && (
             <div
+              ref={legendPanel}
+              tabIndex={0}
               role="dialog"
-              aria-label="碰撞评级色块与来源说明"
+              aria-label="评级、核验与术语说明"
               style={{ maxHeight: 'calc(100dvh - 80px)' }}
-              className="absolute right-0 top-[calc(100%+8px)] w-[min(92vw,380px)] overflow-y-auto z-40 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] shadow-[0_12px_32px_rgba(17,20,24,0.14)] p-4"
+              className="absolute right-0 top-[calc(100%+8px)] w-[min(calc(100vw-32px),420px)] overflow-y-auto overscroll-contain z-40 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-[4px] shadow-[0_12px_32px_rgba(17,20,24,0.14)] p-4"
             >
-              <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--border-subtle)]">
+              <div className="sticky -top-4 z-10 -mt-4 flex items-center justify-between bg-[var(--bg-surface)] py-1.5 mb-3 border-b border-[var(--border-subtle)]">
                 <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
                   <img src="/brand/ajian-120.png" width={40} height={40} alt="" className="shrink-0" />
-                  碰撞评级与数据来源说明
+                  评级、核验与术语说明
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setLegendOpen(false)}
+                  onClick={() => {
+                    setLegendOpen(false);
+                    legendTrigger.current?.focus({ preventScroll: true });
+                  }}
                   aria-label="关闭评级说明"
                   className="w-11 h-11 -mr-1.5 inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   <CloseIcon className="w-4 h-4" />
                 </button>
               </div>
-              <ul className="space-y-2">
-                {LEGEND_ITEMS.map((item) => (
-                  <li key={item.grade} className="flex items-start gap-2.5 text-xs leading-relaxed">
-                    <GradeBadge grade={item.grade} size="sm" />
-                    <div className="min-w-0">
-                      <span className="font-semibold text-[var(--text-primary)]">
-                        {GRADE_LABELS[item.grade]}：
-                      </span>
-                      <span className="text-[var(--text-secondary)]">{item.note}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] space-y-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+              <div className="space-y-3 text-sm leading-relaxed text-[var(--text-secondary)]">
                 <div>
-                  <strong className="text-[var(--text-primary)]">C-NCAP / E-NCAP：</strong>
-                  采用五星评级与各分项得分率（%）；<strong className="text-[var(--text-primary)]">IIHS：</strong>
-                  TSP+ / TSP 年度最高奖及分项评定。
+                  <h3 className="font-semibold text-[var(--text-primary)]">资料核验和碰撞报告分开看</h3>
+                  <p>「已核验」指车型资料经过人工复核。待核验的车也能查到已收录的报告，成绩只适用于报告所列的版本和项目。</p>
+                  <p className="mt-1">来源标记说明资料来自权威实测、同系配置推演，还是群友提供的硬件资料。</p>
                 </div>
                 <div>
-                  <strong className="text-[var(--text-primary)]">车型核验</strong>
-                  <p>“已核验”表示车型资料经过人工复核。待核验车型也可能有碰撞成绩，请核对送测版本。</p>
-                  <p>绿标为权威实测，蓝标为同系配置推演，紫标为暂无官方实测的群友硬件共创。</p>
+                  <GradeKey />
+                  <p className="mt-2">中汽测评和 Euro NCAP 看星级与分项，IIHS 看分项和年度奖项。比较前请核对机构、年份和规程。</p>
+                </div>
+                <div className="border-t border-[var(--border-subtle)] pt-3">
+                  <SafetyTerms />
                 </div>
               </div>
             </div>

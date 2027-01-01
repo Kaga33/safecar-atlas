@@ -53,18 +53,19 @@ describe('官网顶部更新日期', () => {
     }
   }, 20000);
 
-  it('每个日期和自己的名称配对，保留全库计数', () => {
-    const html = renderToStaticMarkup(<HeaderBar verifiedCount={2} totalCount={7}
+  it('每个日期和名称配对，页头统计有报告的车型，不重复筛选栏的资料核验数', () => {
+    const html = renderToStaticMarkup(<HeaderBar reportCount={2} totalCount={7}
       dates={{ site: '2025-02-06', models: '2025-01-30' }} />);
     const text = html.replace(/<[^>]+>/g, '');
     expect(text).toContain('网站更新 2025-02-06');
     expect(text).toContain('车型数据更新 2025-01-30');
-    expect(text).toContain('已核验 2 台 · 待核验 5 台 · 共 7 台');
+    expect(text).toContain('全库 7 台 · 2 台有碰撞报告');
+    expect(text).not.toContain('待核验');
     expect(html.match(/<time /g)).toHaveLength(2);
   });
 
   it('无历史时明确缺失，不能用访问当天的日期代替', () => {
-    const html = renderToStaticMarkup(<HeaderBar verifiedCount={0} totalCount={0}
+    const html = renderToStaticMarkup(<HeaderBar reportCount={0} totalCount={0}
       dates={{ site: null, models: null }} />);
     expect(html.match(/暂无记录/g)).toHaveLength(2);
     expect(html).not.toContain('<time');
