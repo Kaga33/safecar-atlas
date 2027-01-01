@@ -1754,7 +1754,6 @@
       },
       "safetyTags": [
         "ciasi-core-all-g",
-        "safety-parity",
         "standard-curtain-airbag",
         "standard-center-airbag",
         "standard-aeb"
@@ -1865,9 +1864,9 @@
             "note": "全系前排双预紧限力 + DLT"
           },
           "rear": {
-            "type": "仅限力式",
-            "dlt": "no",
-            "note": "后排无火药预紧（仅限力式），海外版与国产版一致"
+            "type": "待核实",
+            "dlt": "unknown",
+            "note": "两版中文手册均提到第二排外侧肩带预紧。中座、预紧驱动方式、限力、动态锁舌及各年款配置待核实。"
           }
         },
         "bodyStructure": {
@@ -1889,16 +1888,16 @@
         }
       },
       "groupAdvice": {
-        "oneLiner": "全系安全平权，2025 中保研乘员/行人双 G+ 叠加 IIHS TSP+/E-NCAP 五星，但耐撞维修 M 且后排安全带无预紧。",
+        "oneLiner": "2025 款后驱送测车的乘员和行人保护均为 G+。特斯拉中国手册提到第二排外侧肩带有预紧装置，中座另需核对。",
         "consensusLevel": "pending-review",
-        "recommendedTrim": "后轮驱动标准版（主被动安全硬件全系完全一致）",
+        "recommendedTrim": "请按年款和座位布局核对安全配置。中保研两份报告分别对应 2021 款和 2025 款后驱车。",
         "highlights": [
-          "2025 中保研乘员与行人双 G+，叠加全球 Euro-NCAP、IIHS 大满贯且极少版本减配",
-          "低重心与标配远端中置气囊、AEB 表现长期经过大规模车队验证"
+          "2025 款后驱送测车的中保研乘员和行人保护均为 G+，辅助安全为 G。",
+          "该送测车列有前排中间气囊、贯穿前后排的侧气帘和自动紧急制动。"
         ],
         "pitfalls": [
           "后底板大面积一体压铸导致追尾伤及车身结构时维修成本与定损周期偏长",
-          "后排仅配备限力式安全带（无预紧），后排高频坐成人或老人需留意"
+          "两版中文手册均提到第二排外侧肩带预紧。中座、限力及锁舌类型请按所购版本核实。"
         ]
       },
       "referenceLinks": [
@@ -1926,6 +1925,16 @@
           "label": "特斯拉中国 Model Y 参数",
           "url": "https://www.tesla.cn/modely",
           "type": "official-spec"
+        },
+        {
+          "label": "特斯拉中国 · 2020 至 2024 年 Model Y 安全带说明",
+          "url": "https://www.tesla.cn/ownersmanual/2020_2024_modely/zh_cn/GUID-3319C55D-F148-4D9C-98A6-AD09BA7EED61.html",
+          "type": "other"
+        },
+        {
+          "label": "特斯拉中国 · Model Y 现行安全带说明",
+          "url": "https://www.tesla.cn/ownersmanual/modely/zh_cn/GUID-3319C55D-F148-4D9C-98A6-AD09BA7EED61.html",
+          "type": "other"
         }
       ],
       "verificationStatus": "unverified",
@@ -2985,7 +2994,7 @@
       "price": {
         "msrpMin": 45.98,
         "msrpMax": 50.98,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "note": "2026 款于 2026 年 5 月上市，Ultra 为 45.98 万元，Livis 为 50.98 万元。中保研耐撞维修测 Livis。2022 款 Max 当年也是 45.98 万元，其报告单列。"
       },
       "safetyTags": [
         "ciasi-core-all-g",
@@ -3063,13 +3072,13 @@
       ],
       "hardware": {
         "airbags": {
-          "baseCount": 9,
-          "testedCount": 9,
+          "baseCount": 11,
+          "testedCount": 11,
           "curtainStandard": false,
           "knee": false,
           "center": true,
           "rearSide": true,
-          "note": "据中保研送测版本配置表统计（2 个送测配置，含高配选测 * 标记；全系最低配差异待群友核实）"
+          "note": "2026 款 Ultra 和 Livis 的厂家配置表均列 11 个气囊，含两个第二排坐垫气囊。中保研配置表未单列坐垫气囊。数量按厂家分款配置记录，未逐台拆检。"
         },
         "seatbelts": {
           "front": {
@@ -3101,16 +3110,16 @@
         }
       },
       "groupAdvice": {
-        "oneLiner": "中保研 2026 测（2023版规程）取得核心三项全 G+（耐撞维修 G、乘员 G+、行人 G+、辅助 G+）（标注*为高配车型结果，注意核对低配差异）；其余安全带与车身钢材参数待群友补充。",
+        "oneLiner": "2026 款 Ultra 和 Livis 的厂方配置均为 11 个气囊。中保研乘员保护测 Ultra，其余四项测 Livis。",
         "consensusLevel": "pending-review",
-        "recommendedTrim": "参考中保研送测版本：LXA6530REEVX11（2026款 Ultra）（全系低配差异及推荐配置待群友补充）",
+        "recommendedTrim": "买 Ultra 可对照这款车的乘员保护成绩。Livis 另测了行人保护、辅助安全、耐撞维修和新能源专项。",
         "highlights": [
-          "中保研 2026 实测：耐撞维修 G、乘员 G+、行人 G+、辅助 G+",
-          "通过中保研新能源汽车专项评价（G）"
+          "2026 款 Ultra 的乘员保护为 G+。",
+          "2026 款 Livis 的行人保护和辅助安全为 G+，耐撞维修和新能源专项为 G。"
         ],
         "pitfalls": [
-          "中保研官方标注高配选测（*），购买中低配务必核对主动安全与气囊是否同源",
-          "前后排安全带预紧/DLT、白车身钢材占比、防撞梁材质及终端行情价暂为「未知 / 待群友补充」"
+          "中保研总表以星号提示高配结果，具体测试分工请参照报告第 2 页。",
+          "2022 款 Max 的历史报告单列。前后排安全带预紧及动态锁舌仍待核实。"
         ]
       },
       "referenceLinks": [
@@ -3128,6 +3137,36 @@
           "label": "C-NCAP 2023 官方测评详情（2021版）",
           "url": "https://www.c-ncap.org.cn/evaluation/e70ba5aa5f2dae8facf2d8bfde52980a",
           "type": "cncap"
+        },
+        {
+          "label": "理想汽车 · 2026 款 L9 安全气囊说明",
+          "url": "https://manuals.lixiang.com/zh-cn/X112026LIVIS/20261023112248/7cda4d103-001.html",
+          "type": "other"
+        },
+        {
+          "label": "中保研 · 2026 款 L9 两款送测配置与测试项目（第 2 页）",
+          "url": "https://www.ciasi.org.cn/uploads/push/d6f3874989f74e201cb0c331f99362bc.pdf#page=2",
+          "type": "other"
+        },
+        {
+          "label": "理想汽车 · L9 车型参数配置表",
+          "url": "https://p.ampmake.com/lilibrary/435771276103957/e8f1b669-ef4f-4cef-ac60-1874c8e82af7.pdf#page=20",
+          "type": "official-spec"
+        },
+        {
+          "label": "理想汽车 · L9 分款配置入口",
+          "url": "https://www.lixiang.com/configuration.html?carModel=L9",
+          "type": "official-spec"
+        },
+        {
+          "label": "理想汽车 · 全新 L9 分款定价（2026 年中期业绩公告，PDF 第 4 页）",
+          "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0826/2026082600507_c.pdf#page=4",
+          "type": "other"
+        },
+        {
+          "label": "理想汽车 · 2022 年 L9 上市公告",
+          "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2022/0621/2022062100970_c.pdf#page=1",
+          "type": "other"
         }
       ],
       "verificationStatus": "unverified",
@@ -3144,9 +3183,9 @@
       "bodyType": "suv",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 27.98,
-        "msrpMax": 27.98,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "msrpMin": 26.58,
+        "msrpMax": 29.98,
+        "note": "2026 款于 2026 年 4 月上市。六座 Pro、Max+、Ultra+ 整车分别为 26.58、27.98、29.98 万元起，七座 Max+、Ultra+ 分别为 28.58、29.98 万元起。中保研测六座 Max+。租电购车另为 17.98 万元起，电池租金另付。"
       },
       "safetyTags": [
         "ciasi-core-all-g",
@@ -3241,7 +3280,7 @@
         }
       },
       "groupAdvice": {
-        "oneLiner": "中保研 2026 测（2023版规程）取得核心三项全 G+（耐撞维修 G、乘员 G+、行人 G+、辅助 G+）；其余安全带与车身钢材参数待群友补充。",
+        "oneLiner": "价格按 2026 款五个整车起价列示。中保研测六座 Max+，中汽测评在 2025 年测六座 Pro。",
         "consensusLevel": "pending-review",
         "recommendedTrim": "参考中保研送测版本：NAL6513BSEVZ1（2026款 Max+ 六座版）（全系低配差异及推荐配置待群友补充）",
         "highlights": [
@@ -3262,6 +3301,16 @@
           "label": "C-NCAP 2025 官方测评详情（2024版）",
           "url": "https://www.c-ncap.org.cn/evaluation/e9ac934be397fcc8d7cafeb6f281e9c5",
           "type": "cncap"
+        },
+        {
+          "label": "乐道 · 2026 款 L90 六座与七座上市价格",
+          "url": "https://www.onvo.cn/news/20260421001",
+          "type": "other"
+        },
+        {
+          "label": "中汽测评 · L90 Pro 六座版",
+          "url": "https://www.c-ncap.org.cn/obs-proxy/cms/files/1020815336166965248.pdf",
+          "type": "other"
         }
       ],
       "verificationStatus": "unverified",
@@ -3771,9 +3820,9 @@
       "bodyType": "suv",
       "dataSourceType": "official-tested",
       "price": {
-        "msrpMin": 32.99,
+        "msrpMin": 25.35,
         "msrpMax": 32.99,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "note": "仅列 2025 年 6 月首发三款。YU7、Pro、Max 分别为 25.35、27.99、32.99 万元起。中汽测评超长续航后驱版为 25.35 万元，中保研耐撞维修测 Max。2026 年 5 月新增标准版和 GT 分别为 23.35、38.99 万元起，未计入本区间。"
       },
       "safetyTags": [
         "ciasi-core-all-g",
@@ -3869,7 +3918,7 @@
         }
       },
       "groupAdvice": {
-        "oneLiner": "中保研 2025 测（2023版规程）取得核心三项全 G+（耐撞维修 A、乘员 G+、行人 G+、辅助 G+）；其余安全带与车身钢材参数待群友补充。",
+        "oneLiner": "价格按 2025 年首发三款列示。中保研的乘员、行人和辅助安全测的是长续航版，耐撞维修和新能源专项测的是 Max。",
         "consensusLevel": "pending-review",
         "recommendedTrim": "参考中保研送测版本：XMA6500LBEVR6（2025款 长续航版）（全系低配差异及推荐配置待群友补充）",
         "highlights": [
@@ -3890,6 +3939,26 @@
           "label": "C-NCAP 2026 官方测评详情（2024版）",
           "url": "https://www.c-ncap.org.cn/evaluation/8b4ed82ccbbbdd27a57b70d73fef6b73",
           "type": "cncap"
+        },
+        {
+          "label": "小米集团 · YU7 首发三款价格（2025 年中报第 6 页）",
+          "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2025/0819/2025081900869_c.pdf#page=6",
+          "type": "other"
+        },
+        {
+          "label": "小米集团 · YU7 新增标准版和 GT（2026 年一季报第 6 页）",
+          "url": "https://www.hkexnews.hk/listedco/listconews/sehk/2026/0526/2026052600771_c.pdf#page=6",
+          "type": "other"
+        },
+        {
+          "label": "中保研 · YU7 两款送测配置与测试项目（第 2 页）",
+          "url": "https://www.ciasi.org.cn/uploads//push/79c952d0c18433034c2ad0e0c1e131a2.pdf#page=2",
+          "type": "other"
+        },
+        {
+          "label": "中汽测评 · YU7 超长续航后驱版",
+          "url": "https://www.c-ncap.org.cn/obs-proxy/cms/files/1089423135721160704.pdf",
+          "type": "other"
         }
       ],
       "verificationStatus": "unverified",
@@ -4293,7 +4362,7 @@
       "price": {
         "msrpMin": 24.98,
         "msrpMax": 24.98,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "note": "2025 年 9 月上市的标配版为 24.98 万元。中保研 2025 款和中汽测评两驱标准版同价。其他配置和选装价格待核实。2026 款另计。"
       },
       "safetyTags": [
         "ciasi-core-all-g",
@@ -4388,7 +4457,7 @@
         }
       },
       "groupAdvice": {
-        "oneLiner": "中保研 2025 测（2023版规程）取得核心三项全 G+（耐撞维修 G、乘员 G+、行人 G+、辅助 G+）；其余安全带与车身钢材参数待群友补充。",
+        "oneLiner": "记录价对应 2025 年上市的标配版。两家机构的样车均为 24.98 万元，选装和其他年款另核。",
         "consensusLevel": "pending-review",
         "recommendedTrim": "参考中保研送测版本：LXA6503BEVW02（2025款 理想i6）（全系低配差异及推荐配置待群友补充）",
         "highlights": [
@@ -4409,6 +4478,11 @@
           "label": "C-NCAP 2025 官方测评详情（2024版）",
           "url": "https://www.c-ncap.org.cn/evaluation/638e3f9f6ababeed8afcc51217dd0c22",
           "type": "cncap"
+        },
+        {
+          "label": "理想汽车 · i6 标配版上市价（2025 年第三季度业绩公告，PDF 第 6 页）",
+          "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2025/1126/2025112600447_c.pdf#page=6",
+          "type": "other"
         }
       ],
       "verificationStatus": "unverified",
@@ -5743,8 +5817,8 @@
       "dataSourceType": "official-tested",
       "price": {
         "msrpMin": 20.69,
-        "msrpMax": 20.69,
-        "note": "中保研送测车型官方新车指导价（全系指导价区间及终端行情待群友补充）"
+        "msrpMax": 23.59,
+        "note": "仅列 2024 年 9 月上市时两种电池的整车价。60 kWh 为 20.69 万元，85 kWh 为 23.59 万元，不含双电机等其他选装。两家机构均测 60 kWh 后驱版。租电为 14.99 万元起，电池月租 599 元起。2026 年新 L60 另计。"
       },
       "safetyTags": [
         "ciasi-core-all-g",
@@ -5839,7 +5913,7 @@
         }
       },
       "groupAdvice": {
-        "oneLiner": "中保研 2024 测（2023版规程）取得核心三项全 G+（耐撞维修 G、乘员 G+、行人 G+、辅助 G+）；其余安全带与车身钢材参数待群友补充。",
+        "oneLiner": "价格按 2024 年上市的两种续航列示，未含双电机选装。中保研和中汽测评的送测车均为 60 kWh 后驱版。",
         "consensusLevel": "pending-review",
         "recommendedTrim": "参考中保研送测版本：NAL6483BSEVZ1（2024款 60kWh 后驱版）（全系低配差异及推荐配置待群友补充）",
         "highlights": [
@@ -5860,6 +5934,16 @@
           "label": "C-NCAP 2024 官方测评详情（2024版）",
           "url": "https://www.c-ncap.org.cn/evaluation/a82bcb33efea85dced960eabd5dea3ec",
           "type": "cncap"
+        },
+        {
+          "label": "乐道 · L60 两种续航整车价格与租电方案（2024 年 9 月）",
+          "url": "https://www.onvo.cn/news/20240919001",
+          "type": "other"
+        },
+        {
+          "label": "乐道 · 新 L60 上市公告",
+          "url": "https://www.onvo.cn/news/20260611001",
+          "type": "other"
         }
       ],
       "verificationStatus": "unverified",
