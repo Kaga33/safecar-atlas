@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { Plugin } from 'vite';
 import { siteBrandFiles } from './siteBrand';
 
@@ -16,6 +17,45 @@ const sitePaths = [
   'src/', ':(exclude)src/data/', ':(exclude)src/workbench/', ':(exclude)src/**/__tests__/**',
 ];
 const modelPaths = ['src/data/cars.json', 'src/data/versions.json'];
+const rulesPath = 'scripts/shared_rules.json';
+type Git = (...args: string[]) => string;
+type Rules = Partial<typeof import('../../scripts/shared_rules.json')>;
+
+// Public consumers: catalogVisibility, fieldEvidence and publicVersions.
+// Workbench hints and Python-only checks also share this file.
+const publicKeys = [
+  'reportPaths', 'officialEvidenceHosts', 'agencySourceHosts', 'mediaSourceHosts',
+  'evidenceUrlForbiddenPathPattern', 'publicTextForbiddenPattern', 'publicTextVaguePattern',
+  'carIdPattern', 'catalogImagePathPattern', 'sampleKeys',
+] satisfies (keyof Rules)[];
+
+function publicRules(git: Git, revision: string) {
+  const rules: Rules = revision && git('ls-tree', revision, '--', rulesPath)
+    ? JSON.parse(git('show', revision + ':' + rulesPath)) : {};
+  return {
+    offSale: new Set(rules.offSaleInChina),
+    values: publicKeys.map(key => rules[key]),
+  };
+}
+
+const log = ['log', '--first-parent', '--no-show-signature', '--format=%H %ct'];
+
+function lastSiteChange(git: Git) {
+  const [page, seconds] = git(...log, '-1', 'HEAD', '--', ...sitePaths).split(' ');
+  // Walk only changes after the last site commit. History order, not clock
+  // order, determines which change entered the published branch last.
+  const edits = git(...log, page ? page + '..HEAD' : 'HEAD', '--', rulesPath);
+  if (!edits) return seconds;
+  const revisions = edits.split('\n').map(line => line.split(' '));
+  let current = publicRules(git, revisions[0][0]);
+  for (const [index, [, time]] of revisions.entries()) {
+    const previous = publicRules(git, revisions[index + 1]?.[0] ?? page);
+    if (!isDeepStrictEqual(current, previous)) return time;
+    current = previous;
+  }
+  return seconds;
+}
+
 
 const beijing = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -31,11 +71,10 @@ export function readPublicDates(root: string): PublicDates {
   try {
     // Git treats the oldest shallow commit as the introduction of every file in it.
     if (git('rev-parse', '--is-shallow-repository') !== 'false') return unknown;
-    const lastChange = (paths: string[]) => {
-      const seconds = git('log', '--first-parent', '-1', '--no-show-signature', '--format=%ct', 'HEAD', '--', ...paths);
-      return /^\d+$/.test(seconds) ? beijing.format(Number(seconds) * 1000) : null;
-    };
-    return { site: lastChange(sitePaths), models: lastChange(modelPaths) };
+    const date = (seconds?: string) => seconds && /^\d+$/.test(seconds)
+      ? beijing.format(Number(seconds) * 1000) : null;
+    const [, models] = git(...log, '-1', 'HEAD', '--', ...modelPaths).split(' ');
+    return { site: date(lastSiteChange(git)), models: date(models) };
   } catch {
     return unknown;
   }
