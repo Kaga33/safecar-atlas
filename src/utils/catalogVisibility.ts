@@ -1,9 +1,8 @@
 import type { CarModel } from '../types/car';
 import sharedRules from '../../scripts/shared_rules.json';
 
-// Domestic new-car listings reviewed 2026-12-18. Scope is one recorded product,
-// never a brand, model-name prefix, test year or automatic age cut-off.
-// Evidence and re-listing rules are in DEVELOPMENT.md, section 5.
+// Retire only the reviewed domestic listing, never a name prefix or model year.
+// Evidence and re-listing rules: docs/development/site.md, section 5.1.
 const offSaleInChina = new Set(sharedRules.offSaleInChina);
 
 type Listing = Pick<CarModel, 'id' | 'verificationStatus' | 'verificationSource' | 'crashTests'>;

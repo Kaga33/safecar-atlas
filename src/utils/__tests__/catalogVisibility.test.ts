@@ -12,6 +12,7 @@ const full = raw as CarCatalogData;
 const offSale = [
   'byd-song-plus-dmi-2024', 'hongqi-hs7-2023', 'rox-01-2023',
   'byd-seal-2023', 'li-auto-l7-2023', 'byd-sealion-07-2024', 'exeed-sterra-et-2024',
+  'xiaomi-su7-2024',
 ];
 
 describe('在售车型与原始档案', () => {
@@ -65,6 +66,22 @@ describe('在售车型与原始档案', () => {
     expect(isActiveCar(car)).toBe(true);
     expect(isActiveCar({ ...car, id: 'hongqi-hs7-2023-phev' })).toBe(true);
     expect(isActiveCar({ ...car, id: 'hongqi-hs7-2023', verificationStatus: 'community-verified' })).toBe(false);
+  });
+
+  it('首代 SU7 保留两份历史报告和原图，按档案编号退出公开列表', () => {
+    const first = full.cars.find(c => c.id === 'xiaomi-su7-2024')!;
+    expect(first.crashTests.map(t => [t.agency, t.testYear, t.reportUrl])).toEqual([
+      ['C-IASI', 2024, 'https://www.ciasi.org.cn/products/show-881.html'],
+      ['C-NCAP', 2024, 'https://www.c-ncap.org.cn/evaluation/dd1ed8cc231d34f7265e089fd4d5aceb'],
+    ]);
+    expect(first.imageUrl).toBe('/images/cars/xiaomi-su7-2024.webp');
+    expect(carCover(first).kind).toBe('illustration');
+    expect(isActiveCar(first)).toBe(false);
+    expect(isActiveCar({ ...first, id: 'xiaomi-su7-successor' })).toBe(true);
+    expect(active.cars.some(c => c.id === 'xiaomi-yu7-2025')).toBe(true);
+    const files = publicImages(active.cars);
+    expect(files.has('images/cars/xiaomi-su7-2024.webp')).toBe(false);
+    expect(files.has('images/cars/xiaomi-su7-2024-illustration.webp')).toBe(false);
   });
 
   it('星纪元 ET 原始档案和中欧两份报告留存，星纪元 ES 和其他 ET 车型不受影响', () => {

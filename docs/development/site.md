@@ -93,7 +93,9 @@ EdgeOne 的[默认缓存](https://pages.edgeone.ai/zh/document/configuring-cache
 - 旧分享链接与已存对比只保留有效编号。团队与本机工作台保留申请历史，旧申请仍要按原有权限和摘要核对。公开目录的筛选不授予发布资格。
 - 首页、对比和版本查询共用[动力判断](../../src/utils/vehicleEnergy.ts)。旧档与国内送测信息相冲突时保留车型和报告，显示「动力待核实」。旧关键词不能让该车被确定动力筛选或独立动力词及其同义词命中，完整原注仍可查阅。有独立依据的版本按其自身信息判断。回归按公开编号集合比较两入口的动力筛选，另测车名与动力组合、对比直达、前进后关闭和键盘移除后的焦点。
 
-**2026-12-18 国内新车复核**
+**国内新车在售复核**
+
+首批七个档案核于 2026 年 12 月 18 日。后续复核日期随各条依据列明。
 
 | 档案范围 | 交叉核对入口 |
 | --- | --- |
@@ -104,5 +106,6 @@ EdgeOne 的[默认缓存](https://pages.edgeone.ai/zh/document/configuring-cache
 | 理想 L7 | [汽车之家](https://www.autohome.com.cn/6949/price.html)与[太平洋汽车](https://price.pcauto.com.cn/sg29163/) |
 | 海狮 07 EV | [汽车之家](https://www.autohome.com.cn/6851/price.html)与[太平洋汽车](https://price.pcauto.com.cn/sg30273/)，DM-i 另列 |
 | 星纪元 ET 原车系 | [汽车之家](https://www.autohome.com.cn/7174/)与[太平洋汽车](https://price.pcauto.com.cn/sg29591/)均标已停售，[价格页](https://price.pcauto.com.cn/sg29591/price.html)列 2023 至 2025 款停售。星纪元 ES、星途 ET5 和 EX7 分开判断 |
+| 第一代小米 SU7（`xiaomi-su7-2024`） | [小米集团 2026 年一季报第 6 页](https://www.hkexnews.hk/listedco/listconews/sehk/2026/0526/2026052600771_c.pdf#page=6)披露第一代已停售，3 月发布新一代。2027 年 1 月 1 日仅将首代档案移出在售列表，保留标准版、Max 的两份 2024 年报告和原价格记录。后续车型需独立核对。 |
 
 星纪元 ET 曾因资料分歧保留。复查时从[旧车型页](https://www.exeedcars.com/xjy/et/)进入[预约试驾](https://www.exeedcars.com/driveTest/?type=et)，与[通用入口](https://www.exeedcars.com/driveTest/)对照，实际均只有 8 种选择，包含 ET5 和 EX7，没有星纪元 ET。[12 月 11 日的门店推广](https://auto.zol.com.cn/1282/12824475_all.html)指向 2025 款，不能证明 2024 款纯电 625 Pro 仍正常销售。结合两家平台的明确停售标识，本轮退出。是否有个别库存车未核实。后续如厂商恢复接单，按上述原则复核。
