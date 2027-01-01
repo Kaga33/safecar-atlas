@@ -2,7 +2,7 @@ import { effectiveSafetyTags, resolveFieldEvidence } from './fieldEvidence';
 import { energyDisplay } from './vehicleEnergy';
 export { energyDisplay, isOverseasAgency } from './vehicleEnergy';
 import { currentBeltType, seatbeltScopeIssue } from './seatbeltScope';
-import { hardwareEvidence, positive, reviewed, visibleCounts } from './hardwareDisplay';
+import { hardwareEvidence, positive, priceBasis, reviewed, visibleCounts } from './hardwareDisplay';
 import { brandAliases, carTitle } from '../workbench/carDirectory';
 import { isPowerQuery, modelSearchTerms, modelSearchText, normalizePowerToken } from './modelSearch';
 import {
@@ -26,6 +26,14 @@ import {
   type SeatbeltRowSpec,
   type TestAgency,
 } from '../types/car';
+
+// Preserve original catalogue labels for the editor and existing searches.
+export const PUBLIC_TAG_LABELS = {
+  ...SAFETY_TAG_LABELS,
+  'ciasi-core-all-g': '中保研核心三项≥G',
+  'ciasi-all-g-plus': '中保研核心三项G+',
+  'safety-parity': '配置一致（限原注）',
+};
 
 // Keep the source tags intact. Badges, search and filters share this public subset.
 export function publicSafetyTags(car: CarModel): FilterTagId[] {
@@ -126,6 +134,17 @@ export function formatMsrp(price: PriceInfo): { rangeText: string; hasUnit: bool
   };
 }
 
+// A price belongs to the archive, not necessarily its primary report. Even a
+// range can cover tested cars only. Keep the source values for budget matching.
+export function getPriceView(price: PriceInfo) {
+  const { rangeText, hasUnit } = formatMsrp(price);
+  const amount = rangeText + (hasUnit ? ' 万' : '');
+  const { source, label } = priceBasis(price);
+  return source
+    ? { label: '全系指导价', amount: '待补充', tested: { source, label, amount } }
+    : { label, amount, tested: null };
+}
+
 function matchesPriceRange(car: CarModel, range: PriceRangeId): boolean {
   const min = toFiniteNumber(car.price.msrpMin);
   const rawMax = toFiniteNumber(car.price.msrpMax);
@@ -195,7 +214,7 @@ function getSearchHaystack(car: CarModel): string {
     car.hardware.activeSafety.aebStandard &&
       [undefined, 'standard'].includes(resolveFieldEvidence(car, 'hardware.activeSafety.aebStandard')?.state) ? 'aeb 标配' : '',
     car.crashTests.length > 0 ? REPORT_QUERY : '',
-    ...publicSafetyTags(car).map((tag) => SAFETY_TAG_LABELS[tag]),
+    ...publicSafetyTags(car).flatMap(tag => [PUBLIC_TAG_LABELS[tag], SAFETY_TAG_LABELS[tag]]),
     ...car.crashTests.flatMap((test) => [
       test.agency,
       test.testedTrim ?? '',
@@ -396,7 +415,7 @@ export interface FilterGap {
 function missingTagReason(car: CarModel, tag: FilterTagId): string | null {
   const { seatbelts } = car.hardware;
   const airbags = visibleCounts(car);
-  const label = SAFETY_TAG_LABELS[tag];
+  const label = PUBLIC_TAG_LABELS[tag];
   switch (tag) {
     case 'standard-curtain-airbag':
     case 'standard-center-airbag':

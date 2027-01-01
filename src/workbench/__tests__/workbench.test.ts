@@ -222,7 +222,7 @@ describe('workbench default-off switch and route guard', () => {
   it('keeps HeaderBar clean when workbench is disabled and preserves Tencent survey link', () => {
     const htmlOff = renderToStaticMarkup(
       createElement(HeaderBar, {
-        verifiedCount: 14,
+        reportCount: 14,
         totalCount: 161,
         dates: { site: '2026-12-09', models: '2026-12-08' },
       }),
@@ -232,7 +232,7 @@ describe('workbench default-off switch and route guard', () => {
 
     const htmlOn = renderToStaticMarkup(
       createElement(HeaderBar, {
-        verifiedCount: 14,
+        reportCount: 14,
         totalCount: 161,
         dates: { site: '2026-12-09', models: '2026-12-08' },
         onOpenWorkbench: () => {},

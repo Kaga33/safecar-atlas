@@ -6,6 +6,7 @@ import type { CarModel } from '../../types/car';
 import { isActiveCar } from '../catalogVisibility';
 import { getPrimaryCrashTest, isOverseasAgency } from '../carFilters';
 import { baseAirbagCount, reviewed } from '../hardwareDisplay';
+import { testedTrimLines } from '../cardSummary';
 import { cars } from './catalogCohort';
 
 const noop = () => {};
@@ -16,6 +17,54 @@ const visible = (html: string) => html.replace(/<dialog\b[^>]*>[\s\S]*?<\/dialog
 const sample = (id: string) => structuredClone(cars.find(car => car.id === id)!);
 
 describe('主站紧凑车型卡片', () => {
+  it('实测配置先列年款和款名，只有连续同名的不同型号合并计数，原文完整保留', () => {
+    const car = sample('vw-lavida-xr-2023');
+    const test = getPrimaryCrashTest(car)!;
+    test.testedTrim = 'AB1234/A （2023款 基础版） / AB1234B（2023款 特别版） / AB1234C（2023款 特别版）';
+    for (const html of [card(car), render(<CarSummary car={car} />)]) {
+      const text = visible(html);
+      expect(text).toContain('实测版本2023款 基础版2023款 特别版（2 个型号）');
+      expect(text).not.toContain('AB1234');
+      expect(text).toContain(test.protocolVersion);
+      expect(text).toContain('测试范围' + test.trimWarning);
+      expect(text).toContain('低速耐撞与维修');
+      expect(text).toContain('术语说明');
+      expect(html).toContain(test.testedTrim);
+    }
+    const cover = visible(card(car));
+    expect(cover).toContain('C-IASI · ' + test.testYear);
+    expect(cover.indexOf('C-IASI · ' + test.testYear)).toBeLessThan(cover.indexOf(car.code));
+  });
+
+  it('同型不同配置、型号内斜杠、嵌套括号和未识别的送测原文不混用', () => {
+    const raw = 'AB1234/X（2023款 A（含包）） / AB1234/X（B） / AB1234Y（2023款 A（含包））';
+    expect(testedTrimLines(raw).map(line => line.name)).toEqual(['2023款 A（含包）', 'B', '2023款 A（含包）']);
+    for (const text of ['未登记型号（两驱）', '美规 2024 Example /SUV', '2024款（纯电）', 'AB1234（A）（改款）']) {
+      expect(testedTrimLines(text).map(line => line.name)).toEqual([text]);
+    }
+  });
+
+  it('仅已核实的有效数量差异可直接强调，不能猜测缺少的部件或推断送测配置', () => {
+    const car = sample('haval-big-dog-2026');
+    const hardware = () => visible(card(car)).split('安全硬件')[1].split('买前留意')[0];
+    expect(hardware()).toContain('已确认差异');
+    expect(hardware()).not.toMatch(/送测车|未配备/);
+    car.hardware.airbags.testedCount = car.hardware.airbags.baseCount;
+    expect(hardware()).not.toContain('已确认差异');
+    car.hardware.airbags.testedCount = 8;
+    for (const n of [0, -1, NaN, Infinity]) {
+      car.hardware.airbags.baseCount = n;
+      expect(hardware()).not.toContain('已确认差异');
+    }
+    car.hardware.airbags.baseCount = 4;
+    car.verificationStatus = 'unverified';
+    expect(hardware()).not.toContain('已确认差异');
+    expect(hardware()).toContain('4 个（待核实）');
+    car.verificationStatus = 'community-verified';
+    car.dataSourceType = 'trim-inferred';
+    expect(hardware()).not.toContain('已确认差异');
+  });
+
   it('现有在售档案共用简版，保留原始资料、报告范围和待核验提示', () => {
     for (const car of cars.filter(isActiveCar)) {
       const copy = structuredClone(car);

@@ -145,7 +145,9 @@ describe('carFilters search & synonym matching', () => {
       ],
     });
 
-    expect(queryCars([ciasiAllG, cncapCar], '中保研全G')).toEqual(['ciasi-g']);
+    for (const label of ['中保研全G', '中保研核心三项≥G']) {
+      expect(queryCars([ciasiAllG, cncapCar], label)).toEqual(['ciasi-g']);
+    }
     expect(queryCars([ciasiAllG, cncapCar], '中保研')).toEqual(['ciasi-g']);
     expect(queryCars([ciasiAllG, cncapCar], '动态锁舌')).toEqual(['ciasi-g', 'cncap-only']);
     expect(queryCars([ciasiAllG, cncapCar], 'DLT')).toEqual(['ciasi-g', 'cncap-only']);

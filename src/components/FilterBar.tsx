@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BODY_LABELS,
   ENERGY_LABELS,
-  SAFETY_TAG_LABELS,
   type BodyType,
   type CarModel,
   type EnergyType,
@@ -11,7 +10,8 @@ import {
   type PriceRangeId,
   type SortOption,
 } from '../types/car';
-import { countActiveFilters, PRICE_RANGES, REPORT_QUERY, type FilterGap } from '../utils/carFilters';
+import { countActiveFilters, PRICE_RANGES, PUBLIC_TAG_LABELS, REPORT_QUERY, type FilterGap } from '../utils/carFilters';
+import { CORE_SCOPE, PARITY_SCOPE, VerificationGuide } from './ReadingGuide';
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -29,7 +29,7 @@ interface FilterBarProps {
   verifiedResultCount: number;
   resultCount: number;
   testedPriceCount?: number;
-  totalCount: number;
+  reportResultCount: number;
   onChange: (next: FilterState) => void;
   onReset: () => void;
   onBrowseVersions?: () => void;
@@ -65,7 +65,7 @@ export function FilterBar({
   verifiedResultCount,
   resultCount,
   testedPriceCount = 0,
-  totalCount,
+  reportResultCount,
   onChange,
   onReset,
   onBrowseVersions,
@@ -77,9 +77,11 @@ export function FilterBar({
   const budget = PRICE_RANGES.find(range => range.id === filters.priceRange);
   const sortByPrice = filters.sortBy === 'price-asc' || filters.sortBy === 'price-desc';
   const counts = (
-    <span role="status" className="font-mono-num text-xs text-[var(--text-muted)]">
-      已核验 <strong className="text-[var(--text-primary)]">{verifiedResultCount}</strong> 台 · 待核验{' '}
-      {resultCount - verifiedResultCount} 台 · 共 {resultCount} 台
+    <span role="status" className="flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums text-xs leading-relaxed text-[var(--text-secondary)] xl:flex-col xl:items-end">
+      <span className={activeCount ? 'whitespace-nowrap' : 'whitespace-nowrap lg:hidden'}>
+        {activeCount ? '找到' : '共'} <strong className="text-[var(--text-primary)]">{resultCount}</strong> 台 · {reportResultCount} 台有碰撞报告
+      </span>
+      <span className="whitespace-nowrap">资料已核验 <strong className="text-[var(--text-primary)]">{verifiedResultCount}</strong> 台 · 待核验 {resultCount - verifiedResultCount} 台</span>
     </span>
   );
 
@@ -150,7 +152,7 @@ export function FilterBar({
                 aria-haspopup="listbox"
                 aria-expanded={sortOpen}
                 onClick={() => setSortOpen((v) => !v)}
-                className="w-full md:w-auto h-11 px-3 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] inline-flex items-center justify-between gap-2.5 cursor-pointer transition-colors"
+                className="w-full md:w-auto h-11 px-3 max-[440px]:px-2 max-[440px]:gap-1 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] inline-flex items-center justify-between gap-2.5 cursor-pointer transition-colors"
               >
                 <span className="truncate"><span className="max-[440px]:hidden">排序：</span>{currentSortLabel}</span>
                 <ChevronDownIcon
@@ -193,7 +195,7 @@ export function FilterBar({
             </div>
 
             {onBrowseVersions && (
-              <button type="button" aria-haspopup="dialog" aria-label="按版本查找"
+              <button type="button" aria-haspopup="dialog" aria-label="查送测记录"
                 className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[2px] border border-[var(--border-default)] px-2 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] sm:px-3"
                 onClick={event => {
                   // WebKit doesn't focus a tapped button. Give the dialog a return target.
@@ -201,7 +203,7 @@ export function FilterBar({
                   setMobileExpanded(false);
                   onBrowseVersions();
                 }}>
-                <span className="max-[360px]:hidden">按版本查找</span><span className="min-[360px]:hidden">版本</span>
+                <span className="max-[360px]:hidden">查送测记录</span><span className="min-[360px]:hidden">查送测</span>
                 <ArrowRightIcon className="h-4 w-4 max-[400px]:hidden" />
               </button>
             )}
@@ -210,7 +212,7 @@ export function FilterBar({
               data-testid="toggle-mobile-filters"
               onClick={() => setMobileExpanded((v) => !v)}
               aria-expanded={mobileExpanded}
-              className={`md:hidden h-11 px-3.5 rounded-[2px] border inline-flex items-center gap-1.5 text-sm font-medium shrink-0 cursor-pointer transition-colors ${
+              className={`md:hidden h-11 px-3.5 max-[360px]:px-2 rounded-[2px] border inline-flex items-center gap-1.5 text-sm font-medium shrink-0 cursor-pointer transition-colors ${
                 mobileExpanded || activeCount > 0
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                   : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
@@ -307,10 +309,10 @@ export function FilterBar({
           </div>
 
           {/* 客观硬核标签 + 命中计数与收起/重置 */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
             <div className="flex flex-col md:flex-row md:items-center gap-1.5">
               <span className="text-xs font-semibold text-[var(--text-muted)] shrink-0">
-                按档案标签筛选
+                安全配置与评级
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {SAFETY_TAG_OPTIONS.map((tag) => (
@@ -326,16 +328,16 @@ export function FilterBar({
                     aria-pressed={filters.safetyTags.includes(tag)}
                     className={chipClass(filters.safetyTags.includes(tag))}
                   >
-                    {SAFETY_TAG_LABELS[tag]}
+                    {PUBLIC_TAG_LABELS[tag]}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between md:justify-end gap-2 pt-1 md:pt-0">
-              <div className="flex flex-wrap gap-x-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 md:pt-0 xl:shrink-0">
+              <div className="flex items-center gap-2 sm:gap-3">
                 {counts}
-                {activeCount > 0 && <span className="text-xs text-[var(--text-muted)]">全库 {totalCount} 台</span>}
+                <VerificationGuide />
               </div>
               <div className="flex items-center gap-2">
                 {activeCount > 0 && (
@@ -362,22 +364,28 @@ export function FilterBar({
 
         {/* 移动端收起状态下的精简状态条 */}
         {!mobileExpanded && (
-          <div className="md:hidden flex items-center justify-between text-xs pt-1 border-t border-[var(--border-subtle)]">
-            {counts}
+          <div className="md:hidden flex items-center justify-between gap-1 text-xs pt-1 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-2 sm:gap-3">
+              {counts}
+              <VerificationGuide />
+            </div>
             {activeCount > 0 && (
               <button
                 type="button"
                 onClick={onReset}
-                className="min-h-[44px] min-w-11 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] cursor-pointer"
+                className="min-h-[44px] min-w-11 shrink-0 inline-flex items-center justify-center gap-1 text-xs font-medium text-[var(--accent)] cursor-pointer"
               >
                 <ResetIcon className="w-3.5 h-3.5" />
-                <span>重置</span>
+                <span className="max-[370px]:sr-only">重置</span>
               </button>
             )}
           </div>
         )}
         <div className="text-xs leading-relaxed text-[var(--text-secondary)]">
-          {filters.sortBy === 'default' && <span>默认优先展示已核验资料，排序不代表跨机构安全排名。 </span>}
+          {!activeCount && <span className="block text-[13px] font-medium text-[var(--text-primary)] sm:mr-3 sm:inline">
+            查碰撞成绩，核对你想买的版本与送测车的差异。
+          </span>}
+          {filters.sortBy === 'default' && <span>已核验资料优先，排序不代表跨机构安全排名。 </span>}
           {filters.query.trim() && <span>{filters.query.trim() === REPORT_QUERY
             ? '仅显示已收录碰撞报告的车型，成绩适用范围请核对送测版本。' : '检索含备注提及，请核对档案。'} </span>}
           {budget && budget.id !== 'all' && <span>预算 {budget.label}，按已收录指导价匹配。 </span>}
@@ -386,8 +394,10 @@ export function FilterBar({
             <p>{testedPriceCount} 台仅收录送测车指导价，其他配置价格待核实。</p>
           )}
           {filters.safetyTags.length > 0 && (
-            <p>按档案标签筛选 · {filters.safetyTags.map(t => SAFETY_TAG_LABELS[t]).join('、')}，标签范围请查阅原注。</p>
+            <p>按档案标签筛选 · {filters.safetyTags.map(t => PUBLIC_TAG_LABELS[t]).join('、')}，标签范围请查阅原注。</p>
           )}
+          {filters.safetyTags.some(t => t.startsWith('ciasi-')) && <p>{CORE_SCOPE}</p>}
+          {filters.safetyTags.includes('safety-parity') && <p>{PARITY_SCOPE}</p>}
           {gaps.length > 0 && <>
             <p className="font-semibold tabular-nums">
               <span className="hidden md:inline">当前符合 {resultCount} 台｜</span>另有 {gaps.length} 台因资料不足或范围待核实未计入

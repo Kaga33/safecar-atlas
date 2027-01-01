@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type {
   BodyType,
   CarModel,
@@ -16,6 +16,7 @@ interface CarSilhouetteProps {
   agency?: TestAgency;
   testYear?: number;
   compact?: boolean;
+  eager?: boolean;
 }
 
 function resolveVariant(
@@ -246,75 +247,57 @@ export function CarSilhouette({
   agency,
   testYear,
   compact = false,
+  eager = false,
 }: CarSilhouetteProps) {
   const { bodyType, silhouette, energyType, dataSourceType, brand, model, code } = car;
   const { url: imageUrl, kind } = carCover(car);
   const isIllustration = kind === 'illustration';
-  const [imgFailed, setImgFailed] = useState(false);
-
-  useEffect(() => {
-    setImgFailed(false);
-  }, [imageUrl]);
-
-  const showImage = Boolean(imageUrl) && !imgFailed;
+  const [image, setImage] = useState<{ url: string; loaded: boolean }>();
+  const loaded = image?.url === imageUrl ? image?.loaded : undefined;
+  const showImage = Boolean(imageUrl) && loaded !== false;
   const variant = resolveVariant(bodyType, energyType, silhouette);
   const heightClass = compact ? 'h-[128px]' : 'h-[148px]';
   const archiveYear = car.crashTests.length === 0 ? archiveSource(car).year : undefined;
   const agencyText = agency && testYear ? `${agency} · ${testYear}`
     : archiveYear ? `${archiveYear} 款 · 硬件档案` : '暂无实测 · 硬件档案';
 
-  if (showImage && imageUrl) {
-    return (
-      <div
-        className={`relative w-full ${heightClass} engineering-grid-bg border-b border-[var(--border-subtle)] px-3.5 py-2 flex flex-col justify-between overflow-hidden`}
-      >
-        <div className="flex items-center justify-between gap-2 z-10">
-          <span className="inline-flex items-center font-mono-num text-xs font-semibold text-[var(--text-primary)] bg-white/95 px-2 py-0.5 rounded-[2px]">
-            {code}
-          </span>
-          <DataSourceBadge type={dataSourceType} compact />
-        </div>
-
-        <div className={`absolute inset-x-0 ${isIllustration ? 'inset-y-3' : 'inset-y-2'} flex items-center justify-center pointer-events-none`}>
-          <img
-            src={imageUrl}
-            alt={carTitle({ brand, model })}
-            className="max-h-full max-w-[82%] object-contain mix-blend-multiply select-none"
-            loading="lazy"
-            onError={() => setImgFailed(true)}
-          />
-        </div>
-
-        <div className="flex items-center justify-between font-mono-num text-xs leading-none text-[var(--text-muted)] z-10">
-          <span className="bg-white/90 text-[var(--text-secondary)] px-1.5 py-0.5 rounded-[2px]">
-            {isIllustration ? 'AI 生成示意图' : '车型参考图'}
-          </span>
-          <span className="bg-white/90 text-[var(--text-secondary)] px-1.5 py-0.5 rounded-[2px]">
-            {agencyText}
-          </span>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div
       className={`relative w-full ${heightClass} engineering-grid-bg border-b border-[var(--border-subtle)] px-3.5 py-2 flex flex-col justify-between overflow-hidden`}
     >
       <div className="flex items-center justify-between gap-2 z-10">
-        <span className="inline-flex items-center font-mono-num text-xs font-semibold text-[var(--text-primary)] bg-white/95 px-2 py-0.5 rounded-[2px]">
-          {code}
+        <span className="text-xs font-semibold text-[var(--text-secondary)] bg-white/90 px-1.5 py-0.5 rounded-[2px]">
+          {agencyText}
         </span>
         <DataSourceBadge type={dataSourceType} compact />
       </div>
 
-      <div className="flex items-center justify-center my-auto">
-        <BlueprintSvg variant={variant} energyType={energyType} />
-      </div>
+      {showImage && imageUrl ? (
+        <div className={`absolute inset-x-0 ${isIllustration ? 'inset-y-3' : 'inset-y-2'} flex items-center justify-center pointer-events-none`}>
+          {!loaded && <span aria-hidden="true" className="absolute text-xs text-[var(--text-muted)]">正在加载车图…</span>}
+          <img
+            key={imageUrl}
+            src={imageUrl}
+            alt={carTitle({ brand, model })}
+            className={`max-h-full max-w-[82%] object-contain mix-blend-multiply select-none ${loaded ? '' : 'opacity-0'}`}
+            loading={eager ? 'eager' : 'lazy'}
+            onLoad={() => setImage({ url: imageUrl, loaded: true })}
+            onError={() => setImage({ url: imageUrl, loaded: false })}
+          />
+        </div>
+      ) : (
+        <div className="flex items-center justify-center my-auto">
+          <BlueprintSvg variant={variant} energyType={energyType} />
+        </div>
+      )}
 
-      <div className="flex items-center justify-between font-mono-num text-xs leading-none text-[var(--text-muted)] pt-1">
-        <span className="text-[var(--text-secondary)]">通用轮廓示意</span>
-        <span>{agencyText}</span>
+      <div className="flex items-center justify-between gap-1 text-xs leading-none text-[var(--text-muted)] z-10">
+        <span className="bg-white/90 px-1.5 py-0.5 rounded-[2px]">
+          {showImage ? (isIllustration ? 'AI 生成示意图' : '车型参考图') : '通用轮廓示意'}
+        </span>
+        <span className="bg-white/90 font-mono-num px-1.5 py-0.5 rounded-[2px]">
+          <span className="sr-only">档案编号 </span>{code}
+        </span>
       </div>
     </div>
   );

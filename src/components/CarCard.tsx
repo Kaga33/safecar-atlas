@@ -1,16 +1,17 @@
-import { useRef, type ReactNode } from 'react';
 import { configurationView, hasMaterial, hasUnresolvedEvidence, qualifyBeltClaim, seatbeltNeedsDltLabel, type ConfigurationView } from '../utils/configurationDisplay';
-import { advicePreview, archiveSource, beltSummary, overseasSummary, warningPreview } from '../utils/cardSummary';
+import { advicePreview, archiveSource, beltSummary, overseasSummary, testedTrimLines, warningPreview } from '../utils/cardSummary';
 import { reportUncertain } from '../utils/fieldEvidence';
-import { airbagText, baseAirbagCount, otdText, priceLabel, reviewed } from '../utils/hardwareDisplay';
+import { airbagText, baseAirbagCount, otdText, positive, reviewed, visibleCounts } from '../utils/hardwareDisplay';
 import { agencyName } from '../utils/crashReportDisplay';
 import { BODY_LABELS, DATA_SOURCE_LABELS, type CarModel, type CrashTestRecord } from '../types/car';
-import { energyDisplay, formatMsrp, getSortedCrashTests, getPrimaryCrashTest, isOverseasAgency } from '../utils/carFilters';
+import { energyDisplay, getPriceView, getSortedCrashTests, getPrimaryCrashTest, isOverseasAgency } from '../utils/carFilters';
 import { NcapBreakdown, Stars } from './OverseasNotice';
 import { FactValue } from './HardwareDetails';
+import { CardNote } from './CardNote';
+import { ReadingGuide } from './ReadingGuide';
 import { CarSilhouette } from './CarSilhouette';
 import { GradeBadge } from './GradeBadge';
-import { AlertIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, CloseIcon, CompareIcon, InfoIcon, ReportIcon } from './Icons';
+import { AlertIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, CompareIcon, InfoIcon, ReportIcon } from './Icons';
 import { VerificationBadge, DltBadge } from './SafetyMetaBadges';
 import './CarCard.css';
 
@@ -22,60 +23,30 @@ interface CarCardProps {
   onOpenDetail: (car: CarModel, report?: CrashTestRecord) => void;
 }
 
-// Keep secondary information on the card without stretching the other columns.
-// Native dialogs also work inside the version browser. Keep details accessible without showModal.
-function CardNote({ label, title, children, className = 'card-link' }: {
-  label: ReactNode;
-  title: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  function open() {
-    const node = dialog.current!;
-    if (node.open) return;
-    try {
-      node.showModal();
-    } catch {
-      node.setAttribute('open', '');
-      node.querySelector('button')?.focus();
-    }
+function TestedTrim({ test, model }: { test: CrashTestRecord; model: string }) {
+  const raw = test.testedTrim || '待核实';
+  const lines = testedTrimLines(raw);
+  if (lines.length === 1 && !lines[0].codes.length) {
+    return <p className="card-trim"><span>实测版本</span>{raw}</p>;
   }
-  function close() {
-    const node = dialog.current!;
-    if (typeof node.close === 'function') node.close();
-    else node.removeAttribute('open');
-    trigger.current?.focus({ preventScroll: true });
-  }
-  return <>
-    <button ref={trigger} type="button" className={className} aria-haspopup="dialog" title={title} onClick={open}>
-      {label}
-    </button>
-    <dialog ref={dialog} className="card-note" aria-label={title}
-      onCancel={event => {
-        // React also sends cancel to the parent version dialog unless stopped here.
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-      }}
-      onClick={event => { if (event.target === event.currentTarget) close(); }}>
-      <div>
-        <header>
-          <h3>{title}</h3>
-          <button type="button" onClick={close} aria-label="关闭说明"><CloseIcon /></button>
-        </header>
-        <div className="card-note-text">{children}</div>
-        <footer><button type="button" onClick={close}>知道了</button></footer>
-      </div>
-    </dialog>
-  </>;
+  return <CardNote className="card-trim" title={model + ' · 送测型号与配置'} label={<>
+    <span>实测版本</span>
+    <span>{lines.map(({ name, codes }, i) => (
+      <span className="block" key={i}>{name}{codes.length > 1 && <small>（{codes.length} 个型号）</small>}</span>
+    ))}</span>
+    <span className="card-link"><span className="sr-only">查看送测型号与配置</span>原文<ChevronDownIcon /></span>
+  </>}>
+    <h4>{agencyName(test.agency)} · {test.testYear} · {test.protocolVersion}</h4>
+    <p>{raw}</p>
+    {test.trimWarning && <p>{test.trimWarning}</p>}
+    {(lines.length > 1 || lines[0].codes.length > 1) && <p>请按原报告核对各项成绩对应的型号与配置。</p>}
+  </CardNote>;
 }
 
 function CrashMatrix({ test }: { test: CrashTestRecord }) {
   const { summary, iihsSummary } = test;
   const grades = test.agency === 'C-IASI' && summary ? [
-    ['耐撞维修', summary.crashworthinessAndRepair],
+    ['低速耐撞与维修', summary.crashworthinessAndRepair],
     ['车内乘员', summary.occupantSafety],
     ['车外行人', summary.pedestrianSafety],
     ['辅助安全', summary.safetyAssist],
@@ -93,23 +64,41 @@ function CrashMatrix({ test }: { test: CrashTestRecord }) {
 
 function CardPrice({ car }: { car: CarModel }) {
   const { price } = car;
-  const msrp = formatMsrp(price);
+  const { label, amount, tested } = getPriceView(price);
   const otd = otdText(price);
-  const label = <>
+  const content = <>
     <span className="card-amount">
-      <span>{priceLabel(price)}</span>
-      <strong>{msrp.rangeText}{msrp.hasUnit && <small> 万</small>}</strong>
+      <span>{label}</span>
+      {tested ? <>
+        <span className="card-price-missing">{amount}</span>
+        <InfoIcon /><span className="sr-only">价格备注</span>
+      </> : <strong>{amount}</strong>}
     </span>
-    {(otd || price.note) && <span className="card-price-note">
+    {(tested || otd || price.note) && <span className="card-price-note">
+      {tested && <span>
+        <span>{tested.source}送测<span className="@max-[367px]:sr-only">车指导</span>价</span>
+        <span className="font-mono-num">{tested.amount}</span>
+      </span>}
       {otd && <span className="font-mono-num">{otd}</span>}
-      {price.note && <span><InfoIcon /><span className={otd ? 'sr-only' : undefined}>价格备注</span></span>}
+      {price.note && !tested && <span><InfoIcon /><span className={otd ? 'sr-only' : undefined}>价格备注</span></span>}
     </span>}
   </>;
   return price.note ? (
-    <CardNote className="card-price" label={label} title={car.model + ' · 价格备注'}>
-      <p>{price.note}</p>
+    <CardNote className="card-price" label={content} title={car.model + ' · 价格备注'}>
+      <div>
+        <h4>{label} {amount}</h4>
+        {tested && <p>{tested.source}{tested.label} {tested.amount}</p>}
+        {otd && <p>{otd}</p>}
+      </div>
+      <p>{tested
+        ? '这里只收录了送测车的指导价。其他版本的价格请按年款和配置另行核对。'
+        : '指导价按档案收录的年款和配置列出。实际购车费用还会随地区、时间和优惠条件变化。'}</p>
+      <div className="border-t border-[var(--border-subtle)] pt-2">
+        <h4>档案原注</h4>
+        <p>{price.note}</p>
+      </div>
     </CardNote>
-  ) : <div className="card-price">{label}</div>;
+  ) : <div className="card-price">{content}</div>;
 }
 
 function Curtain({ view }: { view: ConfigurationView }) {
@@ -140,12 +129,15 @@ function CardHardware({ car }: { car: CarModel }) {
     key, spec: seatbelts[key], ...beltSummary(car, key),
   }));
   const verified = reviewed(car);
+  const { baseCount, testedCount } = visibleCounts(car);
+  const fewerAirbags = verified && positive(baseCount) && positive(testedCount) && baseCount < testedCount;
   const pending = verified ? '' : '待复核原注 · ';
   return <section className="card-hardware">
     <div className="card-line">
       <h3>安全硬件</h3>
+      <ReadingGuide />
       <CardNote title={car.model + ' · 配置与座位说明'} className="card-scope"
-        label={<>{verified ? '限本档所列版本' : '资料待复核'}<span className="sr-only">，查看配置与座位说明</span></>}>
+        label={<>{verified ? '限本档所列版本' : '资料待复核'}<span className="sr-only">，查看配置与座位说明</span><ChevronDownIcon /></>}>
         <h4>气囊配置</h4>
         <p>{airbagText(car)}</p>
         <h4>侧气帘</h4>
@@ -170,10 +162,13 @@ function CardHardware({ car }: { car: CarModel }) {
         </div>
       ))}
     </dl>
+    {fewerAirbags && <p className="card-warning card-difference">
+      <strong>已确认差异</strong>最低配有 {baseCount} 个气囊，本档另有 {testedCount} 个气囊的配置。
+    </p>}
     {belts.map(({ key, spec }) => spec.trimWarning && (
-      <p className="card-warning" key={key}>安全带适用范围 · {spec.trimWarning}</p>
+      <p className="card-warning" key={key}><strong>{verified ? '安全带适用范围' : '安全带待核'}</strong>{spec.trimWarning}</p>
     ))}
-    {hasUnresolvedEvidence(car) && <p className="card-warning">部分配置的适用范围待核实，详见车型资料。</p>}
+    {hasUnresolvedEvidence(car) && <p className="card-warning"><strong>资料待核</strong>部分配置的适用范围待核实，详见车型资料。</p>}
   </section>;
 }
 
@@ -210,7 +205,8 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
           <h3 title={primary.testedTrim}>
             <ReportIcon />{agencyName(primary.agency)}
             {primary.ncapScores && <Stars stars={primary.ncapScores.stars} />}
-            {overseas?.market ? ' · ' + overseas.market : <small>{primary.testYear}</small>}
+            {overseas?.market && ' · ' + overseas.market}
+            <small>{primary.testYear} · {primary.protocolVersion}</small>
           </h3>
           {onOpenDetail && (others.length ? (
             <button type="button" className="card-link" onClick={() => onOpenDetail(car, euro)}>
@@ -225,13 +221,11 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
           ))}
         </div>
         <CrashMatrix test={primary} />
-        <p className={overseas?.market && onOpenDetail ? 'sr-only' : 'card-trim'} title={primary.testedTrim}>
-          实测版本 · {primary.testedTrim || '待核实'} · {primary.protocolVersion}
-        </p>
-        {overseas && <p className="card-warning"><AlertIcon /><span className="sr-only">海外测试 · </span>{overseas.warning}</p>}
-        {primary.trimWarning && <p className="card-warning">{primary.trimWarning}</p>}
-        {power.note && <p className="card-warning">{power.note}</p>}
-        {reportUncertain(car, primary) && <p className="card-warning">报告适用范围待核实</p>}
+        <TestedTrim test={primary} model={car.model} />
+        {overseas && <p className="card-warning card-overseas"><strong>海外测试</strong>{overseas.warning}</p>}
+        {primary.trimWarning && <p className="card-warning"><strong>测试范围</strong>{primary.trimWarning}</p>}
+        {power.note && <p className="card-warning"><strong>{power.conflict ? '动力待核' : '测试范围'}</strong>{power.note}</p>}
+        {reportUncertain(car, primary) && <p className="card-warning"><strong>资料待核</strong>报告适用范围待核实</p>}
       </> : <>
         <div className="card-line">
           <h3><ReportIcon />{car.verificationSource === 'community-submission' && '人工投稿 · '}暂未收录对应碰撞成绩</h3>
@@ -250,7 +244,7 @@ export function CarSummary({ car, title = car.model, energy, onOpenDetail }: {
         <div className="card-line">
           <CardNote title={car.model + ' · 买前留意'} className="card-watch"
             label={<><AlertIcon />买前留意{!verified && <small>待复核线索</small>}
-              <span className="sr-only">，查看全部 {pitfalls.length} 条</span></>}>
+              <span className="card-link">查看全部 {pitfalls.length} 条<ChevronDownIcon /></span></>}>
             {!verified && <h4>待复核线索</h4>}
             <ul>{pitfalls.map((text, i) => <li key={i}>{text}</li>)}</ul>
           </CardNote>

@@ -18,6 +18,7 @@ import { carTitle } from '../workbench/carDirectory';
 import { OverseasNotice } from './OverseasNotice';
 import { VersionIdentity, identityFields } from './VersionIdentity';
 import { TestedConfigurations } from './TestedConfigurations';
+import { initialReportFilters } from '../utils/testedConfigurations';
 
 const empty: VersionMapping[] = [];
 const action = 'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 px-2 text-sm font-semibold text-[var(--accent)] hover:underline disabled:opacity-40';
@@ -33,9 +34,9 @@ function Price({ candidate, v }: { candidate?: Candidate; v: Version }) {
   </dl>;
 }
 
-function RecordImage({ car }: { car: CarModel }) {
+function RecordImage({ car, eager }: { car: CarModel; eager: boolean }) {
   const test = getPrimaryCrashTest(car);
-  return <CarSilhouette compact car={car} agency={test?.agency} testYear={test?.testYear} />;
+  return <CarSilhouette compact eager={eager} car={car} agency={test?.agency} testYear={test?.testYear} />;
 }
 
 function History({ series, byId }: { series: Series; byId: Map<string, CarModel> }) {
@@ -96,8 +97,8 @@ function VersionSwitch({ rows, selected, archive, choose }: {
   </div>;
 }
 
-function SeriesCard({ rows, byId, candidate, compare, toggle, onDetail, startWithArchive, unavailable }: {
-  unavailable: boolean;
+function SeriesCard({ rows, byId, candidate, compare, toggle, onDetail, startWithArchive, unavailable, eager }: {
+  unavailable: boolean; eager: boolean;
   rows: DirectoryRow[]; byId: Map<string, CarModel>; candidate?: Candidate;
   compare: DirectoryRow[]; toggle: (row: DirectoryRow) => void; onDetail?: Detail; startWithArchive: boolean;
 }) {
@@ -116,7 +117,7 @@ function SeriesCard({ rows, byId, candidate, compare, toggle, onDetail, startWit
     className={'min-w-0 overflow-hidden rounded-[4px] border-t-[3px] bg-[var(--bg-surface)] transition-shadow duration-150 ' +
       (chosen ? 'border-[var(--accent)] shadow-[0_0_0_2px_var(--accent)]' :
         'border-[var(--text-primary)] shadow-[0_1px_3px_rgba(17,20,24,0.08),0_0_0_1px_var(--border-default)]')}>
-    {archive ? <RecordImage key={'image-' + car.id} car={car} /> :
+    {archive ? <RecordImage key={'image-' + car.id} car={car} eager={eager} /> :
       <div className="engineering-grid-bg flex h-[128px] flex-col items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2 text-xs text-[var(--text-secondary)]">
         <div className="flex w-full justify-between gap-2"><strong>国内版本</strong><span>外观待核实</span></div>
         {oneCar && <RecordOutline bodyType={car.bodyType} silhouette={car.silhouette} />}
@@ -177,7 +178,8 @@ function Comparison({ compare, candidate, remove }: {
   const three = compare.length === 3;
   const cell = 'border-b border-r border-[var(--border-default)] p-2 text-left sm:p-4';
   const label = cell + ' sticky left-0 bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-secondary)]';
-  return <div className="min-h-0 overflow-y-auto p-3 sm:p-5">
+  return <div role="region" aria-label="版本对比内容" tabIndex={0}
+    className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5">
     <p className="mb-2 text-[13px] text-[var(--text-secondary)]">仅对照版本资料。原车型的碰撞成绩、硬件和核验结果不适用于其他版本。</p>
     {three && <div className="flex items-center justify-between sm:hidden">
       <span className="text-xs">左右滑动查看 3 条记录</span>
@@ -225,7 +227,7 @@ function Comparison({ compare, candidate, remove }: {
   </div>;
 }
 
-type BrowserProps = { cars: CarModel[]; navigation: VersionNavigation; onDetail?: Detail };
+type BrowserProps = { cars: CarModel[]; navigation: VersionNavigation; onDetail?: Detail; initialQuery?: string };
 
 // A query session owns its snapshot. A back/forward traversal preserves the same rows.
 export function PublicVersionBrowser(props: BrowserProps) {
@@ -246,39 +248,52 @@ export function PublicVersionBrowser(props: BrowserProps) {
 type Source = { snapshot?: PublicVersions; mappings?: never; candidate?: never }
   | { snapshot?: never; mappings: VersionMapping[]; candidate?: Candidate };
 
-export default function VersionBrowser({ cars, mappings = empty, candidate, navigation, onDetail, snapshot }:
+export default function VersionBrowser({ cars, mappings = empty, candidate, navigation, onDetail, snapshot, initialQuery = '' }:
   BrowserProps & Source) {
+  const preview = candidate !== undefined || mappings !== empty;
+  const canSearchTests = !preview && !!onDetail;
+  const seriesTab = useRef<HTMLButtonElement>(null);
+  const seriesInput = useRef<HTMLInputElement>(null);
+  const reportsTab = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const returnButton = useRef<HTMLButtonElement>(null);
   const previous = useRef<HTMLElement | null>(null);
   const position = useRef(0);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(canSearchTests ? initialQuery : '');
   const [powers, select] = useState<Power[]>([]);
   const [compare, setCompare] = useState<DirectoryRow[]>([]);
   const [limit, setLimit] = useState(24);
-  const [testing, showTests] = useState(false);
-  const [testSeed, setTestSeed] = useState<{ query: string; revision: number }>();
+  // Delay the full archive cards until first use, then keep each tab's edits.
+  const [seriesVisited, visitSeries] = useState(!canSearchTests);
+  const [testing, showTests] = useState(canSearchTests);
+  const [testSeed, setTestSeed] = useState(() => ({
+    ...initialReportFilters(canSearchTests ? initialQuery : ''), revision: 0,
+  }));
   const { page, enter, back } = navigation;
   const showCompare = page === 'compare' && compare.length >= 2;
+  const title = showCompare ? '版本对比' : testing ? '查送测记录' : '按版本查找';
   const visible = page === 'list' || showCompare;
   const loading = snapshot?.status === 'loading';
   const unavailable = snapshot?.status === 'unavailable';
-  const directory = useMemo(() => snapshot?.status === 'ready' ? snapshot.directory :
-    loading ? [] : versionDirectory(cars, mappings), [cars, mappings, snapshot, loading]);
+  const directory = useMemo(() => !seriesVisited || loading ? [] : snapshot?.status === 'ready' ?
+    snapshot.directory : versionDirectory(cars, mappings), [seriesVisited, cars, mappings, snapshot, loading]);
   const [focusCandidate, setFocusCandidate] = useState(!!candidate);
   const [expanded, setExpanded] = useState(false);
   const byId = useMemo(() => new Map(cars.map(car => [car.id, car])), [cars]);
   const scope = useMemo(() => !focusCandidate || !candidate ? directory :
     directory.filter(({ rows }) => rows.some(({ v }) => sameVersion(candidate, v))), [directory, focusCandidate, candidate]);
   const results = useMemo(() => matchVersions(scope, powers, query, candidate), [scope, powers, query, candidate]);
-  const preview = candidate !== undefined || mappings !== empty;
-  const canSearchTests = !preview && !!onDetail;
   // A forward traversal can revisit a comparison after a row was removed.
   useEffect(() => {
     if (page === 'compare' && !showCompare) back();
   }, [page, showCompare, back]);
   useLayoutEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      // Back can leave the list without visiting a detail or comparison.
+      // Capture it before VersionDialog closes the native dialog.
+      if (list.current?.clientHeight) position.current = list.current.scrollTop;
+      return;
+    }
     const frame = requestAnimationFrame(() => {
       if (showCompare) {
         returnButton.current?.focus({ preventScroll: true });
@@ -303,21 +318,27 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
   function reset() {
     setQuery(''); select([]); setLimit(24); setFocusCandidate(false);
   }
-  function switchMode(tests: boolean, useVersionQuery = false) {
+  function switchMode(tests: boolean, carryQuery?: string) {
     if (testing === tests) return;
-    if (tests && (!testSeed || useVersionQuery)) {
-      setTestSeed({ query, revision: (testSeed?.revision ?? 0) + 1 });
+    if (!tests) visitSeries(true);
+    // Only an explicit cross-search replaces the other tab's filters.
+    if (carryQuery !== undefined) {
+      if (tests) setTestSeed({ query: carryQuery, agency: '', revision: testSeed.revision + 1 });
+      else {
+        setQuery(carryQuery); select([]); setLimit(24);
+      }
     }
     if (list.current) list.current.scrollTop = 0;
     position.current = 0;
     previous.current = null;
+    (tests ? reportsTab : seriesTab).current?.focus({ preventScroll: true });
     showTests(tests);
   }
-  return <VersionDialog visible={visible} back={back}
-    className="m-auto h-dvh max-h-dvh w-full max-w-[1360px] bg-[var(--bg-canvas)] text-[var(--text-primary)] backdrop:bg-black/40 min-[87rem]:h-[94dvh] min-[87rem]:rounded">
+  return <VersionDialog label={title} visible={visible} back={back}
+    className="m-auto h-dvh max-h-dvh w-full max-w-[1360px] overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] backdrop:bg-black/40 min-[87rem]:h-[94dvh] min-[87rem]:rounded">
     <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-sm tabular-nums [overflow-wrap:anywhere]">
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] pl-4 sm:pl-6">
-        <h2 className="flex flex-wrap items-center gap-x-3 text-base font-bold">{showCompare ? '版本对比' : '按版本查找'}
+        <h2 className="flex flex-wrap items-center gap-x-3 text-base font-bold">{title}
           {preview && <span className="rounded-[2px] bg-[var(--accent-soft)] px-2 py-1 text-xs text-[var(--accent)]">本机预览 · 未发布</span>}</h2>
         <button ref={returnButton} type="button" className={action} onClick={() => back()} aria-label={showCompare ? '返回版本列表' : '关闭版本查询'}>
           {showCompare ? '返回' : <CloseIcon className="h-5 w-5" />}</button>
@@ -327,30 +348,33 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
         toggle(row);
         if (compare.length === 2) back();
       }} />}
-      {loading && <p role="status" className="p-4">正在核对版本资料…</p>}
-      {unavailable && <p role="status" className="border-b border-[var(--border-default)] bg-white px-4 py-2 text-[13px]">
-        版本资料暂不可用，仍可查原车档案。关闭后重新打开可重试。
-      </p>}
-      <div ref={list} hidden={showCompare || loading} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      {/* Contain absolutely positioned screen-reader labels within the scrolling list. */}
+      <div ref={list} hidden={showCompare} role="region" aria-label="版本查询内容" tabIndex={0}
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {canSearchTests && <div role="group" aria-label="查找范围"
           className="flex border-b border-[var(--border-default)] bg-white px-4 sm:px-6">
-          {[false, true].map(tests => <button key={String(tests)}
+          {[true, false].map(tests => <button key={String(tests)} ref={tests ? reportsTab : seriesTab}
             className="min-h-11 flex-1 cursor-pointer px-3 font-semibold text-[var(--text-secondary)] aria-pressed:text-[var(--accent)] aria-pressed:shadow-[inset_0_-3px_0_var(--accent)] sm:flex-initial"
             aria-pressed={testing === tests} onClick={() => switchMode(tests)}>{tests ? '送测配置' : '车系与版本'}</button>)}
         </div>}
-        {testSeed && canSearchTests && <div hidden={!testing}>
-          <TestedConfigurations key={testSeed.revision} cars={cars} initialQuery={testSeed.query}
+        {canSearchTests && <div hidden={!testing}>
+          <TestedConfigurations key={testSeed.revision} cars={cars} initialQuery={testSeed.query} initialAgency={testSeed.agency}
+            searchSeries={term => switchMode(false, term)}
             open={(car, report) => { rememberList(); onDetail(car, report); }} />
         </div>}
-        <div hidden={testing && canSearchTests} className="border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 pt-3 sm:px-6">
+        {!testing && loading && <p role="status" className="p-4">正在核对版本资料…</p>}
+        {!testing && unavailable && <p role="status" className="border-b border-[var(--border-default)] bg-white px-4 py-2 text-[13px]">
+          版本资料暂不可用，仍可查原车档案。关闭后重新打开可重试。
+        </p>}
+        <div hidden={testing || loading} className="border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 pt-3 sm:px-6">
           <div className="flex items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <SearchIcon className="pointer-events-none absolute top-3.5 left-3 h-4 w-4 text-[var(--text-muted)]" />
               <input className="h-11 w-full [&:not(:placeholder-shown)]:pr-11 rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-canvas)] pr-3 pl-9 text-base focus:bg-white md:text-sm"
-                aria-label="搜索车系或配置" type="search" placeholder="车系、年款或配置" value={query}
+                ref={seriesInput} aria-label="搜索车系或配置" type="search" placeholder="车系、年款或配置" value={query}
                 onChange={e => { setQuery(e.target.value); setFocusCandidate(false); setLimit(24); }} />
               {query && <button className={action + ' absolute top-0 right-0'} aria-label="清空搜索关键词"
-                onClick={() => { setQuery(''); setLimit(24); }}><CloseIcon /></button>}
+                onClick={() => { setQuery(''); setLimit(24); seriesInput.current?.focus({ preventScroll: true }); }}><CloseIcon /></button>}
             </div>
             <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-[2px] border border-[var(--border-default)] px-2 aria-expanded:bg-[var(--accent-soft)] md:hidden"
               aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><FilterIcon />动力{!!powers.length && <span className="text-xs font-bold">{powers.length}</span>}</button>
@@ -376,16 +400,17 @@ export default function VersionBrowser({ cars, mappings = empty, candidate, navi
           </div>
           {!!powers.length && !expanded && <p className="pb-2 text-xs text-[var(--accent)] md:hidden">{powers.map(p => powerNames[p]).join(' · ')}</p>}
         </div>
-        <div hidden={testing && canSearchTests} className="px-4 py-4 sm:px-6 sm:py-5">
+        <div hidden={testing || loading} className="px-4 py-4 sm:px-6 sm:py-5">
           {!results.length && <div className="space-y-2 py-8 text-center">
             <p className="font-bold">暂无符合条件的版本记录</p>
             <p className="text-[var(--text-secondary)]">{unavailable ?
               '暂不能按登记年款查询，请尝试品牌或原车型名称。' : '年款需单独登记，原车名或报告中的年份不会用于匹配。'}</p>
-            {canSearchTests && <button className={action} onClick={() => switchMode(true, true)}>改查送测配置<ArrowRightIcon /></button>}
+            {canSearchTests && <button className={action} onClick={() => switchMode(true, query)}>改查送测配置<ArrowRightIcon /></button>}
           </div>}
           <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 min-[75rem]:grid-cols-3">
-            {results.slice(0, limit).map(({ series, rows }) =>
+            {results.slice(0, limit).map(({ series, rows }, index) =>
               <SeriesCard key={JSON.stringify([series.id, ...rows.map(({ v }) => [v.carId, v.versionId]), !!powers.length || !!query.trim()])}
+                eager={canSearchTests && !testing && page === 'list' && index === 0}
                 unavailable={unavailable} rows={rows} byId={byId} candidate={candidate} compare={compare} toggle={toggle}
                 startWithArchive={!!onDetail && !candidate && !powers.length && !query.trim()}
                 onDetail={onDetail && ((car, report) => { rememberList(); onDetail(car, report); })} />
