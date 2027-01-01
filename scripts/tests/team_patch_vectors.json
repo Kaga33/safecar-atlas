@@ -14,6 +14,9 @@
     }
   },
   "existingTargets": [
+    { "name": "retired first-generation SU7 retains its archive", "kind": "edit_car", "carId": "xiaomi-su7-2024", "expect": "reject" },
+    { "name": "retired first-generation SU7 keeps its reports", "kind": "report", "carId": "xiaomi-su7-2024", "expect": "reject" },
+    { "name": "YU7 remains eligible for edits", "kind": "edit_car", "carId": "xiaomi-yu7-2025", "expect": "accept" },
     { "name": "retired model keeps its history", "kind": "edit_car", "carId": "byd-song-plus-dmi-2024", "expect": "reject" },
     { "name": "retired report cannot be changed", "kind": "report", "carId": "byd-song-plus-dmi-2024", "expect": "reject" },
     { "name": "unpublished batch record", "kind": "edit_car", "carId": "buick-gl8-phev-2024", "expect": "reject" },

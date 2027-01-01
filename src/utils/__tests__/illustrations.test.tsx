@@ -18,8 +18,8 @@ const render = (car: CarModel) => renderToStaticMarkup(<CarSilhouette compact ca
 
 describe('已核准的主站插画封面', () => {
   it('按核准的档案编号使用独立插画，保留原档案与资料图', () => {
-    expect(reviewed.filter(car => car.id !== gt7Id)).toHaveLength(157);
-    expect(reviewed).toHaveLength(158);
+    expect(reviewed.filter(car => car.id !== gt7Id)).toHaveLength(156);
+    expect(reviewed).toHaveLength(157);
     expect(new Set(reviewed.map(car => carCover(car).sha256)).size).toBe(reviewed.length);
     expect(toyota.imageUrl).toBeNull();
     expect(haval.imageUrl).toBe('/images/cars/haval-big-dog-2026.webp');
