@@ -42,13 +42,13 @@ export function Archive({item,history,kind,actions,back,api,receipt}:{receipt?:R
         <p className="whitespace-pre-wrap break-all">{formatDiffValueZh(value,key,{side:'after'})}</p>
       </div>)}
       {item.imagesRestricted && <p className="py-3">查看历史附图需要团队图片权限。</p>}
-      {item.payload.images?.map((image,i)=>image.index!==undefined && <p key={i} className="py-3">
+      {item.payload.images?.map((image,i)=>image.index!==undefined && <p key={i} className="whitespace-pre-wrap break-all py-3">
         历史原图 {image.index+1} · {galleryTitle(image)} · {image.caption} · {image.source || '原图未标注'}
       </p>)}
       {!!frames.length && <div className="grid gap-3 py-3 sm:grid-cols-2 md:grid-cols-3">
         {frames.map((f,i)=><button key={i} className="min-w-0 space-y-2 text-left" onClick={()=>setIndex(i)}>
           <span className="flex aspect-[16/10] items-center justify-center bg-slate-50"><Picture frame={f} api={api}/></span>
-          <span className="block break-all">{f.title} · {f.caption}</span>
+          <span className="block whitespace-pre-wrap break-all">{f.title} · {f.caption}</span>
         </button>)}
       </div>}
       {index!==undefined && <Lightbox frames={frames} api={api} index={index} show={setIndex} close={()=>setIndex(undefined)}/>}

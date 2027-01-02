@@ -230,7 +230,7 @@ export function ReceiptForm({ item, admin, leaving, api, dirty, verify }: Regist
                 <option key={index} value={index}>第 {index+1} 张 · {photo.caption}</option>)}
             </select>
           </label>}
-          {adopted && pick.publishedIndex !== undefined && <p>第 {pick.publishedIndex+1} 张　{photos[pick.publishedIndex]?.caption}</p>}
+          {adopted && pick.publishedIndex !== undefined && <p className="whitespace-pre-wrap break-all">第 {pick.publishedIndex+1} 张　{photos[pick.publishedIndex]?.caption}</p>}
         </div>;
       })}
       {eligible && <>

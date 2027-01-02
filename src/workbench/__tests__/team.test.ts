@@ -1241,6 +1241,40 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       }
     });
 
+    it('多行图注从保存到送审、复核包保留原文，跨行隐私和多行来源不能入稿', async () => {
+      const row=draft();
+      expect((await create(row)).ok).toBe(true);
+      const upload=await prepare(row.id);
+      expect((await create({upload})).ok).toBe(true);
+      const pic=proposal(upload.photo);
+      const save=(caption:string,source=pic.source)=>create(action(row.id,1,'save',{
+        payload:{...payload,images:[{...pic,caption,source}]},
+      }));
+      for (const caption of ['123 45\r\n67-8901','１２３４５\n６７８９０１','12345\n\u00a0678901',
+        'htt \n ps:','ww\nw.','C:\n\\tmp','/\n/','甲\n＠乙','甲\n\t乙',
+        '甲\t乙','甲\r乙','甲\u202e乙','甲\n'+'图'.repeat(179)]) {
+        expect((await save(caption)).status,caption).toBe(400);
+      }
+      expect((await save('图注',pic.source+'\n说明')).status).toBe(400);
+      const caption='甲\n'+'图'.repeat(178);
+      expect((await save(caption)).ok).toBe(true);
+      expect((await create(action(row.id,2,'submit'))).ok).toBe(true);
+      const detail=await (await send('owner','/api/drafts?id='+row.id)).json();
+      expect(detail.item.payload.images).toEqual([{...pic,caption}]);
+      const image=await (await file('owner',row.id,upload.photo)).json();
+      const pack=galleryPackage('edit_car',car.id,detail.item.payload.images,[],[image]);
+      expect(pack.proposals[0].caption).toBe(caption);
+    });
+    it('兼容旧稿的分隔符和全角数字，只在回读时沿用旧规则', () => {
+      const pic=proposal(uid());
+      for(const patch of [{caption:'１２３４５６７８９０１'},{source:'旧稿\u2028说明'}]){
+        const data={...payload,images:[{...pic,...patch}]};
+        expect(validatePayload('edit_car',car.id,data,false,hosts,'stored').images).toEqual(data.images);
+        expect(()=>validatePayload('edit_car',car.id,data,false,hosts)).toThrow();
+      }
+      const separated={...pic,caption:'第一行\u2028第二行\u2029第三行'};
+      expect(validateImages([separated],[],true)).toEqual([separated]);
+    });
     it('同图按修订回读来源，改用途不能升级核对图，取得授权可单独申请展示', async () => {
       const row=draft();
       await create(row);
@@ -1332,6 +1366,10 @@ describe('团队工作台 · 账号权限和修订记录', () => {
       expect(()=>galleryPackage('edit_car',car.id,[proof],originals,[])).toThrow();
       expect(()=>validateImages([item],[],false)).toThrow();
       expect(validateImages([proof],[],false)).toEqual([proof]);
+      const multiline={...proof,caption:'第一行\r\n第二行'};
+      expect(validateImages([multiline],[],false)).toEqual([multiline]);
+      const updated={...change,caption:'第一行\n第二行'};
+      expect(validateImages([updated],originals,true)).toEqual([updated]);
       for (const rows of [
         [change,change], [item,item], [change,{...change,caption:'重复'}], [{...change,caption:'原注'}],
         [{...change,index:true}], [{...change,source:'其他来源'}], [{...change,photo:item.photo}],

@@ -91,7 +91,7 @@ export function Lightbox({frames,index,api,show,close}:{
       <Picture key={index} large zoom={zoom} frame={frame} api={api}/>
     </div>
     <div className="space-y-2 p-3">
-      <p className="break-all text-sm">{frame.caption}</p>
+      <p className="whitespace-pre-wrap break-all text-sm">{frame.caption}</p>
       {frames.length>1 && <div className="flex justify-between gap-2">
         <button className={photoButton} onClick={()=>move(-1)}>← 上一张</button>
         <button className={photoButton} onClick={()=>move(1)}>下一张 →</button>

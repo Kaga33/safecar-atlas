@@ -153,6 +153,17 @@ describe('已采纳稿的逐项对照', () => {
     } finally { catalog[position] = car; }
   });
 
+  it('历史多行图注可对照，仍须逐字核对，来源不允许换行', () => {
+    const item = row({});
+    const picture = {usage:'gallery' as const,category:'other' as const,photo:crypto.randomUUID(),
+      caption:'合成\n图注',source:'合成署名'};
+    item.payload.images = [picture];
+    expect(comparisonRows(item)[0]?.proposed).toBe(picture.caption);
+    expect(validMarks(item,[{key:'image.0',decision:'same',publishedIndex:0}])).toBe(false);
+    item.payload.images = [{...picture,source:'合成\n署名'}];
+    expect(comparisonRows(item)).toHaveLength(0);
+  });
+
   it('图号从零开始仍可选择，必须一图一项，原署名和用途不可替换', () => {
     const item = row({});
     const photo = car.evidenceImages![0];

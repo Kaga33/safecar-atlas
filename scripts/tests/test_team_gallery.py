@@ -46,12 +46,23 @@ class GalleryReview(unittest.TestCase):
         with self.assertRaises(ValueError):
             images.checklist(self.doc, self.catalog, "car-other")
 
+    def test_caption_keeps_internal_lines_in_review(self):
+        for caption in ("第一行\n第二行\n第三行", "第一行\r\n第二行", "甲\n" + "图" * 178, "甲\u2028乙\u2029丙"):
+            with self.subTest(caption=caption):
+                doc = dict(self.doc, proposals=[dict(self.proposal, caption=caption)])
+                review, _ = images.checklist(doc, self.catalog)
+                self.assertEqual(review["evidenceImages"][0]["caption"], caption)
+
     def test_rejects_proof_contact_paths_and_changed_credit(self):
         for patch_ in [{"usage": "proof"}, {"source": "替代署名"}, {"original": "/images/evidence/car-b/original.webp"},
                        {"category": "unrecognized"}, {"category": {}}, {"original": "https://example.com/file"},
                        {"category": "other", "caption": "原说明"}, {"original": self.item["url"] + "?cache=0"},
                        {"caption": "photo@invalid.test"}, {"caption": "1 1111 111111"}, {"caption": "x\u202ey"},
-                       {"caption": "x\ny"}, {"caption": "图" * 181}, {"caption": "😀" * 91}]:
+                       {"caption": "x\ty"}, {"caption": "x\ry"}, {"caption": " \n "},
+                       {"caption": "123 45\r\n67-8901"}, {"caption": "htt \n ps:"}, {"caption": "ww\nw."},
+                       {"caption": "１２３４５\n６７８９０１"}, {"caption": "12345\n\u00a0678901"}, {"caption": "甲\n\t乙"},
+                       {"caption": "C:\n\\tmp"}, {"caption": "/\n/"}, {"caption": "甲\n＠乙"},
+                       {"caption": "甲\n" + "图" * 179}, {"caption": "图" * 181}, {"caption": "😀" * 91}]:
             with self.subTest(change=patch_), self.assertRaises(ValueError):
                 images.checklist(dict(self.doc, proposals=[{**self.proposal, **patch_}]), self.catalog)
 
@@ -66,7 +77,7 @@ class GalleryReview(unittest.TestCase):
             return images.checklist(dict(self.doc, proposals=[row]), self.catalog)
         with patch.object(images, "encoded_photo", return_value=b"jpeg") as decode, \
                 patch.object(images, "webp", return_value=b"decoded"):
-            for source in ("网络资料，授权情况不确定 · 作品", "仅供内部核对",
+            for source in ("网络资料，授权情况不确定 · 作品", "仅供内部核对", "来源\n说明",
                            "仅供核对 · 本人拍摄或制作，同意本站免费展示",
                            "已获得权利人授权", "来自允许转载的公开资料 · ？",
                            "已获得权利人授权 · 仅供内部核对"):
