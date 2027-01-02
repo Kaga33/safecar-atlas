@@ -17,6 +17,8 @@ export type PendingUpload = { photo: string; parts: number; updated: number; sta
 export type SurveyImage = { position: number; caption: string; sha: string; width: number; height: number; preview: string };
 
 export const maxPhotos = 12;
+export const maxCaptionLength = 180;
+export const maxSourceLength = 90;
 export const maxBytes = 368640;
 export const pieceLength = 30720;
 export const maxParts = maxBytes * 4 / 3 / pieceLength;
@@ -57,7 +59,8 @@ export function imageSource(choice: SourceChoice, detail: string, usage: Gallery
   const prefix = usage === 'proof' && choice.display ? proofPrefix : '';
   const text = detail.trim();
   const source = prefix + choice.label + (text ? separator + text : '');
-  check(captionValid(source, 90), '来源及说明共限 90 字，勿包含联系方式、网址或路径');
+  const issue = galleryTextIssue(source, 'source');
+  check(!issue, issue);
   if (usage === 'gallery') check(displaySource(source), '请确认展示许可，并为第三方图片注明公开出处');
   return source;
 }
@@ -86,27 +89,50 @@ export function publicImages(car: CarDraftModel) {
   return (car.evidenceImages ?? []).filter(i => evidencePhoto(car as CarModel, i.url));
 }
 
-export function captionValid(value: unknown, limit: number): value is string {
-  return typeof value === 'string' && value === value.trim() && !!value && value.length <= limit &&
-    !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]|[@＠]|(?:\d[ -]*){11}|https?:|www\.|[a-z]:[\\/]|[\\/]{2}/i.test(value);
+export function galleryTextIssue(value: unknown, field: 'caption' | 'source', purpose: 'write' | 'stored' = 'write'): string {
+  const caption = field === 'caption';
+  const label = caption ? '图注' : '来源说明';
+  if (typeof value !== 'string' || !value.trim()) return '请填写' + label;
+  if (value.length > (caption ? maxCaptionLength : maxSourceLength))
+    return caption ? '图注最多 ' + maxCaptionLength + ' 字（含换行）' : '来源及说明共限 ' + maxSourceLength + ' 字';
+  if (value !== value.trim()) return '请去掉' + label + '首尾的空白';
+  // Old records allowed Unicode separators and checked ASCII digits only.
+  // Keep those readable. Saving, submitting and exporting always recheck them.
+  const legacy = purpose === 'stored' && !/[\r\n]/.test(value);
+  if (!caption && !legacy && /[\r\n\u2028\u2029]/.test(value)) return '来源说明请写在一行内';
+  const lines = caption && !legacy ? value.split(/\r?\n|[\u2028\u2029]/) : [value];
+  if (lines.some(line => /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(line)))
+    return label + '含有特殊控制字符，请删除制表符或重新输入';
+  // Join only for the privacy scan. Check control characters before trimming.
+  // Keep in sync with prepare_team_gallery.py.
+  const scan = lines.map(line => line.trim()).join('');
+  const phone = legacy ? /(?:\d[ -]*){11}/ : /(?:\p{Nd}[ -]*){11}/u;
+  if (/[@＠]/.test(scan)) return label + '含有 @ 符号，请移除邮箱或账号信息';
+  if (phone.test(scan)) return label + '含有至少 11 位连续数字，请核对并移除联系方式';
+  if (/https?:|www\./i.test(scan)) return label + '不能包含网址，请改用资料名称';
+  if (/[a-z]:[\\/]|[\\/]{2}/i.test(scan)) return label + '不能包含文件路径';
+  return '';
 }
 
-export function validateImages(raw: unknown, original: EvidenceImage[], carEdit: boolean): GalleryProposal[] | undefined {
+export function validateImages(raw: unknown, original: EvidenceImage[], carEdit: boolean,
+  purpose: 'write' | 'stored' = 'write'): GalleryProposal[] | undefined {
   if (raw === undefined) return;
-  const err = '请核对图片、用途、分类、图注及公开来源，勿包含个人信息或网址';
   check(Array.isArray(raw) && raw.length >= 1 && raw.length <= maxPhotos, '每单最多处理 ' + maxPhotos + ' 张图片');
   const used = new Set<string | number>();
   return raw.map((row): GalleryProposal => {
-    check(record(row) && Object.keys(row).every(k => ['usage','photo','index','caption','source','category'].includes(k)) &&
-      (row.usage === 'proof' || (row.usage === 'gallery' && carEdit)) &&
-      typeof row.category === 'string' && Object.hasOwn(EVIDENCE_CATEGORY_LABELS,row.category) &&
-      captionValid(row.caption,180) && typeof row.source === 'string', err);
+    check(record(row) && Object.keys(row).every(k => ['usage','photo','index','caption','source','category'].includes(k)),
+      '图片信息格式不正确，请重新选择图片');
+    check(row.usage === 'proof' || (row.usage === 'gallery' && carEdit), '请核对图片用途，只有车型稿件可申请展示');
+    check(typeof row.category === 'string' && Object.hasOwn(EVIDENCE_CATEGORY_LABELS,row.category), '请重新选择图片分类');
+    const captionIssue = galleryTextIssue(row.caption, 'caption', purpose);
+    check(typeof row.caption === 'string' && !captionIssue, captionIssue);
+    check(typeof row.source === 'string', '请核对图片来源');
     const category = row.category as EvidenceImageCategory;
     const meta = { usage: row.usage as GalleryProposal['usage'], category, caption: row.caption, source: row.source };
     if (Object.hasOwn(row,'index')) {
       const i = row.index;
       check(typeof i === 'number' && Number.isSafeInteger(i) && i>=0 && i<original.length &&
-        !used.has(i) && row.usage === 'gallery' && !Object.hasOwn(row,'photo'),err);
+        !used.has(i) && row.usage === 'gallery' && !Object.hasOwn(row,'photo'), '请核对原图编号和用途，同一张图只能修改一次');
       const before = original[i];
       check(meta.source === (before.source ?? ''), '已有图片保留原来源与署名');
       check(meta.caption !== before.caption || meta.category !== before.category,
@@ -114,7 +140,9 @@ export function validateImages(raw: unknown, original: EvidenceImage[], carEdit:
       used.add(i);
       return { ...meta, index: i };
     }
-    check(isPhotoId(row.photo) && !used.has(row.photo) && captionValid(row.source,90),err);
+    check(isPhotoId(row.photo) && !used.has(row.photo), '上传图片的编号无效或重复，请重新选择图片');
+    const sourceIssue = galleryTextIssue(row.source, 'source', purpose);
+    check(!sourceIssue, sourceIssue);
     used.add(row.photo);
     return { ...meta, photo: row.photo };
   });

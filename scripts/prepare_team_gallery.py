@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CATEGORIES = {"airbag", "seatbelt", "body-structure", "spec-sheet", "other"}
 MAX_FILE = 368640
 MAX_PACKAGE = 6_000_000
-UNSAFE = re.compile(r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069@＠]|(?:\d[ -]*){11}|https?:|www\.|[a-z]:[\\/]|[\\/]{2}", re.I)
+CONTROL = re.compile(r"[\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]")
+UNSAFE = re.compile(r"[@＠]|(?:\d[ -]*){11}|https?:|www\.|[a-z]:[\\/]|[\\/]{2}", re.I)
 
 
 def require(ok, message="资料图复核包格式不正确"):
@@ -35,9 +36,15 @@ def parse(content):
         raise ValueError("无法解析复核包，请核对格式、重复字段和数值") from None
 
 
-def safe_text(v, limit):
-    require(isinstance(v, str) and v and v == v.strip() and len(v.encode("utf-16-le")) <= limit * 2 and
-            not UNSAFE.search(v), "请核对图注与来源，勿包含个人信息、网址或路径")
+def safe_text(v, limit, *, caption=False):
+    label = "图注" if caption else "来源说明"
+    require(isinstance(v, str) and v and v == v.strip() and len(v.encode("utf-16-le")) <= limit * 2,
+            f"请核对{label}，最多 {limit} 字，首尾不留空白")
+    # Match teamGallery.ts. Join lines only for the privacy check, never for output.
+    lines = re.split(r"\r?\n|[\u2028\u2029]", v) if caption else [v]
+    require(not any(CONTROL.search(line) for line in lines), f"{label}含有不支持的控制字符")
+    scan = "".join(line.strip() for line in lines)
+    require(not UNSAFE.search(scan), f"请核对{label}，勿包含个人信息、网址、路径或控制字符")
 
 
 def display_source(source):
@@ -117,7 +124,7 @@ def checklist(doc, catalog_bytes, public_id=None):
         require(type(row) is dict and isinstance(row.get("category"), str) and row["category"] in CATEGORIES)
         fields = {"category", "caption", "source"}
         require(set(row) in (fields | {"original"}, fields | {"jpeg", "sha256"}))
-        safe_text(row["caption"], 180)
+        safe_text(row["caption"], 180, caption=True)
         if "original" in row:
             url = row["original"]
             require(isinstance(url, str) and re.fullmatch(re.escape(prefix) + r"[a-z0-9_-]+\.webp", url))

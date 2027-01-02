@@ -916,7 +916,7 @@ function Editor({
         </section>
         {reviewing && !!images.length && <section className={box}>
           <h3 className="font-bold">核对图片与用途</h3>
-          {images.map((img,i)=><label key={galleryKey(i)} className="flex min-h-11 items-center gap-2 break-all text-sm">
+          {images.map((img,i)=><label key={galleryKey(i)} className="flex min-h-11 items-center gap-2 whitespace-pre-wrap break-all text-sm">
             <input type="checkbox" className="size-5 shrink-0" checked={checked.includes(galleryKey(i))}
               onChange={e=>setChecked(e.target.checked?[...checked,galleryKey(i)]:checked.filter(v=>v!==galleryKey(i)))}/>
             已核对图片 {i+1} · {galleryTitle(img)} · {img.caption}

@@ -101,6 +101,40 @@ it('五种来源可回读，核对用途与展示许可分开。复核包不能�
     expect(()=>imageSource(sourceChoices[0],detail,'proof')).toThrow();
 });
 
+it('上传前指出图注问题，修正后保留分行、预览和来源，重新确认后才发图',async()=>{
+  const {click,fill,container,select,confirmBox,change,writes}=await open([
+    ({photo}:Upload)=>({ready:{...preview,photo}}),
+  ]);
+  await fill();
+  await select('图片来源和授权','reprint');
+  await select('图片用途','gallery');
+  await act(async()=>{
+    setSelectValue(container.querySelectorAll('select').find(el=>!el.getAttribute('aria-label'))!,'body-structure');
+    setInputValue(container.querySelectorAll('input').find(el=>el.type==='text')!,'合成手册');
+  });
+  const caption=container.querySelector('textarea')!;
+  for(const [value,reason] of [[' \n ','请填写图注'],['第一行\n12345\n678901','连续数字'],['ht\ntps:','网址']]){
+    await act(async()=>setInputValue(caption,value));
+    await confirmBox();
+    await confirmBox(1);
+    await click('上传并加入本页');
+    const error=container.querySelector('[role="alert"]')?.textContent;
+    expect(error).toContain('图注');
+    expect(error).toContain(reason);
+    expect(writes).toHaveLength(0);
+    expect(change).not.toHaveBeenCalled();
+  }
+  const text='合成示意图\n部位甲 1000+1200+1400 MPa\n部位乙 1200 MPa';
+  await act(async()=>setInputValue(caption,text));
+  expect(container.querySelectorAll('input[type="checkbox"]').every(box=>!box.checked)).toBe(true);
+  await confirmBox();
+  await confirmBox(1);
+  await click('上传并加入本页');
+  expect(writes).toHaveLength(1);
+  expect(change).toHaveBeenCalledWith([{usage:'gallery',category:'body-structure',photo:writes[0].photo,
+    source:'来自允许转载的公开资料 · 合成手册',caption:text}]);
+});
+
 it('同稿复用来源不会带入展示用途、确认框或上一张图注，单张可改为核对',async()=>{
   const first={photo:crypto.randomUUID(),source:imageSource(sourceChoices[2],'合成手册','gallery'),
     caption:'旧图注',usage:'gallery' as const,category:'other' as const};

@@ -4,7 +4,7 @@ import { check, type RequestTeam } from './teamSession';
 import { teamBase, type Entry } from './teamContract';
 import { reviewCommand } from './teamTransfer';
 import { galleryPackage, galleryTitle, isPhotoId, maxParts, maxPhotos, maxStagedParts, pieceLength, validateImages,
-  categoryOptions, imageSource, legacyGallerySource, readImageSource, sourceChoices, validUploadStamp,
+  categoryOptions, imageSource, legacyGallerySource, maxCaptionLength, maxSourceLength, readImageSource, sourceChoices, validUploadStamp,
   type FileRow, type GalleryProposal, type PendingUpload, type SourceChoice, type UploadProgress } from './teamGallery';
 import { fetchPhoto, prefixDigest } from './teamImage';
 import { Markup, type ReadyImage } from './teamMarkup';
@@ -35,7 +35,7 @@ function Thumb({frames,i,api,show}:{frames:Frame[];i:number;api:RequestTeam;show
       <Picture frame={f} api={api}/>
     </span>
     <span className="block text-xs font-semibold text-blue-800">{i+1} · {f.title}</span>
-    <span className="block break-all">{f.caption}</span>
+    <span className="block whitespace-pre-wrap break-all">{f.caption}</span>
   </button>;
 }
 
@@ -274,7 +274,7 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
       <h4 className="border-t border-slate-300 pt-3 font-bold">本次图片（{changes.length} 张）</h4>
       <div className="grid min-w-0 grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3">
         {changes.map((row,i)=><div className="min-w-0 space-y-2" key={row.photo??'original'+row.index}>
-          {row.index!==undefined && <p className="break-all bg-slate-50 p-2 text-xs">原图 {row.index+1} · {frames[row.index].title} · {originals[row.index].caption}</p>}
+          {row.index!==undefined && <p className="whitespace-pre-wrap break-all bg-slate-50 p-2 text-xs">原图 {row.index+1} · {frames[row.index].title} · {originals[row.index].caption}</p>}
           {(row.photo && !allowed) ? <p>团队图片尚未载入</p> : <Thumb frames={frames} i={originals.length+i} api={api} show={setIndex}/>}
           {permit && !pending && <div className="flex flex-wrap gap-1">
             <button type="button" className={btn} onClick={()=>dialog(row,i)}>编辑第 {i+1} 项</button>
@@ -339,13 +339,14 @@ export function GalleryDesk({item,originals,api,edit,admin,changes,change,markBu
         </label>
       </div>
       <label className="block">图注
-        <textarea className={field} rows={3} maxLength={180} value={pending.caption}
+        <span className="ml-2 text-xs text-slate-600">可换行 · {pending.caption.length}/{maxCaptionLength}</span>
+        <textarea aria-label="图注" className={field} rows={3} maxLength={maxCaptionLength} value={pending.caption}
           placeholder="写明年款、版本、部位及图片能说明的内容" onChange={e=>changeField({caption:e.target.value})}/>
       </label>
       {meta ? <p>保留原来源和署名 · {pending.source || '原图未标注'}</p> :
         legacyCredit && !choice ? <p className="break-all">原来源 · {pending.source}。如需变更，请先选择来源和授权。</p> :
         <label className="block">来源说明{pending.usage==='gallery' && choice && choice.id!=='own'?'（请注明公开出处）':'（选填）'}
-          <input className={field} maxLength={90} value={pending.source} placeholder="如机构、报告或作品名，不填网址和联系方式"
+          <input className={field} maxLength={maxSourceLength} value={pending.source} placeholder="如机构、报告或作品名，不填网址和联系方式"
             onChange={e=>changeField({source:e.target.value})}/>
         </label>}
       {!meta && pending.usage==='gallery' && choice && <p className="break-all text-slate-700">

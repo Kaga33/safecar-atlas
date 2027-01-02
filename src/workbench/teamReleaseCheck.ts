@@ -1,6 +1,6 @@
 import { isActiveCar } from '../utils/catalogVisibility';
 import { catalog, validEditValue, isId, record, teamBase, valueAt, type Entry } from './teamContract';
-import { captionValid, categoryOptions, galleryKey, isPhotoId, maxPhotos, publicImages, validHash, type GalleryProposal } from './teamGallery';
+import { categoryOptions, galleryKey, galleryTextIssue, isPhotoId, maxPhotos, publicImages, validHash, type GalleryProposal } from './teamGallery';
 
 export type Decision = 'same' | 'edited' | 'scope' | 'held' | 'proof';
 export type ReceiptMark = { key: string; decision: Decision; publishedIndex?: number };
@@ -35,8 +35,8 @@ export function canCompare(item: Entry): boolean {
     for (const p of pictures) {
       if (!record(p) || (p.usage !== 'gallery' && p.usage !== 'proof') ||
           Object.keys(p).some(k => !['usage','category','caption','source','index','photo'].includes(k)) ||
-          !categoryOptions.some(([key]) => key === p.category) || !captionValid(p.caption,180) ||
-          typeof p.source !== 'string' || (p.source && !captionValid(p.source,90))) return false;
+          !categoryOptions.some(([key]) => key === p.category) || galleryTextIssue(p.caption,'caption') ||
+          typeof p.source !== 'string' || (p.source && galleryTextIssue(p.source,'source'))) return false;
       if (p.index !== undefined) {
         if (p.usage !== 'gallery' || p.photo !== undefined || !Number.isSafeInteger(p.index) ||
             p.index < 0 || seen.has(p.index)) return false;

@@ -321,7 +321,7 @@ export function validatePayload(
 ): Payload {
   only(raw, ['title', 'note', 'fields', 'images']);
   const photos = raw.images === undefined ? undefined : validateImages(raw.images,
-    publicImages(original(kind,target)), kind === 'edit_car' || kind === 'new_car');
+    publicImages(original(kind,target)), kind === 'edit_car' || kind === 'new_car', purpose);
   const extra = photos ? { images: photos } : {};
   const title = text(raw.title, 100, true).trim();
   const note = text(raw.note, 1200, submit).trim();
